@@ -45,6 +45,14 @@ pub struct EntityVertex {
     pub hurt: [u8; 4],
 }
 
+impl EntityVertex {
+    #[inline]
+    pub(super) fn moved(mut self, by: Vec3) -> Self {
+        self.pos = (Vec3::from(self.pos) + by).to_array();
+        self
+    }
+}
+
 fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
     let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
@@ -397,6 +405,24 @@ impl EntityMeshV774 {
     pub fn push_still(&mut self, block: StillBlock, make: impl FnOnce(&mut Vec<MobQuad>)) {
         let tint = self.light_tint.unwrap_or([1.0; 3]);
         self.still.push(block, tint, make);
+    }
+
+    /// Adds all of `kept`, moved from its origin to that of this mesh: for something that does not
+    /// change, filled once into a mesh of its own whose origin is a block near it. It stays as it
+    /// was filled, so with new light, a moving glint or sides left out for the camera it has to be
+    /// filled again. It must hold no still block entities, which are kept already.
+    pub fn append(&mut self, kept: &Self) {
+        debug_assert_eq!(kept.still.quad_count(), 0);
+        let by = (kept.origin - self.origin).as_vec3();
+        self.opaque.append(&kept.opaque, by);
+        for (list, kept) in [
+            (&mut self.translucent_vertices, &kept.translucent_vertices),
+            (&mut self.layer_vertices, &kept.layer_vertices),
+            (&mut self.glint_vertices, &kept.glint_vertices),
+            (&mut self.mask_vertices, &kept.mask_vertices),
+        ] {
+            list.extend(kept.iter().map(|vertex| vertex.moved(by)));
+        }
     }
 
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
@@ -1366,6 +1392,47 @@ mod tests {
         // The shader mixes by the measured amount.
         let mix = format!("const FLASH_MIX: f32 = {};", crate::v774::primed::FLASH_MIX);
         assert!(include_str!("entities.wgsl").contains(&mix));
+    }
+
+    #[test]
+    fn a_kept_mesh_is_added_where_it_belongs_from_any_origin() {
+        let zombie = crate::v774::mob_models::mob_model("minecraft:zombie").unwrap();
+        let slime = crate::v774::mob_models::mob_model("minecraft:slime").unwrap();
+        let fill = |mesh: &mut EntityMeshV774| {
+            let at = IVec3::new(1000, 64, -2000) - mesh.origin();
+            let pose = crate::v774::mob_models::MobPose {
+                position: at.as_vec3() + Vec3::splat(0.5),
+                ..Default::default()
+            };
+            let quads = zombie.quads(&pose);
+            mesh.push(&quads, false, 1, zombie.tex_size, 0.7, true);
+            mesh.push_armour_glint(&quads, 2);
+            mesh.push_flat(&[quad(0.0)], 3, [64, 64], [1.0; 4]);
+            mesh.push(&slime.quads(&pose), false, 4, slime.tex_size, 0.7, false);
+        };
+        let mut kept = EntityMeshV774::default();
+        kept.set_origin(IVec3::new(1000, 64, -2000));
+        fill(&mut kept);
+        for origin in [kept.origin(), IVec3::new(990, 70, -1996)] {
+            let mut mesh = EntityMeshV774::default();
+            mesh.set_origin(origin);
+            mesh.push_flat(&[quad(1.0)], 3, [64, 64], [1.0; 4]);
+            mesh.append(&kept);
+            assert_eq!(mesh.quad_count(), kept.quad_count() + 1);
+            let by = (kept.origin() - origin).as_vec3();
+            let same = |added: &[EntityVertex], kept: &[EntityVertex]| {
+                assert_eq!(added.len(), kept.len());
+                for (added, kept) in added.iter().zip(kept) {
+                    assert_eq!(Vec3::from(added.pos), Vec3::from(kept.pos) + by);
+                    assert_eq!((added.uv, added.color), (kept.uv, kept.color));
+                    assert_eq!(added.hurt, kept.hurt);
+                }
+            };
+            same(&mesh.vertices()[4..], &kept.vertices());
+            same(&mesh.translucent_vertices, &kept.translucent_vertices);
+            same(&mesh.glint_vertices, &kept.glint_vertices);
+            assert!(!kept.translucent_vertices.is_empty());
+        }
     }
 
     /// The shared indices draw the corners 0, 3, 2 and 0, 2, 1 of each quad.

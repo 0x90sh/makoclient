@@ -101,11 +101,9 @@ impl StillBlocks {
         let mut placed = self.vertices.clone();
         let mut start = 0;
         for entry in &self.entries {
-            let corner = (entry.block.at - origin).as_vec3().to_array();
+            let corner = (entry.block.at - origin).as_vec3();
             for vertex in &mut placed[start..entry.end] {
-                for (place, corner) in vertex.pos.iter_mut().zip(corner) {
-                    *place += corner;
-                }
+                *vertex = vertex.moved(corner);
             }
             start = entry.end;
         }

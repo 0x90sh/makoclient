@@ -165,6 +165,13 @@ impl BoxRecord {
         })
     }
 
+    fn moved(mut self, by: Vec3) -> Self {
+        self.corners = self
+            .corners
+            .map(|corner| (Vec3::from(corner) + by).to_array());
+        self
+    }
+
     /// What `vs_box` in entity_boxes.wgsl makes of this box, step for step.
     fn vertices(&self) -> [EntityVertex; 4 * FACES] {
         const SHEET: [f32; 2] = [
@@ -271,17 +278,40 @@ impl BoxedQuads {
         if !*BOXES || !faces.iter().all(take) {
             return None;
         }
-        self.boxes.push(record(faces)?);
+        self.push_record(record(faces)?);
+        Some(rest)
+    }
+
+    #[inline]
+    fn push_record(&mut self, record: BoxRecord) {
         let at = self.vertices.len();
         match self.cuts.last_mut() {
             Some(cut) if cut.at == at => cut.len += 1,
             _ => self.cuts.push(Cut {
                 at,
-                first: self.boxes.len() - 1,
+                first: self.boxes.len(),
                 len: 1,
             }),
         }
-        Some(rest)
+        self.boxes.push(record);
+    }
+
+    /// Adds all of `other` in its order, moved.
+    pub(super) fn append(&mut self, other: &Self, by: Vec3) {
+        for run in other.runs() {
+            match run {
+                Run::Quads(quads) => {
+                    let vertices = quads.start as usize * 4..quads.end as usize * 4;
+                    let moved = other.vertices[vertices].iter().map(|v| v.moved(by));
+                    self.loose().extend(moved);
+                }
+                Run::Boxes(boxes) => {
+                    for record in &other.boxes[boxes.start as usize..boxes.end as usize] {
+                        self.push_record(record.moved(by));
+                    }
+                }
+            }
+        }
     }
 
     /// What to draw, in order: ranges of quads and of boxes.
