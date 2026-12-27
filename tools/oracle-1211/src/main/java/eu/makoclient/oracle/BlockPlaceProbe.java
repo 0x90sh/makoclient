@@ -1,0 +1,463 @@
+package eu.makoclient.oracle;
+
+import eu.makoclient.oracle.mixin.MultiPlayerGameModeAccessor;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Asks the real client what it predicts when each block item is placed: next to every block and
+ * every block state, on every face, and with many view angles and hit points. The call is the one
+ * MultiPlayerGameMode makes after it has sent Use Item On. An answer is S (the client swings), SS
+ * (the server swings), C, F or P, then the changed cells: "t" is the target, "d u n s w e" its
+ * neighbours. The item's own block is written "*" and its wall form "*wall".
+ */
+final class BlockPlaceProbe {
+	private static final BlockPos T = new BlockPos(0, 6, 4);
+	private static final BlockPos[] CELLS = {T, T.below(), T.above(), T.north(), T.south(), T.west(), T.east()};
+	private static final String NAMES = "tdunswe";
+	private static final int LIMIT = 400;
+
+	private final Minecraft mc;
+	private final LocalPlayer player;
+	private final Map<String, Integer> codes = new LinkedHashMap<>();
+	private final BlockState air = Blocks.AIR.defaultBlockState();
+	private final BlockState[] scene = new BlockState[CELLS.length];
+	private final BlockState[] live = new BlockState[CELLS.length];
+
+	private BlockPlaceProbe(Minecraft mc) {
+		this.mc = mc;
+		this.player = mc.player;
+		java.util.Arrays.fill(scene, air);
+	}
+
+	/** Where the block under test goes and what stands around it. */
+	private record Setup(String name, int cell, Direction face, float yaw, float pitch, String... around) {
+	}
+
+	private static final Setup[] SETUPS = {
+			new Setup("below", 1, Direction.UP, 0.0F, 60.0F),
+			new Setup("above", 2, Direction.DOWN, 0.0F, -60.0F),
+			new Setup("north", 3, Direction.SOUTH, 180.0F, 10.0F),
+			new Setup("north_floor", 3, Direction.UP, 180.0F, 60.0F, "d", "stone"),
+			new Setup("above_grass", 2, Direction.UP, 0.0F, 60.0F, "d", "grass_block"),
+			new Setup("north_sand", 3, Direction.UP, 0.0F, 60.0F, "d", "sand"),
+			new Setup("beside_sand", 7, Direction.UP, 0.0F, 60.0F, "d", "sand"),
+			new Setup("below_in_water", 1, Direction.UP, 0.0F, 60.0F, "t", "water"),
+			new Setup("inside_up", 0, Direction.UP, 0.0F, 60.0F, "d", "stone"),
+			new Setup("inside_south", 0, Direction.SOUTH, 180.0F, 10.0F, "d", "stone"),
+	};
+
+	static Map<String, Object> run(Minecraft mc) {
+		return new BlockPlaceProbe(mc).probe();
+	}
+
+	private Map<String, Object> probe() {
+		ItemStack held = player.getMainHandItem().copy();
+		ItemStack off = player.getOffhandItem().copy();
+		float yaw = player.getYRot();
+		float pitch = player.getXRot();
+		player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+		List<Item> items = new ArrayList<>();
+		for (Item item : BuiltInRegistries.ITEM) {
+			if (Block.byItem(item) != Blocks.AIR) {
+				items.add(item);
+			}
+		}
+		List<BlockState> defaults = new ArrayList<>();
+		for (Block block : BuiltInRegistries.BLOCK) {
+			defaults.add(block.defaultBlockState());
+		}
+		List<BlockState> all = new ArrayList<>();
+		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
+			all.add(state);
+		}
+		Map<String, Object> out = new LinkedHashMap<>();
+		Map<String, String> placed = new LinkedHashMap<>();
+		for (Item item : items) {
+			placed.put(name(item), name(Block.byItem(item)));
+		}
+		out.put("items", placed);
+		List<String> states = new ArrayList<>();
+		for (BlockState state : all) {
+			states.add(text(state));
+		}
+		out.put("states", states);
+
+		Map<String, List<Item>> groups = new LinkedHashMap<>();
+		for (Item item : items) {
+			StringBuilder lines = new StringBuilder();
+			for (Setup setup : SETUPS) {
+				lines.append(setup.name).append('|').append(beside(item, setup, defaults)).append('\n');
+			}
+			groups.computeIfAbsent(lines.toString(), k -> new ArrayList<>()).add(item);
+		}
+		out.put("blocks", grouped(groups));
+		log("blocks", groups.size());
+
+		Map<String, Object> full = new LinkedHashMap<>();
+		for (List<Item> group : groups.values()) {
+			if (full.size() >= LIMIT) {
+				break;
+			}
+			Map<String, String> lines = new LinkedHashMap<>();
+			for (Setup setup : SETUPS) {
+				lines.put(setup.name, beside(group.get(0), setup, all));
+			}
+			full.put(name(group.get(0)), lines);
+		}
+		out.put("all_states", full);
+		log("all states", full.size());
+
+		out.put("own", own(items));
+		log("own", items.size());
+		out.put("looks", looks(items));
+		log("done", codes.size());
+		out.put("codes", new ArrayList<>(codes.keySet()));
+
+		clear();
+		player.setItemInHand(InteractionHand.MAIN_HAND, held);
+		player.setItemInHand(InteractionHand.OFF_HAND, off);
+		look(yaw, pitch);
+		return out;
+	}
+
+	private static void log(String what, int count) {
+		System.out.println("[mako-oracle] block place probe: " + what + " " + count);
+	}
+
+	private static List<Map<String, Object>> grouped(Map<String, List<Item>> groups) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Map.Entry<String, List<Item>> group : groups.entrySet()) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			List<String> names = new ArrayList<>();
+			for (Item item : group.getValue()) {
+				names.add(name(item));
+			}
+			entry.put("items", String.join(" ", names));
+			entry.put("lines", List.of(group.getKey().trim().split("\n")));
+			out.add(entry);
+		}
+		return out;
+	}
+
+	/** The answers with each of `others` in the setup's cell. */
+	private String beside(Item item, Setup setup, List<BlockState> others) {
+		surroundings(setup.around);
+		look(setup.yaw, setup.pitch);
+		ItemStack stack = new ItemStack(item);
+		Block own = Block.byItem(item);
+		boolean random = randomAge(own);
+		int[] answers = new int[others.size()];
+		BlockPos extra = T.below().north();
+		for (int i = 0; i < answers.length; i++) {
+			BlockState other = others.get(i);
+			if (setup.cell < CELLS.length) {
+				scene[setup.cell] = other;
+			} else {
+				mc.level.setBlock(extra, other, 18);
+			}
+			answers[i] = random ? code(click(stack, own, setup.face, 0.5, 0.5, 0.5).replaceAll("age=\\d+", "age=?"))
+					: code(click(stack, own, setup.face, 0.5, 0.5, 0.5));
+		}
+		mc.level.setBlock(extra, air, 18);
+		return packed(answers);
+	}
+
+	private static boolean randomAge(Block block) {
+		String name = name(block);
+		return name.equals("kelp") || name.endsWith("_vines");
+	}
+
+	/** Each item on every state of its own block, on every face, standing and sneaking. */
+	private Map<String, Object> own(List<Item> items) {
+		Map<String, List<Item>> groups = new LinkedHashMap<>();
+		for (Item item : items) {
+			Block own = Block.byItem(item);
+			boolean random = randomAge(own);
+			surroundings("d", "stone");
+			look(30.0F, 20.0F);
+			ItemStack stack = new ItemStack(item);
+			StringBuilder lines = new StringBuilder();
+			for (BlockState state : own.getStateDefinition().getPossibleStates()) {
+				scene[0] = state;
+				lines.append(Block.getId(state) - Block.getId(own.getStateDefinition().getPossibleStates().get(0)));
+				for (int sneak = 0; sneak < 2; sneak++) {
+					sneak(sneak == 1);
+					for (Direction face : Direction.values()) {
+						for (double y : new double[] {0.25, 0.75}) {
+							String answer = click(stack, own, face, 0.3, y, 0.3);
+							lines.append(' ').append(code(random ? answer.replaceAll("age=\\d+", "age=?") : answer));
+						}
+					}
+				}
+				lines.append('\n');
+			}
+			sneak(false);
+			groups.computeIfAbsent(lines.toString(), k -> new ArrayList<>()).add(item);
+		}
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("groups", grouped(groups));
+		return out;
+	}
+
+	private Map<String, Object> looks(List<Item> items) {
+		float[] yaws = new float[16];
+		for (int i = 0; i < yaws.length; i++) {
+			yaws[i] = i * 22.5F + 5.0F;
+		}
+		float[] pitches = {-80.0F, -30.0F, 0.0F, 30.0F, 80.0F};
+		double[] quarter = {0.25, 0.75};
+		double[] middle = {0.5};
+		Map<String, List<Item>> groups = new LinkedHashMap<>();
+		for (Item item : items) {
+			StringBuilder lines = new StringBuilder();
+			for (Direction face : Direction.values()) {
+				surroundings(cellName(face.getOpposite()), "stone");
+				lines.append("one_").append(face.getName()).append('|')
+						.append(views(item, face, yaws, pitches, quarter)).append('\n');
+				surroundings("d", "stone", "u", "stone", "n", "stone", "s", "stone", "w", "stone", "e", "stone");
+				lines.append("all_").append(face.getName()).append('|')
+						.append(views(item, face, yaws, pitches, middle)).append('\n');
+				for (Direction wall : Direction.values()) {
+					if (wall != face.getOpposite()) {
+						surroundings(cellName(wall), "stone");
+						lines.append("only_").append(wall.getName()).append('_').append(face.getName()).append('|')
+								.append(views(item, face, yaws, pitches, middle)).append('\n');
+					}
+				}
+				surroundings("t", "water", "d", "grass_block", "u", "stone", "n", "stone", "s", "stone", "w", "stone",
+						"e", "stone");
+				lines.append("water_").append(face.getName()).append('|')
+						.append(views(item, face, yaws, pitches, middle)).append('\n');
+				surroundings("d", "grass_block");
+				lines.append("grass_").append(face.getName()).append('|')
+						.append(views(item, face, yaws, pitches, middle)).append('\n');
+			}
+			groups.computeIfAbsent(lines.toString(), k -> new ArrayList<>()).add(item);
+		}
+		log("looks", groups.size());
+		float[] fineYaws = new float[128];
+		for (int i = 0; i < fineYaws.length; i++) {
+			fineYaws[i] = i * 2.8125F - 180.0F;
+		}
+		float[] finePitches = new float[33];
+		for (int i = 0; i < finePitches.length; i++) {
+			finePitches[i] = i * 5.625F - 90.0F;
+		}
+		float[] fourYaws = {10.0F, 100.0F, 190.0F, 280.0F};
+		double[] ties = {0.0, 0.25, Math.nextDown(0.5), 0.5, Math.nextUp(0.5), 0.75, 1.0};
+		Map<String, Object> fine = new LinkedHashMap<>();
+		for (List<Item> group : groups.values()) {
+			if (fine.size() >= LIMIT) {
+				break;
+			}
+			Map<String, String> lines = new LinkedHashMap<>();
+			for (Direction face : Direction.values()) {
+				surroundings("d", "stone", "u", "stone", "n", "stone", "s", "stone", "w", "stone", "e", "stone");
+				lines.put("angles_" + face.getName(), views(group.get(0), face, fineYaws, finePitches, middle));
+				surroundings(cellName(face.getOpposite()), "stone");
+				lines.put("ties_" + face.getName(), views(group.get(0), face, fourYaws, new float[] {20.0F}, ties));
+			}
+			fine.put(name(group.get(0)), lines);
+		}
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("yaws", yaws);
+		out.put("pitches", pitches);
+		out.put("groups", grouped(groups));
+		out.put("fine_yaws", fineYaws);
+		out.put("fine_pitches", finePitches);
+		out.put("tie_yaws", fourYaws);
+		out.put("ties", ties);
+		out.put("fine", fine);
+		return out;
+	}
+
+	/** Yaw turns slowest, then pitch, then the two hit coordinates across the face. */
+	private String views(Item item, Direction face, float[] yaws, float[] pitches, double[] cursor) {
+		ItemStack stack = new ItemStack(item);
+		Block own = Block.byItem(item);
+		boolean random = randomAge(own);
+		int[] answers = new int[yaws.length * pitches.length * cursor.length * cursor.length];
+		int at = 0;
+		for (float yaw : yaws) {
+			for (float pitch : pitches) {
+				look(yaw, pitch);
+				for (double a : cursor) {
+					for (double b : cursor) {
+						double x = face.getStepX() != 0 ? (face.getStepX() + 1) * 0.5 : a;
+						double y = face.getStepY() != 0 ? (face.getStepY() + 1) * 0.5 : face.getStepX() != 0 ? a : b;
+						double z = face.getStepZ() != 0 ? (face.getStepZ() + 1) * 0.5 : b;
+						String answer = click(stack, own, face, x, y, z);
+						answers[at++] = code(random ? answer.replaceAll("age=\\d+", "age=?") : answer);
+					}
+				}
+			}
+		}
+		return packed(answers);
+	}
+
+	private static String cellName(Direction direction) {
+		return switch (direction) {
+			case DOWN -> "d";
+			case UP -> "u";
+			case NORTH -> "n";
+			case SOUTH -> "s";
+			case WEST -> "w";
+			case EAST -> "e";
+		};
+	}
+
+	private void surroundings(String... around) {
+		java.util.Arrays.fill(scene, air);
+		for (int i = 0; i < around.length; i += 2) {
+			scene[NAMES.indexOf(around[i])] = BuiltInRegistries.BLOCK
+					.getValue(Identifier.parse("minecraft:" + around[i + 1])).defaultBlockState();
+		}
+	}
+
+	private void look(float yaw, float pitch) {
+		player.setYRot(yaw);
+		player.setXRot(pitch);
+		player.yRotO = yaw;
+		player.xRotO = pitch;
+	}
+
+	private void sneak(boolean sneak) {
+		player.setShiftKeyDown(sneak);
+		player.input.keyPresses = new Input(false, false, false, false, false, sneak, false);
+		if (player.isSecondaryUseActive() != sneak) {
+			throw new IllegalStateException("cannot set the sneak key");
+		}
+	}
+
+	private int code(String answer) {
+		return codes.computeIfAbsent(answer, k -> codes.size());
+	}
+
+	/** "the most common answer|answer index-index,index;answer index": the entries by their answer. */
+	private static String packed(int[] answers) {
+		Map<Integer, StringBuilder> ranges = new LinkedHashMap<>();
+		Map<Integer, Integer> counts = new LinkedHashMap<>();
+		for (int from = 0; from < answers.length;) {
+			int to = from;
+			while (to + 1 < answers.length && answers[to + 1] == answers[from]) {
+				to++;
+			}
+			StringBuilder line = ranges.computeIfAbsent(answers[from], k -> new StringBuilder());
+			line.append(line.isEmpty() ? "" : ",").append(from);
+			if (to > from) {
+				line.append('-').append(to);
+			}
+			counts.merge(answers[from], to - from + 1, Integer::sum);
+			from = to + 1;
+		}
+		int common = -1;
+		for (Map.Entry<Integer, Integer> count : counts.entrySet()) {
+			if (common < 0 || count.getValue() > counts.get(common)) {
+				common = count.getKey();
+			}
+		}
+		StringBuilder out = new StringBuilder().append(common).append('|');
+		for (Map.Entry<Integer, StringBuilder> range : ranges.entrySet()) {
+			if (range.getKey() != common) {
+				out.append(range.getKey()).append(' ').append(range.getValue()).append(';');
+			}
+		}
+		return out.toString();
+	}
+
+	private void clear() {
+		java.util.Arrays.fill(scene, air);
+		restore();
+	}
+
+	private void restore() {
+		for (int i = 0; i < CELLS.length; i++) {
+			if (live[i] != scene[i]) {
+				mc.level.setBlock(CELLS[i], scene[i], 18);
+				live[i] = scene[i];
+			}
+		}
+	}
+
+	private String click(ItemStack stack, Block own, Direction face, double x, double y, double z) {
+		restore();
+		player.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
+		StringBuilder out = new StringBuilder();
+		try {
+			InteractionResult result = ((MultiPlayerGameModeAccessor) mc.gameMode).makoUseOn(player,
+					InteractionHand.MAIN_HAND,
+					new BlockHitResult(new Vec3(T.getX() + x, T.getY() + y, T.getZ() + z), face, T, false));
+			if (result instanceof InteractionResult.Success success) {
+				out.append(switch (success.swingSource()) {
+					case CLIENT -> "S";
+					case SERVER -> "SS";
+					case NONE -> "C";
+				});
+			} else {
+				out.append(result instanceof InteractionResult.Fail ? "F" : "P");
+			}
+		} catch (RuntimeException e) {
+			out.append("E");
+		}
+		for (int i = 0; i < CELLS.length; i++) {
+			BlockState now = mc.level.getBlockState(CELLS[i]);
+			if (now != scene[i]) {
+				out.append(' ').append(NAMES.charAt(i)).append(':');
+				if (now.getBlock() != scene[i].getBlock()) {
+					out.append(own(now.getBlock(), own));
+				}
+				String text = text(now);
+				int bracket = text.indexOf('[');
+				if (bracket >= 0) {
+					out.append(text, bracket, text.length());
+				}
+			}
+			live[i] = now;
+		}
+		if (player.hasContainerOpen() || mc.screen != null) {
+			mc.setScreen(null);
+		}
+		return out.toString();
+	}
+
+	private static String own(Block block, Block own) {
+		if (block == own) {
+			return "*";
+		}
+		String name = name(block);
+		return name.contains("wall_") && name.replace("wall_", "").equals(name(own)) ? "*wall" : name;
+	}
+
+	private static String text(BlockState state) {
+		String text = state.toString();
+		int bracket = text.indexOf('[');
+		return name(state.getBlock()) + (bracket < 0 ? "" : text.substring(bracket));
+	}
+
+	private static String name(Block block) {
+		return BuiltInRegistries.BLOCK.getKey(block).getPath();
+	}
+
+	private static String name(Item item) {
+		return BuiltInRegistries.ITEM.getKey(item).getPath();
+	}
+}
