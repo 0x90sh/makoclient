@@ -18,6 +18,7 @@ use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::conduits::{Conduits, View};
 use super::lids;
 use crate::v774_player::LocalPlayer;
 
@@ -157,6 +158,7 @@ pub struct BlockThings {
     uploads: Vec<(u16, Image)>,
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
+    conduits: Conduits,
 }
 
 impl BlockThings {
@@ -181,8 +183,9 @@ impl BlockThings {
         }
     }
 
-    /// One client tick: the bells swing on.
-    pub fn tick(&mut self) {
+    /// One client tick: the bells swing on and the conduits look around.
+    pub fn tick(&mut self, world: &World, registry: &BlockRegistry, game_tick: i64) {
+        self.conduits.tick(world, registry, game_tick);
         self.ringing.retain(|_, ring| {
             ring.ticks += 1;
             ring.ticks < RING_TICKS
@@ -198,13 +201,13 @@ impl BlockThings {
         registry: &BlockRegistry,
         eye: [f64; 3],
         readers: &[[f32; 3]],
-        partial: f32,
-        game_ticks: f64,
+        view: &View,
         now: Instant,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let origin = mesh.origin();
+        let partial = view.partial;
         self.tables.clear();
         for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
             let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
@@ -297,6 +300,14 @@ impl BlockThings {
                     mesh.push(&self.quads, false, slot, [32, 32], brightness, false);
                 }
                 "conduit" => {
+                    let (cell, uploads) = (start() + CONDUIT_CELL, &mut self.uploads);
+                    let quads = &mut self.quads;
+                    if self.conduits.draw(
+                        pos, corner, view, cell, brightness, quads, mesh, uploads, read,
+                    ) {
+                        self.loaded[usize::from(CONDUIT_CELL)] = true;
+                        continue;
+                    }
                     let Some(slot) = self.png_cell(
                         CONDUIT_CELL,
                         "assets/minecraft/textures/entity/conduit/base.png",
@@ -338,7 +349,7 @@ impl BlockThings {
                 _ => {}
             }
         }
-        self.beams(world, registry, eye, game_ticks, mesh, read);
+        self.beams(world, registry, eye, view.game_ticks, mesh, read);
         let tables = std::mem::take(&mut self.tables);
         self.books.update(now, &tables, |centre| {
             nearest_reader(centre, readers.iter().copied())

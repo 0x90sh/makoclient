@@ -1,6 +1,7 @@
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
+pub mod conduit;
 pub mod dev_pose;
 pub mod end_crystal;
 pub mod entities;

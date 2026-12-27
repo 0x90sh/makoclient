@@ -145,6 +145,7 @@ const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
 mod block_things;
+mod conduits;
 mod bundle;
 mod dirty;
 pub(crate) mod entities;
@@ -5510,8 +5511,11 @@ impl Game {
                 &self.assets.registry,
                 [eye.x, eye.y, eye.z],
                 &readers,
-                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
-                game_ticks,
+                &conduits::View {
+                    camera: self.view_cam.sideways(),
+                    partial: (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                    game_ticks,
+                },
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
@@ -7649,7 +7653,8 @@ impl Game {
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
-            self.block_things.tick();
+            self.block_things
+                .tick(&self.world, &self.assets.registry, self.game_ticks as i64);
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();

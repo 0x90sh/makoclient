@@ -1,0 +1,256 @@
+//! Which conduits are active, how long they have been, and what is drawn of them. The client
+//! works the frame of prismarine out by itself, as no packet says it.
+
+use glam::Vec3;
+use mako_assets::{Image, decode_png};
+use mako_render::v774::conduit::{self, PICTURE};
+use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_world_v774::{BlockRegistry, World};
+use rustc_hash::FxHashMap;
+
+/// A conduit looks at the blocks around it at every such game tick.
+const LOOK_EVERY: i64 = 40;
+/// Blocks of its frame that wake a conduit, and those that open its eye (Minecraft Wiki, Conduit).
+const FRAME_ACTIVE: usize = 16;
+const FRAME_WHOLE: usize = 42;
+/// Conduits kept in mind at once.
+const MAX_KNOWN: usize = 1024;
+const TEXTURES: &str = "assets/minecraft/textures/entity/conduit";
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Conduit {
+    /// Ticks since the client saw it, and how many of them it was active.
+    age: u32,
+    turning: u32,
+    frame: usize,
+}
+
+impl Conduit {
+    fn active(&self) -> bool {
+        self.frame >= FRAME_ACTIVE
+    }
+}
+
+/// The textures of the jar and the pictures of the wind last put into the cell.
+struct Pictures {
+    still: Image,
+    wind: [Image; 2],
+    shown: Option<u32>,
+}
+
+#[derive(Default)]
+pub struct Conduits {
+    known: FxHashMap<[i32; 3], Conduit>,
+    pictures: Option<Pictures>,
+}
+
+/// Where and when a frame is drawn.
+pub struct View {
+    /// The camera's directions right and up.
+    pub camera: [Vec3; 2],
+    pub partial: f32,
+    pub game_ticks: f64,
+}
+
+impl Conduits {
+    pub fn tick(&mut self, world: &World, registry: &BlockRegistry, game_tick: i64) {
+        let look = game_tick.rem_euclid(LOOK_EVERY) == 0;
+        self.known.retain(|&at, conduit| {
+            if name_at(world, registry, at) != Some("conduit") {
+                return false;
+            }
+            conduit.age += 1;
+            if look {
+                conduit.frame = frame_blocks(world, registry, at);
+            }
+            conduit.turning += u32::from(conduit.active());
+            true
+        });
+    }
+
+    /// Draws the conduit at `at` if it is active; `false` leaves its shell to the caller.
+    /// `cell` is where its pictures go, `brightness` the light of its block.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        at: [i32; 3],
+        corner: Vec3,
+        view: &View,
+        cell: u16,
+        brightness: f32,
+        quads: &mut Vec<MobQuad>,
+        mesh: &mut EntityMeshV774,
+        uploads: &mut Vec<(u16, Image)>,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> bool {
+        if self.known.len() >= MAX_KNOWN && !self.known.contains_key(&at) {
+            return false;
+        }
+        let conduit = *self.known.entry(at).or_default();
+        if !conduit.active() {
+            return false;
+        }
+        if self.pictures.is_none() {
+            self.pictures = Pictures::load(read);
+        }
+        let Some(pictures) = &mut self.pictures else {
+            return false;
+        };
+        uploads.extend(pictures.turn_to(view.game_ticks).map(|image| (cell, image)));
+        let middle = corner + Vec3::splat(0.5);
+        let age = conduit.age as f32 + view.partial;
+        quads.clear();
+        conduit::cage(
+            middle,
+            age,
+            conduit.turning as f32 + view.partial,
+            quads,
+        );
+        conduit::wind(middle, conduit.age, quads);
+        let open = conduit.frame >= FRAME_WHOLE;
+        conduit::eye(middle, age, open, view.camera, quads);
+        mesh.push(quads, false, cell, [PICTURE; 2], brightness, false);
+        true
+    }
+}
+
+impl Pictures {
+    fn load(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
+        let mut load = |name: &str, size: [u32; 2]| {
+            let image = decode_png(&read(&format!("{TEXTURES}/{name}.png"))?).ok()?;
+            ([image.width, image.height] == size).then_some(image)
+        };
+        let mut still = Image {
+            width: PICTURE,
+            height: PICTURE,
+            rgba: vec![0; (PICTURE * PICTURE * 4) as usize],
+        };
+        for (name, size, to) in [
+            ("base", [32, 16], conduit::SHELL_AT),
+            ("cage", [32, 16], conduit::CAGE_AT),
+            ("open_eye", [16, 16], conduit::OPEN_EYE_AT),
+            ("closed_eye", [16, 16], conduit::CLOSED_EYE_AT),
+        ] {
+            copy(&load(name, size)?, 0, size, &mut still, to);
+        }
+        let [width, height] = conduit::WIND_FRAME;
+        let strip = [width, height * conduit::WIND_FRAMES];
+        Some(Self {
+            still,
+            wind: [load("wind", strip)?, load("wind_vertical", strip)?],
+            shown: None,
+        })
+    }
+
+    /// The whole cell with the wind's pictures of this moment, if they are not those last given.
+    fn turn_to(&mut self, game_ticks: f64) -> Option<Image> {
+        let frame = (game_ticks / conduit::WIND_FRAME_TICKS)
+            .rem_euclid(f64::from(conduit::WIND_FRAMES)) as u32
+            % conduit::WIND_FRAMES;
+        if self.shown == Some(frame) {
+            return None;
+        }
+        self.shown = Some(frame);
+        let size = conduit::WIND_FRAME;
+        for (from, at) in self.wind.iter().zip(conduit::WIND_AT) {
+            copy(from, frame * size[1], size, &mut self.still, at);
+        }
+        Some(self.still.clone())
+    }
+}
+
+/// Copies `size` pixels from row `from_row` of `from` to `at` in `to`.
+fn copy(from: &Image, from_row: u32, size: [u32; 2], to: &mut Image, at: [u32; 2]) {
+    let bytes = size[0] as usize * 4;
+    for row in 0..size[1] {
+        let start = ((from_row + row) * from.width) as usize * 4;
+        let end = (((at[1] + row) * to.width + at[0]) * 4) as usize;
+        to.rgba[end..end + bytes].copy_from_slice(&from.rgba[start..start + bytes]);
+    }
+}
+
+fn name_at<'a>(world: &World, registry: &'a BlockRegistry, [x, y, z]: [i32; 3]) -> Option<&'a str> {
+    registry.short_name(world.block(x, y, z)?)
+}
+
+/// The frame's blocks around the conduit at `at`: three rings of 5 by 5 blocks. None count while
+/// one of the 27 blocks around it holds no water (Minecraft Wiki, Conduit).
+fn frame_blocks(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> usize {
+    let cube = |reach: i32| {
+        (-reach..=reach).flat_map(move |x| {
+            (-reach..=reach).flat_map(move |y| (-reach..=reach).map(move |z| [x, y, z]))
+        })
+    };
+    let to = |offset: [i32; 3]| [0, 1, 2].map(|i| at[i] + offset[i]);
+    if !cube(1).all(|offset| holds_water(world, registry, to(offset))) {
+        return 0;
+    }
+    cube(2)
+        .filter(|offset| {
+            let far = offset.map(i32::abs);
+            far.contains(&0) && far.contains(&2)
+        })
+        .filter(|&offset| {
+            matches!(
+                name_at(world, registry, to(offset)),
+                Some("prismarine" | "prismarine_bricks" | "dark_prismarine" | "sea_lantern")
+            )
+        })
+        .count()
+}
+
+fn holds_water(world: &World, registry: &BlockRegistry, [x, y, z]: [i32; 3]) -> bool {
+    let Some(state) = world.block(x, y, z) else {
+        return false;
+    };
+    matches!(
+        registry.short_name(state),
+        Some("water" | "bubble_column" | "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass")
+    ) || registry.state(state).is_some_and(|info| {
+        info.properties
+            .iter()
+            .any(|(key, value)| key.as_ref() == "waterlogged" && value.as_ref() == "true")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frame_has_42_places() {
+        let places = (-2i32..=2)
+            .flat_map(|x| (-2i32..=2).flat_map(move |y| (-2i32..=2).map(move |z| [x, y, z])))
+            .filter(|offset| {
+                let far = offset.map(i32::abs);
+                far.contains(&0) && far.contains(&2)
+            })
+            .count();
+        assert_eq!(places, FRAME_WHOLE);
+    }
+
+    #[test]
+    fn the_wind_moves_on_every_three_ticks() {
+        let image = |width, height, value| Image {
+            width,
+            height,
+            rgba: vec![value; (width * height * 4) as usize],
+        };
+        let [width, height] = conduit::WIND_FRAME;
+        let strip = |value| image(width, height * conduit::WIND_FRAMES, value);
+        let mut pictures = Pictures {
+            still: image(PICTURE, PICTURE, 0),
+            wind: [strip(1), strip(2)],
+            shown: None,
+        };
+        let first = pictures.turn_to(0.0).map(|image| image.rgba);
+        let at = conduit::WIND_AT.map(|[x, y]| ((y * PICTURE + x) * 4) as usize);
+        assert_eq!(
+            first.map(|rgba| (rgba[at[0]], rgba[at[1]], rgba[0])),
+            Some((1, 2, 0))
+        );
+        assert!(pictures.turn_to(2.9).is_none());
+        assert!(pictures.turn_to(3.0).is_some());
+        assert!(pictures.turn_to(66.0 + 3.0).is_none());
+    }
+}
