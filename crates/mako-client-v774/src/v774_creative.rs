@@ -219,8 +219,8 @@ fn title_case(path: &str) -> String {
         .join(" ")
 }
 
-const MODEL_FEET: (f32, f32) = (89.0, 47.0);
-const MODEL_LOOK: (f32, f32) = (89.0, 17.0);
+const MODEL_FEET: (f32, f32) = (89.0, 46.8);
+const MODEL_LOOK: (f32, f32) = (89.0, 27.0);
 const MODEL_SCALE: f32 = 20.0;
 
 /// The player model's feet, the point it looks from and its pixels per block.
