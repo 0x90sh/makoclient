@@ -8156,7 +8156,7 @@ impl Game {
             }
             if self.pause.is_open() && self.pack_screen.is_none() {
                 if !self.pause.typed(code, text.as_deref(), mods) {
-                    let action = self.pause.key(code, &mut self.options);
+                    let action = self.pause.key(code, mods, &mut self.options);
                     self.pause_action(action, event_loop);
                 }
                 continue;
@@ -9911,7 +9911,10 @@ impl ApplicationHandler for Game {
                         shift: self.shift,
                     };
                     if pressed && !self.pause.typed(code, event.text.as_deref(), mods) {
-                        let action = self.pause.key(code, &mut self.options);
+                        let action = self.pause.key(code, mods, &mut self.options);
+                        if self.pause.take_click() {
+                            self.sounds.play_button_click();
+                        }
                         self.pause_action(action, event_loop);
                     }
                     return;

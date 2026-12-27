@@ -11,6 +11,7 @@ use winit::keyboard::KeyCode;
 
 use crate::game_options::GameOptions;
 use crate::v774_edit::Mods;
+use crate::v774_focus::{Way, step};
 use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
@@ -60,6 +61,12 @@ enum Widget {
     Quit,
 }
 
+impl Widget {
+    fn works(self) -> bool {
+        !matches!(self, Self::OpenToLan | Self::PlayerReporting)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseAction {
     None,
@@ -106,6 +113,12 @@ pub struct Pause {
     /// The server sent links: the menu shows a Server Links button.
     has_links: bool,
     options: OptionsScreen,
+    /// The button the keyboard is on, or the last one pressed.
+    focus: Option<Widget>,
+    /// The window's size as of the last frame.
+    size: (f32, f32),
+    /// A key pressed a button of the main page.
+    clicked: bool,
     /// The statistics of the last Award Statistics: `None` while they are still on the way.
     stats: Option<Vec<(String, String)>>,
     stats_scroll: f32,
@@ -425,7 +438,13 @@ impl Pause {
 
     pub fn open(&mut self) {
         self.page = Page::Main;
+        self.focus = None;
         self.options.release();
+    }
+
+    /// Whether a key pressed a button since the last call.
+    pub fn take_click(&mut self) -> bool {
+        std::mem::take(&mut self.clicked) || self.options.take_click()
     }
 
     /// Back on the Credits and Attribution page (a link prompt from it ended).
@@ -481,26 +500,43 @@ impl Pause {
 
     /// A key press while the menu is open: Esc goes back one page (the main
     /// page resumes); on the Key Binds page a waiting bind takes the key.
-    pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> PauseAction {
+    pub fn key(&mut self, code: KeyCode, mods: Mods, options: &mut GameOptions) -> PauseAction {
         match self.page {
             Page::Closed => PauseAction::None,
             Page::Main if code == KeyCode::Escape => {
                 self.close();
                 PauseAction::Resume
             }
-            Page::Main => PauseAction::None,
+            Page::Main => {
+                if let Some(way) = Way::of(code, mods.shift) {
+                    let mut widgets = self.widgets(self.size);
+                    widgets.retain(|(widget, _)| widget.works());
+                    self.focus = step(&widgets, self.focus, way).or(self.focus);
+                } else if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space)
+                    && let Some(widget) = self.focus
+                {
+                    self.clicked = true;
+                    let action = self.activate(widget, options);
+                    if widget == Widget::Options {
+                        self.options
+                            .open_by_key(OptionsPage::Options, self.size, options);
+                    }
+                    return action;
+                }
+                PauseAction::None
+            }
             Page::Statistics if code == KeyCode::Escape => {
                 self.page = Page::Main;
                 PauseAction::None
             }
             Page::Statistics => PauseAction::None,
-            Page::Options => self.options_outcome(|screen| screen.key(code, options)),
+            Page::Options => self.options_outcome(|screen| screen.key(code, mods, options)),
         }
     }
 
     /// Esc on an open menu.
     pub fn escape(&mut self, options: &mut GameOptions) -> PauseAction {
-        self.key(KeyCode::Escape, options)
+        self.key(KeyCode::Escape, Mods::default(), options)
     }
 
     fn options_outcome(&mut self, run: impl FnOnce(&mut OptionsScreen) -> Outcome) -> PauseAction {
@@ -596,39 +632,47 @@ impl Pause {
                 else {
                     return PauseAction::None;
                 };
-                match widget {
-                    Widget::Resume => {
-                        self.close();
-                        PauseAction::Resume
-                    }
-                    Widget::Options => {
-                        self.page = Page::Options;
-                        self.options.open(OptionsPage::Options, options);
-                        PauseAction::None
-                    }
-                    Widget::Advancements => {
-                        self.close();
-                        PauseAction::Advancements
-                    }
-                    Widget::ServerLinks => {
-                        self.close();
-                        PauseAction::ServerLinks
-                    }
-                    Widget::Quit => PauseAction::Quit,
-                    Widget::Statistics => {
-                        self.page = Page::Statistics;
-                        self.stats = None;
-                        self.stats_tab = 0;
-                        self.stat_items.clear();
-                        self.stat_mobs.clear();
-                        PauseAction::Statistics
-                    }
-                    Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
-                    Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
-                    // Both are drawn greyed out: there is no LAN publishing or reporting yet.
-                    Widget::OpenToLan | Widget::PlayerReporting => PauseAction::None,
+                if widget.works() {
+                    self.focus = Some(widget);
                 }
+                self.activate(widget, options)
             }
+        }
+    }
+
+    /// What a button of the main page does.
+    fn activate(&mut self, widget: Widget, options: &GameOptions) -> PauseAction {
+        match widget {
+            Widget::Resume => {
+                self.close();
+                PauseAction::Resume
+            }
+            Widget::Options => {
+                self.page = Page::Options;
+                self.options.open(OptionsPage::Options, options);
+                PauseAction::None
+            }
+            Widget::Advancements => {
+                self.close();
+                PauseAction::Advancements
+            }
+            Widget::ServerLinks => {
+                self.close();
+                PauseAction::ServerLinks
+            }
+            Widget::Quit => PauseAction::Quit,
+            Widget::Statistics => {
+                self.page = Page::Statistics;
+                self.stats = None;
+                self.stats_tab = 0;
+                self.stat_items.clear();
+                self.stat_mobs.clear();
+                PauseAction::Statistics
+            }
+            Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
+            Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
+            // Both are drawn greyed out: there is no LAN publishing or reporting yet.
+            Widget::OpenToLan | Widget::PlayerReporting => PauseAction::None,
         }
     }
 
@@ -680,6 +724,7 @@ impl Pause {
             return;
         }
         let (w, h) = ui.size();
+        self.size = (w, h);
         // The HUD drawn so far goes under the blur, like the real client's.
         ui.split_for_blur();
         // The world behind is blurred by the renderer (`wants_blur`).
@@ -697,7 +742,7 @@ impl Pause {
         let title_x = (w / 2.0).floor() - (title_w / 2.0).floor();
         crate::v774_options::shadowed(ui, title_x, TITLE_Y, title, WHITE);
         for (widget, rect) in self.widgets((w, h)) {
-            let hover = rect.contains(cursor);
+            let hover = rect.contains(cursor) || self.focus == Some(widget);
             let label = match widget {
                 Widget::Resume => self.options.tr("menu.returnToGame", "Back to Game"),
                 Widget::Advancements => self.options.tr("gui.advancements", "Advancements"),
@@ -718,8 +763,14 @@ impl Pause {
                     .tr("menu.returnToMenu", "Save and Quit to Title"),
                 Widget::Quit => self.options.tr("menu.disconnect", "Disconnect"),
             };
-            let works = !matches!(widget, Widget::OpenToLan | Widget::PlayerReporting);
-            draw_button(ui, rect, label, works, works && hover, TEXT);
+            draw_button(
+                ui,
+                rect,
+                label,
+                widget.works(),
+                widget.works() && hover,
+                TEXT,
+            );
         }
     }
 }

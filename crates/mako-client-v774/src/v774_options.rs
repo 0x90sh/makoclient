@@ -25,6 +25,7 @@ use crate::game_options::{
 };
 use crate::keybinds::{Action, Bind, write_key_label};
 use crate::v774_edit::{Field, Mods};
+use crate::v774_focus::{Way, step};
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
 
@@ -1368,6 +1369,39 @@ enum Hit {
     FontSettings,
 }
 
+/// What the keyboard can be on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Item(Item),
+    BindKey(BindRef),
+    BindReset(BindRef),
+    Below(Below),
+}
+
+/// The buttons under the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Below {
+    Guide,
+    Done,
+    ResetKeys,
+    FontSettings,
+}
+
+impl Hit {
+    fn spot(self) -> Option<Spot> {
+        Some(match self {
+            Self::Item(item, _) => Spot::Item(item),
+            Self::BindKey(which) => Spot::BindKey(which),
+            Self::BindReset(which) => Spot::BindReset(which),
+            Self::Language(_) => return None,
+            Self::Guide => Spot::Below(Below::Guide),
+            Self::Done => Spot::Below(Below::Done),
+            Self::ResetKeys => Spot::Below(Below::ResetKeys),
+            Self::FontSettings => Spot::Below(Below::FontSettings),
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct OptionsScreen {
     /// Controls was opened from Accessibility, so Done leads back there.
@@ -1375,8 +1409,19 @@ pub struct OptionsScreen {
     page: Page,
     scroll: f32,
     dragging: Option<Opt>,
-    /// The last pressed widget keeps its white frame (`1.21.11-screens-video/e_press`).
-    pressed: Option<Item>,
+    /// The widget the keyboard is on, or the last one the mouse pressed: it has the white frame
+    /// (`1.21.11-screens-video/e_press`, `1.21.11-screens-keys`).
+    focus: Option<Spot>,
+    /// The arrow keys move the slider in focus; its handle is lit instead of the frame.
+    sliding: bool,
+    /// The last input came from the keyboard, so the widget in focus shows its explanation.
+    keyboard: bool,
+    /// The pages this one was opened from, with how they were left.
+    left: Vec<(Page, f32, Option<Spot>)>,
+    /// The window's size as of the last frame.
+    size: (f32, f32),
+    /// A key pressed a button: it clicks like under the mouse.
+    clicked: bool,
     capture: Option<BindRef>,
     binds: Vec<BindRow>,
     /// The languages the search box leaves, and all of them.
@@ -1403,7 +1448,12 @@ impl Default for OptionsScreen {
             page: Page::Options,
             scroll: 0.0,
             dragging: None,
-            pressed: None,
+            focus: None,
+            sliding: false,
+            keyboard: false,
+            left: Vec::new(),
+            size: (0.0, 0.0),
+            clicked: false,
             capture: None,
             binds: Vec::new(),
             languages: Vec::new(),
@@ -1532,7 +1582,8 @@ impl OptionsScreen {
         self.page = page;
         self.scroll = 0.0;
         self.dragging = None;
-        self.pressed = None;
+        self.focus = None;
+        self.sliding = false;
         self.capture = None;
         match page {
             Page::KeyBinds => self.binds = bind_rows(&self.lang),
@@ -1552,6 +1603,14 @@ impl OptionsScreen {
             Page::Roll => self.roll = Some(crate::v774_credits::CreditsRoll::open()),
             _ => self.roll = None,
         }
+    }
+
+    /// [`Self::open`] by a key: the first widget is in focus.
+    pub fn open_by_key(&mut self, page: Page, size: (f32, f32), options: &GameOptions) {
+        self.size = size;
+        self.open(page, options);
+        self.keyboard = true;
+        self.walk(Way::Next, options);
     }
 
     /// The roll's logo pieces get their icon slots (called once a frame while the roll is open).
@@ -1758,12 +1817,27 @@ impl OptionsScreen {
         let Some(hit) = self.hit(cursor, size) else {
             return Outcome::None;
         };
-        if let Hit::Item(item, _) = hit {
-            if !item.usable() {
-                return Outcome::None;
-            }
-            self.pressed = Some(item);
+        if let Hit::Item(item, _) = hit
+            && !item.usable()
+        {
+            return Outcome::None;
         }
+        self.keyboard = false;
+        self.sliding = false;
+        self.focus = hit.spot().or(self.focus);
+        if let Hit::Item(Item::Opt(opt), rect) = hit
+            && opt.slider(options).is_some()
+        {
+            self.dragging = Some(opt);
+            opt.set_slider(options, slider_t(rect, cursor.0));
+            Self::after_change(opt, options);
+            return Outcome::Changed;
+        }
+        self.activate(hit, options)
+    }
+
+    /// What a click on a widget, or Enter on it, does.
+    fn activate(&mut self, hit: Hit, options: &mut GameOptions) -> Outcome {
         match hit {
             Hit::Done => self.back(options),
             Hit::Guide => Outcome::OpenUrl(ACCESSIBILITY_URL),
@@ -1779,7 +1853,7 @@ impl OptionsScreen {
             }
             Hit::FontSettings => {
                 let outcome = self.apply_language(options);
-                self.open(Page::Font, options);
+                self.go(Page::Font, options);
                 outcome
             }
             Hit::BindKey(which) => {
@@ -1798,12 +1872,12 @@ impl OptionsScreen {
                 if page == Page::Controls {
                     self.from_accessibility = self.page == Page::Accessibility;
                 }
-                self.open(page, options);
+                self.go(page, options);
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".credits") => {
-                self.open(Page::Roll, options);
+                self.go(Page::Roll, options);
                 Outcome::None
             }
             Hit::Item(Item::Difficulty, _) if self.singleplayer => {
@@ -1824,13 +1898,8 @@ impl OptionsScreen {
             Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Narrator | Item::Difficulty, _) => {
                 Outcome::None
             }
-            Hit::Item(Item::Opt(opt), rect) => {
-                if opt.slider(options).is_some() {
-                    self.dragging = Some(opt);
-                    opt.set_slider(options, slider_t(rect, cursor.0));
-                } else {
-                    opt.press(options);
-                }
+            Hit::Item(Item::Opt(opt), _) => {
+                opt.press(options);
                 Self::after_change(opt, options);
                 Outcome::Changed
             }
@@ -1873,7 +1942,7 @@ impl OptionsScreen {
 
     /// A key press while the screen is open. Esc goes back a page (or, while
     /// a bind waits for a key, clears that bind).
-    pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> Outcome {
+    pub fn key(&mut self, code: KeyCode, mods: Mods, options: &mut GameOptions) -> Outcome {
         if let Some(which) = self.capture.take() {
             let bind = if code == KeyCode::Escape {
                 Some(Bind::None)
@@ -1888,7 +1957,135 @@ impl OptionsScreen {
         if code == KeyCode::Escape {
             return self.back(options);
         }
-        Outcome::None
+        self.keyboard = true;
+        if let Some(way) = Way::of(code, mods.shift) {
+            if let Some(Spot::Item(Item::Opt(opt))) = self.focus
+                && self.sliding
+                && matches!(way, Way::Left | Way::Right)
+                && let Some(t) = opt.slider(options)
+            {
+                let spots = self.spots(self.size, options);
+                let width = spots
+                    .iter()
+                    .find(|(hit, _)| hit.spot() == self.focus)
+                    .map_or(150.0, |(_, rect)| rect.w);
+                // An arrow key is one pixel of the handle's way.
+                let pixel = 1.0 / (width - KNOB_W);
+                let by = if way == Way::Left { -pixel } else { pixel };
+                opt.set_slider(options, (t + by).clamp(0.0, 1.0));
+                Self::after_change(opt, options);
+                return Outcome::Changed;
+            }
+            self.walk(way, options);
+            return Outcome::None;
+        }
+        if !matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space) {
+            return Outcome::None;
+        }
+        let spots = self.spots(self.size, options);
+        let Some((hit, _)) = spots.iter().find(|(hit, _)| hit.spot() == self.focus) else {
+            return Outcome::None;
+        };
+        if let Hit::Item(Item::Opt(opt), _) = hit
+            && opt.slider(options).is_some()
+        {
+            self.sliding = !self.sliding;
+            return Outcome::None;
+        }
+        self.clicked = true;
+        let page = self.page;
+        let outcome = self.activate(*hit, options);
+        if self.page != page && self.focus.is_none() {
+            // A page the keyboard opened has its first widget in focus.
+            self.walk(Way::Next, options);
+        }
+        outcome
+    }
+
+    /// A page opened from this one; going back finds this one as it was.
+    fn go(&mut self, page: Page, options: &GameOptions) {
+        let here = (self.page, self.scroll, self.focus);
+        self.open(page, options);
+        self.left.push(here);
+    }
+
+    /// Whether a key pressed a button since the last call.
+    pub fn take_click(&mut self) -> bool {
+        std::mem::take(&mut self.clicked)
+    }
+
+    /// Everything the keyboard can be on, in Tab's order: the list, then the buttons below.
+    fn spots(&self, size: (f32, f32), options: &GameOptions) -> Vec<(Hit, Rect)> {
+        let mut out = Vec::new();
+        let x = (size.0 / 2.0).floor();
+        for index in 0..self.row_count() {
+            let y = self.row_y(index);
+            match self.page {
+                Page::KeyBinds => {
+                    let BindRow::Bind { which, .. } = &self.binds[index] else {
+                        continue;
+                    };
+                    let (key, reset) = bind_rects(x, y);
+                    out.push((Hit::BindKey(*which), key));
+                    if which.get(options) != which.default_bind() {
+                        out.push((Hit::BindReset(*which), reset));
+                    }
+                }
+                Page::Language | Page::Roll => {}
+                page => {
+                    let row = page.rows()[index];
+                    let shown = (0..2)
+                        .filter_map(|which| column(self.page, row, which, x, y))
+                        .filter_map(|(item, rect)| self.shown(item, rect))
+                        .filter(|(item, _)| item.usable());
+                    out.extend(shown.map(|(item, rect)| (Hit::Item(item, rect), rect)));
+                }
+            }
+        }
+        let defaults = options.keys.all_default() && options.modern.binds_default();
+        let footer = self.footer(size).into_iter().flatten();
+        out.extend(footer.filter(|(hit, _)| *hit != Hit::ResetKeys || !defaults));
+        out
+    }
+
+    fn walk(&mut self, way: Way, options: &GameOptions) {
+        let hits = self.spots(self.size, options);
+        let spots: Vec<(Spot, Rect)> = hits
+            .iter()
+            .filter_map(|(hit, rect)| Some((hit.spot()?, *rect)))
+            .collect();
+        let in_list = |spot: Spot| !matches!(spot, Spot::Below(_));
+        let list = spots.iter().filter(|(spot, _)| in_list(*spot)).count();
+        // The list comes first for the arrow keys: the buttons below are only reached from its
+        // end.
+        let next = match self.focus {
+            Some(focus) if !way.is_tab() && in_list(focus) => {
+                step(&spots[..list], Some(focus), way).or_else(|| step(&spots, Some(focus), way))
+            }
+            focus => step(&spots, focus, way),
+        };
+        let Some(next) = next else {
+            return;
+        };
+        self.focus = Some(next);
+        self.sliding = way.is_tab();
+        if in_list(next)
+            && let Some((_, rect)) = spots.iter().find(|(spot, _)| *spot == next)
+        {
+            self.reveal(*rect);
+        }
+    }
+
+    /// Scrolls until the whole row of a widget is in the list.
+    fn reveal(&mut self, widget: Rect) {
+        let (top, bottom) = list_bounds(self.page, self.size.1);
+        let end = widget.y + self.row_height();
+        if widget.y < top + self.list_pad() {
+            self.scroll -= top + self.list_pad() - widget.y;
+        } else if end > bottom {
+            self.scroll += end - bottom;
+        }
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll(self.size.1));
     }
 
     /// Typing on the Language page goes into its search box: the list keeps the languages whose
@@ -1920,7 +2117,21 @@ impl OptionsScreen {
         let Some(Hit::Item(item, rect)) = self.hit(cursor, size) else {
             return None;
         };
-        let text = match item {
+        Some((self.explanation(item, options)?, rect))
+    }
+
+    /// The same for the widget the keyboard went to.
+    fn focused_tooltip(&self, size: (f32, f32), options: &GameOptions) -> Option<(String, Rect)> {
+        let Some(Spot::Item(item)) = self.focus.filter(|_| self.keyboard) else {
+            return None;
+        };
+        let spots = self.spots(size, options);
+        let (_, rect) = spots.iter().find(|(hit, _)| hit.spot() == self.focus)?;
+        Some((self.explanation(item, options)?, *rect))
+    }
+
+    fn explanation(&self, item: Item, options: &GameOptions) -> Option<String> {
+        Some(match item {
             Item::Opt(Opt::M(setting)) => {
                 crate::v774_option_tips::text(setting, options, &self.lang)?
             }
@@ -1931,8 +2142,7 @@ impl OptionsScreen {
             )
             .to_owned(),
             _ => return None,
-        };
-        Some((text, rect))
+        })
     }
 
     fn apply_language(&mut self, options: &mut GameOptions) -> Outcome {
@@ -1959,7 +2169,11 @@ impl OptionsScreen {
                 } else {
                     parent
                 };
+                let left = self.left.pop().filter(|(page, ..)| *page == parent);
                 self.open(parent, options);
+                if let Some((_, scroll, focus)) = left {
+                    (self.scroll, self.focus) = (scroll, focus);
+                }
                 Outcome::Saved
             }
             None => Outcome::Exit,
@@ -1968,6 +2182,7 @@ impl OptionsScreen {
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
         let (w, h) = ui.size();
+        self.size = (w, h);
         if self.page == Page::Roll {
             if let Some(roll) = &mut self.roll {
                 roll.draw(ui, std::time::Instant::now());
@@ -2073,12 +2288,14 @@ impl OptionsScreen {
                 rect,
                 label,
                 enabled,
-                enabled && rect.contains(cursor),
+                enabled && (rect.contains(cursor) || hit.spot() == self.focus),
                 color,
             );
         }
         if let Some((text, widget)) = self.tooltip(cursor, (w, h), options) {
             crate::v774_option_tips::draw(ui, &text, cursor, widget);
+        } else if let Some((text, widget)) = self.focused_tooltip((w, h), options) {
+            crate::v774_option_tips::draw_focused(ui, &text, widget);
         }
     }
 
@@ -2107,9 +2324,9 @@ impl OptionsScreen {
             let Some((item, rect)) = self.shown(item, rect) else {
                 continue;
             };
-            let pressed = self.pressed == Some(item);
+            let focused = self.focus == Some(Spot::Item(item));
             let over = in_list && rect.contains(cursor);
-            let hover = over || pressed;
+            let hover = over || focused;
             match item {
                 Item::Difficulty => {
                     const NAMES: [(&str, &str); 4] = [
@@ -2192,8 +2409,9 @@ impl OptionsScreen {
                     let label = self.texts.out.as_str();
                     match opt.slider(options) {
                         Some(t) => {
-                            let lit = over || self.dragging == Some(opt);
-                            if !draw_slider_widget(ui, rect, t, lit, pressed) {
+                            let sliding = focused && self.sliding;
+                            let lit = over || sliding || self.dragging == Some(opt);
+                            if !draw_slider_widget(ui, rect, t, lit, focused && !sliding) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
                                     rect.x + t * (rect.w - KNOB_W),
@@ -2259,11 +2477,13 @@ impl OptionsScreen {
                 } else {
                     TEXT
                 };
-                let hover = in_list && key_rect.contains(cursor);
+                let focused = |spot| self.focus == Some(spot);
+                let hover = in_list && key_rect.contains(cursor) || focused(Spot::BindKey(which));
                 draw_button(ui, key_rect, out, true, hover, color);
                 let changed = which.get(options) != which.default_bind();
                 let reset = tr(&self.lang, "controls.reset", "Reset");
-                let hover = in_list && reset_rect.contains(cursor);
+                let hover =
+                    in_list && reset_rect.contains(cursor) || focused(Spot::BindReset(which));
                 draw_button(ui, reset_rect, reset, changed, hover && changed, TEXT);
             }
         }
@@ -2749,7 +2969,10 @@ mod tests {
         );
         assert_eq!(press(&mut screen, &mut options, 0), Outcome::None);
         assert!(screen.rolling());
-        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(
+            screen.key(KeyCode::Escape, Mods::default(), &mut options),
+            Outcome::Saved
+        );
         assert_eq!(screen.page, Page::Credits);
     }
 
@@ -2892,14 +3115,23 @@ mod tests {
             Outcome::None
         );
         assert_eq!(screen.page, Page::Video);
-        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(
+            screen.key(KeyCode::Escape, Mods::default(), &mut options),
+            Outcome::Saved
+        );
         assert_eq!(screen.page, Page::Options);
         click(&mut screen, Item::Link(Page::Controls), &mut options);
         click(&mut screen, Item::Link(Page::Mouse), &mut options);
-        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(
+            screen.key(KeyCode::Escape, Mods::default(), &mut options),
+            Outcome::Saved
+        );
         assert_eq!(screen.page, Page::Controls);
-        screen.key(KeyCode::Escape, &mut options);
-        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Exit);
+        screen.key(KeyCode::Escape, Mods::default(), &mut options);
+        assert_eq!(
+            screen.key(KeyCode::Escape, Mods::default(), &mut options),
+            Outcome::Exit
+        );
     }
 
     #[test]
@@ -2988,13 +3220,16 @@ mod tests {
         let mut options = GameOptions::default();
         let mut screen = screen(Page::KeyBinds);
         screen.capture = Some(BindRef::Modern(ModernBind::SwapOffhand));
-        assert_eq!(screen.key(KeyCode::KeyR, &mut options), Outcome::Changed);
+        assert_eq!(
+            screen.key(KeyCode::KeyR, Mods::default(), &mut options),
+            Outcome::Changed
+        );
         assert_eq!(
             options.modern.bind(ModernBind::SwapOffhand),
             Bind::Key(KeyCode::KeyR)
         );
         screen.capture = Some(BindRef::Shared(Action::Jump));
-        screen.key(KeyCode::Escape, &mut options);
+        screen.key(KeyCode::Escape, Mods::default(), &mut options);
         assert_eq!(options.keys.get(Action::Jump), Bind::None);
         assert_eq!(screen.page, Page::KeyBinds, "Esc only cleared the bind");
         screen.capture = Some(BindRef::Shared(Action::Attack));
@@ -3093,7 +3328,7 @@ mod tests {
             Outcome::None
         ));
         assert!(!options.modern.on(Setting::RotateWithMinecart));
-        assert_eq!(screen.pressed, None);
+        assert_eq!(screen.focus, None);
     }
 
     #[test]
