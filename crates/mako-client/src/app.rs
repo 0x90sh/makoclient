@@ -1544,7 +1544,8 @@ impl App {
         let publish_endpoint = crate::screenshot_upload::endpoint(settings.screenshot_publish);
         let cosmetics_sync = if options.benchmark.is_none() && !options.smoke {
             crate::cape_catalog::start();
-            crate::cosmetics_sync::CosmeticsSync::start(
+            crate::cosmetics_sync::CosmeticsSync::start_after(
+                crate::startup::wait_for_first_frame,
                 mako_auth::Endpoints::default(),
                 options.session.clone(),
             )
