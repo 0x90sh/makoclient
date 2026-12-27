@@ -5,6 +5,7 @@ pub mod component_hash;
 pub mod display;
 pub mod entities;
 pub mod environment;
+pub mod flight;
 pub mod inventory;
 pub mod lectern_ui;
 pub mod lid;

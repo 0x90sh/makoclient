@@ -2,6 +2,7 @@ pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
 pub mod dev_pose;
+pub mod dragon;
 pub mod end_crystal;
 pub mod entities;
 pub mod flames;
@@ -21,6 +22,10 @@ pub mod projectiles;
 mod swim_stroke;
 pub mod vehicles;
 
+pub use dragon::{
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
+    DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
+};
 pub use end_crystal::{
     BEAM_CELL_SIZE, BEAM_TEX_SIZE, BEAM_TEXTURE, BeamVertex, CRYSTAL_AGE_PIN, CRYSTAL_TEX_SIZE,
     CRYSTAL_TEXTURE, beam_cell, beam_end, beam_triangles, centre_height, crystal_age,
