@@ -18,8 +18,10 @@ use super::dropped::MAIN_HAND;
 use super::shot_objects::{self, parallel};
 use super::{AVATAR_MAIN_HAND, EntitiesV774Client, EntityScene};
 
-const BOBBER: &str = "minecraft:fishing_bobber";
+pub const BOBBER: &str = "minecraft:fishing_bobber";
 const ROD: &str = "minecraft:fishing_rod";
+/// The rod without its bobber, as `items/fishing_rod.json` shows it while the line is out.
+pub const CAST_ROD: &str = "minecraft:fishing_rod_cast";
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// A line reaches from its bobber to the angler: both ends are inside the box that culls them, this
 /// much larger.
@@ -108,6 +110,20 @@ fn is_left_handed(entity: &Entity) -> bool {
 }
 
 impl EntitiesV774Client {
+    /// The models in the main and the off hand of the player `id`: a rod whose line is out has lost
+    /// its bobber.
+    pub fn rod_models<'a>(&self, id: i32, hands: [Option<&'a str>; 2]) -> [Option<&'a str>; 2] {
+        let mut bobbers = self.bobbers.tracked.values();
+        if !bobbers.any(|(_, bobber)| bobber.owner() == id) {
+            return hands;
+        }
+        match hands {
+            [Some(ROD), off] => [Some(CAST_ROD), off],
+            [main, Some(ROD)] => [main, Some(CAST_ROD)],
+            _ => hands,
+        }
+    }
+
     pub fn set_angler(&mut self, angler: Angler) {
         self.bobbers.angler = angler;
     }

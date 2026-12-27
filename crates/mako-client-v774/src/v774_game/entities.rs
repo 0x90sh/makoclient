@@ -2863,7 +2863,7 @@ impl EntitiesV774Client {
                 .and_then(|stack| world.item_name(stack.item_id))
                 .map(hand_model)
         };
-        let hands = [held(MAIN_HAND), held(OFF_HAND)];
+        let hands = self.rod_models(entity.id, [held(MAIN_HAND), held(OFF_HAND)]);
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let model = match mob_model("minecraft:player_slim") {
             Some(slim_model) if slim && humanoid => slim_model,

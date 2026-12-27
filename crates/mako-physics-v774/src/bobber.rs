@@ -40,6 +40,7 @@ pub struct Bobber {
     prev: [f64; 3],
     velocity: [f64; 3],
     floats: bool,
+    owner: i32,
     seen: ([f64; 3], u32, u32),
 }
 
@@ -54,8 +55,14 @@ impl Bobber {
             prev: entity.position,
             velocity: entity.velocity,
             floats: false,
+            owner: entity.data,
             seen: seen(entity),
         }
+    }
+
+    /// The entity id of the angler.
+    pub fn owner(&self) -> i32 {
+        self.owner
     }
 
     pub fn position(&self) -> [f64; 3] {

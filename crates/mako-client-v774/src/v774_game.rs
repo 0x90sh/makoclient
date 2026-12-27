@@ -5229,14 +5229,18 @@ impl Game {
                         .unwrap_or(name),
                     )
                 };
+                let [main, off_hand] = self.entities.rod_models(
+                    self.local.entity_id(),
+                    [name(frame.visible), name(off.visible)],
+                );
                 let scene = HandScene {
                     main: HandItem {
-                        name: name(frame.visible),
+                        name: main,
                         lowered: frame.lowered,
                         glint: crate::v774_hud::glints(frame.visible, &self.world.registries),
                     },
                     off: HandItem {
-                        name: name(off.visible),
+                        name: off_hand,
                         lowered: off.lowered,
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                     },
