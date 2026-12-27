@@ -1039,11 +1039,14 @@ mod tests {
             use std::io::{BufRead, BufReader, Read, Write};
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
-                counted.fetch_add(1, Ordering::SeqCst);
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
                 let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                // The launcher asks our own service in the background, at any moment after the sign-in.
+                if !path.starts_with("/v1/") {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
                 let mut length = 0;
                 loop {
                     let mut header = String::new();
