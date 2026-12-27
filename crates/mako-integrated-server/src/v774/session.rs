@@ -299,8 +299,6 @@ pub struct Output {
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
     pub bed: Option<BlockPos>,
-    /// A block the player broke; others may have its window open.
-    pub broken: Option<BlockPos>,
     /// Something hurt a sleeping player, who has to get up.
     pub woken: bool,
 }
@@ -2234,7 +2232,6 @@ impl Session {
                     data: state as i32,
                     global: false,
                 })?;
-                out.broken = Some(pos);
                 let stored = self.chests().take((pos.x, pos.y, pos.z));
                 for stack in stored {
                     self.drop_at(stack, pos, out);

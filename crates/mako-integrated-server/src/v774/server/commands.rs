@@ -474,22 +474,17 @@ impl State {
                 let Some(before) = self.world.block(pos.x, pos.y, pos.z) else {
                     return Ok(Err(refuse("argument.pos.outofworld", Vec::new())));
                 };
-                // `destroy` breaks even the very same block and puts it there again.
-                let changes = |state: &u32| match instead {
-                    Instead::Replace => *state != before,
-                    Instead::Destroy => true,
-                    Instead::Keep => *state != before && before == AIR,
-                };
+                let changes =
+                    |state: &u32| *state != before && (instead != Instead::Keep || before == AIR);
                 let Some(state) = self.block_state(&name).filter(changes) else {
                     return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
                 };
-                if instead == Instead::Destroy {
-                    let held = self.empty(pos);
-                    if let Some(peer) = self.peers.get_mut(&id) {
-                        peer.session.break_open(before, held, pos, out)?;
-                    }
+                let held = self.set_block(pos, state);
+                if instead == Instead::Destroy
+                    && let Some(peer) = self.peers.get_mut(&id)
+                {
+                    peer.session.break_open(before, held, pos, out)?;
                 }
-                self.set_block(pos, state);
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))
             }
