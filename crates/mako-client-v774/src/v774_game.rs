@@ -300,6 +300,8 @@ pub struct Assets {
     underwater: Option<mako_assets::Image>,
     /// The title panorama behind the loading screen.
     panorama: Option<[mako_assets::Image; 6]>,
+    /// The pictures of the End's starfield: its stars and its ground.
+    starfield: Option<(mako_assets::Image, mako_assets::Image)>,
     /// The frames of the portal texture, which moves behind the loading screen.
     portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
@@ -1803,6 +1805,13 @@ pub fn load_assets_with(
         .map_or_else(entities::shadow_texture, |image| image.rgba);
     let panorama = load_panorama(dir, &packs);
     let portal_frames = load_portal_frames(&mut jar);
+    let mut end_picture = |name: &str| {
+        jar.read(&format!("assets/minecraft/textures/{name}.png"))
+            .and_then(|bytes| decode_png(&bytes))
+            .map_err(|error| log::warn!("cannot read {name}, the starfield is flat: {error}"))
+            .ok()
+    };
+    let starfield = end_picture("entity/end_portal").zip(end_picture("environment/end_sky"));
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1837,6 +1846,7 @@ pub fn load_assets_with(
         shadow,
         underwater,
         panorama,
+        starfield,
         portal_frames,
         vignette,
         cloud_mask,
@@ -2480,6 +2490,11 @@ impl Game {
             && !renderer.set_panorama_textures(faces)
         {
             log::warn!("the title panorama was rejected");
+        }
+        if let Some((stars, ground)) = &self.assets.starfield
+            && !renderer.set_starfield_textures(stars, ground)
+        {
+            log::warn!("the starfield pictures were rejected");
         }
         if let Some(underwater) = &self.assets.underwater
             && !renderer.set_water_overlay_texture(underwater)
@@ -3501,7 +3516,8 @@ impl Game {
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
-                self.dimension_name = respawn.spawn.dimension.clone();
+                let left =
+                    std::mem::replace(&mut self.dimension_name, respawn.spawn.dimension.clone());
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
                     respawn.spawn.dimension,
@@ -3535,13 +3551,9 @@ impl Game {
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
-                let backdrop = LoadingBackdrop::for_change(
-                    Some(self.dimension_name.as_str()),
-                    &respawn.spawn.dimension,
-                );
+                let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
                 self.local.begin_loading();
-                self.dimension_name = respawn.spawn.dimension.clone();
                 if let Some(container_id) = self.death.take_window() {
                     self.send(&CloseContainer { container_id }, "a container close");
                     self.world
@@ -6370,6 +6382,7 @@ impl Game {
                 looked_at,
                 menu_open,
             );
+            let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_icon_nudge(ICON_NUDGE);
@@ -6394,6 +6407,7 @@ impl Game {
                     in_world || panorama.is_some(),
                 );
                 gfx.renderer.set_plain_panorama(panorama);
+                gfx.renderer.set_starfield_backdrop(None);
                 gfx.renderer.set_background_blur(in_world);
                 gfx.renderer
                     .set_background_look(mako_render::BlurLook::MENU);
@@ -6986,7 +7000,7 @@ impl Game {
                 ui,
                 self.chat.lang(),
                 &self.assets.containers,
-                panorama.is_some(),
+                panorama.is_some() || starfield,
                 !self.server_screens.is_open()
                     && self.consent.is_none()
                     && !self.waiting.as_ref().is_some_and(Waiting::covers_label),
@@ -7125,11 +7139,17 @@ impl Game {
                 );
             }
             gfx.renderer.set_plain_panorama(panorama);
+            gfx.renderer.set_starfield_backdrop(starfield.then(|| {
+                self.shot_world_time.unwrap_or_else(|| {
+                    self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+                })
+            }));
             // The panorama blurs itself; the scene blur would draw the world over it.
             let screen_look =
                 mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));
             gfx.renderer.set_background_blur(
                 panorama.is_none()
+                    && !starfield
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()

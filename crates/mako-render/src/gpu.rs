@@ -200,6 +200,10 @@ pub struct Renderer {
     /// The panorama in the 1.21.11 look, not the 1.8.9 title's.
     panorama_plain: bool,
     panorama_time: f64,
+    /// The End's starfield, once a 1.21.11 client has given its pictures.
+    starfield: Option<crate::v774::starfield::Starfield>,
+    /// The world's age in ticks the starfield covers the screen with, or none.
+    starfield_backdrop: Option<f64>,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -1137,6 +1141,8 @@ impl Renderer {
             panorama_active: false,
             panorama_plain: false,
             panorama_time: 0.0,
+            starfield: None,
+            starfield_backdrop: None,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1633,6 +1639,29 @@ impl Renderer {
         self.panorama_time = seconds.unwrap_or_default();
     }
 
+    /// The End's starfield pictures, `end_portal.png` and `end_sky.png`.
+    pub fn set_starfield_textures(&mut self, stars: &Image, ground: &Image) -> bool {
+        let mut field =
+            crate::v774::starfield::Starfield::new(&self.device, &self.queue, self.config.format);
+        let whole = field.set_textures(stars, ground);
+        self.starfield = whole.then_some(field);
+        whole
+    }
+
+    pub fn has_starfield(&self) -> bool {
+        self.starfield.is_some()
+    }
+
+    /// Covers the world with the starfield as it is at this world age (ticks), or with nothing.
+    pub fn set_starfield_backdrop(&mut self, ticks: Option<f64>) {
+        self.starfield_backdrop = ticks;
+    }
+
+    /// Something other than the world fills the screen under the interface.
+    fn backdrop_active(&self) -> bool {
+        self.panorama_active || self.starfield_backdrop.is_some()
+    }
+
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
         self.entity_renderer.set_armour(&self.queue, textures);
     }
@@ -2078,7 +2107,7 @@ impl Renderer {
         };
         let motion = self
             .motion_weight
-            .filter(|_| blur.is_none() && !self.panorama_active);
+            .filter(|_| blur.is_none() && !self.backdrop_active());
         match motion {
             Some(_) => {
                 let size = self.size();
@@ -2338,7 +2367,7 @@ impl Renderer {
             && motion.is_none()
             && scaled.is_none()
             // The panorama is a post pass: without one it was never drawn.
-            && !self.panorama_active;
+            && !self.backdrop_active();
         self.ui_renderer.prepare(
             &self.device,
             &self.queue,
@@ -2557,7 +2586,7 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
+        let post = motion.is_some() || self.backdrop_active() || blur.is_some() || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
@@ -2574,6 +2603,9 @@ impl Renderer {
                 self.panorama_plain,
                 &self.queue,
             );
+        }
+        if let (Some(field), Some(ticks)) = (&self.starfield, self.starfield_backdrop) {
+            field.draw_backdrop(&mut encoder, view, ticks);
         }
         if let Some(blur) = blur {
             blur.draw(
