@@ -214,11 +214,7 @@ impl UsedPalette {
         };
         for wire in (0..SMALL_PALETTE).filter(|&wire| used[wire]) {
             let state = BlockState::try_from(*ids.get(wire)?).ok()?;
-            let known = if palette.states.contains(&state) {
-                palette.states.iter().position(|&known| known == state)
-            } else {
-                None
-            };
+            let known = palette.states.iter().position(|&known| known == state);
             let slot = known.unwrap_or_else(|| {
                 palette.states.push(state);
                 palette.states.len() - 1

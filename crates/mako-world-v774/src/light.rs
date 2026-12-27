@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn cells_at_a_side_reach_the_sections_beyond_it() {
         let sections = |x: usize, y: usize, z: usize| {
-            let bits = reached(y << 8 | z << 4 | x);
+            let bits = reached((y << 8) | (z << 4) | x);
             (0..27i32)
                 .filter(|&bit| (bits >> bit) & 1 == 1)
                 .map(|bit| [bit / 9 - 1, bit / 3 % 3 - 1, bit % 3 - 1])
