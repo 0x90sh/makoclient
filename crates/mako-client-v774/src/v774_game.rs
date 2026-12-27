@@ -5863,6 +5863,9 @@ impl Game {
                         let (bag, item) = pair.split_once('|')?;
                         crate::v774_icons::build_open_bundle_icon(read, bag, item)
                     }),
+                    Some((_, state)) if state.starts_with("state:") => {
+                        icon_cache.slot(name, &mut upload)
+                    }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
                             Some(hex) => crate::v774_icons::build_icon_tinted(
