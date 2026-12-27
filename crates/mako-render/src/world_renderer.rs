@@ -1261,7 +1261,7 @@ impl WorldRenderer {
         *sun_brightness = 1.0;
         *sky_light = None;
         *boss_darken = 0.0;
-        *darkness = [0.0; 2];
+        let _ = darkness;
         *ambient_light = 0.0;
         *torch_flicker = 0.0;
         *night_vision = 0.0;

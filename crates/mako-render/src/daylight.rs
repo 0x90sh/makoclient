@@ -1395,7 +1395,6 @@ impl Lighting {
             sky_light: self.sky_light.map(|_| [1.0; 3]),
             ambient: 0.0,
             end: false,
-            dimming: [0.0; 2],
             ..*self
         };
         let full = day.light(15, 0)[1].max(f32::EPSILON);
