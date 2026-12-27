@@ -868,6 +868,11 @@ impl TerrainWorld {
         self.chunks.keys().copied()
     }
 
+    pub(super) fn evict_unedited(&mut self, near: &dyn Fn((i32, i32)) -> bool) {
+        self.chunks
+            .retain(|key, _| near(*key) || self.dirty.contains(key));
+    }
+
     pub(super) fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
         std::mem::take(&mut self.unsaved).into_iter().collect()
     }

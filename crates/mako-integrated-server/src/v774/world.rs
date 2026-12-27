@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
@@ -60,6 +60,8 @@ pub struct FlatWorld {
     chunks: FxHashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
+    /// Columns that differ, or once differed, from the generator: never dropped.
+    edited: FxHashSet<(i32, i32)>,
     /// Columns changed since the last [`Self::take_unsaved`].
     unsaved: FxHashSet<(i32, i32)>,
 }
@@ -72,6 +74,7 @@ impl FlatWorld {
             chunks: FxHashMap::default(),
             opacity: None,
             lit: LitChunks::default(),
+            edited: FxHashSet::default(),
             unsaved: FxHashSet::default(),
         }
     }
@@ -165,6 +168,7 @@ impl FlatWorld {
         let local_y = (y - self.dimension.min_y) as usize & 15;
         self.lit.forget((x >> 4, z >> 4));
         self.unsaved.insert((x >> 4, z >> 4));
+        self.edited.insert((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
         match column.get_mut(index) {
             Some(section) => {
@@ -219,6 +223,11 @@ impl FlatWorld {
         self.chunks.keys().copied()
     }
 
+    fn evict_unedited(&mut self, near: &dyn Fn((i32, i32)) -> bool) {
+        self.chunks
+            .retain(|key, _| near(*key) || self.edited.contains(key));
+    }
+
     fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
         std::mem::take(&mut self.unsaved).into_iter().collect()
     }
@@ -256,6 +265,9 @@ impl FlatWorld {
         }
         if !as_saved {
             self.unsaved.insert((cx, cz));
+        }
+        if !sections.is_empty() {
+            self.edited.insert((cx, cz));
         }
         true
     }
@@ -619,6 +631,12 @@ fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     }
 }
 
+/// `MAKO_CHUNK_EVICT=0` keeps every generated column in memory.
+fn evicts() -> bool {
+    static EVICTS: OnceLock<bool> = OnceLock::new();
+    *EVICTS.get_or_init(|| std::env::var_os("MAKO_CHUNK_EVICT").is_none_or(|v| v != "0"))
+}
+
 #[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
 pub enum ServerWorld {
     Flat(FlatWorld),
@@ -834,6 +852,23 @@ impl ServerWorld {
         }
     }
 
+    /// Drops the columns that are exactly what the generator makes and farther than `keep`
+    /// chunks from every one of `centres`: asked for again, they are generated the same.
+    pub(super) fn evict_far(&mut self, centres: &[(i32, i32)], keep: i32) {
+        if centres.is_empty() || !evicts() {
+            return;
+        }
+        let near = |(x, z): (i32, i32)| {
+            centres
+                .iter()
+                .any(|&(cx, cz)| (x - cx).abs().max((z - cz).abs()) <= keep)
+        };
+        match self {
+            Self::Flat(world) => world.evict_unedited(&near),
+            Self::Generated(world) => world.evict_unedited(&near),
+        }
+    }
+
     /// The columns whose difference from the generator may have changed since the last call;
     /// every other one diffs to what it did then.
     pub(super) fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
@@ -978,6 +1013,19 @@ mod tests {
         let mut loaded = flat();
         assert!(loaded.apply_chunk(0, 0, &diff));
         assert!(loaded.take_unsaved().is_empty());
+    }
+
+    #[test]
+    fn only_far_unedited_columns_are_dropped() {
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        world.block(0, -61, 0);
+        world.block(160, -61, 0);
+        assert!(world.set_block(320, -61, 0, AIR));
+        world.evict_far(&[(0, 0)], 4);
+        let mut kept = world.chunk_positions();
+        kept.sort_unstable();
+        assert_eq!(kept, [(0, 0), (20, 0)]);
+        assert_eq!(world.block(320, -61, 0), Some(AIR));
     }
 
     #[test]
