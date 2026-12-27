@@ -1495,9 +1495,6 @@ mod tests {
         assert_eq!(range(0, 0), None);
     }
 
-=======
-
->>>>>>> 39bba04a54403a988e2cccaf5c7601791d79b644
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
     struct ServerSide {
