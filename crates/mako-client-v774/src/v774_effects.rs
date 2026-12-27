@@ -1093,9 +1093,14 @@ impl Effects {
         }
     }
 
-    fn tick_emitters(&mut self) {
+    /// The emitters of explosions (`explosions`) run after the particles have aged, so a new puff
+    /// is of age 0 like the real one; all others before.
+    fn tick_emitters(&mut self, explosions: bool) {
         let mut emitters = std::mem::take(&mut self.emitters);
         for emitter in &mut emitters {
+            if matches!(emitter.kind, EmitterKind::Explosion { .. }) != explosions {
+                continue;
+            }
             match emitter.kind {
                 EmitterKind::Tracking {
                     base,
@@ -1203,8 +1208,9 @@ impl Effects {
             *age <= crate::v774_elder::TICKS
         });
         self.tick_stars();
-        self.tick_emitters();
+        self.tick_emitters(false);
         self.system.tick_with_light(&self.world, light);
+        self.tick_emitters(true);
         self.system.take_requests(&mut self.requests);
         while let Some(request) = self.requests.pop() {
             if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
