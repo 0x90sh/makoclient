@@ -2667,6 +2667,7 @@ impl EntitiesV774Client {
         &mut self,
         entity: &mako_world_v774::Entity,
         model: &MobModel,
+        eye: Vec3,
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
@@ -2685,6 +2686,9 @@ impl EntitiesV774Client {
             let slot = projectile_start() + cell;
             for matrix in stuck_matrices(kind, *count, entity.id, model, &self.part_mats.0) {
                 stuck_quads(kind, matrix, &mut self.armour_quads);
+                // Both sides of a plane lie on each other: only the one that is seen is drawn.
+                self.armour_quads
+                    .retain(|quad| quad.normal.dot(eye - quad.corners[0]) > 0.0);
                 mesh.push(&self.armour_quads, false, slot, size, brightness, false);
             }
         }
@@ -3285,7 +3289,7 @@ impl EntitiesV774Client {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         if humanoid {
-            self.draw_stuck(entity, model, brightness, mesh);
+            self.draw_stuck(entity, model, camera.eye_offset(), brightness, mesh);
         }
         let shadow = Shadow {
             feet: absolute,
@@ -4120,7 +4124,7 @@ mod tests {
     #[test]
     fn projectile_textures_sit_after_the_armour_inside_the_sheet() {
         let cells: Vec<u16> = projectile_textures().map(|(cell, _)| cell).collect();
-        assert_eq!(cells.len(), 4);
+        assert_eq!(cells.len(), 5);
         assert_eq!(cells[0], armour::armour_start() + armour::ARMOUR_CELLS);
         assert!(usize::from(*cells.last().unwrap()) < usize::from(SHEET_SLOTS));
     }
