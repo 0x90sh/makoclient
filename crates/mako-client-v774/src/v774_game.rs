@@ -334,6 +334,9 @@ pub struct Net {
     sender: PlaySender,
     /// The uuid the server gave the player at login.
     uuid: u128,
+    /// What the server calls its software.
+    brand: Option<String>,
+    received: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// How the 1.21.11 window starts: joining a server, or the singleplayer world
@@ -1147,6 +1150,8 @@ pub struct Game {
     pack_screen: Option<PackScreen>,
     debug_options: Option<DebugOptionsScreen>,
     server_tick: u32,
+    charted_ticks: u32,
+    charted_bytes: u64,
     server_ticks: crate::v774_debug_charts::Samples,
     /// The open link prompt came from the Credits page: its end leads back there.
     credits_link: bool,
@@ -1450,6 +1455,8 @@ impl Game {
             pack_screen: None,
             debug_options: None,
             server_tick: 0,
+            charted_ticks: 0,
+            charted_bytes: 0,
             server_ticks: Default::default(),
             credits_link: false,
             pack_disconnect: None,
@@ -1548,6 +1555,8 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let uuid = play.configured().profile.uuid;
+    let brand = play.configured().server_brand.clone();
+    let received = play.received();
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
     Ok(Net {
@@ -1555,6 +1564,8 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
         rx,
         sender,
         uuid,
+        brand,
+        received,
     })
 }
 
@@ -3418,6 +3429,11 @@ impl Game {
                 }
             }
             PlayEvent::PluginMessage(message) => {
+                if let Some(brand) = mako_protocol::v774::session::server_brand(&message)
+                    && let Some(net) = &mut self.net
+                {
+                    net.brand = Some(brand);
+                }
                 for reply in self.mod_hud.plugin_message(&message.channel, &message.data) {
                     self.send(&reply, "plugin message");
                 }
@@ -5062,6 +5078,15 @@ impl Game {
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
+        let ticks = self.local.screen_ticks();
+        if std::mem::replace(&mut self.charted_ticks, ticks) != ticks
+            && let Some(net) = &self.net
+        {
+            let received = net.received.load(std::sync::atomic::Ordering::Relaxed);
+            let before = std::mem::replace(&mut self.charted_bytes, received);
+            let per_second = received.saturating_sub(before) * 20;
+            self.debug.bandwidth.push(per_second as f32);
+        }
         let (number, millis) = mako_integrated_server::v774::last_tick();
         if std::mem::replace(&mut self.server_tick, number) != number {
             self.server_ticks.push(millis);
@@ -6875,8 +6900,7 @@ impl Game {
             if !self.hud_hidden
                 && let Some(snapshot) = &debug_text
             {
-                let ticks = self.hosted.is_some().then_some(&self.server_ticks);
-                self.debug.draw(ui, snapshot, ticks);
+                self.debug.draw(ui, snapshot, &self.server_ticks);
             }
             let panorama_speed = f64::from(self.options.modern.get(Setting::PanoramaSpeed));
             let panorama = self
@@ -8032,12 +8056,13 @@ impl Game {
             reduced: self.reduced_debug_info(),
             memory: self.debug.frames.memory(),
             cpu: self.cpu_line.clone(),
-            server: (self.hosted.is_some() || self.in_harness()).then(|| {
-                (
-                    mako_integrated_server::v774::tick_millis(),
-                    self.debug.frames.packets(),
-                )
-            }),
+            server: if self.hosted.is_some() || self.in_harness() {
+                v774_debug::Server::Own(mako_integrated_server::v774::tick_millis())
+            } else {
+                let brand = self.net.as_ref().and_then(|net| net.brand.as_deref());
+                v774_debug::Server::Remote(brand.unwrap_or("null").to_string())
+            },
+            packets: self.debug.frames.packets(),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
                 crate::hud::scale_for(w, h, self.options.gui_scale)

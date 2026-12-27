@@ -44,15 +44,24 @@ pub struct Snapshot {
     pub reduced: bool,
     /// The graphics adapter and the window, for the right column.
     pub gpu: Option<GpuInfo>,
-    /// The integrated server's average tick time in ms and the packets per second the client sent
-    /// and received; `None` when the game is not on its own server.
-    pub server: Option<(f32, (u32, u32))>,
+    pub server: Server,
+    /// Packets sent and received per second.
+    pub packets: (u32, u32),
     /// Window pixels per GUI pixel.
     pub gui_scale: f32,
     /// `<cores>x <model>` of the processor, when known.
     pub cpu: Option<String>,
     /// The entries that are off by default; each has text only when it is asked for.
     pub more: More,
+}
+
+/// Whose server the game is on.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Server {
+    /// The integrated one and its average tick time in ms.
+    Own(f32),
+    /// Another one and the name of its software.
+    Remote(String),
 }
 
 /// What the entries that are off by default say.
@@ -250,12 +259,12 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
     );
     // The real client's `Filtering:` line; there is no such filtering mode here.
     single(Entry::SimplePerformanceImpactors, Some("".into()));
-    single(
-        Entry::Tps,
-        Some(snapshot.server.map_or_else(Line::default, |(ms, (tx, rx))| {
-            format!("Integrated server @ {ms:.1}/50.0 ms, {tx} tx, {rx} rx").into()
-        })),
-    );
+    let (tx, rx) = snapshot.packets;
+    let server = match &snapshot.server {
+        Server::Own(ms) => format!("Integrated server @ {ms:.1}/50.0 ms, {tx} tx, {rx} rx"),
+        Server::Remote(brand) => format!("\"{brand}\" server, {tx} tx, {rx} rx"),
+    };
+    single(Entry::Tps, Some(server.into()));
 
     let mut groups: Vec<Vec<Line>> = Vec::new();
     let mut group = |shown: bool, text: Vec<Line>| {
@@ -442,6 +451,8 @@ pub struct DebugScreen {
     /// The ping chart of F3+3, which takes the place of the other two.
     ping_chart: bool,
     pub pings: Samples,
+    /// Bytes per second, a sample for every tick.
+    pub bandwidth: Samples,
     pub entries: Entries,
 }
 
@@ -637,15 +648,23 @@ impl DebugScreen {
         self.combo = false;
     }
 
-    pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot, ticks: Option<&Samples>) {
+    pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot, ticks: &Samples) {
         let on = |entry| self.on(entry, snapshot.reduced);
         if on(Entry::Crosshair) {
             draw_axes(ui, snapshot);
         }
+        // Only the own server tells its tick times, only another one costs bandwidth (oracle runs
+        // 52139258582 and 52145570307).
+        let own = matches!(snapshot.server, Server::Own(_));
         let charts = self.shown.then(|| {
             let state = |on| if on { "visible" } else { "hidden" };
+            let (frames, network) = if own {
+                ("FPS + TPS", "Ping")
+            } else {
+                ("FPS", "Bandwidth + Ping")
+            };
             format!(
-                "Debug charts: [F3+1] Profiler hidden; [F3+2] FPS + TPS {}; [F3+3] Ping {}",
+                "Debug charts: [F3+1] Profiler hidden; [F3+2] {frames} {}; [F3+3] {network} {}",
                 state(self.charts),
                 state(self.ping_chart)
             )
@@ -661,11 +680,14 @@ impl DebugScreen {
         if self.shown && self.charts {
             let limit = snapshot.fps_limit;
             Chart::Frames { limit }.draw(ui, &self.frames.times);
-            if let Some(ticks) = ticks {
+            if own {
                 Chart::Ticks.draw(ui, ticks);
             }
         }
         if self.shown && self.ping_chart {
+            if !own {
+                Chart::Bandwidth.draw(ui, &self.bandwidth);
+            }
             Chart::Pings.draw(ui, &self.pings);
         }
     }
@@ -822,7 +844,8 @@ mod tests {
             biome_blend: 2,
             memory: Some((478, 3996)),
             gpu: None,
-            server: None,
+            server: Server::Own(1.0),
+            packets: (22, 30),
             gui_scale: 2.0,
             cpu: None,
             dimension: "minecraft:overworld".into(),
@@ -865,7 +888,6 @@ mod tests {
             tags: vec!["minecraft:logs".into()],
         };
         let snapshot = Snapshot {
-            server: Some((1.0, (22, 30))),
             cpu: Some("4x CPU".into()),
             gpu: Some(GpuInfo {
                 display: (854, 480),
@@ -989,7 +1011,16 @@ mod tests {
                 .contains(&"Section-relative: 10 00 12".into())
         );
         assert_eq!(lines.left.last().unwrap().text, "To edit: press [F3+F6]");
-        assert_eq!(rows(&lines.right), "#..");
+        assert_eq!(rows(&lines.right), "#.#");
+        assert_eq!(
+            lines.right[2].text,
+            "Integrated server @ 1.0/50.0 ms, 22 tx, 30 rx"
+        );
+        let remote = Snapshot {
+            server: Server::Remote("Paper".into()),
+            ..snapshot(None)
+        };
+        assert_eq!(built(&remote).right[2].text, "\"Paper\" server, 22 tx, 30 rx");
         assert_eq!(lines.right[0].text, VERSION);
     }
 

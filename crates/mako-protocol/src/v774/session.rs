@@ -1,4 +1,4 @@
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -454,6 +454,7 @@ impl ConfiguredSession {
             session: self,
             positioned: false,
             caller_replies: false,
+            received: Default::default(),
             loaded: false,
             chunk_rate: ChunkRate::default(),
             links_due: None,
@@ -649,6 +650,21 @@ pub struct PlaySession {
     caller_replies: bool,
     chat: SharedChat,
     recorder: Option<Recorder>,
+    received: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// Counts what is read from the connection, as it came over the wire.
+struct Counted<'a, R> {
+    reader: &'a mut R,
+    bytes: u64,
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buf)?;
+        self.bytes += read as u64;
+        Ok(read)
+    }
 }
 
 fn now_ms() -> Result<i64> {
@@ -747,12 +763,23 @@ impl PlaySession {
         write_command_signed(&mut io.writer, &io.codec, &mut chat, command, signed_args)
     }
 
+    /// The bytes the play state has received so far.
+    pub fn received(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.received.clone()
+    }
+
     pub fn next_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
         if let Some(links) = self.links_due.take() {
             return Ok(PlayEvent::ServerLinks(Box::new(links)));
         }
         let io = &mut self.session.io;
-        let payload = io.codec.read_frame(&mut io.reader)?;
+        let mut counted = Counted {
+            reader: &mut io.reader,
+            bytes: 0,
+        };
+        let payload = io.codec.read_frame(&mut counted)?;
+        self.received
+            .fetch_add(counted.bytes, std::sync::atomic::Ordering::Relaxed);
         let tap = self.recorder.as_ref().map(Recorder::sink);
         let tap = tap.as_ref();
         if let Some(sink) = tap {
@@ -1155,6 +1182,14 @@ fn login(
         }
     }
     Err(Error::LoginTooLong)
+}
+
+/// The name of the server's software in a message on [`BRAND_CHANNEL`].
+pub fn server_brand(message: &play_cb::PluginMessage) -> Option<String> {
+    let brand = message.channel == BRAND_CHANNEL;
+    brand
+        .then(|| read_string(&mut message.data.as_slice(), MAX_BRAND_CHARS).ok())
+        .flatten()
 }
 
 fn brand_message(brand: &str) -> Result<serverbound::PluginMessage> {

@@ -13,12 +13,13 @@ const TEXT_SHADOW: u32 = 0x373737;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
 const LIMIT: u32 = 0x00ffff;
+const BANDWIDTH: u32 = 0x00ffff;
 const TICK_IDLE: u32 = 0x00ff00;
 const TICK_WORK: u32 = 0x991111;
 /// Milliseconds per server tick.
 const TICK: f32 = 50.0;
 
-/// The last samples of something measured in milliseconds.
+/// The last samples of something: milliseconds, or bytes per second.
 #[derive(Debug, Clone, Default)]
 pub struct Samples {
     ring: Vec<f32>,
@@ -26,24 +27,25 @@ pub struct Samples {
 }
 
 impl Samples {
-    pub fn push(&mut self, millis: f32) {
-        let millis = if millis.is_finite() {
-            millis.max(0.0)
+    pub fn push(&mut self, sample: f32) {
+        let sample = if sample.is_finite() {
+            sample.max(0.0)
         } else {
             0.0
         };
         if self.ring.len() < SAMPLES {
-            self.ring.push(millis);
+            self.ring.push(sample);
         } else {
-            self.ring[self.next] = millis;
+            self.ring[self.next] = sample;
         }
         self.next = (self.next + 1) % SAMPLES;
     }
 
-    /// The last `count` samples, newest first.
-    fn newest(&self, count: usize) -> impl Iterator<Item = f32> {
+    /// The last `count` samples, the oldest first.
+    fn last(&self, count: usize) -> impl Iterator<Item = f32> {
         let len = self.ring.len();
-        (0..count.min(len)).map(move |back| self.ring[(self.next + SAMPLES - 1 - back) % SAMPLES])
+        let shown = count.min(len);
+        (0..shown).map(move |n| self.ring[(self.next + SAMPLES - shown + n) % SAMPLES])
     }
 }
 
@@ -56,6 +58,8 @@ pub enum Chart {
     Ticks,
     /// The way to the server and back, in the right corner.
     Pings,
+    /// What the server sends, on the left: three pixels for every doubling of a byte per second.
+    Bandwidth,
 }
 
 /// From green at 0 ms over yellow at 28 ms to red at 56 ms (fitted to the columns of four charts,
@@ -68,11 +72,25 @@ fn frame_colour(millis: f32) -> u32 {
 }
 
 impl Chart {
-    fn full(self) -> f32 {
-        match self {
+    /// How many pixels tall a sample is.
+    fn tall(self, sample: f32) -> f32 {
+        let full = match self {
             Self::Frames { .. } => 1000.0 / 30.0,
             Self::Ticks => TICK,
             Self::Pings => 500.0,
+            Self::Bandwidth => return (sample.max(1.0).log2() * 3.0).round(),
+        };
+        (sample * HEIGHT / full).round()
+    }
+
+    fn label(self, sample: f32) -> String {
+        match self {
+            Self::Bandwidth if sample >= 1024.0 * 1024.0 => {
+                format!("{:.1} MiB/s", sample / (1024.0 * 1024.0))
+            }
+            Self::Bandwidth if sample >= 1024.0 => format!("{:.1} KiB/s", sample / 1024.0),
+            Self::Bandwidth => format!("{} B/s", sample.round()),
+            _ => format!("{} ms", sample.round()),
         }
     }
 
@@ -80,7 +98,7 @@ impl Chart {
         let (w, h) = ui.size();
         let half = (w / 2.0).floor();
         let (x, width) = match self {
-            Self::Frames { .. } => (0.0, half),
+            Self::Frames { .. } | Self::Bandwidth => (0.0, half),
             Self::Ticks | Self::Pings => (w - half, half),
         };
         let top = h - HEIGHT;
@@ -94,19 +112,21 @@ impl Chart {
         );
         let columns = (width - 2.0).max(0.0) as usize;
         let (mut least, mut most, mut sum, mut count) = (f32::MAX, 0.0f32, 0.0, 0);
-        for (back, millis) in samples.newest(columns).enumerate() {
-            let at = x + width - 2.0 - back as f32;
-            let tall = (millis * HEIGHT / self.full()).round().min(h);
+        for (n, millis) in samples.last(columns).enumerate() {
+            let at = x + 1.0 + n as f32;
+            let tall = self.tall(millis).min(h);
             match self {
                 Self::Frames { .. } => {
                     let color = rgb(frame_colour(millis));
                     ui.rect(at, h - tall, 1.0, tall, color, 0.0);
                 }
-                // Only pings of a millisecond were recorded: the colours of longer ones are the
-                // frame chart's, stretched over the chart.
+                // Yellow at 250 ms and red at 500 ms (163 columns of oracle run 52145570307).
                 Self::Pings => {
                     let color = rgb(frame_colour(millis / 500.0 * 56.0));
                     ui.rect(at, h - tall, 1.0, tall, color, 0.0);
+                }
+                Self::Bandwidth => {
+                    ui.rect(at, h - tall, 1.0, tall, rgb(BANDWIDTH), 0.0);
                 }
                 Self::Ticks => {
                     let work = tall.min(HEIGHT);
@@ -131,7 +151,7 @@ impl Chart {
             Self::Frames { limit } => {
                 ui.rect(x, top + HEIGHT / 2.0, width, 1.0, rgb(0xffffff), 0.0);
                 if let Some(limit) = limit.filter(|limit| *limit > 0) {
-                    let up = (1000.0 / limit as f32 * HEIGHT / self.full()).round();
+                    let up = self.tall(1000.0 / limit as f32);
                     if up < HEIGHT {
                         ui.rect(x, h - up - 1.0, width, 1.0, rgb(LIMIT), 0.0);
                     }
@@ -141,6 +161,14 @@ impl Chart {
             }
             Self::Ticks => scale_label(ui, (x, top), "20.0 TPS"),
             Self::Pings => scale_label(ui, (x, top), "500 ms"),
+            Self::Bandwidth => {
+                scale_label(ui, (x, top), "1.0 MiB/s");
+                for bytes in [16384.0, 1024.0, 64.0] {
+                    let y = h - self.tall(bytes);
+                    ui.rect(x, y, width, 1.0, rgb(0xffffff), 0.0);
+                    scale_label(ui, (x, y), &self.label(bytes));
+                }
+            }
         }
         if count == 0 {
             return;
@@ -148,7 +176,7 @@ impl Chart {
         let y = top - 9.0;
         let mean = sum / count as f32;
         for (millis, name, along) in [(least, "min", 0.0), (mean, "avg", 0.5), (most, "max", 1.0)] {
-            let text = format!("{} ms {name}", millis.round());
+            let text = format!("{} {name}", self.label(millis));
             let room = width - 4.0 - ui.text_width(&text, TEXT_SIZE, Weight::Regular);
             let at = x + 2.0 + (room * along).floor();
             for (offset, color) in [(1.0, TEXT_SHADOW), (0.0, TEXT)] {
@@ -209,13 +237,30 @@ mod tests {
     #[test]
     fn the_ring_keeps_the_newest_samples() {
         let mut samples = Samples::default();
-        assert_eq!(samples.newest(10).count(), 0);
+        assert_eq!(samples.last(10).count(), 0);
+        samples.push(7.0);
+        assert_eq!(samples.last(10).collect::<Vec<_>>(), [7.0]);
         for n in 0..SAMPLES + 5 {
             samples.push(n as f32);
         }
         samples.push(f32::NAN);
-        let newest: Vec<f32> = samples.newest(3).collect();
-        assert_eq!(newest, [0.0, 244.0, 243.0]);
-        assert_eq!(samples.newest(1000).count(), SAMPLES);
+        let last: Vec<f32> = samples.last(3).collect();
+        assert_eq!(last, [243.0, 244.0, 0.0]);
+        assert_eq!(samples.last(1000).count(), SAMPLES);
+    }
+
+    /// The lines of the real chart: 60, 42, 30 and 18 pixels up.
+    #[test]
+    fn the_bandwidth_chart_is_logarithmic() {
+        for (bytes, tall, label) in [
+            (1048576.0, 60.0, "1.0 MiB/s"),
+            (16384.0, 42.0, "16.0 KiB/s"),
+            (1024.0, 30.0, "1.0 KiB/s"),
+            (64.0, 18.0, "64 B/s"),
+            (0.0, 0.0, "0 B/s"),
+        ] {
+            assert_eq!(Chart::Bandwidth.tall(bytes), tall);
+            assert_eq!(Chart::Bandwidth.label(bytes), label);
+        }
     }
 }
