@@ -15,6 +15,7 @@ use mako_world_v774::Entity;
 use mako_world_v774::World;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, entity_in_water};
 use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
 
@@ -619,6 +620,7 @@ impl EntitiesV774Client {
         motion: &mako_world_v774::EntityPose,
         position: Vec3,
         brightness: f32,
+        body: Body,
         mesh: &mut EntityMeshV774,
     ) {
         if !region_fits() {
@@ -720,7 +722,11 @@ impl EntitiesV774Client {
             mesh.push_water_mask(opening);
         }
         let layers = model.layers_of(&look);
-        for layer in layers.as_slice() {
+        for (index, layer) in layers.as_slice().iter().enumerate() {
+            let see_through = body == Body::SeeThrough && index == 0;
+            if body != Body::Shown && !see_through && !layer.is_worn() {
+                continue;
+            }
             let Some(placement) = self.passive.textures.get(layer.path) else {
                 continue;
             };
@@ -743,7 +749,10 @@ impl EntitiesV774Client {
                     }
                 }
             }
-            if layer.emissive {
+            if see_through {
+                let light = if layer.emissive { 1.0 } else { brightness };
+                mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            } else if layer.emissive {
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
                 mesh.push_tinted(
@@ -775,7 +784,10 @@ impl EntitiesV774Client {
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
-        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
+        if !entity.is_invisible()
+            && model.shadow > 0.0
+            && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0)
+        {
             let radius = if baby {
                 model.shadow * 0.5
             } else {

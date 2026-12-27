@@ -11,6 +11,7 @@ mod passive;
 pub(crate) mod projectiles;
 mod trims;
 pub(super) mod vehicles;
+pub mod visibility;
 mod worn_head;
 
 use crate::v774_displays::Placement;
@@ -52,6 +53,7 @@ use hanging::{Hanging, Kind};
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
+use visibility::{Body, Viewer};
 
 pub const SKIN_RING_SLOTS: usize = 32;
 const EXTRA_SKIN_CELLS_LOW: usize = 12;
@@ -1448,6 +1450,8 @@ const AVATAR_MAIN_HAND: u8 = 15;
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;
+const BREEZE: &str = "minecraft:breeze";
+const CREAKING: &str = "minecraft:creaking";
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1464,6 +1468,7 @@ pub struct EntityScene<'a> {
     pub aspect: f32,
     pub dt: f32,
     pub local_id: i32,
+    pub viewer: Viewer<'a>,
     pub render_distance: u32,
     /// Where the blocks are: for the water at a swimming player and the ground under a shadow.
     pub water: Option<mako_physics_v774::WorldCollider<'a>>,
@@ -2229,11 +2234,6 @@ impl EntitiesV774Client {
         if world.entities.is_empty() {
             return;
         }
-        let local_spectator = world
-            .entities
-            .get(scene.local_id)
-            .and_then(|e| world.players.get(e.uuid))
-            .is_some_and(|i| i.game_mode == 3);
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
@@ -2439,7 +2439,7 @@ impl EntitiesV774Client {
                     .players
                     .get(entity.uuid)
                     .is_some_and(|i| i.game_mode == 3)
-                && !local_spectator;
+                && !scene.viewer.spectator;
             if hidden_spectator {
                 continue;
             }
@@ -2686,8 +2686,10 @@ impl EntitiesV774Client {
             (brightness, Some(tint))
         };
         mesh.set_light_tint(tint);
-        if entity.is_invisible() {
-            // Fire is not part of the model: an invisible burning entity still shows it.
+        let own = entity.id == scene.local_id;
+        let body = visibility::body_of(world, entity, name, scene.viewer, own);
+        let thing = is_item || passive.is_some_and(mako_render::v774::is_vehicle);
+        if thing && body != Body::Shown {
             if burning {
                 self.push_flames(name, entity, position, camera, mesh);
             }
@@ -2742,7 +2744,7 @@ impl EntitiesV774Client {
         }
         if let Some(passive) = passive {
             self.draw_passive(
-                scene, entity, name, passive, pose, position, brightness, mesh,
+                scene, entity, name, passive, pose, position, brightness, body, mesh,
             );
             if burning {
                 self.push_flames(name, entity, position, camera, mesh);
@@ -3038,7 +3040,7 @@ impl EntitiesV774Client {
             .equipment
             .get(&4)
             .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:elytra"));
-        if humanoid && !entity.is_invisible() {
+        if humanoid {
             let shows_cape = model_shows_cape(model.name, entity);
             let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
                 self.textures.cape_slot(url).map(|slot| (slot, [64, 64]))
@@ -3052,7 +3054,7 @@ impl EntitiesV774Client {
                     .and_then(sheet_texture)
                     .or(cape)
                     .or_else(|| sheet_texture(ELYTRA_TEXTURE));
-            } else if cape.is_some() {
+            } else if cape.is_some() && body == Body::Shown {
                 accessories |= 1;
                 cape_cell = cape;
             }
@@ -3123,8 +3125,20 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.accessory_quads, glint_slot());
             }
         }
-        mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
-        if let Some(overlay) = mob_overlay_slot(index) {
+        match body {
+            Body::Shown => {
+                mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
+            }
+            Body::SeeThrough => {
+                if visibility::only_head(world, entity, name, scene.viewer, own) {
+                    self.quads.retain(|quad| quad.part == "head");
+                }
+                mesh.push_see_through(&self.quads, slot, tex_size, brightness);
+            }
+            Body::Hidden => {}
+        }
+        let shown = body == Body::Shown;
+        if let Some(overlay) = mob_overlay_slot(index).filter(|_| shown || model.name == BREEZE) {
             if model.name == "minecraft:zombie_villager" {
                 let (kind, profession, level) = villager_data(entity);
                 let layers = [
@@ -3139,10 +3153,11 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
             }
         }
-        if let Some(eyes) = mob_eyes_slot(index) {
+        // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
+        if let Some(eyes) = mob_eyes_slot(index).filter(|_| shown || model.name != CREAKING) {
             mesh.push_emissive(&self.quads, eyes, tex_size);
         }
-        for (layer, glow) in model.glow.iter().enumerate() {
+        for (layer, glow) in model.glow.iter().enumerate().filter(|_| shown) {
             let Some(slot) = mob_glow_slot(index, layer) else {
                 continue;
             };
@@ -3151,7 +3166,7 @@ impl EntitiesV774Client {
                 kind => mesh.push_glow(&self.quads, slot, tex_size, glow_alpha(kind, pose.age)),
             }
         }
-        if model.name == "minecraft:villager" {
+        if model.name == "minecraft:villager" && shown {
             let (kind, profession, level) = match entity.metadata.get(&18) {
                 Some(EntityDataValue::VillagerData {
                     kind,
@@ -3254,18 +3269,20 @@ impl EntitiesV774Client {
         if let Some(part) = model.part_index("head") {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
-        let shadow = Shadow {
-            feet: absolute,
-            radius: shadow_radius(name, baby, slime_size),
-            strength: 1.0,
-        };
-        push_shadow(
-            shadow,
-            camera,
-            scene.water.as_ref(),
-            &mut self.shadow_boxes,
-            mesh,
-        );
+        if !entity.is_invisible() {
+            let shadow = Shadow {
+                feet: absolute,
+                radius: shadow_radius(name, baby, slime_size),
+                strength: 1.0,
+            };
+            push_shadow(
+                shadow,
+                camera,
+                scene.water.as_ref(),
+                &mut self.shadow_boxes,
+                mesh,
+            );
+        }
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
@@ -3556,6 +3573,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },
@@ -3571,6 +3589,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 1,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },
@@ -3587,6 +3606,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },
@@ -3669,6 +3689,7 @@ mod tests {
             aspect: 16.0 / 9.0,
             dt: 0.05,
             local_id: 2,
+            viewer: Viewer::default(),
             render_distance: 8,
             water: None,
         };
@@ -3699,6 +3720,7 @@ mod tests {
             aspect: 16.0 / 9.0,
             dt: 0.05,
             local_id: 2,
+            viewer: Viewer::default(),
             render_distance: 8,
             water: None,
         };
@@ -3722,6 +3744,65 @@ mod tests {
         );
         let (quads, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x20))]);
         assert_eq!(quads, 0);
+    }
+
+    /// What the real client shows of an invisible entity: `1.21.11-shots-invisible`.
+    #[test]
+    fn only_the_own_team_and_spectators_see_an_invisible_body() {
+        use mako_protocol::v774::hud::clientbound::{SetPlayerTeam, TeamAction, TeamParameters};
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut world = world_with_entities();
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: 1,
+            entries: vec![EntityDataEntry {
+                index: 0,
+                value: EntityDataValue::Byte(0x20),
+            }],
+        });
+        let member = {
+            let zombie = world.entities.get(1).unwrap();
+            crate::v774_server_hud::uuid_string(zombie.uuid)
+        };
+        let body = |world: &World, kind: &str, viewer: Viewer<'_>| {
+            let zombie = world.entities.get(1).unwrap();
+            visibility::body_of(world, zombie, kind, viewer, false)
+        };
+        let me = Viewer {
+            name: "me",
+            spectator: false,
+        };
+        let spectator = Viewer {
+            spectator: true,
+            ..me
+        };
+        let zombie = "minecraft:zombie";
+        assert_eq!(body(&world, zombie, me), Body::Hidden);
+        assert_eq!(body(&world, zombie, spectator), Body::SeeThrough);
+        assert_eq!(body(&world, "minecraft:illusioner", me), Body::Shown);
+        for (flags, seen) in [(1, Body::Hidden), (3, Body::SeeThrough)] {
+            world.ui.scoreboard.apply_team(&SetPlayerTeam {
+                name: "mates".into(),
+                action: TeamAction::Create {
+                    parameters: Box::new(TeamParameters {
+                        display_name: Nbt::String("mates".into()),
+                        flags,
+                        name_tag_visibility: 0,
+                        collision_rule: 0,
+                        color: 21,
+                        prefix: Nbt::String(String::new()),
+                        suffix: Nbt::String(String::new()),
+                    }),
+                    players: vec!["me".into(), member.clone()],
+                },
+            });
+            assert_eq!(body(&world, zombie, me), seen);
+        }
+        let stranger = Viewer {
+            name: "other",
+            spectator: false,
+        };
+        assert_eq!(body(&world, zombie, stranger), Body::Hidden);
     }
 
     #[test]
@@ -3794,6 +3875,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 1,
                 water: None,
             },
@@ -3817,6 +3899,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },
@@ -3835,6 +3918,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },
@@ -3909,6 +3993,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             }
@@ -3997,6 +4082,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },
@@ -4550,6 +4636,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 dt: 0.05,
                 local_id: 99,
+                viewer: Viewer::default(),
                 render_distance: 8,
                 water: None,
             },

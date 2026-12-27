@@ -56,6 +56,11 @@ fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
 
+/// How much of an invisible entity's body its own team and spectators see: 0.145 to 0.167 where a
+/// zombie's legs stand before a plain floor, next to a visible one (`1.21.11-shots-invisible`,
+/// `16_team_names`).
+const SEE_THROUGH: f32 = 0.15;
+
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
 const WHITE_MARK: u8 = 128;
 
@@ -371,6 +376,35 @@ impl EntityMeshV774 {
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// The body of an invisible entity for its own team and for spectators. The hurt flash does not
+    /// colour it.
+    pub fn push_see_through(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+    ) {
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        for quad in quads {
+            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let color = vertex_color(quad.normal, brightness, light, SEE_THROUGH);
+            let base = self.translucent_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.translucent_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                    hurt: [0; 4],
+                });
+            }
+            self.translucent_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
         }
     }
 
