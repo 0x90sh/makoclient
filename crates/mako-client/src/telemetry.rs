@@ -1,8 +1,9 @@
 use std::fs::{File, TryLockError};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use reqwest::header::CONTENT_TYPE;
@@ -149,35 +150,41 @@ static HAS_RUN: AtomicBool = AtomicBool::new(false);
 static HEARTBEAT_STATE: AtomicU8 = AtomicU8::new(2);
 static HEARTBEAT_LAST_SECS: AtomicU64 = AtomicU64::new(0);
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
-static MARKER_WRITER: OnceLock<Sender<MarkerWrite>> = OnceLock::new();
+static MARKER_WRITER: OnceLock<Sender<(Marker, String)>> = OnceLock::new();
 static HELD_LOCK: OnceLock<File> = OnceLock::new();
 static OTHER_RUNNING: AtomicBool = AtomicBool::new(false);
 static STARTED_BY: OnceLock<StartedBy> = OnceLock::new();
 
-enum MarkerWrite {
-    Write(PathBuf, String),
-    Remove(PathBuf),
+/// The running marker, kept open: a start writes it at every stage, and opening it anew each time is slow with a virus
+/// scanner or a busy disk.
+#[derive(Clone)]
+struct Marker(Arc<Mutex<File>>);
+
+impl Marker {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        Ok(Self(Arc::new(Mutex::new(File::create(path)?))))
+    }
+
+    fn write(&self, text: &str) -> std::io::Result<()> {
+        let mut file = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(text.as_bytes())?;
+        file.set_len(text.len() as u64)
+    }
 }
 
 fn monotonic_secs() -> u64 {
     START_INSTANT.get_or_init(Instant::now).elapsed().as_secs()
 }
 
-fn marker_writer() -> Option<&'static Sender<MarkerWrite>> {
+fn marker_writer() -> Option<&'static Sender<(Marker, String)>> {
     if MARKER_WRITER.get().is_none() {
-        let (tx, rx) = mpsc::channel::<MarkerWrite>();
+        let (tx, rx) = mpsc::channel::<(Marker, String)>();
         if std::thread::Builder::new()
             .name("mako-telemetry-marker".into())
             .spawn(move || {
-                while let Ok(msg) = rx.recv() {
-                    match msg {
-                        MarkerWrite::Write(path, text) => {
-                            let _ = std::fs::write(path, text);
-                        }
-                        MarkerWrite::Remove(path) => {
-                            let _ = std::fs::remove_file(path);
-                        }
-                    }
+                for (marker, text) in rx {
+                    let _ = marker.write(&text);
                 }
             })
             .is_ok()
@@ -287,7 +294,7 @@ impl Note {
 }
 
 struct Run {
-    marker: PathBuf,
+    marker: Marker,
     note: Note,
     written: std::time::Instant,
 }
@@ -297,7 +304,7 @@ impl Run {
     fn write_now(&mut self) {
         self.note.alive = unix_now();
         self.written = std::time::Instant::now();
-        let _ = std::fs::write(&self.marker, self.note.text());
+        let _ = self.marker.write(&self.note.text());
     }
 }
 
@@ -402,12 +409,11 @@ fn update_note(change: impl FnOnce(&mut Note)) {
     }
     run.note.alive = unix_now();
     run.written = std::time::Instant::now();
-    let path = run.marker.clone();
     let text = run.note.text();
     if let Some(writer) = marker_writer() {
-        let _ = writer.send(MarkerWrite::Write(path, text));
+        let _ = writer.send((run.marker.clone(), text));
     } else {
-        let _ = std::fs::write(&path, text);
+        let _ = run.marker.write(&text);
     }
 }
 
@@ -563,8 +569,10 @@ fn prepare(dir: &Path, consent: Consent) {
             ..Note::default()
         };
         if consent.crash_reports {
-            let _ = std::fs::write(&marker, note.text());
-            if let Ok(mut run) = RUN.lock() {
+            if let Ok(marker) = Marker::create(&marker)
+                && let Ok(mut run) = RUN.lock()
+            {
+                let _ = marker.write(&note.text());
                 *run = Some(Run {
                     marker,
                     note,
@@ -663,11 +671,7 @@ fn remove_marker(dir: &Path) {
     if OTHER_RUNNING.load(Ordering::Relaxed) {
         return;
     }
-    let marker = dir.join(MARKER);
-    if let Some(writer) = MARKER_WRITER.get() {
-        let _ = writer.send(MarkerWrite::Remove(marker.clone()));
-    }
-    let _ = std::fs::remove_file(marker);
+    let _ = std::fs::remove_file(dir.join(MARKER));
 }
 
 fn queue_startup_error(outbox: &Path, error: &str) {
@@ -1471,6 +1475,19 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&queued[0]).unwrap()).unwrap();
         assert_eq!(body["kind"], "unexpected_exit");
         assert!(body.get("install").is_none());
+    }
+
+    #[test]
+    fn a_shorter_note_leaves_nothing_of_the_longer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(MARKER);
+        let marker = Marker::create(&path).unwrap();
+        marker.write("started=5\ngpu_name=a long name\n").unwrap();
+        marker.write("started=7\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "started=7\n");
+        std::fs::remove_file(&path).unwrap();
+        marker.write("started=9\n").unwrap();
+        assert!(!path.exists());
     }
 
     #[test]
