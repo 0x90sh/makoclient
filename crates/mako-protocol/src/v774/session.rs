@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::PROTOCOL;
 use super::chat_sign::{ChatKeys, ChatSigner, LastSeenTracker, SignatureCache};
 use super::chunk::{ChunkBiomes, ChunkData, UnloadChunk};
-use super::command_sign::signable_arguments;
+use super::command_sign::SignTree;
 use super::configuration::clientbound::{self, ConfigPacket};
 use super::configuration::serverbound::{self, ClientInformation};
 use super::configuration::{
@@ -34,7 +34,7 @@ use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
 use crate::crypto::{CipherReader, CipherWriter};
 use crate::error::{Error, Result};
-use crate::frame::FrameCodec;
+use crate::frame::{FrameCodec, FrameScratch};
 use crate::packet::{Handshake, LoginDisconnect, NextState, Packet, SetCompression, packet_id};
 use crate::recording::{RecordSink, Recorder, RecordingError};
 use crate::status;
@@ -56,6 +56,9 @@ const CHUNKS_PER_TICK_START: f32 = 10.0;
 const CHUNKS_PER_TICK_MAX: f32 = 64.0;
 const CHUNK_BUDGET_NANOS: f64 = 10_000_000.0;
 const CHUNK_RATE_WEIGHT: f64 = 0.3;
+/// Read buffers that grew for a packet larger than this are given back after it. Chunks stay
+/// well below.
+const KEPT_PAYLOAD_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Default)]
 struct ChunkRate {
@@ -283,11 +286,7 @@ fn write_command(
     chat: &mut ChatState,
     command: &str,
 ) -> Result<()> {
-    let signed: Vec<(String, String)> = chat
-        .commands
-        .as_deref()
-        .map(|tree| signable_arguments(tree, command))
-        .unwrap_or_default();
+    let signed = chat.commands.signable(command);
     let borrowed: Vec<(&str, &str)> = signed
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
@@ -451,6 +450,7 @@ impl ConfiguredSession {
         };
         Ok(PlaySession {
             recorder: None,
+            scratch: FrameScratch::new(),
             session: self,
             positioned: false,
             caller_replies: false,
@@ -461,7 +461,7 @@ impl ConfiguredSession {
                 signer,
                 last_seen: LastSeenTracker::new(),
                 signatures: SignatureCache::new(),
-                commands: None,
+                commands: SignTree::default(),
             }),
         })
     }
@@ -610,7 +610,7 @@ struct ChatState {
     signer: Option<ChatSigner>,
     last_seen: LastSeenTracker,
     signatures: SignatureCache,
-    commands: Option<Arc<play_cb::Commands>>,
+    commands: SignTree,
 }
 
 #[derive(Clone)]
@@ -639,6 +639,8 @@ impl ChatState {
 
 pub struct PlaySession {
     session: ConfiguredSession,
+    /// The read and unzip buffers every packet goes through.
+    scratch: FrameScratch,
     positioned: bool,
     loaded: bool,
     chunk_rate: ChunkRate,
@@ -752,16 +754,21 @@ impl PlaySession {
             return Ok(PlayEvent::ServerLinks(Box::new(links)));
         }
         let io = &mut self.session.io;
-        let payload = io.codec.read_frame(&mut io.reader)?;
+        io.codec
+            .read_frame_into(&mut io.reader, &mut self.scratch)?;
+        let payload = self.scratch.payload();
         let tap = self.recorder.as_ref().map(Recorder::sink);
         let tap = tap.as_ref();
         if let Some(sink) = tap {
-            record::incoming(sink, &payload);
+            record::incoming(sink, payload);
         }
         let decode_started = Instant::now();
-        let packet = play_cb::decode(&payload)?;
+        let packet = play_cb::decode(payload)?;
         if matches!(packet, PlayPacket::ChunkData(_)) {
             self.chunk_rate.add_chunk_time(decode_started.elapsed());
+        }
+        if payload.len() > KEPT_PAYLOAD_BYTES {
+            self.scratch = FrameScratch::new();
         }
         Ok(match packet {
             PlayPacket::Login(login) => {
@@ -962,7 +969,8 @@ impl PlaySession {
             PlayPacket::SetEquipment(e) => PlayEvent::SetEquipment(e),
             PlayPacket::SetPlayerInventory(i) => PlayEvent::SetPlayerInventory(i),
             PlayPacket::Commands(c) => {
-                self.chat.lock().commands = Some(Arc::new((*c).clone()));
+                let tree = SignTree::new(&c);
+                self.chat.lock().commands = tree;
                 PlayEvent::Commands(c)
             }
             PlayPacket::ChunkBiomes(b) => PlayEvent::ChunkBiomes(b),
@@ -1176,11 +1184,12 @@ fn configure(session: &mut ConfiguredSession, options: &ConnectOptions) -> Resul
 fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
     let started = Instant::now();
     let io = &mut session.io;
+    let mut scratch = FrameScratch::new();
     for _ in 0..MAX_CONFIGURATION_PACKETS {
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
         }
-        let read = io.codec.read_frame(&mut io.reader);
+        let read = io.codec.read_frame_into(&mut io.reader, &mut scratch);
         if let Some(reason) = options
             .packs
             .0
@@ -1189,8 +1198,8 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
         {
             return Err(Error::LoginDisconnected(reason));
         }
-        let payload = read?;
-        match clientbound::decode(&payload)? {
+        read?;
+        match clientbound::decode(scratch.payload())? {
             ConfigPacket::FinishConfiguration => {
                 status::send(
                     &mut io.writer,
@@ -1601,7 +1610,7 @@ mod tests {
             signer: None,
             last_seen: LastSeenTracker::new(),
             signatures: SignatureCache::new(),
-            commands: None,
+            commands: SignTree::default(),
         };
         let old_a = [0xa1; SIGNATURE_LEN];
         let old_b = [0xb2; SIGNATURE_LEN];

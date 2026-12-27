@@ -1,5 +1,4 @@
-use std::io::Read;
-
+use super::wire::take;
 use crate::codec::{read_i8, read_i16, read_i32, read_i64, read_u8, read_u16};
 use crate::error::{Error, Result};
 use crate::slot::MAX_NBT_DEPTH;
@@ -138,9 +137,8 @@ fn read_nbt_string(r: &mut &[u8], budget: &mut usize) -> Result<String> {
 }
 
 fn decode_modified_utf8(bytes: &[u8]) -> String {
-    if let Ok(s) = std::str::from_utf8(bytes)
-        && !bytes.contains(&0xc0)
-    {
+    // The two-byte NUL starts with 0xc0, which is never valid UTF-8.
+    if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_owned();
     }
     let mut units = Vec::with_capacity(bytes.len());
@@ -174,7 +172,8 @@ enum Frame {
         remaining: usize,
     },
     Compound {
-        entries: Vec<(String, Nbt)>,
+        /// Where this compound's entries start among those of all open compounds.
+        first: usize,
         name: String,
     },
 }
@@ -189,8 +188,19 @@ fn read_entry_header(r: &mut &[u8], budget: &mut usize) -> Result<Option<(u8, St
     Ok(Some((tag, name)))
 }
 
+/// The entries of the innermost open compound, in a `Vec` of their own size.
+fn take_entries(entries: &mut Vec<(String, Nbt)>, first: usize) -> Vec<(String, Nbt)> {
+    if first > 0 {
+        return entries.split_off(first);
+    }
+    let mut own = std::mem::take(entries);
+    own.shrink_to_fit();
+    own
+}
+
 fn read_payload(r: &mut &[u8], first_tag: u8, budget: &mut usize) -> Result<Nbt> {
     let mut stack: Vec<Frame> = Vec::new();
+    let mut entries: Vec<(String, Nbt)> = Vec::new();
     let mut tag = first_tag;
     loop {
         if stack.len() > MAX_NBT_DEPTH {
@@ -220,7 +230,7 @@ fn read_payload(r: &mut &[u8], first_tag: u8, budget: &mut usize) -> Result<Nbt>
             TAG_COMPOUND => match read_entry_header(r, budget)? {
                 Some((child_tag, name)) => {
                     stack.push(Frame::Compound {
-                        entries: Vec::new(),
+                        first: entries.len(),
                         name,
                     });
                     tag = child_tag;
@@ -231,10 +241,10 @@ fn read_payload(r: &mut &[u8], first_tag: u8, budget: &mut usize) -> Result<Nbt>
             _ => read_leaf(r, tag, budget)?,
         };
         loop {
-            let Some(mut top) = stack.pop() else {
+            let Some(top) = stack.last_mut() else {
                 return Ok(value);
             };
-            match &mut top {
+            match top {
                 Frame::List {
                     items,
                     element,
@@ -244,22 +254,21 @@ fn read_payload(r: &mut &[u8], first_tag: u8, budget: &mut usize) -> Result<Nbt>
                     *remaining -= 1;
                     if *remaining > 0 {
                         tag = *element;
-                        stack.push(top);
                         break;
                     }
                     value = Nbt::List(std::mem::take(items));
                 }
-                Frame::Compound { entries, name } => {
+                Frame::Compound { first, name } => {
                     entries.push((std::mem::take(name), value));
                     if let Some((child_tag, child_name)) = read_entry_header(r, budget)? {
                         *name = child_name;
                         tag = child_tag;
-                        stack.push(top);
                         break;
                     }
-                    value = Nbt::Compound(std::mem::take(entries));
+                    value = Nbt::Compound(take_entries(&mut entries, *first));
                 }
             }
+            stack.pop();
         }
     }
 }
@@ -276,30 +285,22 @@ fn read_leaf(r: &mut &[u8], tag: u8, budget: &mut usize) -> Result<Nbt> {
             let len = read_len(r)?;
             check_remaining(r, len, 1)?;
             charge(budget, len)?;
-            let mut buf = vec![0; len];
-            r.read_exact(&mut buf)?;
-            Nbt::ByteArray(buf)
+            Nbt::ByteArray(take(r, len)?.to_vec())
         }
         TAG_STRING => Nbt::String(read_nbt_string(r, budget)?),
         TAG_INT_ARRAY => {
             let len = read_len(r)?;
             check_remaining(r, len, 4)?;
             charge(budget, len.saturating_mul(4))?;
-            let mut values = Vec::with_capacity(len);
-            for _ in 0..len {
-                values.push(read_i32(r)?);
-            }
-            Nbt::IntArray(values)
+            let (ints, _) = take(r, len * 4)?.as_chunks::<4>();
+            Nbt::IntArray(ints.iter().map(|int| i32::from_be_bytes(*int)).collect())
         }
         TAG_LONG_ARRAY => {
             let len = read_len(r)?;
             check_remaining(r, len, 8)?;
             charge(budget, len.saturating_mul(8))?;
-            let mut values = Vec::with_capacity(len);
-            for _ in 0..len {
-                values.push(read_i64(r)?);
-            }
-            Nbt::LongArray(values)
+            let (longs, _) = take(r, len * 8)?.as_chunks::<8>();
+            Nbt::LongArray(longs.iter().map(|long| i64::from_be_bytes(*long)).collect())
         }
         _ => return Err(Error::InvalidNbt("unknown tag type")),
     })
@@ -456,6 +457,7 @@ mod tests {
             decode_modified_utf8(&[0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80]),
             "\u{1f600}"
         );
+        assert_eq!(decode_modified_utf8("ěšč 日本".as_bytes()), "ěšč 日本");
     }
 
     #[test]
