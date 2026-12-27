@@ -522,7 +522,7 @@ impl World {
 pub fn light_alone(column: Column) -> Column {
     let pos = ColumnPos { x: 0, z: 0 };
     let mut world = World::new();
-    world.insert_column(pos, column);
+    world.columns.insert(pos, 1, column);
     world.compute_light();
     world.take_column(pos).unwrap_or_else(Column::empty)
 }
@@ -535,7 +535,7 @@ fn scan_block_light(
 ) {
     for (sy, section) in column.sections.iter_mut().enumerate() {
         let Some(section) = section else { continue };
-        if section.is_empty() {
+        if !section.may_contain(|state| tables.emission(state) > 0) {
             continue;
         }
         for (index, state) in section.states.iter().enumerate() {
@@ -552,6 +552,8 @@ fn scan_block_light(
     }
 }
 
+/// Lights a column straight down from the sky and queues every cell that is not full. The
+/// result is the highest cell of each of the 256 stacks with less than full light, or -1.
 fn scan_sky_light(
     column: &mut Column,
     pos: ColumnPos,
@@ -559,35 +561,58 @@ fn scan_sky_light(
     seeds: &mut VecDeque<[i32; 3]>,
 ) -> Box<[i16; 256]> {
     let mut tops = Box::new([-1i16; 256]);
-    for lz in 0..SECTION_SIZE {
-        for lx in 0..SECTION_SIZE {
-            let mut level = MAX_LIGHT;
-            for y in (0..WORLD_HEIGHT).rev() {
-                let slot = &mut column.sections[(y >> 4) as usize];
-                let index = Section::index(lx, (y & 15) as usize, lz);
-                let state = slot
+    let mut levels = [MAX_LIGHT; 256];
+    for (sy, slot) in column.sections.iter_mut().enumerate().rev() {
+        if levels == [0; 256] {
+            break;
+        }
+        let clear = slot
+            .as_ref()
+            .is_none_or(|section| !section.may_contain(|state| tables.opacity(state) > 0));
+        if clear && levels == [MAX_LIGHT; 256] {
+            if let Some(section) = slot {
+                section.sky_light = LightData::Uniform(MAX_LIGHT);
+            }
+            continue;
+        }
+        let unlit = if slot.is_some() { 0 } else { MAX_LIGHT };
+        let mut light = [unlit * 0x11; LIGHT_BYTES];
+        let mut shaded = false;
+        for ly in (0..SECTION_SIZE).rev() {
+            for lz in 0..SECTION_SIZE {
+                let start = Section::index(0, ly, lz);
+                let states = slot
                     .as_ref()
-                    .map_or(BlockState::AIR, |s| *s.states.at(index));
-                level = step_down(level, tables.opacity(state));
-                if level < MAX_LIGHT && tops[lz * 16 + lx] < 0 {
-                    tops[lz * 16 + lx] = y as i16;
-                }
-                if level == 0 {
-                    break;
-                }
-                match slot {
-                    Some(section) => section.sky_light.set(index, level),
-                    None if level < MAX_LIGHT => {
-                        slot.insert(Section::empty_lit(MAX_LIGHT))
-                            .sky_light
-                            .set(index, level);
+                    .map_or([BlockState::AIR; SECTION_SIZE], |s| s.states.row(start));
+                for (lx, state) in states.into_iter().enumerate() {
+                    let stack = lz * SECTION_SIZE + lx;
+                    if levels[stack] == 0 {
+                        continue;
                     }
-                    None => {}
-                }
-                if level < MAX_LIGHT {
-                    seeds.push_back([pos.x * 16 + lx as i32, y, pos.z * 16 + lz as i32]);
+                    let y = sy * SECTION_SIZE + ly;
+                    let level = step_down(levels[stack], tables.opacity(state));
+                    levels[stack] = level;
+                    if level < MAX_LIGHT && tops[stack] < 0 {
+                        tops[stack] = y as i16;
+                    }
+                    if level == 0 {
+                        continue;
+                    }
+                    write_nibble(&mut light, start + lx, level);
+                    if level < MAX_LIGHT {
+                        shaded = true;
+                        seeds.push_back([pos.x * 16 + lx as i32, y as i32, pos.z * 16 + lz as i32]);
+                    }
                 }
             }
+        }
+        match slot {
+            Some(section) => section.sky_light = LightData::from_bytes(&light),
+            None if shaded => {
+                slot.insert(Section::empty_lit(MAX_LIGHT)).sky_light =
+                    LightData::from_bytes(&light);
+            }
+            None => {}
         }
     }
     tops
@@ -1283,6 +1308,36 @@ mod tests {
         assert_eq!(stitched.sky_light_at(0, 63, 0), 15 - 3);
         assert_eq!(stitched.block_light_at(-2, 62, -2), 14);
         assert_eq!(snapshot(&stitched, 1), snapshot(&expected, 1));
+    }
+
+    #[test]
+    fn a_shaded_column_gets_sections_only_where_light_is_partial() {
+        let mut column = Column::empty();
+        for lx in 0..16 {
+            for lz in 0..16 {
+                let state = if lx < 8 { STONE } else { LEAVES };
+                column.sections[8]
+                    .get_or_insert_with(Section::empty)
+                    .set(lx, 3, lz, state);
+            }
+        }
+        column.sections[12] = Some(Section::empty());
+        let lit = light_alone(column);
+        let sky = |sy: usize| lit.sections[sy].as_ref().map(Section::sky_light);
+        assert_eq!(sky(12), Some(&LightData::Uniform(15)));
+        assert!(sky(9).is_none());
+        // Leaves let 14 through and it loses one level per block below them, so it is gone
+        // after 14 blocks, inside section 7.
+        let below = lit.sections[7].as_ref().expect("partly lit");
+        assert!(below.is_empty());
+        assert_eq!(below.sky_light().get(Section::index(12, 15, 4)), 10);
+        assert_eq!(below.sky_light().get(Section::index(12, 6, 4)), 1);
+        assert!(lit.sections[6].is_none());
+        let middle = lit.sections[8].as_ref().expect("the roof");
+        assert_eq!(middle.sky_light().get(Section::index(12, 4, 4)), 15);
+        assert_eq!(middle.sky_light().get(Section::index(12, 3, 4)), 14);
+        assert_eq!(middle.sky_light().get(Section::index(2, 3, 4)), 0);
+        assert_eq!(middle.sky_light().get(Section::index(7, 2, 4)), 12);
     }
 
     #[test]
