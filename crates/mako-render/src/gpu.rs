@@ -2490,15 +2490,15 @@ impl Renderer {
             self.particles.draw(&mut pass);
             self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
+            if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
+                self.entity_renderer.reset_depth(&mut pass);
+                self.entity_renderer.draw_hand(&mut pass);
+                self.entities_v774_renderer.draw_hand(&mut pass);
+            }
+            self.water_overlay.draw(&mut pass);
+            self.screen_overlay.draw(&mut pass);
+            timer.mark(&mut pass, Section::Hand);
             if merge_overlay {
-                if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
-                    self.entity_renderer.reset_depth(&mut pass);
-                    self.entity_renderer.draw_hand(&mut pass);
-                    self.entities_v774_renderer.draw_hand(&mut pass);
-                }
-                self.water_overlay.draw(&mut pass);
-                self.screen_overlay.draw(&mut pass);
-                timer.mark(&mut pass, Section::Hand);
                 if gui_layer {
                     self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                     self.sky.draw_preview(&mut pass, preview_target);
@@ -2514,41 +2514,6 @@ impl Renderer {
         }
         if merge_overlay {
             return encoder;
-        }
-        if self.entity_renderer.has_hand()
-            || self.entities_v774_renderer.has_hand()
-            || self.water_overlay.is_active()
-            || self.screen_overlay.is_active()
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("hand"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: world_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: world_depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: timer.pass_writes(Section::Hand),
-                ..Default::default()
-            });
-            if self.entity_renderer.has_hand() {
-                self.entity_renderer.draw_hand(&mut pass);
-            }
-            self.entities_v774_renderer.draw_hand(&mut pass);
-            self.water_overlay.draw(&mut pass);
-            self.screen_overlay.draw(&mut pass);
-            timer.mark(&mut pass, Section::Hand);
         }
         let motion_reads_scaled = motion.is_some()
             && self
@@ -2621,62 +2586,30 @@ impl Renderer {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                timestamp_writes: timer.pass_writes(Section::Hud),
-                ..Default::default()
-            });
-            if gui_layer {
-                self.ui_renderer.draw_before_models(&mut pass);
-            } else if hud_under_blur {
-                self.ui_renderer.draw_over_blur(&mut pass);
-            } else {
-                self.ui_renderer.draw(&mut pass);
-            }
-            timer.mark(&mut pass, Section::Hud);
-        }
-        if gui_layer {
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("gui models"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: gui_layer.then(|| {
+                    wgpu::RenderPassDepthStencilAttachment {
                         view: &self.depth_view,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
                             store: wgpu::StoreOp::Discard,
                         }),
                         stencil_ops: None,
-                    }),
-                    timestamp_writes: timer.pass_writes(Section::Hud),
-                    ..Default::default()
-                });
-                self.sky.draw_preview(&mut pass, preview_target);
-                self.entity_renderer.draw_gui(&mut pass);
-                self.entities_v774_renderer.draw_gui(&mut pass);
-                timer.mark(&mut pass, Section::Hud);
-            }
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ui over models"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                    }
+                }),
                 timestamp_writes: timer.pass_writes(Section::Hud),
                 ..Default::default()
             });
-            self.ui_renderer.draw_after_models(&mut pass);
+            if gui_layer {
+                self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
+                self.sky.draw_preview(&mut pass, preview_target);
+                self.entity_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(&mut pass);
+                self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
+            } else if hud_under_blur {
+                self.ui_renderer.draw_over_blur(&mut pass);
+            } else {
+                self.ui_renderer.draw(&mut pass);
+            }
             timer.mark(&mut pass, Section::Hud);
         }
         encoder
