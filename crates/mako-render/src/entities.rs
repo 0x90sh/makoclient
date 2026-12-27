@@ -2511,8 +2511,12 @@ struct Draw {
     count: u32,
 }
 
+/// Up to this many bytes, one copy into the frame arena costs less than a write to the queue for
+/// each of the meshes a crowd was built in.
+const SMALL_CROWD: u64 = 512 * 1024;
+
 /// What a stream draws. Own vertices and boxes go through the frame arena; those of inserted
-/// meshes are written from where they were built into buffers of their own.
+/// meshes are written from where they were built into buffers of their own, unless they are few.
 #[derive(Clone, Default)]
 struct Geometry {
     own: Option<ArenaSlice>,
@@ -2560,10 +2564,15 @@ impl Geometry {
             let (vertices, boxes) = bytes(&part.batches);
             (sum.0 + vertices, sum.1 + boxes)
         });
-        let (own, own_boxes) = bytes(&mesh.batches);
+        let (mut own, mut own_boxes) = bytes(&mesh.batches);
         // As when the arena cannot hold a frame, one too large for any buffer is not drawn.
         if crowd.max(crowd_boxes) > device.limits().max_buffer_size {
             return 0;
+        }
+        let small = crowd + crowd_boxes <= SMALL_CROWD;
+        if small {
+            own += crowd;
+            own_boxes += crowd_boxes;
         }
         // All are asked for even if one does not fit, so the arena grows for everything at once.
         let parts = mesh.parts().iter().map(|part| &part.held_models);
@@ -2580,10 +2589,10 @@ impl Geometry {
             self.models.clear();
             return 0;
         }
-        if crowd > 0 {
+        if crowd > 0 && !small {
             reserve_crowd(&mut self.crowd, device, crowd);
         }
-        if crowd_boxes > 0 {
+        if crowd_boxes > 0 && !small {
             reserve_crowd(&mut self.crowd_boxes, device, crowd_boxes);
         }
         // Vertices and boxes written so far, to the own buffers and to the crowd's.
@@ -2597,7 +2606,7 @@ impl Geometry {
                     Piece::Boxes(run) => (true, bytemuck::cast_slice(run), run.len()),
                 };
                 let size = if boxes { BOX_SIZE } else { VERTEX_SIZE };
-                let crowd = part.is_some();
+                let crowd = part.is_some() && !small;
                 let written = if crowd { &mut crowd_at } else { &mut own_at };
                 let first = written[usize::from(boxes)];
                 written[usize::from(boxes)] += count;
@@ -2632,6 +2641,9 @@ impl Geometry {
                     draw.count / 4
                 });
             }
+        }
+        if small {
+            return max_quads;
         }
         // An inserted mesh's vertices and boxes are each drawn in the order it holds them, so
         // they are handed to the queue whole.
@@ -5450,6 +5462,28 @@ mod tests {
         arena.flush(&device, &queue);
         queue.flush_deferred();
         assert!(uploaded(&device, &queue, &geometry) == expected(&mesh));
+    }
+
+    #[test]
+    fn a_small_crowd_goes_through_the_arena_and_is_one_draw_a_layer() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut builder = crate::MobCrowd::with_threads(2);
+        let mut mesh = EntityMesh::with_box_instances();
+        for count in [2000, 200] {
+            mesh.clear();
+            mesh.player(&player(SkinModel::Classic, true));
+            builder.draw(&mut mesh, &mobs(count, 0.0));
+            mesh.player(&player(SkinModel::Slim, true));
+            geometry.upload(&device, &queue, &mut arena, &mesh);
+            arena.flush(&device, &queue);
+            assert!(uploaded(&device, &queue, &geometry) == expected(&mesh));
+            let from_crowd = geometry.draws.iter().any(|draw| draw.crowd);
+            assert_eq!(from_crowd, count == 2000);
+        }
+        // The bodies, and the outsides of the slimes.
+        assert_eq!(geometry.draws.len(), 2);
     }
 
     #[test]

@@ -13,6 +13,8 @@ use crate::mob_model::{MobInstance, Posed};
 const PARALLEL_FROM: usize = 64;
 /// More chunks than threads, so a thread on a slow or busy core does not hold the frame back.
 const CHUNKS_PER_THREAD: usize = 4;
+/// Fewer mobs than this are not worth handing to a thread.
+const SMALLEST_CHUNK: usize = 32;
 const MAX_THREADS: usize = 6;
 
 #[derive(Debug, Clone, Copy)]
@@ -128,7 +130,8 @@ impl MobCrowd {
         if let Some(pool) = pool {
             let size = mobs
                 .len()
-                .div_ceil(pool.current_num_threads() * CHUNKS_PER_THREAD);
+                .div_ceil(pool.current_num_threads() * CHUNKS_PER_THREAD)
+                .max(SMALLEST_CHUNK);
             if let Some(mut parts) = mesh.insert_parts(mobs.len().div_ceil(size)) {
                 pool.install(|| {
                     parts
