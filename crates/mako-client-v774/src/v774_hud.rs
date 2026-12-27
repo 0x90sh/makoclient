@@ -224,6 +224,7 @@ pub fn slot_icon(
     let mut icon = banner_slot_icon(slot, lookups, resolve)
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| potion_slot_icon(slot, lookups, resolve))
+        .or_else(|| state_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
     icon.bar = item_bars::bar(slot, items);
@@ -253,9 +254,64 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:experience_bottle"
                     | "minecraft:enchanted_book"
                     | "minecraft:nether_star"
+                    | "minecraft:debug_stick"
             )
         )
     })
+}
+
+/// A light or test block with a state of its own is asked for as `minecraft:light|state:level=7`.
+fn state_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    let name = lookups.item_name(slot.item_id)?;
+    if !matches!(name, "minecraft:light" | "minecraft:test_block") {
+        return None;
+    }
+    let state = slot.added.iter().find_map(|component| match component {
+        DataComponent::BlockState(state) => state.first(),
+        _ => None,
+    });
+    let (key, value) = match state {
+        Some((key, value)) => (key.as_str(), value.as_str()),
+        // A light without a state shows the brightest one (oracle run 52116537840).
+        None if name == "minecraft:light" => ("level", "15"),
+        None => return None,
+    };
+    Some(keyed_icon(
+        name,
+        format_args!("|state:{key}={value}"),
+        slot.count,
+        resolve,
+    ))
+}
+
+/// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
+/// buffer.
+fn keyed_icon(
+    name: &str,
+    rest: std::fmt::Arguments,
+    count: i32,
+    resolve: IconResolver,
+) -> SlotIcon {
+    use std::fmt::Write;
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        let _ = key.write_fmt(rest);
+        resolve.icon(&key)
+    });
+    SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count,
+        slot: found,
+        glint: false,
+        bar: None,
+        cooldown: 0,
+    }
 }
 
 /// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
@@ -265,7 +321,6 @@ fn potion_slot_icon(
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    use std::fmt::Write;
     let name = lookups.item_name(slot.item_id)?;
     if !matches!(
         name,
@@ -281,21 +336,8 @@ fn potion_slot_icon(
         _ => None,
     })?;
     let color = crate::v774_tooltip::potion_color(contents, lookups);
-    let found = BANNER_KEY.with(|key| {
-        let mut key = key.borrow_mut();
-        key.clear();
-        key.push_str(name);
-        let _ = write!(key, "|tint:{color:06x}");
-        resolve.icon(&key)
-    });
-    Some(SlotIcon {
-        rgb: color_of(name.as_bytes()),
-        count: slot.count,
-        slot: found,
-        glint: false,
-        bar: None,
-        cooldown: 0,
-    })
+    let rest = format_args!("|tint:{color:06x}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
 }
 
 thread_local! {
