@@ -10,7 +10,8 @@ use mako_protocol::v774::play::{
 };
 use mako_world_v774::RegistryLookups;
 
-use crate::v774_offers::{Names, Offers};
+use crate::v774_command_faults::{Fault, NOWHERE, components_end, fault, selector_end, word_fault};
+use crate::v774_offers::{Names, Offers, quote_end};
 use crate::v774_suggest::{CommandTree, GAMEMODES, MAX_DEPTH, MAX_VISITS, argument_length};
 
 /// The text before an error's `<--[HERE]` (real frames: `...eative @s <--[HERE]`).
@@ -32,7 +33,13 @@ impl KnownNames {
             _ => None,
         });
         let mut known = HashMap::new();
-        for registry in named.chain(["minecraft:item", "minecraft:block"]) {
+        for registry in named.chain([
+            "minecraft:item",
+            "minecraft:block",
+            "minecraft:entity_type",
+            "minecraft:particle_type",
+            "minecraft:data_component_type",
+        ]) {
             if known.contains_key(registry) {
                 continue;
             }
@@ -53,25 +60,13 @@ impl KnownNames {
     }
 }
 
-/// Why an argument does not fit: a line of the language file and where the game points to.
-#[derive(Debug, Clone, PartialEq)]
-struct Fault {
-    key: &'static str,
-    args: Vec<String>,
-    at: usize,
-}
-
-fn fault<T>(key: &'static str, args: &[&str], at: usize) -> Result<T, Fault> {
-    let args = args.iter().map(|arg| (*arg).to_string()).collect();
-    Err(Fault { key, args, at })
-}
-
 /// One word or argument that was understood.
 #[derive(Debug, Clone, PartialEq)]
 struct Step {
     range: Range<usize>,
     /// The node whose child this is.
     parent: usize,
+    node: usize,
     argument: bool,
     /// How many redirects were followed before it.
     jumps: usize,
@@ -187,6 +182,9 @@ impl Fault {
     fn text(&self, line: &str, lang: &HashMap<String, String>) -> String {
         let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
         let message = fill(lang, self.key, &args);
+        if self.at == NOWHERE {
+            return message;
+        }
         let before = &line[..self.at];
         let from = before
             .char_indices()
@@ -254,6 +252,14 @@ impl Reader<'_> {
         } else {
             for (index, child) in children().filter(|(_, c)| c.kind == COMMAND_NODE_ARGUMENT) {
                 match argument_end(child, self.line, at, self.known) {
+                    Ok(end) if self.line[end..].starts_with(|c| c != ' ') => {
+                        let key = "command.expected.separator";
+                        stopped.faults.push(Fault {
+                            key,
+                            args: Vec::new(),
+                            at: end,
+                        });
+                    }
                     Ok(end) => fits.push((index, true, end)),
                     Err(fault) => stopped.faults.push(fault),
                 }
@@ -268,6 +274,7 @@ impl Reader<'_> {
             next.steps.push(Step {
                 range: at..end,
                 parent: stopped.node,
+                node: index,
                 argument,
                 jumps: stopped.jumps,
             });
@@ -312,7 +319,7 @@ fn argument_end(
             _ => return fault("parsing.bool.invalid", &[taken], at),
         },
         Some(1..=4) => return number_end(&node.properties, line, at),
-        Some(6) => return entity_end(node, taken, at),
+        Some(6) => return entity_end(node, line, taken, at, known),
         Some(8..=11 | 29) => {
             let (places, incomplete) = match node.parser {
                 Some(8 | 10) => (3, "argument.pos3d.incomplete"),
@@ -357,6 +364,12 @@ fn argument_end(
         Some(14) if known.lacks("minecraft:item", id) => {
             return fault("argument.item.id.invalid", &[&full()], at);
         }
+        Some(14) if taken.starts_with(&format!("{id}[")) => {
+            let end = components_end(line, at + id.len() + 1, &|registry, name| {
+                known.lacks(registry, name)
+            });
+            return end.map_err(|fault| fault.within(at));
+        }
         Some(42) if !GAMEMODES.contains(&taken) => {
             return fault("argument.gamemode.invalid", &[taken], at + length);
         }
@@ -387,16 +400,28 @@ fn argument_end(
                 return fault("argument.time.invalid_unit", &[], at + length);
             }
         }
-        _ => {}
+        Some(parser) => word_fault(parser, taken, at, &|registry, name| {
+            known.lacks(registry, name)
+        })?,
+        None => {}
     }
     Ok(at + length)
 }
 
-/// A selector, a name or a UUID. What stands in a selector's brackets is not checked.
-fn entity_end(node: &CommandNode, taken: &str, at: usize) -> Result<usize, Fault> {
+/// A selector, a name or a UUID.
+fn entity_end(
+    node: &CommandNode,
+    line: &str,
+    taken: &str,
+    at: usize,
+    known: &KnownNames,
+) -> Result<usize, Fault> {
     let end = at + taken.len();
-    if taken.starts_with(['"', '\'']) {
-        return Ok(end);
+    if let Some(quote) = taken.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+        return match quote_end(line, at, quote) {
+            Some(end) => Ok(end),
+            None => fault("parsing.quote.expected.end", &[], line.len()),
+        };
     }
     let Some(selector) = taken.strip_prefix('@') else {
         let uuid = taken.len() == 36
@@ -422,10 +447,10 @@ fn entity_end(node: &CommandNode, taken: &str, at: usize) -> Result<usize, Fault
         return fault("argument.entity.selector.unknown", &[&kind], at);
     }
     if !options.is_empty() {
-        return match options.ends_with(']') {
-            true => Ok(end),
-            false => fault("argument.entity.options.unterminated", &[], end),
-        };
+        let kind = kind.chars().next().unwrap_or_default();
+        let lacks = |registry: &str, name: &str| known.lacks(registry, name);
+        let end = selector_end(kind, line, at + 3, &lacks);
+        return end.map_err(|fault| fault.within(at));
     }
     // The flags as minecraft-data describes them: 1 for one target, 2 for players only.
     let CommandProperties::Entity(flags) = node.properties else {
@@ -509,7 +534,39 @@ fn number_end(properties: &CommandProperties, line: &str, at: usize) -> Result<u
     Ok(end)
 }
 
+/// Why the real client asks before it runs a command that was clicked, not typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doubt {
+    /// The server does not know such a command, or not with these arguments.
+    Unknown,
+    /// It would send a chat message in the player's name; only a typed command may.
+    Signed,
+    /// It needs operator rights.
+    Elevated,
+}
+
+const MESSAGE_PARSER: i32 = 20;
+
 impl CommandTree {
+    /// What speaks against running `command`, which has no slash (`1.21.11-chat-clicks`).
+    pub fn doubt(&self, known: &KnownNames, command: &str) -> Option<Doubt> {
+        let line = format!("/{command}");
+        let parsed = self.read(known, &line);
+        let node = |index: usize| self.nodes.get(index);
+        let whole = parsed.end == line.len() && node(parsed.node).is_some_and(|n| n.executable);
+        if parsed.steps.is_empty() || !whole {
+            return Some(Doubt::Unknown);
+        }
+        let used = || parsed.steps.iter().filter_map(|step| node(step.node));
+        if used().any(|node| node.parser == Some(MESSAGE_PARSER)) {
+            Some(Doubt::Signed)
+        } else {
+            used()
+                .any(|node| node.restricted)
+                .then_some(Doubt::Elevated)
+        }
+    }
+
     /// Reads `line`, which starts with a slash.
     fn read(&self, known: &KnownNames, line: &str) -> Parsed {
         let start = Parsed {
