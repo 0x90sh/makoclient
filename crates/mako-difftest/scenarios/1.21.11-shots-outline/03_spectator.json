@@ -1,0 +1,20 @@
+{
+ "name": "03_spectator",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 8], "state": "minecraft:white_concrete"},
+  {"from": [0, 5, 3], "to": [0, 5, 3], "state": "minecraft:dropper"},
+  {"from": [-3, 5, 0], "to": [-3, 5, 0], "state": "minecraft:lectern"},
+  {"from": [3, 5, 0], "to": [3, 5, 0], "state": "minecraft:white_concrete"},
+  {"from": [0, 5, -3], "to": [0, 5, -3], "state": "minecraft:chest"}
+ ],
+ "events": [{"tick": 4, "gamemode": "spectator"}, {"tick": 60, "commands": ["summon minecraft:chest_minecart 0.5 5 -1.5 {NoGravity:1b}"]}],
+ "cleanup": ["gamemode survival @p", "kill @e[type=!minecraft:player]", "clear @p", "fill -6 4 -6 6 8 8 minecraft:air"],
+ "steps": [
+  {"ticks": 14, "keys": "", "screenshot": "dropper", "yaw": 0.0},
+  {"ticks": 14, "keys": "", "screenshot": "lectern", "yaw": 90.0},
+  {"ticks": 14, "keys": "", "screenshot": "concrete", "yaw": -90.0},
+  {"ticks": 14, "keys": "", "screenshot": "chest", "yaw": 180.0},
+  {"ticks": 20, "keys": "", "screenshot": "cart", "yaw": 180.0}
+ ]
+}
