@@ -113,6 +113,7 @@ const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SKY_NEAR: f32 = 0.1;
 const SKY_FAR: f32 = 4000.0;
 const MIB: u64 = 1024 * 1024;
+const VANILLA_HIT_COLOUR: [f32; 3] = [1.0, 0.0, 0.0];
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -1177,7 +1178,7 @@ impl Renderer {
             present_modes: Vec::new(),
             last_timings: RenderTimings::default(),
             last_fog: None,
-            hit_colour: ([1.0, 0.0, 0.0], VANILLA_HURT_FLASH),
+            hit_colour: (VANILLA_HIT_COLOUR, VANILLA_HURT_FLASH),
             frame_uniforms,
             frame_arena,
             gpu_timer,
