@@ -57,6 +57,7 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
     "1.21.11-adventure",
+    "1.21.11-current-edge",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
 ];
