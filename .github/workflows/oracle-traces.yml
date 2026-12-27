@@ -116,11 +116,11 @@ jobs:
           first="$(ls bins | head -n 1)"
           printf 'enable-rcon=true\nrcon.password=join\nrcon.port=25575\nnetwork-compression-threshold=-1\n' > .local/grim-server/server.properties
           MAKO_CLIENT_BIN="$root/bins/$first/mako-client" bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios idle --keep-running | tee "$out/server-start.log"
-          join() { python3 -I tools/grim-join.py --listen 25599 --server 25571 --rcon 25575 --password join --log .local/grim-server/logs/latest.log "$@"; }
+          join() { python3 -I tools/grim-join.py --hops 2 --listen 25599 --server 25571 --rcon 25575 --password join --log .local/grim-server/logs/latest.log "$@"; }
           export MAKO_MINECRAFT_DIR="$root/.local/grim-server/minecraft" MAKO_BOT_TICKS=1
-          printf '600\n' > stand.route
+          printf '1500\n' > stand.route
           for name in $(ls bins); do
-            join --client "$name" --out "$out/join-$name.json" --command "bash -c 'exec $root/bins/$name/mako-client --connect localhost:25599 --game-version 1.21.11 --name J$name --headless --bot-route $root/stand.route --seconds 60 >> $out/$name.log 2>&1'" | tee -a "$out/summary.txt"
+            join --client "$name" --out "$out/join-$name.json" --command "bash -c 'exec $root/bins/$name/mako-client --connect localhost:25599 --game-version 1.21.11 --name J$name --headless --bot-route $root/stand.route --seconds 120 >> $out/$name.log 2>&1'" | tee -a "$out/summary.txt"
           done
           join --client real --out "$out/join-real.json" > "$out/real-join.log" 2>&1 &
           cd tools/oracle-1211
@@ -130,7 +130,7 @@ jobs:
           cd "$root"
           MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$MAKO_MINECRAFT_DIR" || true
           for name in $(ls bins); do
-            join --client "window-$name" --out "$out/join-window-$name.json" --command "bash -c 'exec env WGPU_BACKEND=vulkan xvfb-run -a -s \"-screen 0 1280x1024x24\" timeout 90 $root/bins/$name/mako-client --connect localhost:25599 --game-version 1.21.11 --name W$name >> $out/window-$name.log 2>&1'" | tee -a "$out/summary.txt" || true
+            join --client "window-$name" --out "$out/join-window-$name.json" --command "bash -c 'exec env WGPU_BACKEND=vulkan xvfb-run -a -s \"-screen 0 1280x1024x24\" timeout 130 $root/bins/$name/mako-client --connect localhost:25599 --game-version 1.21.11 --name W$name >> $out/window-$name.log 2>&1'" | tee -a "$out/summary.txt" || true
           done
           cat "$out/real-join.log" "$out/summary.txt"
           cp .local/grim-server/logs/latest.log "$out/grim.log"

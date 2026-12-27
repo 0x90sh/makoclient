@@ -21,6 +21,10 @@ import time
 PLACES = [(-100.5, 67.0, -100.5), (-100.5, 68.25, -100.5), (-104.5, 67.8, -100.5), (-100.5, 72.0, -96.5),
           (-140.5, 68.25, -140.5), (-100.5, 67.0, -100.5), (-100.5, 80.5, -100.5)]
 STAY = 5.0
+# Teleports within one stay: far away for the first time, back, in the air, near, and far once more.
+HOPS = [(400.5, 67.0, 400.5), (-100.5, 67.0, -100.5), (400.5, 67.0, 400.5), (-600.5, 70.0, 300.5),
+        (-100.5, 75.0, -100.5), (-96.5, 67.0, -100.5), (900.5, 67.0, -700.5), (900.5, 67.0, -540.5),
+        (900.5, 67.0, -700.5), (-900.5, 130.0, -900.5), (-100.5, 67.0, -100.5)]
 LONGEST = 80
 
 
@@ -123,12 +127,13 @@ for name in ("--listen", "--server", "--rcon"):
 for name in ("--out", "--password", "--log", "--client"):
     parser.add_argument(name, required=True)
 parser.add_argument("--command")
+parser.add_argument("--hops", type=int, default=0, help="join this often and teleport between HOPS instead")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
 listener.settimeout(900)
 joins, seen = [], flags(0)[1]
-for number, place in enumerate([None, *PLACES]):
+for number, place in enumerate([None] * args.hops or [None, *PLACES]):
     process = subprocess.Popen(shlex.split(args.command)) if args.command else None
     try:
         client, _ = listener.accept()
@@ -140,7 +145,19 @@ for number, place in enumerate([None, *PLACES]):
     join.run()
     join.moved.wait(60)
     join.over.wait(STAY)
-    if number < len(PLACES):
+    if args.hops:
+        answers = []
+        for hop in HOPS:
+            join.events.append([round((time.monotonic() - join.start) * 1000, 1), "hop", 0, 0, str(hop)])
+            before, _ = flags(seen)
+            effects = [f"effect give {join.name} minecraft:resistance 10 4", f"effect give {join.name} minecraft:instant_health"]
+            rcon(args.rcon, args.password, [*effects, f"tp {join.name} {hop[0]} {hop[1]} {hop[2]} 0 0"])
+            if join.over.wait(4):
+                break
+            after, _ = flags(seen)
+            answers.append([hop, after[len(before):]])
+        rcon(args.rcon, args.password, [f"kick {join.name} done"])
+    elif number < len(PLACES):
         x, y, z = PLACES[number]
         answers = rcon(args.rcon, args.password, [f"effect give {join.name} minecraft:instant_health",
                                                   f"tp {join.name} {x} {y} {z} 0 0", f"kick {join.name} next"])
