@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
+use crate::config::{PEAKSTONE_PREFIX, valid_peakstone_id};
+
 pub const CHANNEL: &str = "mako:control";
 pub const REGISTER: &str = "REGISTER";
 pub const VERSION: u64 = 1;
@@ -40,6 +42,9 @@ pub enum Message {
 }
 
 pub fn valid_id(id: &str) -> bool {
+    if let Some(mod_id) = id.strip_prefix(PEAKSTONE_PREFIX) {
+        return valid_peakstone_id(mod_id);
+    }
     id == ALL
         || (!id.is_empty()
             && id.len() <= MAX_ID_CHARS
@@ -304,6 +309,28 @@ mod tests {
             Ok(Message::Allow(vec!["cps".into(), "*".into()]))
         );
         assert_eq!(parse(br#"{"v":1,"type":"reset"}"#), Ok(Message::Reset));
+    }
+
+    #[test]
+    fn a_server_turns_off_single_peakstone_mods() {
+        let mut policy = ServerPolicy::default();
+        let received = policy.receive(
+            CHANNEL,
+            br#"{"v":1,"type":"disable","mods":["peakstone:entity-radar","freelook"]}"#,
+            IDS,
+        );
+        assert_eq!(received.error, None);
+        assert!(!policy.allows("peakstone:entity-radar"));
+        assert!(!policy.allows("freelook"));
+        assert!(policy.allows("peakstone:afk-timer"));
+        for bad in [
+            "peakstone:",
+            "peakstone:A",
+            "peakstone:a b",
+            "peakstone:a:b",
+        ] {
+            assert!(!valid_id(bad), "{bad}");
+        }
     }
 
     #[test]

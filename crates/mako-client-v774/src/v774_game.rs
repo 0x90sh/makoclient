@@ -1446,6 +1446,10 @@ fn cloud_settings(options: &GameOptions) -> CloudSettings {
     }
 }
 
+fn connection_ended(reason: &str) -> anyhow::Error {
+    crate::connect_error::ConnectionEnded(format!("the 1.21.11 connection ended: {reason}")).into()
+}
+
 /// Joins with the saved options; used off the main thread by the title screen.
 pub fn connect_saved(target: &Target) -> Result<Net> {
     connect(
@@ -3114,7 +3118,7 @@ impl Game {
                     if self.shell {
                         self.exit = Some(Exit::Menu(Some(reason.to_string())));
                     } else {
-                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        self.failure = Some(connection_ended(&reason.to_string()));
                         event_loop.exit();
                     }
                     return;
@@ -7323,7 +7327,7 @@ impl Game {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
             } else {
-                self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                self.failure = Some(connection_ended(&reason));
                 event_loop.exit();
             }
         }

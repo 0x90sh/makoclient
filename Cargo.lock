@@ -4522,6 +4522,7 @@ dependencies = [
  "lewton",
  "log",
  "mako-assets",
+ "ogg",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
