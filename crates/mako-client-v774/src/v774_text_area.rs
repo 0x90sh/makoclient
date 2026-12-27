@@ -201,7 +201,6 @@ impl TextArea {
         shift: bool,
         clipboard: &mut dyn Clipboard,
     ) {
-        let shown = ((self.height - 2.0 * PAD) / LINE).max(1.0) as isize;
         let next = |step: usize, back: bool| {
             if back {
                 self.cursor.saturating_sub(step)
@@ -216,8 +215,9 @@ impl TextArea {
             KeyCode::ArrowRight => self.go(next(1, false), shift),
             KeyCode::ArrowUp if !ctrl => self.move_rows(-1, shift),
             KeyCode::ArrowDown if !ctrl => self.move_rows(1, shift),
-            KeyCode::PageUp => self.move_rows(-shown, shift),
-            KeyCode::PageDown => self.move_rows(shown, shift),
+            // From the ninth of nine lines to the first and back (`50_multiline`).
+            KeyCode::PageUp => self.go(0, shift),
+            KeyCode::PageDown => self.go(self.text.len(), shift),
             KeyCode::Home if ctrl => self.go(0, shift),
             KeyCode::End if ctrl => self.go(self.text.len(), shift),
             KeyCode::Home | KeyCode::End => {
@@ -435,6 +435,10 @@ mod tests {
         }
         assert_eq!(area.scroll, 54.0);
         area.key(KeyCode::Home, None, true, false, &mut NoClipboard);
+        assert_eq!(area.scroll, 0.0);
+        press(&mut area, KeyCode::PageDown);
+        assert_eq!(area.scroll, 54.0);
+        press(&mut area, KeyCode::PageUp);
         assert_eq!(area.scroll, 0.0);
     }
 
