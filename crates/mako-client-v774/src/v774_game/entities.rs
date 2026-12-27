@@ -1446,6 +1446,9 @@ impl Default for LightingState {
 const AVATAR_MAIN_HAND: u8 = 15;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
+/// The block light a glow item frame has at least: the wood of one in a room at light 3 and in a
+/// moonlit night is lit like that (`1.21.11-shots-light-colour`, run 52157111351).
+const GLOW_FRAME_LIGHT: u8 = 5;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;
 
@@ -2124,6 +2127,22 @@ impl EntitiesV774Client {
         self.light_at(world, pos, 1.0).0
     }
 
+    /// The sky and block light of the cell of `pos`.
+    fn levels_at(world: &World, pos: Vec3) -> (u8, u8) {
+        let [x, y, z] = pos.floor().to_array().map(|c| c as i32);
+        (
+            world.sky_light(x, y, z).unwrap_or(15),
+            world.block_light(x, y, z).unwrap_or(0),
+        )
+    }
+
+    /// The brightness of these light levels; what is pushed next takes their colour.
+    fn lit_with(&self, sky: u8, block: u8, mesh: &mut EntityMeshV774) -> f32 {
+        let (brightness, tint) = self.light_levels(sky, block);
+        mesh.set_light_tint(Some(tint));
+        brightness
+    }
+
     /// The brightness at `pos`; what is pushed next takes the colour of the light there.
     fn lit_by(&self, world: &World, pos: Vec3, eye: f32, mesh: &mut EntityMeshV774) -> f32 {
         let (brightness, tint) = self.light_at(world, pos, eye);
@@ -2335,7 +2354,13 @@ impl EntitiesV774Client {
                 }
                 // A frame or painting is lit by the cell it hangs in, not the one above it, which
                 // is the ceiling for a frame on one.
-                let brightness = self.lit_by(world, absolute.as_vec3(), 0.0, mesh);
+                let glow = kind == Kind::GlowItemFrame;
+                let mut brightness = if glow {
+                    let (sky, block) = Self::levels_at(world, absolute.as_vec3());
+                    self.lit_with(sky, block.max(GLOW_FRAME_LIGHT), mesh)
+                } else {
+                    self.lit_by(world, absolute.as_vec3(), 0.0, mesh)
+                };
                 match kind {
                     Kind::Painting => self
                         .hanging
@@ -2350,12 +2375,16 @@ impl EntitiesV774Client {
                             .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
-                            kind == Kind::GlowItemFrame,
+                            glow,
                             position,
                             brightness,
                             map_id.is_some(),
                             mesh,
                         );
+                        if glow && map_id.is_none() {
+                            // What it holds shines.
+                            brightness = self.lit_with(15, 15, mesh);
+                        }
                         if let Some(id) = map_id {
                             self.frame_maps.push(FrameMap {
                                 matrix: hanging::map_matrix(entity, position),
