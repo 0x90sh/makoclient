@@ -47,13 +47,22 @@ const FIRST_ENTITY_ID: i32 = 90_000;
 const MORE: &str = "1.21.11-placement-more";
 /// Sneaking against containers, buckets and signs.
 const SPECIAL: &str = "1.21.11-placement-special";
+/// Blocks that may or may not stay where they are placed, and the same with other blocks in the
+/// server's tags.
+const SUPPORT: &str = "1.21.11-placement-support";
+const SUPPORT_TAGS: &str = "1.21.11-placement-support-tags";
+const FOLDERS: [&str; 4] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS];
+
+/// Every block of the game with its properties, and the block every item places.
+const GAME_BLOCKS: &str = include_str!("../traces/1.21.11-block-place-probe/blocks.txt");
+const GAME_ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
 
 fn dir(kind: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
 }
 
 fn trace_path(name: &str) -> PathBuf {
-    let extra = [MORE, SPECIAL].map(|folder| {
+    let extra = FOLDERS.map(|folder| {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("traces")
             .join(folder)
@@ -64,6 +73,38 @@ fn trace_path(name: &str) -> PathBuf {
     } else {
         dir("traces").join(format!("{name}.json"))
     }
+}
+
+/// Every block of the game with its real state ids, which light and tags go by.
+fn game_blocks() -> Result<Vec<u8>> {
+    let mut report = Map::new();
+    for line in GAME_BLOCKS.lines() {
+        let fields: Vec<&str> = line.split('|').collect();
+        let [name, properties, first, default] = fields[..] else {
+            return Err(line.into());
+        };
+        let properties: Vec<(&str, Vec<&str>)> = properties
+            .split(';')
+            .filter_map(|property| property.split_once(':'))
+            .map(|(key, values)| (key, values.split(',').collect()))
+            .collect();
+        let (first, default): (usize, usize) = (first.parse()?, default.parse()?);
+        let count: usize = properties.iter().map(|(_, values)| values.len()).product();
+        let states: Vec<Value> = (0..count)
+            .map(|index| {
+                let mut rest = index;
+                let mut given = Map::new();
+                for (key, values) in properties.iter().rev() {
+                    given.insert((*key).into(), values[rest % values.len()].into());
+                    rest /= values.len();
+                }
+                let id = first + index;
+                json!({"id": id, "default": id == default, "properties": given})
+            })
+            .collect();
+        report.insert(format!("minecraft:{name}"), json!({ "states": states }));
+    }
+    Ok(serde_json::to_vec(&Value::Object(report))?)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -227,7 +268,7 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("waterlogged", "false"),
             ("west", "false"),
         ],
-        _ => &[],
+        _ => return game_properties(short),
     };
     values
         .iter()
@@ -235,7 +276,33 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn placed_block_for_item(short: &str) -> Option<&str> {
+/// The default state of a block in the real client's list.
+fn game_properties(short: &str) -> BTreeMap<String, String> {
+    let Some(line) = GAME_BLOCKS
+        .lines()
+        .find(|line| line.split('|').next() == Some(short))
+    else {
+        return BTreeMap::new();
+    };
+    let mut fields = line.split('|').skip(1);
+    let properties = fields.next().unwrap_or("");
+    let mut id = || fields.next().and_then(|id| id.parse::<usize>().ok());
+    let first = id().unwrap_or(0);
+    let mut index = id().unwrap_or(0) - first;
+    let mut found = BTreeMap::new();
+    for (key, values) in properties
+        .split(';')
+        .rev()
+        .filter_map(|property| property.split_once(':'))
+    {
+        let values: Vec<&str> = values.split(',').collect();
+        found.insert(key.to_string(), values[index % values.len()].to_string());
+        index /= values.len();
+    }
+    found
+}
+
+fn placed_block_for_item(short: &str) -> Option<&'static str> {
     match short {
         "redstone" => Some("redstone_wire"),
         "wheat_seeds" => Some("wheat"),
@@ -266,7 +333,10 @@ fn placed_block_for_item(short: &str) -> Option<&str> {
         "white_carpet" => Some("white_carpet"),
         "ladder" => Some("ladder"),
         "oak_sign" => Some("oak_sign"),
-        _ => None,
+        _ => GAME_ITEMS.lines().find_map(|line| {
+            let (item, rest) = line.split_once('|')?;
+            (item == short).then(|| rest.split('|').next())?
+        }),
     }
 }
 
@@ -301,7 +371,10 @@ fn item_components(short: &str) -> Map<String, Value> {
             json!({"translate": translation}),
         );
     }
-    if short == "cooked_beef" {
+    if matches!(
+        short,
+        "cooked_beef" | "carrot" | "potato" | "sweet_berries" | "glow_berries"
+    ) {
         components.insert(
             "minecraft:food".to_string(),
             json!({"nutrition": 8, "saturation": 12.8, "can_always_eat": false}),
@@ -427,6 +500,56 @@ fn empty_chunk(x: i32, z: i32) -> Result<ChunkData> {
     Ok(ChunkData::decode(&bytes)?)
 }
 
+struct Tag {
+    name: String,
+    blocks: Vec<String>,
+}
+
+/// The block tags of the scenarios that were recorded with a data pack.
+fn scenario_tags(scenario: &Value) -> Result<Vec<Tag>> {
+    if !scenario["name"]
+        .as_str()
+        .is_some_and(|name| name.starts_with("support_tags"))
+    {
+        return Ok(Vec::new());
+    }
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scenarios")
+        .join(SUPPORT_TAGS)
+        .join("datapack/tags/data/minecraft/tags/block");
+    let mut tags = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let tag: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        let name = path.file_stem().and_then(|s| s.to_str()).ok_or("stem")?;
+        tags.push(Tag {
+            name: format!("minecraft:{name}"),
+            blocks: tag["values"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|block| block.as_str().map(str::to_string))
+                .chain(shipped_tag_blocks(name))
+                .collect(),
+        });
+    }
+    Ok(tags)
+}
+
+/// The pack only adds to a tag. These are the blocks of the scenarios that are in it anyway.
+fn shipped_tag_blocks(tag: &str) -> Vec<String> {
+    let blocks: &[&str] = match tag {
+        "bamboo_plantable_on" => &["gravel", "stone"],
+        "dry_vegetation_may_place_on" => &["stone"],
+        "jungle_logs" => &["jungle_log"],
+        "leaves" => &["oak_leaves"],
+        "sand" => &["sand"],
+        "snow_layer_cannot_survive_on" => &["ice"],
+        _ => &[],
+    };
+    blocks.iter().map(|b| format!("minecraft:{b}")).collect()
+}
+
 struct Fixture {
     world: World,
     blocks: BlockRegistry,
@@ -446,7 +569,14 @@ impl Fixture {
             }
         }
         let items = scenario_items(scenario);
-        let blocks = BlockRegistry::from_blocks_report(&block_report(&items, &states))?;
+        let whole_game = scenario["name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("support_"));
+        let blocks = BlockRegistry::from_blocks_report(&if whole_game {
+            game_blocks()?
+        } else {
+            block_report(&items, &states)
+        })?;
         let items_report = item_report(&items);
         let items = ItemRegistry::from_items_report(&items_report)?;
 
@@ -455,6 +585,9 @@ impl Fixture {
             for chunk_z in -2..=1 {
                 world.load_chunk(&empty_chunk(chunk_x, chunk_z)?)?;
             }
+        }
+        if whole_game {
+            world.track_light_changes();
         }
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
@@ -475,6 +608,10 @@ impl Fixture {
                     }
                 }
             }
+        }
+
+        if whole_game {
+            world.relight(&mut Vec::new());
         }
 
         let item_entries = (0..items.item_count())
@@ -514,6 +651,14 @@ impl Fixture {
             });
         }
         world.registries = RegistryLookups::from_registries(&registries, &[])?;
+        for tag in scenario_tags(scenario)? {
+            let ids: Vec<i32> = tag
+                .blocks
+                .iter()
+                .filter_map(|block| blocks.block_protocol_id(blocks.default_state(block)?))
+                .collect();
+            world.registries.set_tag("minecraft:block", &tag.name, &ids);
+        }
 
         for stack in scenario["hotbar"].as_array().into_iter().flatten() {
             let slot = int(&stack["slot"])?;
@@ -1062,11 +1207,22 @@ fn client_state(fixture: &Fixture, pos: BlockPos) -> String {
         .unwrap_or_else(|| "<none>".to_string())
 }
 
+/// What a replay compares of a cell on the tick of the click.
+#[derive(Clone, Copy, PartialEq)]
+enum Compare {
+    State,
+    /// Only whether something was placed.
+    Placed,
+}
+
 /// Replays one scenario. With `predictions`, the client shows its own placements at once as
 /// the real one does, and on every tick where the real client's world (the `probe` of the
 /// trace, read on the client) changes a cell or ours does, the two states of that cell are
 /// compared and a difference is added to the list.
-fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Result<Vec<String>> {
+fn replay_checking(
+    path: &Path,
+    mut predictions: Option<(&mut Vec<String>, Compare)>,
+) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
     let trace_path = trace_path(name);
@@ -1208,7 +1364,7 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                 player.crouching = false;
                 local.replace_physics(player);
             }
-            if let Some(list) = predictions.as_deref_mut() {
+            if let Some((list, compare)) = &mut predictions {
                 let oracle: Vec<String> = want["probe"]
                     .as_array()
                     .ok_or("probe")?
@@ -1227,10 +1383,12 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                     let oracle_changed = previous_oracle
                         .get(index)
                         .is_some_and(|before| *before != oracle[index]);
-                    if clicked
-                        && (ours != previous_ours[index] || oracle_changed)
-                        && ours != oracle[index]
-                    {
+                    let ours_changed = ours != previous_ours[index];
+                    let differs = match compare {
+                        Compare::State => (ours_changed || oracle_changed) && ours != oracle[index],
+                        Compare::Placed => ours_changed != oracle_changed,
+                    };
+                    if clicked && differs {
                         list.push(format!(
                             "{name} tick {tick} probe[{index}] at {} {} {}: client {ours} vs real client {}",
                             pos.x, pos.y, pos.z, oracle[index]
@@ -1653,6 +1811,12 @@ fn numbered_directional(path: &Path) -> bool {
         .is_some_and(|(prefix, _)| !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_digit()))
 }
 
+fn is_support(path: &Path) -> bool {
+    path.parent()
+        .and_then(Path::file_name)
+        .is_some_and(|folder| folder == SUPPORT || folder == SUPPORT_TAGS)
+}
+
 fn server_replay(path: &Path) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
@@ -1791,15 +1955,12 @@ fn server_replay(path: &Path) -> Result<Vec<String>> {
 
 fn scenario_paths() -> Result<Vec<PathBuf>> {
     let mut paths: Vec<PathBuf> = Vec::new();
-    for folder in [
-        dir("scenarios"),
+    let extra = FOLDERS.map(|folder| {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("scenarios")
-            .join(MORE),
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("scenarios")
-            .join(SPECIAL),
-    ] {
+            .join(folder)
+    });
+    for folder in std::iter::once(dir("scenarios")).chain(extra) {
         if folder.exists() {
             for entry in fs::read_dir(folder)? {
                 let path = entry?.path();
@@ -1892,7 +2053,7 @@ fn directional_placement_probe_states_match_the_integrated_server() -> Result {
     let mut scenarios = 0usize;
     for path in scenario_paths()?
         .into_iter()
-        .filter(|p| numbered_directional(p))
+        .filter(|p| numbered_directional(p) && !is_support(p))
     {
         scenarios += 1;
         match server_replay(&path) {
@@ -1914,15 +2075,34 @@ fn client_predicted_placements_match_the_real_clients_world() -> Result {
     let mut scenarios = 0usize;
     for path in scenario_paths()?
         .into_iter()
-        .filter(|p| numbered_directional(p))
+        .filter(|p| numbered_directional(p) && !is_support(p))
     {
         scenarios += 1;
-        match replay_checking(&path, Some(&mut predictions)) {
+        match replay_checking(&path, Some((&mut predictions, Compare::State))) {
             Ok(diffs) => failures.extend(diffs),
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
     assert_eq!(scenarios, 77, "directional scenario count");
+    failures.extend(predictions);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+/// A block that cannot stay is not shown, and one that can is there on the tick of the click.
+#[test]
+fn the_client_shows_only_blocks_that_stay() -> Result {
+    let mut predictions = Vec::new();
+    let mut failures = Vec::new();
+    let mut scenarios = 0usize;
+    for path in scenario_paths()?.into_iter().filter(|p| is_support(p)) {
+        scenarios += 1;
+        match replay_checking(&path, Some((&mut predictions, Compare::Placed))) {
+            Ok(diffs) => failures.extend(diffs),
+            Err(error) => failures.push(format!("{}: {error}", path.display())),
+        }
+    }
+    assert_eq!(scenarios, 30, "support scenario count");
     failures.extend(predictions);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())

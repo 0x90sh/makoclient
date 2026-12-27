@@ -141,6 +141,33 @@ pub(crate) fn suffocates(registry: &BlockRegistry, state: BlockState) -> bool {
     })
 }
 
+/// What a block state is to a block that wants to stand on it or hang beside it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Ground {
+    /// Signs, banners and cakes stay on it, a cactus breaks beside it.
+    Solid = 1,
+    /// Its top has something to stand on, however small.
+    Top = 2,
+    /// An opaque cube, on which mushrooms grow in the dark.
+    Opaque = 4,
+}
+
+fn ground_table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| parse(include_str!("../data/ground.txt")))
+}
+
+/// Whether `state` is that kind of ground; `None` for a block the table does not know.
+pub(crate) fn is_ground(
+    registry: &BlockRegistry,
+    state: BlockState,
+    ground: Ground,
+) -> Option<bool> {
+    let name = registry.short_name(state)?;
+    let kinds = value(ground_table(), name, |key| registry.property(state, key))?;
+    Some(kinds & ground as u32 != 0)
+}
+
 /// The shape of a state of `registry`.
 pub fn of_state(registry: &BlockRegistry, state: BlockState) -> Option<Outline> {
     let name = registry.short_name(state)?;

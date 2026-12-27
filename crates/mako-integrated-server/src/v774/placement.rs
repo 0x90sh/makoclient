@@ -554,6 +554,22 @@ fn door(
     all_free(registry, world, vec![(target, lower), (above, upper)])
 }
 
+// support_soil_b: both halves of a tall plant are there at once.
+fn tall_plant(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    target: BlockPos,
+) -> Option<Placement> {
+    let lower = state_with(registry, base, &[("half", "lower")])?;
+    let upper = state_with(registry, base, &[("half", "upper")])?;
+    let above = BlockPos {
+        y: target.y + 1,
+        ..target
+    };
+    all_free(registry, world, vec![(target, lower), (above, upper)])
+}
+
 // beds_player_facings pins foot at the target cell and head one cell along
 // the player-facing direction, matching the Bed minecraft.wiki placement text.
 fn bed(
@@ -1052,6 +1068,17 @@ fn resolve_family(
         "rail" | "powered_rail" | "detector_rail" | "activator_rail"
     ) {
         rail(registry, world, base, target, yaw)
+    } else if matches!(
+        name,
+        "tall_grass"
+            | "large_fern"
+            | "sunflower"
+            | "lilac"
+            | "rose_bush"
+            | "peony"
+            | "pitcher_plant"
+    ) {
+        tall_plant(registry, world, base, target)
     } else {
         single(registry, world, target, base)
     }
@@ -1782,6 +1809,25 @@ mod tests {
             state_string(&registry, button.cells[0].1),
             "minecraft:stone_button[face=ceiling,facing=west,powered=false]"
         );
+    }
+
+    /// The real client's own answers for clicks at and next to half height (`ties` of the
+    /// `1.21.11-block-place-probe` record).
+    #[test]
+    fn a_side_click_at_exactly_half_height_is_the_lower_half() {
+        for (height, half) in [
+            (0.4999999999999991, "bottom"),
+            (0.5, "bottom"),
+            (0.5000000000000009, "top"),
+        ] {
+            for face in 2..=5 {
+                assert_eq!(
+                    vertical_half(face, [0.5, height, 0.5], "top", "bottom"),
+                    half,
+                    "{height}"
+                );
+            }
+        }
     }
 
     #[test]
