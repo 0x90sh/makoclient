@@ -161,6 +161,8 @@ const fn model_named(name: &str) -> usize {
 
 const PLAYER_MODEL: usize = model_named("minecraft:player");
 const SLIM_MODEL: usize = model_named("minecraft:player_slim");
+/// The cell and size of the elytra's own texture.
+const ELYTRA_CELL: (u16, [u32; 2]) = (model_named("minecraft:elytra") as u16, CAPE_TEX_SIZE);
 
 const fn overlay_count() -> u16 {
     let mut count = 0;
@@ -1286,6 +1288,12 @@ struct ParsedSkin {
     model: SkinModel,
 }
 
+/// The value of the `textures` property.
+fn textures_of(properties: &[ProfileProperty]) -> Option<&str> {
+    let property = properties.iter().find(|p| p.name == "textures")?;
+    Some(&property.value)
+}
+
 /// The decoded `textures` property of each player, so the base64 JSON is
 /// only parsed again when a Player Info update brings a different value.
 #[derive(Default)]
@@ -1295,11 +1303,14 @@ struct SkinProperties {
 
 impl SkinProperties {
     fn get(&mut self, uuid: u128, properties: &[ProfileProperty]) -> Option<&ParsedSkin> {
-        let value = &properties.iter().find(|p| p.name == "textures")?.value;
+        self.decoded(uuid, textures_of(properties)?)
+    }
+
+    fn decoded(&mut self, uuid: u128, value: &str) -> Option<&ParsedSkin> {
         let fresh = self
             .parsed
             .get(&uuid)
-            .is_some_and(|parsed| parsed.value == *value);
+            .is_some_and(|parsed| parsed.value == value);
         if !fresh {
             if self.parsed.len() >= MAX_PARSED_SKINS {
                 self.parsed.clear();
@@ -1308,7 +1319,7 @@ impl SkinProperties {
             self.parsed.insert(
                 uuid,
                 ParsedSkin {
-                    value: value.clone(),
+                    value: value.to_string(),
                     model: textures.as_ref().map_or(SkinModel::Classic, |t| t.model),
                     cape_url: textures.as_ref().and_then(|t| t.cape_url.clone()),
                     url: textures.and_then(|t| t.skin_url),
@@ -1405,13 +1416,9 @@ fn player_skin_of<'a>(
     world: &World,
     uuid: u128,
 ) -> Option<&'a ParsedSkin> {
-    let listed = world
-        .players
-        .get(uuid)
-        .map(|info| info.properties.as_slice())
-        .filter(|props| props.iter().any(|p| p.name == "textures"));
-    if let Some(props) = listed {
-        return skins.get(uuid, props);
+    let listed = world.players.get(uuid);
+    if let Some(value) = listed.and_then(|info| textures_of(&info.properties)) {
+        return skins.decoded(uuid, value);
     }
     if skins.parsed.contains_key(&uuid) {
         return skins.last(uuid);
@@ -2071,7 +2078,8 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
-            if crate::v774_hud::glints(stack, &world.registries) {
+            let glint = crate::v774_hud::glints(stack, &world.registries);
+            if glint {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
@@ -2089,7 +2097,7 @@ impl EntitiesV774Client {
                 model.armour_quads(mats, piece, grow, &mut self.armour_quads);
                 place(&mut self.armour_quads);
                 mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
-                if crate::v774_hud::glints(stack, &world.registries) {
+                if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
                 }
             }
@@ -2864,11 +2872,11 @@ impl EntitiesV774Client {
         };
         let model = &MODELS[index];
         let mut slim = false;
-        // The cape and elytra textures a player or mannequin carries: a cape URL to download or
-        // the name of a texture already in the entity sheet.
-        let mut cape_url: Option<String> = None;
-        let mut cape_resource: Option<String> = None;
-        let mut elytra_resource: Option<String> = None;
+        // The cells of the cape and elytra textures a player or mannequin carries: a downloaded
+        // cape or a texture already in the entity sheet, named by the profile.
+        let mut cape: Option<(u16, [u32; 2])> = None;
+        let mut wings: Option<(u16, [u32; 2])> = None;
+        let shows_cape = |_: &&str| model_shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
@@ -2882,7 +2890,11 @@ impl EntitiesV774Client {
                         self.textures.skin_slot(url)
                     }
                 });
-            cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+            cape = parsed
+                .and_then(|parsed| parsed.cape_url.as_deref())
+                .filter(shows_cape)
+                .and_then(|url| self.textures.cape_slot(url))
+                .map(|slot| (slot, [64, 64]));
             slim = match (&downloaded, &parsed) {
                 (Some(_), Some(parsed)) => parsed.model == SkinModel::Slim,
                 _ => default_skin_model(entity.uuid) == SkinModel::Slim,
@@ -2901,7 +2913,7 @@ impl EntitiesV774Client {
                     | ProfileKind::Complete { properties, .. } => properties.as_slice(),
                 };
                 let parsed = self.skins.get(entity.uuid, props);
-                cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+                let cape_url = parsed.and_then(|parsed| parsed.cape_url.as_deref());
                 slot = parsed
                     .as_ref()
                     .and_then(|parsed| parsed.url.as_deref())
@@ -2912,8 +2924,11 @@ impl EntitiesV774Client {
                 // A texture and model given in the profile itself (`/summon mannequin` with
                 // `profile: {texture, model}`) name one of the jar's default skins.
                 let patch = &resolvable.skin_patch;
-                cape_resource = patch.cape.clone();
-                elytra_resource = patch.elytra.clone();
+                cape = match cape_url.filter(shows_cape) {
+                    Some(url) => self.textures.cape_slot(url).map(|slot| (slot, [64, 64])),
+                    None => patch.cape.as_deref().and_then(sheet_texture),
+                };
+                wings = patch.elytra.as_deref().and_then(sheet_texture);
                 if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
                     slot = Some(default_skin_slot(index));
                     slim = index < 9;
@@ -3140,26 +3155,16 @@ impl EntitiesV774Client {
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
         let mut wing_cell: Option<(u16, [u32; 2])> = None;
-        if humanoid && !entity.is_invisible() {
+        if humanoid {
             let elytra_worn = entity
                 .equipment
                 .get(&4)
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| world.item_name(stack.item_id))
                 == Some("minecraft:elytra");
-            let shows_cape = model_shows_cape(model.name, entity);
-            let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
-                self.textures.cape_slot(url).map(|slot| (slot, [64, 64]))
-            } else {
-                cape_resource.as_deref().and_then(sheet_texture)
-            };
             if elytra_worn {
                 accessories |= 2;
-                wing_cell = elytra_resource
-                    .as_deref()
-                    .and_then(sheet_texture)
-                    .or(cape)
-                    .or_else(|| sheet_texture("entity/equipment/wings/elytra"));
+                wing_cell = Some(wings.or(cape).unwrap_or(ELYTRA_CELL));
             } else if cape.is_some() {
                 accessories |= 1;
                 cape_cell = cape;
@@ -3322,7 +3327,8 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
-            if crate::v774_hud::glints(stack, &world.registries) {
+            let glint = crate::v774_hud::glints(stack, &world.registries);
+            if glint {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
@@ -3346,7 +3352,7 @@ impl EntitiesV774Client {
                     brightness,
                     false,
                 );
-                if crate::v774_hud::glints(stack, &world.registries) {
+                if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
                 }
             }
@@ -4692,6 +4698,10 @@ mod tests {
         assert_eq!(mob_overlay_slot(MOB_MODELS.len()), None);
         assert_eq!(MOB_MODELS[PLAYER_MODEL].name, "minecraft:player");
         assert_eq!(MOB_MODELS[SLIM_MODEL].name, "minecraft:player_slim");
+        assert_eq!(
+            sheet_texture("entity/equipment/wings/elytra"),
+            Some(ELYTRA_CELL)
+        );
     }
 
     #[test]
