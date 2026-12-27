@@ -6618,8 +6618,7 @@ impl Game {
                     .get(slot)
                     .filter(|slot| !slot.is_empty())
                     .and_then(|slot| self.world.item_name(slot.item_id))
-                    .and_then(|name| v774_hand::use_model(name, using))
-                    .filter(|model| !model.ends_with("trident_throwing"))
+                    .and_then(|name| v774_hand::use_icon(name, using))
                     .and_then(|model| resolve.icon(model));
                 let icon = if off_hand {
                     Some(&mut input.off_hand)
