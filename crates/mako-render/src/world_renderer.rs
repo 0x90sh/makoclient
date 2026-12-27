@@ -404,9 +404,10 @@ fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
         .unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let mut out = [fallback; MAX_TILES];
     let mut missing = Vec::new();
-    let (first_extra, extras) = crate::block_models::installed().map_or((0, &[][..]), |set| {
-        (set.first_extra_tile(), set.extra_textures())
-    });
+    let (first_extra, extras) = crate::block_models::installed_by_now()
+        .map_or((0, &[][..]), |set| {
+            (set.first_extra_tile(), set.extra_textures())
+        });
     let named = tables
         .texture_names()
         .iter()
@@ -1486,6 +1487,15 @@ impl WorldRenderer {
         *nether_faces = false;
         *relative = None;
         self.set_animations(Animator::new(Vec::new()));
+    }
+
+    pub fn atlas(&self) -> &BlockAtlas {
+        &self.atlas
+    }
+
+    /// Fills the tile table again, once the block models and with them their textures are known.
+    pub fn refresh_tiles(&mut self) {
+        self.update_tiles();
     }
 
     fn update_tiles(&mut self) {

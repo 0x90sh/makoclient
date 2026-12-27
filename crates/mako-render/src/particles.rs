@@ -123,9 +123,10 @@ pub struct BlockTiles {
 impl BlockTiles {
     pub fn new(atlas: &BlockAtlas) -> Self {
         let tables = render_tables();
-        let (first_extra, extras) = crate::block_models::installed().map_or((0, &[][..]), |set| {
-            (set.first_extra_tile(), set.extra_textures())
-        });
+        let (first_extra, extras) = crate::block_models::installed_by_now()
+            .map_or((0, &[][..]), |set| {
+                (set.first_extra_tile(), set.extra_textures())
+            });
         let named = tables.texture_names().iter().enumerate().chain(
             extras
                 .iter()
