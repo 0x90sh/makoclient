@@ -1,0 +1,62 @@
+{
+ "name": "01_animals",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:pig -6.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:chicken -3.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:fox 0.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:wolf 3.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:cat 6.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:cow -6.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:sheep -3.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:horse 0.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:llama 3.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:goat 6.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

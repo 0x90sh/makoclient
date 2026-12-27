@@ -110,6 +110,7 @@ mod tests {
             thunder: 0.2,
             flash: 0.5,
             time: 3.0,
+            ..WeatherView::default()
         };
         let off = Look::read(&Mods::new(ModConfig::default(), None));
         assert_eq!(off, Look::default());
@@ -127,6 +128,7 @@ mod tests {
             thunder: 1.0,
             flash: 0.5,
             time: 3.0,
+            ..WeatherView::default()
         };
         let chosen = look(&[
             ("time", SettingValue::Choice(2)),

@@ -86,12 +86,14 @@ pub enum Error {
     ConnectionClosed,
     #[error("unknown {state} packet id {id:#04x}")]
     UnknownPacket { state: &'static str, id: i32 },
-    #[error("server wants to move the client to {0}, which is not supported")]
-    TransferUnsupported(String),
+    #[error("the server moves the client to {host}:{port}")]
+    Transferred { host: String, port: i32 },
     #[error("this server requires accepting its code of conduct")]
     CodeOfConductRequired(String),
     #[error("configuration took too long")]
     ConfigurationTooLong,
+    #[error("The server sent an invalid packet")]
+    InvalidPacket,
     #[error("disconnected: {0}")]
     Kicked(String),
 }

@@ -1,0 +1,92 @@
+{
+ "name": "cr_own_oak_slab",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.1
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_slab[type=bottom]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "f1": true,
+   "screenshot": "none",
+   "yaw": 0.0,
+   "pitch": 8.1
+  },
+  {
+   "ticks": 8,
+   "keys": "L",
+   "screenshot": "k0",
+   "yaw": 0.0,
+   "pitch": 8.1
+  },
+  {
+   "ticks": 8,
+   "keys": "L",
+   "screenshot": "k1",
+   "yaw": 0.0,
+   "pitch": 8.1
+  },
+  {
+   "ticks": 10,
+   "keys": "L",
+   "screenshot": "k2",
+   "yaw": 0.0,
+   "pitch": 8.1
+  }
+ ]
+}

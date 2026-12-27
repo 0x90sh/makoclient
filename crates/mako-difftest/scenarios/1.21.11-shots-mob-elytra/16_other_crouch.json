@@ -1,0 +1,107 @@
+{
+ "name": "16_other_crouch",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "server_fake_player": {
+    "name": "BotA",
+    "sneak": false,
+    "parts": 0
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp BotA 0.5 4.0 4.5 0 0",
+    "item replace entity BotA armor.chest with minecraft:elytra"
+   ]
+  },
+  {
+   "tick": 40,
+   "server_fake_player": {
+    "name": "BotA",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 70,
+   "server_fake_player": {
+    "name": "BotA",
+    "update": true,
+    "sneak": false
+   }
+  },
+  {
+   "tick": 99,
+   "server_fake_player": {
+    "all": true,
+    "remove": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 38,
+   "keys": "",
+   "screenshot": "stand"
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "sneak"
+  },
+  {
+   "ticks": 37,
+   "keys": "",
+   "screenshot": "up"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -181,6 +181,11 @@ impl WaterOverlay {
         self.view = view;
     }
 
+    #[cfg(test)]
+    pub fn is_shown(&self) -> bool {
+        self.view.is_some()
+    }
+
     pub fn is_active(&self) -> bool {
         self.view.is_some() && self.group.is_some()
     }

@@ -1048,11 +1048,17 @@ pub struct RegistryLookups {
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
     enchantment_max_levels: Vec<i32>,
+    /// What each enchantment adds to its wearer's attributes, by registry id.
+    enchantment_attributes: Vec<Box<[EnchantmentAttribute]>>,
     /// By biome registry id; `None` where the server sent no data.
     biomes: Vec<Option<BiomeInfo>>,
     /// By dimension type registry id.
     dimension_types: Vec<Attributes>,
+    /// By dialog registry id; `None` where the server sent no data.
+    dialogs: Vec<Option<Nbt>>,
 }
+
+pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
 
@@ -1075,6 +1081,164 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
     })
 }
 
+/// One entry of an enchantment's `minecraft:attributes` effect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnchantmentAttribute {
+    /// With its namespace.
+    pub attribute: String,
+    /// 0 adds the amount, 1 and 2 multiply.
+    pub operation: i32,
+    /// The equipment slot groups the enchantment works in (`mainhand`, `armor`, ...).
+    pub slots: Box<[String]>,
+    amount: LevelValue,
+}
+
+impl EnchantmentAttribute {
+    pub fn amount(&self, level: i32) -> f32 {
+        self.amount.at(level)
+    }
+}
+
+/// A value that depends on the level (Minecraft Wiki, "Enchantment definition", level-based
+/// values).
+#[derive(Debug, Clone, PartialEq)]
+enum LevelValue {
+    Constant(f32),
+    Linear {
+        base: f32,
+        more: f32,
+    },
+    Squared {
+        added: f32,
+    },
+    Clamped {
+        value: Box<Self>,
+        low: f32,
+        high: f32,
+    },
+    Fraction {
+        top: Box<Self>,
+        bottom: Box<Self>,
+    },
+    Exponent {
+        base: Box<Self>,
+        power: Box<Self>,
+    },
+    Lookup {
+        values: Box<[f32]>,
+        otherwise: Box<Self>,
+    },
+}
+
+impl LevelValue {
+    const MAX_DEPTH: u32 = 8;
+
+    fn read(value: &Nbt, depth: u32) -> Option<Self> {
+        if depth > Self::MAX_DEPTH {
+            return None;
+        }
+        if let Some(constant) = float(value) {
+            return Some(Self::Constant(constant));
+        }
+        let number = |key: &str| float(value.get(key)?);
+        let inner = |key: &str| Some(Box::new(Self::read(value.get(key)?, depth + 1)?));
+        Some(match strip_minecraft_prefix(value.get("type")?.as_str()?) {
+            "linear" => Self::Linear {
+                base: number("base")?,
+                more: number("per_level_above_first")?,
+            },
+            "levels_squared" => Self::Squared {
+                added: number("added")?,
+            },
+            "clamped" => Self::Clamped {
+                value: inner("value")?,
+                low: number("min")?,
+                high: number("max")?,
+            },
+            "fraction" => Self::Fraction {
+                top: inner("numerator")?,
+                bottom: inner("denominator")?,
+            },
+            "exponent" => Self::Exponent {
+                base: inner("base")?,
+                power: inner("power")?,
+            },
+            "lookup" => Self::Lookup {
+                values: match value.get("values")? {
+                    Nbt::List(list) => list.iter().filter_map(float).collect(),
+                    _ => return None,
+                },
+                otherwise: inner("fallback")?,
+            },
+            _ => return None,
+        })
+    }
+
+    fn at(&self, level: i32) -> f32 {
+        match self {
+            Self::Constant(value) => *value,
+            Self::Linear { base, more } => base + more * level.saturating_sub(1) as f32,
+            Self::Squared { added } => level.saturating_mul(level) as f32 + added,
+            Self::Clamped { value, low, high } => value.at(level).min(*high).max(*low),
+            Self::Fraction { top, bottom } => match bottom.at(level) {
+                0.0 => 0.0,
+                bottom => top.at(level) / bottom,
+            },
+            Self::Exponent { base, power } => base.at(level).powf(power.at(level)),
+            Self::Lookup { values, otherwise } => usize::try_from(level.saturating_sub(1))
+                .ok()
+                .and_then(|index| values.get(index).copied())
+                .unwrap_or_else(|| otherwise.at(level)),
+        }
+    }
+}
+
+fn float(value: &Nbt) -> Option<f32> {
+    Some(match value {
+        Nbt::Byte(v) => f32::from(*v),
+        Nbt::Short(v) => f32::from(*v),
+        Nbt::Int(v) => *v as f32,
+        Nbt::Long(v) => *v as f32,
+        Nbt::Float(v) => *v,
+        Nbt::Double(v) => *v as f32,
+        _ => return None,
+    })
+}
+
+fn enchantment_attributes_of(data: &Nbt) -> Box<[EnchantmentAttribute]> {
+    let slots: Box<[String]> = match data.get("slots") {
+        Some(Nbt::List(list)) => list
+            .iter()
+            .filter_map(|slot| slot.as_str().map(str::to_owned))
+            .collect(),
+        Some(Nbt::String(slot)) => Box::new([slot.clone()]),
+        _ => Box::default(),
+    };
+    let effects = data.get("effects");
+    let Some(Nbt::List(list)) = effects.and_then(|e| e.get("minecraft:attributes")) else {
+        return Box::default();
+    };
+    list.iter()
+        .filter_map(|entry| {
+            let attribute = entry.get("attribute")?.as_str()?;
+            Some(EnchantmentAttribute {
+                attribute: if attribute.contains(':') {
+                    attribute.to_owned()
+                } else {
+                    format!("minecraft:{attribute}")
+                },
+                operation: match entry.get("operation")?.as_str()? {
+                    "add_multiplied_base" => 1,
+                    "add_multiplied_total" => 2,
+                    _ => 0,
+                },
+                slots: slots.clone(),
+                amount: LevelValue::read(entry.get("amount")?, 0)?,
+            })
+        })
+        .collect()
+}
+
 impl RegistryLookups {
     /// What the server said about the biome with registry id `id`.
     pub fn biome_info(&self, id: i32) -> Option<&BiomeInfo> {
@@ -1083,6 +1247,11 @@ impl RegistryLookups {
 
     pub fn dimension_attributes(&self, id: i32) -> Option<&Attributes> {
         self.dimension_types.get(usize::try_from(id).ok()?)
+    }
+
+    /// The dialog with registry id `id`, as the server sent it.
+    pub fn dialog(&self, id: i32) -> Option<&Nbt> {
+        self.dialogs.get(usize::try_from(id).ok()?)?.as_ref()
     }
 
     /// The song with registry id `id`, `None` for an unknown id.
@@ -1108,8 +1277,10 @@ impl RegistryLookups {
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
         let mut enchantment_max_levels = Vec::new();
+        let mut enchantment_attributes = Vec::new();
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
+        let mut dialogs = Vec::new();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1124,6 +1295,8 @@ impl RegistryLookups {
                             _ => None,
                         });
                     enchantment_max_levels.push(max.unwrap_or(1));
+                    let attributes = entry.data.as_ref().map(enchantment_attributes_of);
+                    enchantment_attributes.push(attributes.unwrap_or_default());
                 }
             }
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
@@ -1147,6 +1320,13 @@ impl RegistryLookups {
                             .map(environment::attributes)
                             .unwrap_or_default()
                     })
+                    .collect();
+            }
+            if registry.id == REGISTRY_DIALOG {
+                dialogs = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.clone())
                     .collect();
             }
             if registry.id == REGISTRY_JUKEBOX_SONG {
@@ -1196,8 +1376,10 @@ impl RegistryLookups {
             orders,
             tags: tag_map,
             enchantment_max_levels,
+            enchantment_attributes,
             biomes,
             dimension_types,
+            dialogs,
         })
     }
 
@@ -1213,6 +1395,31 @@ impl RegistryLookups {
                 .collect(),
         };
         self.orders.insert(registry.to_string(), order);
+    }
+
+    /// Update Tags during play: the tags of each registry in it replace the ones it had.
+    pub fn update_tags(&mut self, registries: &[RegistryTags]) {
+        for registry in registries.iter().take(MAX_REGISTRIES) {
+            // A registry nobody has heard of would only be kept forever.
+            if !self.tags.contains_key(&registry.registry)
+                && !self.orders.contains_key(&registry.registry)
+            {
+                continue;
+            }
+            let sets = registry
+                .tags
+                .iter()
+                .take(MAX_REGISTRY_ENTRIES)
+                .filter(|tag| tag.entries.len() <= MAX_TAG_ENTRIES)
+                .map(|tag| (tag.name.clone(), tag.entries.as_slice().into()))
+                .collect();
+            self.tags.insert(registry.registry.clone(), sets);
+        }
+    }
+
+    /// The one song the dev shot harness plays; the small integrated server sends none.
+    pub fn set_song(&mut self, song: JukeboxSong) {
+        self.songs = vec![song];
     }
 
     /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
@@ -1252,6 +1459,14 @@ impl RegistryLookups {
     }
 
     /// The highest level of enchantment `id`, if the server sent it.
+    /// What the enchantment with registry id `id` adds to attributes.
+    pub fn enchantment_attributes(&self, id: i32) -> &[EnchantmentAttribute] {
+        usize::try_from(id)
+            .ok()
+            .and_then(|id| self.enchantment_attributes.get(id))
+            .map_or(&[], |list| list)
+    }
+
     pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
         self.enchantment_max_levels
             .get(usize::try_from(id).ok()?)
@@ -1291,6 +1506,12 @@ impl RegistryLookups {
                 .or_else(|| sets.get(&format!("minecraft:{name}")))
         }?;
         Some(tag.as_ref())
+    }
+
+    /// Every tag of a registry with the ids it holds.
+    pub fn tags(&self, registry: &str) -> impl Iterator<Item = (&str, &[i32])> {
+        let sets = self.tags.get(registry).into_iter().flatten();
+        sets.map(|(name, ids)| (name.as_str(), ids.as_ref()))
     }
 
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {

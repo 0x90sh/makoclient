@@ -52,6 +52,22 @@ impl ParticleInstance {
         light
     }
 
+    /// A bright square that lies along `way` and is turned about it by `roll` radians: the third
+    /// byte, 129 to 254, marks it and is the fine part of the turn, the first two are the way.
+    pub fn along(way: [f32; 3], roll: f32) -> [u8; 4] {
+        use std::f32::consts::{PI, TAU};
+        let [x, y, z] = way;
+        let yaw = (x.atan2(z) / TAU).rem_euclid(1.0);
+        let pitch = y.atan2(x.hypot(z)) / PI + 0.5;
+        let turn = (roll / TAU).rem_euclid(1.0) * 126.0;
+        [
+            ((yaw * 256.0).round() as u32 % 256) as u8,
+            (pitch * 254.0).round() as u8,
+            129 + (turn.fract() * 125.0).round() as u8,
+            1 + (turn as u8).min(125),
+        ]
+    }
+
     pub fn flat(mut light: [u8; 4]) -> [u8; 4] {
         light[3] = 255;
         light
@@ -107,9 +123,10 @@ pub struct BlockTiles {
 impl BlockTiles {
     pub fn new(atlas: &BlockAtlas) -> Self {
         let tables = render_tables();
-        let (first_extra, extras) = crate::block_models::installed().map_or((0, &[][..]), |set| {
-            (set.first_extra_tile(), set.extra_textures())
-        });
+        let (first_extra, extras) = crate::block_models::installed_by_now()
+            .map_or((0, &[][..]), |set| {
+                (set.first_extra_tile(), set.extra_textures())
+            });
         let named = tables.texture_names().iter().enumerate().chain(
             extras
                 .iter()

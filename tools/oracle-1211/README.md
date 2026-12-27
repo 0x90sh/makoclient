@@ -167,6 +167,19 @@ emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
 `inSneakingPose`, `lastOnGround`, `lastHorizontalCollision`,
 `ticksSinceLastPositionPacketSent`, `lastPlayerInput`).
 
+## Draws of entities that are not alive
+
+A scenario with `"record_draws": true` records, per tick, `draws`: for every non-living entity in the
+last frame before the tick ended, its age, position, light and shadow radius, and every call its
+renderer made (model, model part, custom geometry, item, flame) with the render type, light, overlay,
+tint and pose matrix. It records no vertices or texture coordinates: sizes are measured from frames and
+texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown` and the
+`1.21.11-shots-thrown-*` folders next to it.
+
+`"fov": 50` sets the field of view of a screenshot run (70 without it). A fake player's
+`"use": "main"|"off"` in an `update` makes it use the item in that hand once, for example to cast a
+fishing rod.
+
 ## Entity state
 
 A scenario with `"entity_state": true` records, per tick, `entity_state` for every
@@ -267,3 +280,5 @@ does not draw titles yet.
 ## Data packs in the world
 
 A folder `datapack/<name>` next to the scenario files is copied into the world's `datapacks` folder after the world opens, found with `/reload` and turned on with `/datapack enable "file/<name>"` (the run waits about 10 s for both). Used by `1.21.11-shots-ui3` to give the real server its own advancement trees (the pack replaces the vanilla roots with display-less ones). The server lays the tree out itself and orders siblings by hash, so use chains.
+
+A folder `worldpack/<name>` is there before the world is created, so it can hold what `/reload` does not read again, such as dialogs.

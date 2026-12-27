@@ -181,7 +181,7 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
         } else {
             [env.fog[0], env.fog[1], env.fog[2], 1.0]
         },
-        params: [stars, env.far, env.body_alpha(), env.void_drop],
+        params: [stars, env.sky_far, env.body_alpha(), env.void_drop],
     }
 }
 
@@ -918,6 +918,11 @@ impl SkyRenderer {
                 body_texture(device, queue, "built-in sky", &image)
             })
             .clone()
+    }
+
+    #[cfg(test)]
+    pub fn custom_look(&self) -> Option<CustomSkyLook> {
+        self.look
     }
 
     pub fn has_preview(&self) -> bool {

@@ -6,9 +6,10 @@ use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
-use mako_render::v774::hand::{arm_part_quads, display_matrix, held_quads};
+use mako_render::v774::hand::{COLOURED_PART, arm_part_quads, display_matrix, held_quads};
 use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
@@ -123,6 +124,68 @@ pub fn hand_model(item: &str) -> &str {
     }
 }
 
+/// The item's name with the colour its stack gives it, as `minecraft:potion|tint:RRGGBB`: a potion
+/// or tipped arrow with an effect and dyed leather.
+pub fn coloured<'a>(
+    name: &'a str,
+    stack: &Slot,
+    lookups: &mako_world_v774::RegistryLookups,
+) -> std::borrow::Cow<'a, str> {
+    match stack_colour(name, stack, lookups) {
+        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
+        None => name.into(),
+    }
+}
+
+/// The item and the colour [`coloured`] put into its name.
+pub fn split_colour(look: &str) -> (&str, Option<u32>) {
+    match look.split_once("|tint:") {
+        Some((name, colour)) => (name, u32::from_str_radix(colour, 16).ok()),
+        None => (look, None),
+    }
+}
+
+/// Pushes the quads of an item with the texture in `slot`, those that take the colour of the
+/// stack in `colour` (else in the item's own).
+pub fn push_item(
+    quads: &[MobQuad],
+    sprite: &HeldSprite,
+    colour: Option<u32>,
+    slot: u16,
+    brightness: f32,
+    mesh: &mut EntityMeshV774,
+) {
+    let [_, r, g, b] = colour.unwrap_or(sprite.stack_colour).to_be_bytes();
+    let colour = [r, g, b].map(|channel| f32::from(channel) / 255.0);
+    for run in quads.chunk_by(|a, b| a.part == b.part) {
+        let tint = if run[0].part == COLOURED_PART {
+            colour
+        } else {
+            [1.0; 3]
+        };
+        mesh.push_tinted(run, false, slot, [HELD_ATLAS; 2], brightness, false, tint);
+    }
+}
+
+/// The colour a potion, a tipped arrow or a piece of leather has of its own.
+pub fn stack_colour(
+    name: &str,
+    stack: &Slot,
+    lookups: &mako_world_v774::RegistryLookups,
+) -> Option<u32> {
+    stack.added.iter().find_map(|component| match component {
+        DataComponent::PotionContents(contents)
+            if name.ends_with("potion") || name == "minecraft:tipped_arrow" =>
+        {
+            Some(crate::v774_tooltip::potion_color(contents, lookups))
+        }
+        DataComponent::DyedColor(rgb) if name.starts_with("minecraft:leather_") => {
+            Some(*rgb as u32 & 0xff_ffff)
+        }
+        _ => None,
+    })
+}
+
 /// Whether [`hand_model`] gave the item a spear's model.
 pub fn is_spear(model: &str) -> bool {
     model.ends_with("_spear_in_hand")
@@ -233,6 +296,11 @@ impl Hand {
     /// Starts the swing of one hand.
     pub fn swing(&mut self, off_hand: bool) {
         self.swings[usize::from(off_hand)].trigger();
+    }
+
+    /// How far the swing of one hand is, 0 to 1.
+    pub fn swing_progress(&self, off_hand: bool) -> f32 {
+        self.swings[usize::from(off_hand)].progress()
     }
 
     pub fn advance(&mut self, dt: f32) {
@@ -358,6 +426,10 @@ impl Hand {
                 .and_then(|using| use_model(name, using))
                 .unwrap_or_else(|| hand_model(name))
         });
+        let (item, colour) = match item.map(split_colour) {
+            Some((name, colour)) => (Some(name), colour),
+            None => (None, None),
+        };
         if let Some(name) = item
             && !self.baked.contains_key(name)
         {
@@ -391,19 +463,27 @@ impl Hand {
                 light,
                 &mut self.quads,
             );
+            // The real client leaves out the sides turned away, which show through leaves
+            // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
+            let mirrored = matrix.determinant() < 0.0;
+            self.quads.retain(|quad| {
+                let [corner, right, _, down] = quad.corners;
+                let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
+                away != mirrored
+            });
         }
-        mesh.push(
+        push_item(
             &self.quads,
-            false,
+            sprite,
+            colour,
             held_slot,
-            [HELD_ATLAS; 2],
             scene.brightness,
-            false,
+            mesh,
         );
         if side.glint {
             mesh.push_item_glint(
                 &self.quads,
-                [HELD_ATLAS; 2],
+                &sprite.textures,
                 crate::v774_game::entities::glint_slot(),
             );
         }
@@ -428,6 +508,7 @@ mod tests {
 
     fn sprite() -> HeldSprite {
         HeldSprite {
+            textures: Default::default(),
             model: HeldModel {
                 quads: vec![HeldQuad {
                     corners: [
@@ -449,6 +530,7 @@ mod tests {
             special: None,
             first_person_left: None,
             contexts: Box::default(),
+            stack_colour: 0xff_ffff,
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -600,6 +682,24 @@ mod tests {
             );
         }
         assert_eq!(bakes, 2);
+    }
+
+    #[test]
+    fn a_held_item_that_changes_its_colour_every_tick_is_baked_and_uploaded_once() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let (mut bakes, mut uploads) = (0, 0);
+        for colour in 0..100 {
+            let name = format!("minecraft:potion|tint:{colour:06x}");
+            let bake = |_: &str| {
+                bakes += 1;
+                Some(sprite())
+            };
+            let [upload, _] = hand.fill(&scene(Some(&name)), [60, 61], bake, &mut mesh);
+            uploads += usize::from(upload.is_some());
+            assert_eq!(mesh.quad_count(), 1);
+        }
+        assert_eq!((bakes, uploads, hand.baked.len()), (1, 1, 1));
     }
 
     #[test]
