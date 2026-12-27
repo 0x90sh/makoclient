@@ -6,13 +6,13 @@
 //! profile, the head wears Steve. The shape (head box and hat layer) comes from
 //! `mako_render::v774::block_entities::player_head_quads`.
 
-use glam::Vec3;
+use glam::{IVec3, Vec3};
 use mako_protocol::skull::skin_url;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::block_entities::{
     DRAGON_TEXTURE, DRAGON_TILE, dragon_head_quads, player_head_quads, skull_of,
 };
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{EntityMeshV774, MobQuad, StillBlock};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
@@ -98,35 +98,42 @@ impl Skulls {
                     })
                     .unwrap_or_else(steve_slot)
             };
-            let corner = Vec3::new(
-                (pos[0] - origin.x) as f32,
-                (pos[1] - origin.y) as f32,
-                (pos[2] - origin.z) as f32,
-            );
-            self.quads.clear();
-            let (texture, quads) = if dragon {
-                let powered = info
+            let powered = dragon
+                && info
                     .properties
                     .iter()
                     .any(|(name, value)| name.as_ref() == "powered" && value.as_ref() == "true");
-                let jaw = jaw_angle(powered, ticks);
-                (
-                    DRAGON_TEXTURE,
-                    dragon_head_quads(skull, &info.properties, jaw),
-                )
-            } else {
-                (TEXTURE, player_head_quads(skull, &info.properties))
+            let texture = if dragon { DRAGON_TEXTURE } else { TEXTURE };
+            let make = |corner: Vec3, out: &mut Vec<MobQuad>| {
+                let quads = if dragon {
+                    dragon_head_quads(skull, &info.properties, jaw_angle(powered, ticks))
+                } else {
+                    player_head_quads(skull, &info.properties)
+                };
+                out.extend(
+                    quads
+                        .iter()
+                        .map(|q| mob_quad(q.corners, q.uvs, corner, texture)),
+                );
             };
-            self.quads.extend(
-                quads
-                    .iter()
-                    .map(|q| mob_quad(q.corners, q.uvs, corner, texture)),
-            );
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
             let brightness = f32::from(sky.max(block_light)) / 15.0;
-            let size = texture as u32;
-            mesh.push(&self.quads, false, slot, [size, size], brightness, false);
+            let tex_size = [texture as u32; 2];
+            if powered {
+                self.quads.clear();
+                make((IVec3::from(pos) - origin).as_vec3(), &mut self.quads);
+                mesh.push(&self.quads, false, slot, tex_size, brightness, false);
+            } else {
+                let block = StillBlock {
+                    at: IVec3::from(pos),
+                    shape: state,
+                    slot,
+                    tex_size,
+                    brightness,
+                };
+                mesh.push_still(block, |quads| make(Vec3::ZERO, quads));
+            }
         }
     }
 }

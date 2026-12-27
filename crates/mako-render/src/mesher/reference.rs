@@ -459,9 +459,9 @@ pub(super) fn mixed_world(seed: u32) -> World {
         column.biomes = (z != 1).then(|| Box::new(std::array::from_fn(biome)));
         world.insert_column(ColumnPos { x, z }, column);
     }
-    for x in -16..32 {
-        for z in -16..32 {
-            for y in (0..16).chain(60..84) {
+    for x in -16i32..32 {
+        for z in -16i32..32 {
+            for y in (0i32..16).chain(60..84) {
                 let clump = hash([x.div_euclid(6), y.div_euclid(4), z.div_euclid(5)], seed);
                 let single = hash([x, y, z], !seed);
                 let state = match clump % 8 {

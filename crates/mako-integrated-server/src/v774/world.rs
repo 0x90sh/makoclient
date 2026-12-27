@@ -298,18 +298,6 @@ fn write_packed(out: &mut Vec<u8>, bits: u8, values: impl Iterator<Item = u64>, 
         write_i64(out, long);
     }
 }
-fn section_states(section: &Section) -> Box<[BlockState; SECTION_BLOCKS]> {
-    let mut states = Box::new([AIR; SECTION_BLOCKS]);
-    for y in 0..16 {
-        for z in 0..16 {
-            for x in 0..16 {
-                states[(y << 8) | (z << 4) | x] = section.get(x, y, z);
-            }
-        }
-    }
-    states
-}
-
 /// The states of a palette section in the order its cells first use them, and where each of the
 /// section's palette indices went.
 pub(super) fn first_use_order(
@@ -353,8 +341,10 @@ fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
                 SECTION_BLOCKS as i16
             }
         }
-        Section::Palette { palette, indices } => {
-            let (order, remap) = first_use_order(palette, indices);
+        Section::Palette { palette, cells } => {
+            let mut indices = [0; SECTION_BLOCKS];
+            cells.unpack(&mut indices);
+            let (order, remap) = first_use_order(palette, &indices);
             let bits = write_palette(out, &order);
             write_packed(
                 out,
@@ -372,7 +362,7 @@ fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
 }
 
 fn write_direct_container(out: &mut Vec<u8>, section: &Section) -> i16 {
-    let states = section_states(section);
+    let states = section.states();
     let non_air = states.iter().filter(|&&s| s != AIR).count() as i16;
     let mut palette: Vec<BlockState> = Vec::new();
     let mut lookup: HashMap<BlockState, u64> = HashMap::new();

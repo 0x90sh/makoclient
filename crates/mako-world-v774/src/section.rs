@@ -57,7 +57,8 @@ impl PackedCells {
         cells
     }
 
-    pub(crate) fn unpack(&self, out: &mut [u8; SECTION_BLOCKS]) {
+    /// The palette index of every cell.
+    pub fn unpack(&self, out: &mut [u8; SECTION_BLOCKS]) {
         match self.shift() {
             0 => split::<8>(&self.0, out),
             1 => split::<4>(&self.0, out),

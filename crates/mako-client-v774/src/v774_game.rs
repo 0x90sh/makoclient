@@ -49,14 +49,14 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
-use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
+use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
 use crate::v774_ambient::{self, Ambient};
 use crate::v774_chat::{
@@ -105,7 +105,7 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{LocalPlayer, Outgoing};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
@@ -1152,7 +1152,7 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
 pub fn run_with(start: Start, freecam: bool, stats: Option<FrameStats>) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
     let mut game = Game::new(start, freecam, load_assets()?, stats)?;
-    let event_loop = EventLoop::new()?;
+    let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
     match game.failure {
@@ -1734,6 +1734,7 @@ fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<Reports> {
         .transpose()
         .map_err(|error| anyhow!("cannot read the items report: {error}"))?
         .unwrap_or_else(ItemRegistry::empty);
+    crate::v774_player::share_item_report(dir, &items);
     let physics = BlockPhysicsTable::new(&registry);
     Ok(Reports {
         block_kinds: Kinds::new(&registry),
@@ -4763,7 +4764,7 @@ impl Game {
         let Some(pool) = &mut self.pool else {
             while let Some(pos) = self.dirty.pop() {
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
-                renderer.upload_section(pos, &mesh);
+                renderer.update_section(pos, mesh);
                 if begun.elapsed() >= MESH_BUDGET {
                     break;
                 }
@@ -4777,7 +4778,7 @@ impl Game {
             if self.dirty.take(pos) {
                 pool.supersede(pos);
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
-                renderer.upload_section(pos, &mesh);
+                renderer.update_section(pos, mesh);
             }
         }
         let budget = if self.loading.is_open() {
@@ -5965,9 +5966,10 @@ impl Game {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
                     .with_table(&self.assets.physics);
                 let world = &self.world;
+                let local = &self.local;
                 input.attack_ready = self.local.attack_ready(
                     &collider,
-                    || pick_targets(world, self.local.scale_attribute_id()),
+                    || local.targets_in_reach(world),
                     |id| {
                         world
                             .entities
@@ -9536,7 +9538,7 @@ impl Game {
             Action::Attack if !self.freecam => {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
                     .with_table(&self.assets.physics);
-                let targets = pick_targets(&self.world, self.local.scale_attribute_id());
+                let targets = self.local.targets_in_reach(&self.world);
                 self.local
                     .press_attack(&collider, targets, &mut self.outgoing);
             }
@@ -10394,9 +10396,10 @@ impl ApplicationHandler for Game {
             Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
             None => lower_cap(self.options.fps_limit(), cap),
         };
-        match self.limiter.wait_until(now, limit) {
-            Some(wake) => event_loop.set_control_flow(ControlFlow::WaitUntil(wake)),
-            None => {
+        match self.limiter.pace(now, limit) {
+            Pace::Sleep(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            Pace::Spin => event_loop.set_control_flow(ControlFlow::Poll),
+            Pace::Draw => {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 gfx.window.request_redraw();
             }

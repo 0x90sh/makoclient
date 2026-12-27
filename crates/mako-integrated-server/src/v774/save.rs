@@ -516,8 +516,13 @@ fn section_palette(section: &Section) -> (Vec<BlockState>, [u16; SECTION_BLOCKS]
     let mut cells = [0u16; SECTION_BLOCKS];
     match section {
         Section::Uniform(state) => (vec![*state], cells),
-        Section::Palette { palette, indices } => {
-            let (order, remap) = first_use_order(palette, indices);
+        Section::Palette {
+            palette,
+            cells: packed,
+        } => {
+            let mut indices = [0; SECTION_BLOCKS];
+            packed.unpack(&mut indices);
+            let (order, remap) = first_use_order(palette, &indices);
             for (cell, &index) in cells.iter_mut().zip(indices.iter()) {
                 *cell = remap[usize::from(index)];
             }

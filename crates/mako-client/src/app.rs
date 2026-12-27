@@ -89,7 +89,9 @@ use crate::importer::Importer;
 use crate::input::Input;
 use crate::items::ItemIcons;
 use crate::keybinds::{Action, Bind};
-use crate::limiter::{FrameLimiter, Pacing, WindowActivity, effective_limit, next_wake, pacing};
+use crate::limiter::{
+    FrameLimiter, Pace, Pacing, WindowActivity, effective_limit, next_wake, pacing,
+};
 use crate::links;
 use crate::local_windows::LocalWindows;
 use crate::lod_source::WorldSurface;
@@ -278,7 +280,6 @@ fn window_size_override() -> Option<(u32, u32)> {
 
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
 const DRAW_IN_ABOUT_TO_WAIT: bool = cfg!(windows);
-const LIMITER_SPIN: Duration = Duration::from_micros(1500);
 const LOCAL_LOGIC_HZ: u32 = 60;
 const PAUSED_LOGIC_HZ: u32 = 10;
 const PLAYER_LIGHT_HEIGHT: f32 = 1.62;
@@ -10786,12 +10787,10 @@ impl ApplicationHandler for App {
             event_loop.set_control_flow(ControlFlow::WaitUntil(start));
             return;
         }
-        match self.limiter.wait_until(now, limit) {
-            Some(wake) => match wake.checked_sub(LIMITER_SPIN).filter(|&at| at > now) {
-                Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
-                None => event_loop.set_control_flow(ControlFlow::Poll),
-            },
-            None => {
+        match self.limiter.pace(now, limit) {
+            Pace::Sleep(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            Pace::Spin => event_loop.set_control_flow(ControlFlow::Poll),
+            Pace::Draw => {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 if limit.is_none()
                     && self
