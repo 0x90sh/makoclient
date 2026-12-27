@@ -23,7 +23,7 @@ use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 pub use animation::{Animator, TileAnimation, TileUpdate};
 pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
@@ -169,7 +169,6 @@ pub struct DecodedBlocks {
 pub struct VersionJar {
     archive: zip::ZipArchive<BufReader<std::fs::File>>,
     packs: Vec<ResourcePack>,
-    cached_names: Option<Vec<String>>,
 }
 
 impl MinecraftDir {
@@ -315,7 +314,6 @@ impl MinecraftDir {
         Ok(VersionJar {
             archive,
             packs: Vec::new(),
-            cached_names: None,
         })
     }
 }
@@ -342,7 +340,6 @@ fn default_dir(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 impl VersionJar {
     pub fn with_packs(mut self, packs: Vec<ResourcePack>) -> Self {
         self.packs = packs;
-        self.cached_names = None;
         self
     }
 
@@ -387,32 +384,29 @@ impl VersionJar {
 
     /// Sorted entry names that start with `prefix` and end with `suffix`.
     pub fn names_with(&mut self, prefix: &str, suffix: &str) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .entry_names()
-            .iter()
-            .filter(|name| name.starts_with(prefix) && name.ends_with(suffix))
-            .cloned()
-            .collect();
-        names.sort_unstable();
-        names
+        self.names_matching(|name| name.starts_with(prefix) && name.ends_with(suffix))
     }
 
-    fn entry_names(&mut self) -> &[String] {
-        if self.cached_names.is_none() {
-            let names: FxHashSet<String> = self
-                .archive
-                .file_names()
-                .filter_map(|name| name.ok().map(|name| name.into_owned()))
-                .chain(
-                    self.packs
-                        .iter()
-                        .flat_map(ResourcePack::names)
-                        .map(str::to_owned),
-                )
-                .collect();
-            self.cached_names = Some(names.into_iter().collect());
-        }
-        self.cached_names.as_deref().unwrap_or(&[])
+    /// The sorted names of the jar's and the packs' entries that `keep` accepts. They are listed
+    /// anew each time, so that the jar holds no second copy of all its names.
+    fn names_matching(&self, keep: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .archive
+            .file_names()
+            .filter_map(|name| name.ok())
+            .filter(|name| keep(name))
+            .map(|name| name.into_owned())
+            .chain(
+                self.packs
+                    .iter()
+                    .flat_map(ResourcePack::names)
+                    .filter(|name| keep(name))
+                    .map(str::to_owned),
+            )
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
     }
 
     fn read_base(&mut self, path: &str) -> Result<Vec<u8>> {
@@ -428,20 +422,23 @@ impl VersionJar {
     }
 
     pub fn decode_block_textures(&mut self) -> Result<DecodedBlocks> {
-        let names = self.entry_names().to_vec();
+        let mut names = self.names_matching(|name| {
+            BLOCK_TEXTURE_DIRS
+                .iter()
+                .any(|dir| texture_stem(name, dir).is_some())
+        });
         let dir = BLOCK_TEXTURE_DIRS
             .iter()
             .copied()
             .find(|dir| names.iter().any(|n| texture_stem(n, dir).is_some()))
             .ok_or_else(|| Error::MissingFile(BLOCK_TEXTURE_DIRS[0].to_string()))?;
+        names.retain(|name| texture_stem(name, dir).is_some());
 
-        let count = names
-            .iter()
-            .filter(|name| texture_stem(name, dir).is_some())
-            .count();
-        let files = names.iter().filter_map(|name| {
-            let stem = texture_stem(name, dir)?;
-            Some((name.clone(), stem.to_string(), self.read(name)))
+        let count = names.len();
+        let files = names.into_iter().filter_map(|name| {
+            let stem = texture_stem(&name, dir)?.to_string();
+            let bytes = self.read(&name);
+            Some((name, stem, bytes))
         });
         let fit = |image| atlas::cut_to_fit(image, count);
         let (mut tiles, broken) = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST, fit)?;
@@ -474,7 +471,9 @@ impl VersionJar {
     pub fn block_atlas_with_entities(&mut self) -> Result<BlockAtlas> {
         let decoded = self.decode_block_textures()?;
         let mut tiles: Vec<(String, Image)> = decoded.tiles;
-        let names = self.entry_names().to_vec();
+        let names = self.names_matching(|name| {
+            name.starts_with("assets/minecraft/textures/entity/") && name.ends_with(".png")
+        });
         for name in &names {
             let Some(tile) = ENTITY_TILE_DIRS.iter().find_map(|dir| {
                 let stem = name
@@ -505,7 +504,9 @@ impl VersionJar {
         let names: Vec<String> = self
             .archive
             .file_names()
-            .filter_map(|n| n.ok().map(|n| n.into_owned()))
+            .filter_map(|n| n.ok())
+            .filter(|n| n.ends_with(".png.mcmeta"))
+            .map(|n| n.into_owned())
             .collect();
         let mut animations = Vec::new();
         for dir in BLOCK_TEXTURE_DIRS {

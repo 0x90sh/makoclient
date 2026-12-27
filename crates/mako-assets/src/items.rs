@@ -178,17 +178,11 @@ pub(crate) fn place_icons_with_blocks(
         .unwrap_or_default();
     let block_dir = decoded_blocks.map(|d| d.dir);
 
-    let mut sorted: Vec<String> = jar
-        .entry_names()
-        .iter()
-        .filter(|n| {
-            ICON_DIRS
-                .iter()
-                .any(|(dir, _)| icon_key(n, dir, "").is_some())
-        })
-        .cloned()
-        .collect();
-    sorted.sort();
+    let sorted = jar.names_matching(|n| {
+        ICON_DIRS
+            .iter()
+            .any(|(dir, _)| icon_key(n, dir, "").is_some())
+    });
     let mut icons = HashMap::new();
     let mut packer = IconPacker::new(size, top);
     let mut pending_raw: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -331,7 +325,7 @@ impl VersionJar {
         atlas_size: u32,
     ) -> ItemModels {
         let names: Vec<String> = self
-            .entry_names()
+            .names_matching(|n| n.starts_with(ITEM_MODELS) && n.ends_with(".json"))
             .iter()
             .filter_map(|n| n.strip_prefix(ITEM_MODELS)?.strip_suffix(".json"))
             .filter(|n| !n.contains('/'))
