@@ -3543,9 +3543,11 @@ impl LocalPlayer {
         let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
         let through = self.view.as_ref().and_then(Watched::entity);
-        // Seen from outside the own body is a target like any other (`self_in_view_*` in
-        // `scenarios/1.21.11-network/camera_more.json`).
-        let body = self.view.as_ref().map(|_| PickTarget {
+        // Seen from outside the own body is a target like any other (`self_in_view_survival` in
+        // `scenarios/1.21.11-network/camera_more.json`), but a spectator has none (`aim` in
+        // `scenarios/1.21.11-spectator-camera`).
+        let seen = self.view.is_some() && self.game_mode != GAME_MODE_SPECTATOR;
+        let body = seen.then(|| PickTarget {
             id: own,
             bounds: self.player.aabb(),
         });
