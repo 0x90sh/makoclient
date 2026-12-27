@@ -1448,6 +1448,12 @@ impl Default for LightingState {
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+
+/// Whether a vex charges: red, with its sword up.
+fn charging(name: &str, entity: &mako_world_v774::Entity) -> bool {
+    name == "minecraft:vex"
+        && matches!(entity.metadata.get(&16), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
+}
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.
@@ -2872,7 +2878,15 @@ impl EntitiesV774Client {
             }
             (slot.unwrap_or_else(alex_slot), [64, 64])
         } else {
-            (mob_base_slot(index), model.tex_size)
+            let angry = if charging(name, entity) {
+                mob_overlay_slot(index)
+            } else {
+                None
+            };
+            (
+                angry.unwrap_or_else(|| mob_base_slot(index)),
+                model.tex_size,
+            )
         };
         let held = |hand| {
             entity
@@ -2986,9 +3000,7 @@ impl EntitiesV774Client {
         };
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let charging = name == "minecraft:vex"
-            && matches!(entity.metadata.get(&16), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0);
-        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging;
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging(name, entity);
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
         } else if crossbow_piglin {

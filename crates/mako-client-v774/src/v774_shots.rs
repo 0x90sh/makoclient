@@ -1042,6 +1042,16 @@ impl Shots {
                     swing.get("hand").and_then(Value::as_str).unwrap_or("main"),
                 ));
             }
+            // `entity_data` sets synched data of the tagged entities: `entity_data <tag> <index> <value>`.
+            for set in event["entity_data"].as_array().into_iter().flatten() {
+                let text = |key: &str| set[key].as_str().unwrap_or("");
+                let index = set["index"].as_u64().unwrap_or(0);
+                commands.push(format!(
+                    "entity_data {} {index} {}",
+                    text("tag"),
+                    text("value")
+                ));
+            }
             if event["server_fake_player"].is_object() {
                 commands.push(format!("fake {}", event["server_fake_player"]));
             }
@@ -3534,6 +3544,27 @@ impl Shots {
                             dy,
                             dz,
                             on_ground: false,
+                        }));
+                    }
+                }
+            }
+            ("entity_data", tag) => {
+                let index: u8 = word(2).parse().context("the index of an entity's data")?;
+                let value = match (index, word(3)) {
+                    (_, "true") => EntityDataValue::Boolean(true),
+                    (_, "false") => EntityDataValue::Boolean(false),
+                    // The flags of every entity, of a living one, of a mob and of a vex.
+                    (0 | 8 | 15 | 16, value) => EntityDataValue::Byte(value.parse()?),
+                    (_, value) => EntityDataValue::Int(value.parse()?),
+                };
+                for (id, .., tags) in &self.summoned {
+                    if tags.iter().any(|t| t == tag) {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id: *id,
+                            entries: vec![EntityDataEntry {
+                                index,
+                                value: value.clone(),
+                            }],
                         }));
                     }
                 }

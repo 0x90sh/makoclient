@@ -1096,7 +1096,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [32, 32],
         1.0,
         &VEX_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/illager/vex_charging.png"),
     model(
         "minecraft:bogged",
         "assets/minecraft/textures/entity/skeleton/bogged.png",
