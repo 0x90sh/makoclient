@@ -1125,7 +1125,12 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
 
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
-    let definition = read_json(read, &asset_path(item, "items", "json"));
+    let definition = if item == "minecraft:wolf_armor_dyed" {
+        read_json(read, &asset_path("minecraft:wolf_armor", "items", "json"))
+            .and_then(|json| Some(serde_json::json!({"model": json.pointer("/model/on_true")?})))
+    } else {
+        read_json(read, &asset_path(item, "items", "json"))
+    };
     if let Some((base, elements)) = definition
         .as_ref()
         .and_then(|json| pick_special(json.get("model")?))
@@ -1154,7 +1159,14 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
     let mut tints = tints;
     if let Some(tint) = tint {
         let constant = serde_json::json!({"type": "minecraft:constant", "value": tint});
-        match tints.first_mut() {
+        // The first layer of dyed wolf armour has a white tint of its own.
+        let own = |tint: &&mut Value| {
+            tint.get("type")
+                .and_then(Value::as_str)
+                .map(strip_namespace)
+                != Some("constant")
+        };
+        match tints.iter_mut().find(own) {
             Some(first) => *first = constant,
             None => tints.push(constant),
         }

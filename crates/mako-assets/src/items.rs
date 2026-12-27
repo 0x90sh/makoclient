@@ -1076,16 +1076,20 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
             | "brush_brushing_1"
             | "brush_brushing_2"
             | "fishing_rod_cast"
+            | "elytra_broken"
             | "tooting_goat_horn"
     ) {
         return bake_model_v774(read, &format!("item/{item}"));
     }
+    let dyed_wolf = item == "wolf_armor_dyed";
+    let item = if dyed_wolf { "wolf_armor" } else { item };
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
     if let Some(sprite) = bake_special_head(read, &definition) {
         return Some(sprite);
     }
-    let (node, model) = definition_model(&definition, 0)?;
+    let dyed = definition.pointer("/model/on_true").filter(|_| dyed_wolf);
+    let (node, model) = definition_model(dyed.unwrap_or(&definition), 0)?;
     let mut sprite = bake_model_v774(read, without_namespace(model))?;
     let tints = definition_tints(read, node);
     tint_faces(&mut sprite, &tints);

@@ -62,7 +62,7 @@ use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of
 use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
-pub use fishing::{Angler, rod_on_left};
+pub use fishing::{Angler, CAST_ROD, rod_on_left};
 pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
@@ -3297,8 +3297,8 @@ impl EntitiesV774Client {
             }
             _ => [false; 2],
         };
-        let crossbow_piglin =
-            name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
+        let crossbow_piglin = name == "minecraft:piglin"
+            && hands[0].is_some_and(|item| item.starts_with("minecraft:crossbow"));
         let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging(name, entity);
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
