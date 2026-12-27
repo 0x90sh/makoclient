@@ -2774,6 +2774,7 @@ mod tests {
         };
         let most = MAX_QUADS_PER_SECTION as usize;
         r.page_vertices = MAX_QUADS_PER_SECTION * 4;
+        r.largest_page = r.page_vertices;
         for x in 0..12 {
             r.update_section(pos(x), big(most));
         }
@@ -2801,6 +2802,7 @@ mod tests {
     fn sparse_pages_are_emptied_and_given_back() {
         let mut r = renderer();
         r.page_vertices = MAX_QUADS_PER_SECTION * 4;
+        r.largest_page = r.page_vertices;
         let quads = MAX_QUADS_PER_SECTION as usize / 4;
         let part = || SectionMesh {
             vertices: vec![quad().vertices[0]; quads * 4],
