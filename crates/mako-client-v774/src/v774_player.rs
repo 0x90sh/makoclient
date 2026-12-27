@@ -3492,7 +3492,7 @@ impl LocalPlayer {
         world: &'a World,
     ) -> impl Iterator<Item = PickTarget> + use<'a> {
         let scale_attribute = self.scale_attribute_id();
-        let eye = self.eye_array();
+        let (eye, _) = self.view_ray();
         let ranges = &self.player.attributes;
         let reach = ranges
             .entity_interaction_range
