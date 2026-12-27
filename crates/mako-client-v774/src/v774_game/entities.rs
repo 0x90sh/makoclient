@@ -1512,6 +1512,11 @@ pub fn left_handed(entity: &mako_world_v774::Entity) -> bool {
     )
 }
 
+/// A creeper struck by lightning. Its charge is two pixels off its body and moves by a hundredth of
+/// its texture a tick (`1.21.11-shots-charge/06_charge`, oracle run 52144153204).
+const META_CHARGED: u8 = 17;
+const CHARGE_GROWS: f32 = 2.0;
+const CHARGE_RATE: f32 = 0.01;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.
@@ -3420,6 +3425,17 @@ impl EntitiesV774Client {
             } else {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
             }
+        }
+        if name == "minecraft:creeper"
+            && matches!(
+                entity.metadata.get(&META_CHARGED),
+                Some(EntityDataValue::Boolean(true))
+            )
+            && let Some(charge) = mob_overlay_slot(index)
+        {
+            model.grown_quads(&self.part_mats.0, CHARGE_GROWS, &mut self.armour_quads);
+            let shift = (pose.age * CHARGE_RATE).fract();
+            mesh.push_charge(&self.armour_quads, charge, tex_size, shift);
         }
         // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
         mesh.toggle_worn();
