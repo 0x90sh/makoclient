@@ -3361,7 +3361,10 @@ impl Game {
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
-                self.dimension_name = respawn.spawn.dimension.clone();
+                let left = std::mem::replace(
+                    &mut self.dimension_name,
+                    respawn.spawn.dimension.clone(),
+                );
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
                     respawn.spawn.dimension,
@@ -3389,13 +3392,9 @@ impl Game {
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
-                let backdrop = LoadingBackdrop::for_change(
-                    Some(self.dimension_name.as_str()),
-                    &respawn.spawn.dimension,
-                );
+                let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
                 self.local.begin_loading();
-                self.dimension_name = respawn.spawn.dimension.clone();
                 if let Some(container_id) = self.death.take_window() {
                     self.send(&CloseContainer { container_id }, "a container close");
                     self.world

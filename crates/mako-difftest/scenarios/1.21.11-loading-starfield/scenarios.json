@@ -1162,5 +1162,277 @@
    1200,
    500
   ]
+ },
+ {
+  "name": "end_to_overworld",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 4500,
+    "kind": "respawn",
+    "dimension": "minecraft:overworld",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 110,
+    "do": "shot",
+    "name": "end_to_overworld"
+   }
+  ],
+  "end": 7500,
+  "end_ticks": 120,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "end_to_nether",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 4500,
+    "kind": "respawn",
+    "dimension": "minecraft:the_nether",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 110,
+    "do": "shot",
+    "name": "end_to_nether"
+   }
+  ],
+  "end": 7500,
+  "end_ticks": 120,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "nether_to_end",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_nether",
+    "no_wait_event": true
+   },
+   {
+    "at": 4500,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 110,
+    "do": "shot",
+    "name": "nether_to_end"
+   }
+  ],
+  "end": 7500,
+  "end_ticks": 120,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "nether_to_overworld",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_nether",
+    "no_wait_event": true
+   },
+   {
+    "at": 4500,
+    "kind": "respawn",
+    "dimension": "minecraft:overworld",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 110,
+    "do": "shot",
+    "name": "nether_to_overworld"
+   }
+  ],
+  "end": 7500,
+  "end_ticks": 120,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
  }
 ]
