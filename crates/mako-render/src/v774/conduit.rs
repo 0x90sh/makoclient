@@ -5,7 +5,7 @@
 
 use glam::{Mat3, Vec3};
 
-use super::entities::MobQuad;
+use super::MobQuad;
 
 /// The cell that holds every picture of a conduit, and where each lies in it.
 pub const PICTURE: u32 = 128;
@@ -118,12 +118,7 @@ fn net(
 
 /// The square around `middle` with these halves across and down, and `texels` of the picture
 /// from `at` on it.
-fn square(
-    [middle, across, down]: [Vec3; 3],
-    normal: Vec3,
-    at: [f32; 2],
-    texels: f32,
-) -> MobQuad {
+fn square([middle, across, down]: [Vec3; 3], normal: Vec3, at: [f32; 2], texels: f32) -> MobQuad {
     let corners = [
         middle - across - down,
         middle + across - down,
@@ -165,7 +160,10 @@ mod tests {
 
     #[test]
     fn the_wind_turns_every_66_ticks_and_is_vertical_in_the_second_place() {
-        assert_eq!([0, 65, 66, 131, 132, 198].map(wind_turn), [0, 0, 1, 1, 2, 0]);
+        assert_eq!(
+            [0, 65, 66, 131, 132, 198].map(wind_turn),
+            [0, 0, 1, 1, 2, 0]
+        );
         assert!(wind_is_vertical(66) && !wind_is_vertical(0) && !wind_is_vertical(132));
         for age in [0, 66, 132] {
             let mut quads = Vec::new();

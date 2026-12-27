@@ -145,8 +145,8 @@ const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
 mod block_things;
-mod conduits;
 mod bundle;
+mod conduits;
 mod dirty;
 pub(crate) mod entities;
 mod lids;

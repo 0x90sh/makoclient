@@ -100,12 +100,7 @@ impl Conduits {
         let middle = corner + Vec3::splat(0.5);
         let age = conduit.age as f32 + view.partial;
         quads.clear();
-        conduit::cage(
-            middle,
-            age,
-            conduit.turning as f32 + view.partial,
-            quads,
-        );
+        conduit::cage(middle, age, conduit.turning as f32 + view.partial, quads);
         conduit::wind(middle, conduit.age, quads);
         let open = conduit.frame >= FRAME_WHOLE;
         conduit::eye(middle, age, open, view.camera, quads);
