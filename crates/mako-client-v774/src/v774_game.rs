@@ -1006,6 +1006,9 @@ pub struct Game {
     effects: Effects,
     elder: v774_elder::Curse,
     effect_list: EffectList,
+    /// The block under the crosshair with its state, and the outline of that.
+    outlined: Option<([i32; 3], Option<BlockState>)>,
+    outline: Vec<(Vec3, Vec3)>,
     particles: BlockParticles,
     particle_clock: f32,
     /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
@@ -1357,6 +1360,8 @@ impl Game {
             effects: Effects::new(particle_seed()),
             elder: Default::default(),
             effect_list: EffectList::default(),
+            outlined: None,
+            outline: Vec::new(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             shot_particle_ticks: 0,
@@ -4957,7 +4962,7 @@ impl Game {
                 },
             );
         }
-        let sender = self.net.as_ref().map(|net| net.sender.clone());
+        let sender = self.net.as_ref().map(|net| &net.sender);
         let sent_at = Instant::now();
         let selected = self.local.selected_slot();
         for packet in self.outgoing.drain(..) {
@@ -4994,7 +4999,7 @@ impl Game {
                     MotionEvent::Swing
                 });
             }
-            let Some(sender) = &sender else {
+            let Some(sender) = sender else {
                 break;
             };
             if let Err(error) = packet.send(sender) {
@@ -5255,7 +5260,7 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        let outline = self.block_outline(target);
+        self.update_outline(target);
         let dig = self
             .local
             .dig_progress()
@@ -5361,7 +5366,7 @@ impl Game {
             let partial = f64::from(self.particle_clock / PARTICLE_TICK);
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
-            gfx.renderer.set_outline_boxes(&outline);
+            gfx.renderer.set_outline_boxes(&self.outline);
             let changed = self.cracks.update(
                 dig,
                 self.view_cam.eye().as_vec3(),
@@ -6406,7 +6411,8 @@ impl Game {
                 .inventory_open
                 .then(|| effect_list_panel(self.creative.is_some(), plain, &self.recipe_book, size))
                 .flatten();
-            let looked_at = target.and_then(|pos| {
+            let named = target.filter(|_| self.mod_hud.mods.active(mako_mods::BLOCK_INFO));
+            let looked_at = named.and_then(|pos| {
                 let state = self.world.block(pos[0], pos[1], pos[2])?;
                 let name = self.assets.registry.block_name(state)?;
                 let key = format!("block.{}", name.replacen(':', ".", 1));
@@ -7828,11 +7834,8 @@ impl Game {
             }
         }
         for entity in self.world.entities.iter() {
-            if self
-                .world
-                .registries
-                .entity_type_name(entity.kind)
-                .is_some_and(|name| name.ends_with("spectral_arrow"))
+            let kind = self.world.registries.entity_type_name(entity.kind);
+            if kind.is_some_and(|name| name.ends_with("spectral_arrow"))
                 && !matches!(
                     entity.metadata.get(&10),
                     Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
@@ -7842,12 +7845,7 @@ impl Game {
             {
                 self.effects.spectral_arrow_trail(entity.position);
             }
-            if self
-                .world
-                .registries
-                .entity_type_name(entity.kind)
-                .is_some_and(|name| name.ends_with("firework_rocket"))
-            {
+            if kind.is_some_and(|name| name.ends_with("firework_rocket")) {
                 self.effects.rocket_trail(entity.position, entity.velocity);
             }
             if entity.effects.is_empty() {
@@ -7869,10 +7867,7 @@ impl Game {
             if count == 0 {
                 continue;
             }
-            let (width, height) = self
-                .world
-                .registries
-                .entity_type_name(entity.kind)
+            let (width, height) = kind
                 .and_then(|name| {
                     if mako_physics_v774::pose::is_posed_player(name) {
                         let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
@@ -7977,14 +7972,20 @@ impl Game {
         }
     }
 
-    /// The selection outline on the block under the crosshair.
-    fn block_outline(&self, target: Option<[i32; 3]>) -> Vec<(Vec3, Vec3)> {
-        target.map_or_else(Vec::new, |block| {
+    /// Makes the selection outline again when the block under the crosshair is another one.
+    fn update_outline(&mut self, target: Option<[i32; 3]>) {
+        let outlined = target.map(|block| {
             let [x, y, z] = block;
-            let state = self.world.block(x, y, z);
+            (block, self.world.block(x, y, z))
+        });
+        if self.outlined == outlined {
+            return;
+        }
+        self.outlined = outlined;
+        self.outline = outlined.map_or_else(Vec::new, |(block, state)| {
             let shape = v774_overlay::shape_boxes(&self.assets.registry, state, block);
             v774_overlay::outline(block, &shape)
-        })
+        });
     }
 
     /// The oracle screenshot harness drives this game (dev builds only).
