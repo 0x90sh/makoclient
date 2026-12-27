@@ -1517,12 +1517,12 @@ impl LocalPlayer {
         }
     }
 
-    /// Remove Entities: a removed vehicle drops its rider.
     /// The world was emptied: none of its entities is left to have an age.
     pub fn world_emptied(&mut self) {
         self.spawned.clear();
     }
 
+    /// Remove Entities: a removed vehicle drops its rider.
     pub fn entities_removed(&mut self, ids: &[i32]) {
         self.removed |= ids.contains(&self.entity_id);
         for id in ids {
