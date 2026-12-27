@@ -609,6 +609,16 @@ mod tests {
     const SIZE_427: (f32, f32) = (427.0, 240.0);
     const TITLE: f32 = 70.0;
 
+    /// Oracle run 52172422578, `crosshair_always`: the axes take the crosshair's place without F3.
+    #[test]
+    fn axes_that_are_always_on_are_drawn_without_the_debug_screen() {
+        let mut entries = Entries::default();
+        assert!(!entries.any_always());
+        entries.set(Entry::Crosshair, Show::Always);
+        assert!(entries.on(Entry::Crosshair, false, false));
+        assert!(entries.any_always());
+    }
+
     #[test]
     fn the_screen_lies_where_the_real_one_does() {
         let screen = DebugOptionsScreen::new();

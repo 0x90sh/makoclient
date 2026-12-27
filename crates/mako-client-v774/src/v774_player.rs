@@ -7287,7 +7287,15 @@ mod tests {
         assert_eq!(local.selected_slot(), 0);
     }
 
-    /// Seen in oracle runs 52142511949 and 52145570307; the ping goes out before the movement.
+    #[test]
+    fn a_ping_carries_the_time_since_the_program_started() {
+        let before = i64::try_from(mako_client_base::startup::elapsed().as_millis()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(clock_millis() >= before + 30);
+    }
+
+    /// Seen in oracle runs 52142511949 and 52145570307; the ping goes out before the
+    /// movement, and before the end of the tick times when both change.
     #[test]
     fn the_charts_send_what_the_real_client_sends() {
         let mut local = settled();
@@ -7309,8 +7317,14 @@ mod tests {
         assert_eq!(tick(false, false), ["tick"]);
         assert_eq!(tick(true, false), ["ask", "tick"]);
         assert_eq!(tick(true, false), ["tick"]);
-        assert_eq!(tick(false, true), ["end", "ping", "tick"]);
+        assert_eq!(tick(false, true), ["ping", "end", "tick"]);
         assert_eq!(tick(false, true), ["ping", "tick"]);
         assert_eq!(tick(false, false), ["tick"]);
+        assert_eq!(tick(true, false), ["ask", "tick"]);
+        // 75 seconds with the chart in oracle run 52172422578, `minute`.
+        for _ in 0..1500 {
+            assert_eq!(tick(true, false), ["tick"]);
+        }
+        assert_eq!(tick(false, false), ["end", "tick"]);
     }
 }
