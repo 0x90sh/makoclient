@@ -343,11 +343,26 @@ impl Joint {
         }
     }
 
+    /// The move to the pivot, then the turns about z, y and x, multiplied out.
     pub fn matrix(&self) -> Mat4 {
-        Mat4::from_translation(self.pivot * PIXEL)
-            * Mat4::from_rotation_z(self.angles.z)
-            * Mat4::from_rotation_y(self.angles.y)
-            * Mat4::from_rotation_x(self.angles.x)
+        let (sx, cx) = turn(self.angles.x);
+        let (sy, cy) = turn(self.angles.y);
+        let (sz, cz) = turn(self.angles.z);
+        Mat4::from_cols(
+            Vec4::new(cz * cy, sz * cy, -sy, 0.0),
+            Vec4::new(cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx, 0.0),
+            Vec4::new(cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx, 0.0),
+            (self.pivot * PIXEL).extend(1.0),
+        )
+    }
+}
+
+/// Sine and cosine; most joints turn about one axis or none.
+fn turn(angle: f32) -> (f32, f32) {
+    if angle == 0.0 {
+        (0.0, 1.0)
+    } else {
+        angle.sin_cos()
     }
 }
 
@@ -726,6 +741,26 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    #[test]
+    fn a_joint_matrix_is_the_move_and_the_three_turns_in_order() {
+        for angles in [
+            Vec3::ZERO,
+            Vec3::new(0.7, 0.0, 0.0),
+            Vec3::new(0.0, -2.1, 0.0),
+            Vec3::new(-0.4, 0.9, 3.0),
+        ] {
+            let joint = Joint {
+                pivot: Vec3::new(5.0, -2.0, 1.5),
+                angles,
+            };
+            let steps = Mat4::from_translation(joint.pivot * PIXEL)
+                * Mat4::from_rotation_z(angles.z)
+                * Mat4::from_rotation_y(angles.y)
+                * Mat4::from_rotation_x(angles.x);
+            assert!(joint.matrix().abs_diff_eq(steps, 1e-6), "{angles}");
+        }
     }
 
     #[test]
