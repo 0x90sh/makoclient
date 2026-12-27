@@ -557,13 +557,7 @@ impl DroppedItems {
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);
         self.quads.clear();
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            &mut self.quads,
-        );
+        push_quads(sprite, matrix, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
