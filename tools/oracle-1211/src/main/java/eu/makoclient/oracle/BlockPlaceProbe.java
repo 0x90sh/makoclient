@@ -243,9 +243,13 @@ final class BlockPlaceProbe {
 				surroundings(cellName(face.getOpposite()), "stone");
 				lines.append("one_").append(face.getName()).append('|')
 						.append(views(item, face, yaws, pitches, quarter)).append('\n');
+				lines.append("click_one_").append(face.getName()).append('|')
+						.append(views(item, face, T.relative(face.getOpposite()), yaws, pitches, quarter)).append('\n');
 				surroundings("d", "stone", "u", "stone", "n", "stone", "s", "stone", "w", "stone", "e", "stone");
 				lines.append("all_").append(face.getName()).append('|')
 						.append(views(item, face, yaws, pitches, middle)).append('\n');
+				lines.append("click_all_").append(face.getName()).append('|')
+						.append(views(item, face, T.relative(face.getOpposite()), yaws, pitches, middle)).append('\n');
 				for (Direction wall : Direction.values()) {
 					if (wall != face.getOpposite()) {
 						surroundings(cellName(wall), "stone");
@@ -273,7 +277,7 @@ final class BlockPlaceProbe {
 			finePitches[i] = i * 5.625F - 90.0F;
 		}
 		float[] fourYaws = {10.0F, 100.0F, 190.0F, 280.0F};
-		double[] ties = {0.0, 0.25, Math.nextDown(0.5), 0.5, Math.nextUp(0.5), 0.75, 1.0};
+		double[] ties = {0.0, 0.25, Math.nextDown(6.5) - 6.0, 0.5, Math.nextUp(6.5) - 6.0, 0.75, 1.0};
 		Map<String, Object> fine = new LinkedHashMap<>();
 		for (List<Item> group : groups.values()) {
 			if (fine.size() >= LIMIT) {
@@ -285,6 +289,8 @@ final class BlockPlaceProbe {
 				lines.put("angles_" + face.getName(), views(group.get(0), face, fineYaws, finePitches, middle));
 				surroundings(cellName(face.getOpposite()), "stone");
 				lines.put("ties_" + face.getName(), views(group.get(0), face, fourYaws, new float[] {20.0F}, ties));
+				lines.put("click_ties_" + face.getName(), views(group.get(0), face, T.relative(face.getOpposite()),
+						fourYaws, new float[] {20.0F}, ties));
 			}
 			fine.put(name(group.get(0)), lines);
 		}
@@ -302,19 +308,25 @@ final class BlockPlaceProbe {
 
 	/** Yaw turns slowest, then pitch, then the two hit coordinates across the face. */
 	private String views(Item item, Direction face, float[] yaws, float[] pitches, double[] cursor) {
+		return views(item, face, T, yaws, pitches, cursor);
+	}
+
+	/** `at` is the target cell itself, or the block behind it whose `face` is clicked. */
+	private String views(Item item, Direction face, BlockPos at, float[] yaws, float[] pitches, double[] cursor) {
+		int side = at == T ? 1 : -1;
 		ItemStack stack = new ItemStack(item);
 		Block own = Block.byItem(item);
 		int[] answers = new int[yaws.length * pitches.length * cursor.length * cursor.length];
-		int at = 0;
+		int next = 0;
 		for (float yaw : yaws) {
 			for (float pitch : pitches) {
 				look(yaw, pitch);
 				for (double a : cursor) {
 					for (double b : cursor) {
-						double x = face.getStepX() != 0 ? (face.getStepX() + 1) * 0.5 : a;
-						double y = face.getStepY() != 0 ? (face.getStepY() + 1) * 0.5 : face.getStepX() != 0 ? a : b;
-						double z = face.getStepZ() != 0 ? (face.getStepZ() + 1) * 0.5 : b;
-						answers[at++] = code(click(stack, own, face, x, y, z));
+						double x = face.getStepX() != 0 ? (side * face.getStepX() + 1) * 0.5 : a;
+						double y = face.getStepY() != 0 ? (side * face.getStepY() + 1) * 0.5 : face.getStepX() != 0 ? a : b;
+						double z = face.getStepZ() != 0 ? (side * face.getStepZ() + 1) * 0.5 : b;
+						answers[next++] = code(click(stack, own, face, at, x, y, z));
 					}
 				}
 			}
@@ -407,13 +419,17 @@ final class BlockPlaceProbe {
 	}
 
 	private String click(ItemStack stack, Block own, Direction face, double x, double y, double z) {
+		return click(stack, own, face, T, x, y, z);
+	}
+
+	private String click(ItemStack stack, Block own, Direction face, BlockPos at, double x, double y, double z) {
 		restore();
 		player.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
 		StringBuilder out = new StringBuilder();
 		try {
 			InteractionResult result = ((MultiPlayerGameModeAccessor) mc.gameMode).makoUseOn(player,
 					InteractionHand.MAIN_HAND,
-					new BlockHitResult(new Vec3(T.getX() + x, T.getY() + y, T.getZ() + z), face, T, false));
+					new BlockHitResult(new Vec3(T.getX() + x, T.getY() + y, T.getZ() + z), face, at, false));
 			if (result instanceof InteractionResult.Success success) {
 				out.append(switch (success.swingSource()) {
 					case CLIENT -> "S";
