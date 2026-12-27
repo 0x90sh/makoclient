@@ -34,8 +34,9 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
-    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS,
+    SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model,
+    villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -82,6 +83,7 @@ const PROJECTILE_CULL: f32 = 2.0;
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
+const DRAGON: &str = "minecraft:ender_dragon";
 /// Margin of the box that culls a crystal, its plate and the top of its beam.
 const CRYSTAL_CULL: f32 = 3.0;
 
@@ -707,6 +709,7 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         "pig" | "cow" | "sheep" | "iron_golem" | "goat" | "mooshroom" | "wolf" => 0.7,
         "chicken" | "silverfish" | "endermite" | "bat" | "rabbit" => 0.3,
         "spider" | "cave_spider" => 1.0,
+        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
         "armor_stand" | "item" | "item_frame" => 0.0,
         _ => 0.5,
@@ -1433,6 +1436,8 @@ pub struct EntitiesV774Client {
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
     shadow_boxes: Vec<mako_physics_v774::Aabb>,
+    /// How many pictures were drawn, for what moves with them.
+    pictures: u16,
     frame_dt: f32,
 }
 
@@ -1485,6 +1490,26 @@ impl EntityScene<'_> {
     }
 }
 
+/// Where a guardian's pupil sits, in pixels to its side and down: it follows the viewer `to`.
+/// Fitted to 863 recorded guardians that look ahead, within 0.01 (`1.21.11-model-mobs`, oracle run
+/// 52117287179; `1.21.11-model-moves/c_guardians`, 52124889723).
+fn guardian_pupil(to: Vec3, yaw: f32) -> [f32; 2] {
+    let side = ((-to.x).atan2(to.z) - yaw.to_radians()).sin();
+    let down = if to.y > 0.0 { 0.0 } else { 1.0 };
+    [-side.signum() * 2.0 * side.abs().sqrt(), down]
+}
+
+/// The box around the feet of a mob that must be out of view before it is not drawn. The model of a
+/// big mob reaches past its hitbox by up to a quarter (a giant's arms, a happy ghast's tentacles).
+fn cull_box(name: &str) -> (Vec3, Vec3) {
+    let (width, height) = entity_size(name).map_or((0.0, 0.0), |size| (size.width, size.height));
+    let half = CULL_HALF.max(1.25 * width);
+    (
+        Vec3::new(-half, -CULL_BELOW.max(0.3 * height), -half),
+        Vec3::new(half, CULL_ABOVE.max(1.25 * height), half),
+    )
+}
+
 /// Whether a primed TNT or a falling block with its feet at `at` can be seen.
 fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distance: f32) -> bool {
     let position = (DVec3::from_array(at) - camera.render_origin().as_dvec3()).as_vec3();
@@ -1533,7 +1558,7 @@ impl EntitiesV774Client {
             return;
         }
         let brightness = self.brightness(scene.world, absolute.as_vec3());
-        let age = mako_render::v774::crystal_age(pose.age);
+        let age = mako_render::v774::crystal_age(pose.age + end_crystal::start(entity.uuid));
         self.crystals.draw(
             entity,
             position,
@@ -1611,6 +1636,7 @@ impl EntitiesV774Client {
     /// An entity event packet, for what it changes in the way the entity is drawn.
     pub fn status(&mut self, world: &World, id: i32, status: i8) {
         self.falling.event(world, id, status);
+        self.motions.status(id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -2124,6 +2150,27 @@ impl EntitiesV774Client {
         (peak, rgb.map(|c| c / peak))
     }
 
+    /// A glow squid shines like a full lamp and goes dark after a hit: entity data 17 counts the
+    /// dark ticks down, and the light returns over the last ten (`1.21.11-model-mobs/e2_fox_bee`,
+    /// oracle run 52117287179).
+    fn glow_squid_light(
+        &self,
+        world: &World,
+        entity: &mako_world_v774::Entity,
+        eye: Vec3,
+    ) -> (f32, [f32; 3]) {
+        let dark = match entity.metadata.get(&17) {
+            Some(EntityDataValue::Int(ticks)) => (*ticks).clamp(0, 10) as f32,
+            _ => 0.0,
+        };
+        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+        let own = ((1.0 - dark / 10.0) * 15.0) as u8;
+        self.light_levels(
+            world.sky_light(x, y, z).unwrap_or(15),
+            world.block_light(x, y, z).unwrap_or(0).max(own),
+        )
+    }
+
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         self.light_at(world, pos, 1.0).0
     }
@@ -2156,6 +2203,7 @@ impl EntitiesV774Client {
         MOB_MODELS
             .iter()
             .position(|m| m.name == model.name)
+            .or_else(|| MOB_MODELS.iter().position(|m| m.texture == model.texture))
             .unwrap_or(0)
     }
 
@@ -2204,6 +2252,7 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         mesh.clear();
+        self.pictures = self.pictures.wrapping_add(1);
         self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
@@ -2221,6 +2270,11 @@ impl EntitiesV774Client {
         self.display_motion.advance(dt);
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
+        if let Some(blocks) = scene.water.as_ref() {
+            self.motions.dry_guardians(&world.entities, |entity| {
+                !entity_in_water(blocks, entity.position)
+            });
+        }
         let mut left = dt;
         while left > 0.4 {
             self.motions.advance(0.4, &world.entities);
@@ -2237,7 +2291,6 @@ impl EntitiesV774Client {
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
-        let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
             if entity.id == scene.local_id {
                 continue;
@@ -2427,10 +2480,12 @@ impl EntitiesV774Client {
             if position.distance_squared(eye) > max_distance * max_distance {
                 continue;
             }
-            if !frustum.intersects_aabb(
-                position - margin - Vec3::Y * CULL_BELOW,
-                position + margin + Vec3::Y * CULL_ABOVE,
-            ) {
+            // The beam that heals a dragon shows even when the dragon is out of view.
+            if name == DRAGON && !entity.is_invisible() {
+                self.draw_healing(scene, entity.id, absolute, pose.age, mesh);
+            }
+            let (low, high) = cull_box(name);
+            if !frustum.intersects_aabb(position + low, position + high) {
                 continue;
             }
             // A spectator is not drawn for players of other game modes (spectators do not burn).
@@ -2682,7 +2737,11 @@ impl EntitiesV774Client {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
             let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
-            let (brightness, tint) = self.light_at(world, absolute.as_vec3(), eye);
+            let (brightness, tint) = if name == "minecraft:glow_squid" {
+                self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
+            } else {
+                self.light_at(world, absolute.as_vec3(), eye)
+            };
             (brightness, Some(tint))
         };
         mesh.set_light_tint(tint);
@@ -3032,6 +3091,17 @@ impl EntitiesV774Client {
                 0.0
             },
             wings: pose.wings,
+            guardian: if matches!(name, "minecraft:guardian" | "minecraft:elder_guardian") {
+                let mood = self.motions.mood(entity.id);
+                let eye = position + Vec3::Y * mako_world_v774::sizes::eye_height(name);
+                GuardianPose {
+                    tail: mood.tail,
+                    spikes: mood.spikes,
+                    eye: guardian_pupil(camera.eye_offset() - eye, pose.body_yaw + pose.head_yaw),
+                }
+            } else {
+                GuardianPose::default()
+            },
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -3134,6 +3204,12 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.accessory_quads, glint_slot());
             }
         }
+        if model.name == "minecraft:creaking" {
+            mako_render::v774::passive_models::PModel::face_eye(
+                &mut self.quads,
+                camera.eye_offset(),
+            );
+        }
         match body {
             Body::Shown => {
                 mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
@@ -3168,7 +3244,22 @@ impl EntitiesV774Client {
         // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
         mesh.toggle_worn();
         if let Some(eyes) = mob_eyes_slot(index).filter(|_| shown || model.name != CREAKING) {
-            mesh.push_emissive(&self.quads, eyes, tex_size);
+            // A creaking's eyes only shine while it is awake (entity data 17, Minecraft Wiki), a breeze's take the
+            // shade of their side but not the dark (`1.21.11-model-moves/b_wind_*`, oracle run
+            // 52124889723).
+            let awake = || {
+                matches!(
+                    entity.metadata.get(&17),
+                    Some(EntityDataValue::Boolean(true))
+                )
+            };
+            if model.name == "minecraft:breeze" {
+                mesh.set_light_tint(None);
+                mesh.push(&self.quads, false, eyes, tex_size, 1.0, false);
+                mesh.set_light_tint(tint);
+            } else if model.name != "minecraft:creaking" || awake() {
+                mesh.push_emissive(&self.quads, eyes, tex_size);
+            }
         }
         mesh.toggle_worn();
         for (layer, glow) in model.glow.iter().enumerate().filter(|_| shown) {
@@ -3287,7 +3378,7 @@ impl EntitiesV774Client {
         if !entity.is_invisible() {
             let shadow = Shadow {
                 feet: absolute,
-                radius: shadow_radius(name, baby, slime_size),
+                radius: shadow_radius(name, baby, slime_size) * self.attribute_scale(entity),
                 strength: 1.0,
             };
             push_shadow(

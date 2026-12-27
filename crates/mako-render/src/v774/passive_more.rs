@@ -2,13 +2,15 @@
 //! data-driven passive path of [`super::passive_models`]. Box sizes and UVs are checked against
 //! the jar textures (`// net:` blocks, see the checklist row); pivots are fitted to real frames.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
+use super::animal_poses;
 use super::mob_models::Baby;
 use super::passive_models::{
     BASE, DECOR, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A,
     STATE_B, model, pp,
 };
+use super::young;
 use crate::mob_parts::{Cube, c};
 
 const HALF_PI: f32 = FRAC_PI_2;
@@ -23,30 +25,22 @@ macro_rules! tex {
 const BAT_BODY: [Cube; 1] = [c([0.0, 0.0], [-1.5, 0.0, -1.0], [3.0, 5.0, 2.0])];
 const BAT_HEAD: [Cube; 1] = [c([0.0, 7.0], [-2.0, -3.0, -1.0], [4.0, 3.0, 2.0])];
 const BAT_EAR_R: [Cube; 1] = [c([1.0, 15.0], [-2.5, -4.0, 0.0], [3.0, 5.0, 0.0])];
-const BAT_EAR_L: [Cube; 1] = [c([8.0, 15.0], [-0.5, -4.0, 0.0], [3.0, 5.0, 0.0])];
-const BAT_WING_R: [Cube; 1] = [c([12.0, 0.0], [-2.0, 0.0, 0.0], [2.0, 7.0, 1.0])];
-const BAT_TIP_R: [Cube; 1] = [c([16.0, 0.0], [-6.0, 0.0, 0.0], [6.0, 8.0, 1.0])];
-const BAT_WING_L: [Cube; 1] = [c([12.0, 7.0], [0.0, 0.0, 0.0], [2.0, 7.0, 1.0])];
-const BAT_TIP_L: [Cube; 1] = [c([16.0, 8.0], [0.0, 0.0, 0.0], [6.0, 8.0, 1.0])];
+const BAT_EAR_L: [Cube; 1] = [c([8.0, 15.0], [-0.1, -3.0, 0.0], [3.0, 5.0, 0.0])];
+const BAT_WING_R: [Cube; 1] = [c([12.0, 0.0], [-2.0, -2.0, 0.0], [2.0, 7.0, 0.0])];
+const BAT_TIP_R: [Cube; 1] = [c([16.0, 0.0], [-6.0, -2.0, 0.0], [6.0, 8.0, 0.0])];
+const BAT_WING_L: [Cube; 1] = [c([12.0, 7.0], [0.0, -2.0, 0.0], [2.0, 7.0, 0.0])];
+const BAT_TIP_L: [Cube; 1] = [c([16.0, 8.0], [0.0, -2.0, 0.0], [6.0, 8.0, 0.0])];
 const BAT_FEET: [Cube; 1] = [c([16.0, 16.0], [-1.5, 0.0, 0.0], [3.0, 2.0, 0.0])];
 
 static BAT_PARTS: [PPart; 9] = [
-    pp("body", &BAT_BODY, [0.0, 19.0, 0.0]).rot(0.4, 0.0, 0.0),
-    pp("head", &BAT_HEAD, [0.0, 0.0, 0.0]).of(0).look(),
+    pp("body", &BAT_BODY, [0.0, 17.0, 0.0]),
+    pp("head", &BAT_HEAD, [0.0, 17.0, 0.0]),
     pp("right_ear", &BAT_EAR_R, [-1.5, -2.0, 0.0]).of(1),
-    pp("left_ear", &BAT_EAR_L, [1.5, -2.0, 0.0]).of(1),
-    pp("right_wing", &BAT_WING_R, [-1.5, 0.0, 0.0])
-        .of(0)
-        .sine(1, 1.3, -0.7, 0.0),
-    pp("right_wing_tip", &BAT_TIP_R, [-2.0, 0.0, 0.0])
-        .of(4)
-        .sine(1, 1.3, -0.35, 0.0),
-    pp("left_wing", &BAT_WING_L, [1.5, 0.0, 0.0])
-        .of(0)
-        .sine(1, 1.3, 0.7, 0.0),
-    pp("left_wing_tip", &BAT_TIP_L, [2.0, 0.0, 0.0])
-        .of(6)
-        .sine(1, 1.3, 0.35, 0.0),
+    pp("left_ear", &BAT_EAR_L, [1.1, -3.0, 0.0]).of(1),
+    pp("right_wing", &BAT_WING_R, [-1.5, 0.0, 0.0]).of(0),
+    pp("right_wing_tip", &BAT_TIP_R, [-2.0, 0.0, 0.0]).of(4),
+    pp("left_wing", &BAT_WING_L, [1.5, 0.0, 0.0]).of(0),
+    pp("left_wing_tip", &BAT_TIP_L, [2.0, 0.0, 0.0]).of(6),
     pp("feet", &BAT_FEET, [0.0, 5.0, 0.0]).of(0),
 ];
 
@@ -91,7 +85,7 @@ const TADPOLE_TAIL: [Cube; 1] = [c([0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 2.0, 7.0]
 
 static TADPOLE_PARTS: [PPart; 2] = [
     pp("body", &TADPOLE_BODY, [0.0, 22.0, -3.0]),
-    pp("tail", &TADPOLE_TAIL, [0.0, 22.0, 0.0]).sine(1, 0.3, 0.4, 0.0),
+    pp("tail", &TADPOLE_TAIL, [0.0, 22.0, 0.0]),
 ];
 
 fn tadpole_layers(_: &Look, out: &mut Layers) {
@@ -150,28 +144,38 @@ fn axolotl_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: frog/temperate_frog.png
-const FROG_BODY: [Cube; 1] = [c([10.0, 1.0], [-3.5, -2.0, -8.0], [7.0, 3.0, 9.0])];
-const FROG_HEAD: [Cube; 1] = [c([0.0, 13.0], [-3.5, -1.0, -7.0], [7.0, 3.0, 9.0])];
+const FROG_BODY: [Cube; 2] = [
+    c([3.0, 1.0], [-3.5, -2.0, -8.0], [7.0, 3.0, 9.0]),
+    c([23.0, 22.0], [-3.5, -1.0, -8.0], [7.0, 0.0, 9.0]),
+];
+const FROG_HEAD: [Cube; 2] = [
+    c([23.0, 13.0], [-3.5, -1.0, -7.0], [7.0, 0.0, 9.0]),
+    c([0.0, 13.0], [-3.5, -2.0, -7.0], [7.0, 3.0, 9.0]),
+];
 const FROG_EYE_R: [Cube; 1] = [c([0.0, 0.0], [-1.5, -1.0, -1.5], [3.0, 2.0, 3.0])];
 const FROG_EYE_L: [Cube; 1] = [c([0.0, 5.0], [-1.5, -1.0, -1.5], [3.0, 2.0, 3.0])];
-const FROG_TONGUE: [Cube; 1] = [c([17.0, 13.0], [-2.0, 0.0, -7.1], [4.0, 0.0, 7.0])];
-const FROG_THIGH_R: [Cube; 1] = [c([0.0, 25.0], [-1.0, 0.0, -2.0], [3.0, 3.0, 4.0])];
-const FROG_THIGH_L: [Cube; 1] = [c([14.0, 25.0], [-2.0, 0.0, -2.0], [3.0, 3.0, 4.0])];
-const FROG_ARM_R: [Cube; 1] = [c([0.0, 32.0], [-1.0, 0.0, -1.5], [2.0, 3.0, 3.0])];
-const FROG_ARM_L: [Cube; 1] = [c([0.0, 38.0], [-1.0, 0.0, -1.5], [2.0, 3.0, 3.0])];
+const FROG_ARM_L: [Cube; 1] = [c([0.0, 32.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 3.0])];
+const FROG_ARM_R: [Cube; 1] = [c([0.0, 38.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 3.0])];
+const FROG_HAND_L: [Cube; 1] = [c([18.0, 40.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
+const FROG_HAND_R: [Cube; 1] = [c([2.0, 40.0], [-4.0, 0.01, -5.0], [8.0, 0.0, 8.0])];
+const FROG_LEG_L: [Cube; 1] = [c([14.0, 25.0], [-1.0, 0.0, -2.0], [3.0, 3.0, 4.0])];
+const FROG_LEG_R: [Cube; 1] = [c([0.0, 25.0], [-2.0, 0.0, -2.0], [3.0, 3.0, 4.0])];
+const FROG_FOOT_L: [Cube; 1] = [c([2.0, 32.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
+const FROG_FOOT_R: [Cube; 1] = [c([18.0, 32.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
 
-static FROG_PARTS: [PPart; 9] = [
-    pp("body", &FROG_BODY, [0.0, 23.0, 4.0]).rot(-0.7, 0.0, 0.0),
-    pp("head", &FROG_HEAD, [0.0, 21.0, -3.0])
-        .rot(-0.7, 0.0, 0.0)
-        .look(),
-    pp("right_eye", &FROG_EYE_R, [-2.5, -1.0, -5.0]).of(1),
-    pp("left_eye", &FROG_EYE_L, [2.5, -1.0, -5.0]).of(1),
-    pp("tongue", &FROG_TONGUE, [0.0, 1.0, -1.0]).of(1).mask(0),
-    pp("right_hind_leg", &FROG_THIGH_R, [-3.5, 21.0, 4.0]).limb(0.0, 0.6),
-    pp("left_hind_leg", &FROG_THIGH_L, [3.5, 21.0, 4.0]).limb(PI, 0.6),
-    pp("right_arm", &FROG_ARM_R, [-4.0, 21.5, -2.0]).limb(PI, 0.6),
-    pp("left_arm", &FROG_ARM_L, [4.0, 21.5, -2.0]).limb(0.0, 0.6),
+static FROG_PARTS: [PPart; 12] = [
+    pp("body", &FROG_BODY, [0.0, 22.0, 4.0]),
+    pp("head", &FROG_HEAD, [0.0, -2.0, -1.0]).of(0),
+    pp("right_eye", &FROG_EYE_R, [-2.0, -3.0, -4.5]).of(1),
+    pp("left_eye", &FROG_EYE_L, [2.0, -3.0, -4.5]).of(1),
+    pp("left_arm", &FROG_ARM_L, [4.0, -1.0, -6.5]).of(0),
+    pp("left_hand", &FROG_HAND_L, [0.0, 3.0, -1.0]).of(4),
+    pp("right_arm", &FROG_ARM_R, [-4.0, -1.0, -6.5]).of(0),
+    pp("right_hand", &FROG_HAND_R, [0.0, 3.0, 0.0]).of(6),
+    pp("left_leg", &FROG_LEG_L, [3.5, 21.0, 4.0]),
+    pp("left_foot", &FROG_FOOT_L, [2.0, 3.0, 0.0]).of(8),
+    pp("right_leg", &FROG_LEG_R, [-3.5, 21.0, 4.0]),
+    pp("right_foot", &FROG_FOOT_R, [-2.0, 3.0, 0.0]).of(10),
 ];
 
 fn frog_layers(look: &Look, out: &mut Layers) {
@@ -184,29 +188,25 @@ fn frog_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: turtle/big_sea_turtle.png
-const TURTLE_BODY: [Cube; 1] = [c([7.0, 37.0], [-9.5, 3.0, -10.0], [19.0, 20.0, 6.0])];
+const TURTLE_BODY: [Cube; 2] = [
+    c([7.0, 37.0], [-9.5, 3.0, -10.0], [19.0, 20.0, 6.0]),
+    c([31.0, 1.0], [-5.5, 3.0, -13.0], [11.0, 18.0, 3.0]),
+];
 const TURTLE_EGG: [Cube; 1] = [c([31.0, 1.0], [-5.5, 3.0, -13.0], [11.0, 18.0, 3.0])];
-const TURTLE_HEAD: [Cube; 1] = [c([3.0, 0.0], [-3.0, 0.0, -3.0], [6.0, 5.0, 6.0])];
+const TURTLE_HEAD: [Cube; 1] = [c([3.0, 0.0], [-3.0, -1.0, -3.0], [6.0, 5.0, 6.0])];
 const TURTLE_HIND_R: [Cube; 1] = [c([1.0, 23.0], [-2.0, 0.0, 0.0], [4.0, 1.0, 10.0])];
 const TURTLE_HIND_L: [Cube; 1] = [c([1.0, 12.0], [-2.0, 0.0, 0.0], [4.0, 1.0, 10.0])];
 const TURTLE_FRONT_R: [Cube; 1] = [c([27.0, 30.0], [-13.0, 0.0, -2.0], [13.0, 1.0, 5.0])];
 const TURTLE_FRONT_L: [Cube; 1] = [c([27.0, 24.0], [0.0, 0.0, -2.0], [13.0, 1.0, 5.0])];
 
-static TURTLE_PARTS: [PPart; 5] = [
-    pp("body", &TURTLE_BODY, [0.0, 13.0, -10.0]).rot(HALF_PI, 0.0, 0.0),
+static TURTLE_PARTS: [PPart; 7] = [
+    pp("body", &TURTLE_BODY, [0.0, 11.0, -10.0]).rot(HALF_PI, 0.0, 0.0),
     pp("head", &TURTLE_HEAD, [0.0, 19.0, -10.0]).look(),
-    pp("hind_right", &TURTLE_HIND_R, [-3.5, 22.0, 11.0]).limb(0.0, 0.6),
-    pp("hind_left", &TURTLE_HIND_L, [3.5, 22.0, 11.0]).limb(PI, 0.6),
-    pp("front_right", &TURTLE_FRONT_R, [-5.0, 21.0, -4.0]).limb(PI, 0.6),
-];
-static TURTLE_PARTS_ALL: [PPart; 7] = [
-    TURTLE_PARTS[0],
-    TURTLE_PARTS[1],
-    TURTLE_PARTS[2],
-    TURTLE_PARTS[3],
-    TURTLE_PARTS[4],
-    pp("front_left", &TURTLE_FRONT_L, [5.0, 21.0, -4.0]).limb(0.0, 0.6),
-    pp("egg_belly", &TURTLE_EGG, [0.0, 13.0, -10.0])
+    pp("right_hind_leg", &TURTLE_HIND_R, [-3.5, 22.0, 11.0]),
+    pp("left_hind_leg", &TURTLE_HIND_L, [3.5, 22.0, 11.0]),
+    pp("right_front_leg", &TURTLE_FRONT_R, [-5.0, 21.0, -4.0]),
+    pp("left_front_leg", &TURTLE_FRONT_L, [5.0, 21.0, -4.0]),
+    pp("egg_belly", &TURTLE_EGG, [0.0, 11.0, -10.0])
         .rot(HALF_PI, 0.0, 0.0)
         .mask(0),
 ];
@@ -251,20 +251,20 @@ fn dolphin_layers(_: &Look, out: &mut Layers) {
 // net: fish/cod.png
 const COD_BODY: [Cube; 1] = [c([0.0, 0.0], [-1.0, -2.0, 0.0], [2.0, 4.0, 7.0])];
 const COD_HEAD: [Cube; 1] = [c([11.0, 0.0], [-1.0, -2.0, -3.0], [2.0, 4.0, 3.0])];
-const COD_NOSE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -2.0, -4.0], [2.0, 3.0, 1.0])];
-const COD_FIN_BACK: [Cube; 1] = [c([20.0, -6.0], [0.0, -1.0, 0.0], [0.0, 1.0, 6.0])];
-const COD_FIN_R: [Cube; 1] = [c([22.0, 3.0], [-2.0, 0.0, 0.0], [2.0, 0.0, 2.0])];
-const COD_FIN_L: [Cube; 1] = [c([22.0, 4.0], [0.0, 0.0, 0.0], [2.0, 0.0, 2.0])];
-const COD_TAIL: [Cube; 1] = [c([20.0, 1.0], [0.0, -2.0, 0.0], [0.0, 4.0, 6.0])];
+const COD_NOSE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -2.0, -1.0], [2.0, 3.0, 1.0])];
+const COD_TOP_FIN: [Cube; 1] = [c([20.0, -6.0], [0.0, -1.0, -1.0], [0.0, 1.0, 6.0])];
+const COD_FIN_R: [Cube; 1] = [c([22.0, 1.0], [-2.0, 0.0, -1.0], [2.0, 0.0, 2.0])];
+const COD_FIN_L: [Cube; 1] = [c([22.0, 4.0], [0.0, 0.0, -1.0], [2.0, 0.0, 2.0])];
+const COD_TAIL: [Cube; 1] = [c([22.0, 3.0], [0.0, -2.0, 0.0], [0.0, 4.0, 4.0])];
 
 static COD_PARTS: [PPart; 7] = [
     pp("body", &COD_BODY, [0.0, 22.0, 0.0]),
     pp("head", &COD_HEAD, [0.0, 22.0, 0.0]),
-    pp("nose", &COD_NOSE, [0.0, 22.0, 0.0]),
-    pp("back_fin", &COD_FIN_BACK, [0.0, 20.0, 0.0]),
+    pp("nose", &COD_NOSE, [0.0, 22.0, -3.0]),
+    pp("top_fin", &COD_TOP_FIN, [0.0, 20.0, 0.0]),
     pp("right_fin", &COD_FIN_R, [-1.0, 23.0, 0.0]).rot(0.0, 0.0, -FRAC_PI_4),
     pp("left_fin", &COD_FIN_L, [1.0, 23.0, 0.0]).rot(0.0, 0.0, FRAC_PI_4),
-    pp("tail_fin", &COD_TAIL, [0.0, 22.0, 7.0]).sine(1, 0.3, 0.3, 0.0),
+    pp("tail_fin", &COD_TAIL, [0.0, 22.0, 7.0]),
 ];
 
 fn cod_layers(_: &Look, out: &mut Layers) {
@@ -277,21 +277,19 @@ const SALMON_BACK: [Cube; 1] = [c([0.0, 13.0], [-1.5, -2.5, 0.0], [3.0, 5.0, 8.0
 const SALMON_HEAD: [Cube; 1] = [c([22.0, 0.0], [-1.0, -2.0, -3.0], [2.0, 4.0, 3.0])];
 const SALMON_FIN1: [Cube; 1] = [c([2.0, 1.0], [0.0, 0.0, 0.0], [0.0, 2.0, 3.0])];
 const SALMON_FIN2: [Cube; 1] = [c([0.0, 2.0], [0.0, 0.0, 0.0], [0.0, 2.0, 4.0])];
-const SALMON_TAIL: [Cube; 1] = [c([20.0, 21.0], [0.0, -2.5, 0.0], [0.0, 5.0, 6.0])];
+const SALMON_TAIL: [Cube; 1] = [c([20.0, 10.0], [0.0, -2.5, 0.0], [0.0, 5.0, 6.0])];
 const SALMON_FIN_R: [Cube; 1] = [c([-4.0, 0.0], [-2.0, 0.0, 0.0], [2.0, 0.0, 2.0])];
 const SALMON_FIN_L: [Cube; 1] = [c([0.0, 0.0], [0.0, 0.0, 0.0], [2.0, 0.0, 2.0])];
 
 static SALMON_PARTS: [PPart; 8] = [
-    pp("body_front", &SALMON_FRONT, [0.0, 20.0, -8.0]),
-    pp("body_back", &SALMON_BACK, [0.0, 20.0, 0.0]).sine(1, 0.3, 0.2, 0.0),
-    pp("head", &SALMON_HEAD, [0.0, 20.0, -8.0]),
-    pp("tail_fin", &SALMON_TAIL, [0.0, 0.0, 8.0])
-        .of(1)
-        .sine(1, 0.3, 0.3, 0.0),
-    pp("right_fin", &SALMON_FIN_R, [-1.5, 21.5, -7.0]).rot(0.0, 0.0, -FRAC_PI_4),
-    pp("left_fin", &SALMON_FIN_L, [1.5, 21.5, -7.0]).rot(0.0, 0.0, FRAC_PI_4),
-    pp("dorsal_front", &SALMON_FIN1, [0.0, 16.0, -4.0]),
-    pp("dorsal_back", &SALMON_FIN2, [0.0, 16.0, 0.0]).sine(1, 0.3, 0.2, 0.0),
+    pp("body_front", &SALMON_FRONT, [0.0, 20.0, -7.2]),
+    pp("body_back", &SALMON_BACK, [0.0, 20.0, 0.8]),
+    pp("head", &SALMON_HEAD, [0.0, 20.0, -7.2]),
+    pp("back_fin", &SALMON_TAIL, [0.0, 0.0, 8.0]).of(1),
+    pp("top_front_fin", &SALMON_FIN1, [0.0, -4.5, 5.0]).of(0),
+    pp("top_back_fin", &SALMON_FIN2, [0.0, -4.5, -1.0]).of(1),
+    pp("right_fin", &SALMON_FIN_R, [-1.5, 21.5, -7.2]).rot(0.0, 0.0, -FRAC_PI_4),
+    pp("left_fin", &SALMON_FIN_L, [1.5, 21.5, -7.2]).rot(0.0, 0.0, FRAC_PI_4),
 ];
 
 fn salmon_layers(_: &Look, out: &mut Layers) {
@@ -301,16 +299,123 @@ fn salmon_layers(_: &Look, out: &mut Layers) {
 // net: fish/pufferfish.png
 const PUFFER_BIG: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
 const PUFFER_MID: [Cube; 1] = [c([12.0, 22.0], [-2.5, -5.0, -2.5], [5.0, 5.0, 5.0])];
-const PUFFER_SMALL: [Cube; 1] = [c([0.0, 27.0], [-1.5, 0.0, -1.5], [3.0, 2.0, 3.0])];
-const PUFFER_EYE_R: [Cube; 1] = [c([24.0, 6.0], [-1.5, 1.0, -1.5], [1.0, 1.0, 1.0])];
-const PUFFER_EYE_L: [Cube; 1] = [c([28.0, 6.0], [0.5, 1.0, -1.5], [1.0, 1.0, 1.0])];
+const PUFFER_SMALL: [Cube; 1] = [c([0.0, 27.0], [-1.5, -2.0, -1.5], [3.0, 2.0, 3.0])];
+const PUFFER_EYE_R: [Cube; 1] = [c([24.0, 6.0], [-1.5, 0.0, -1.5], [1.0, 1.0, 1.0])];
+const PUFFER_EYE_L: [Cube; 1] = [c([28.0, 6.0], [0.5, 0.0, -1.5], [1.0, 1.0, 1.0])];
+const PUFFER_BACK: [Cube; 1] = [c([-3.0, 0.0], [-1.5, 0.0, 0.0], [3.0, 0.0, 3.0])];
+const PUFFER_SIDE_R: [Cube; 1] = [c([25.0, 0.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 2.0])];
+const PUFFER_SIDE_L: [Cube; 1] = [c([25.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 2.0])];
+// The spikes: thin strips along the edges of the body, the texture's lowest rows. Each place in the
+// texture was found by drawing the strip over the real pictures (`1.21.11-model-moves/a_fish_*`).
+const PUFFER_BLUE_R: [[Cube; 1]; 2] = [
+    [c([24.0, 0.0], [-2.0, 0.0, -1.0], [2.0, 1.0, 2.0])],
+    [c([24.0, 0.0], [-2.0, 0.0, 0.0], [2.0, 1.0, 2.0])],
+];
+const PUFFER_BLUE_L: [[Cube; 1]; 2] = [
+    [c([24.0, 3.0], [0.0, 0.0, -1.0], [2.0, 1.0, 2.0])],
+    [c([24.0, 3.0], [0.0, 0.0, 0.0], [2.0, 1.0, 2.0])],
+];
+const PUFFER_TOP: [Cube; 1] = [c([15.0, 17.0], [-4.0, -1.0, 0.0], [8.0, 1.0, 0.0])];
+const PUFFER_TOP_BACK: [Cube; 1] = [c([23.0, 18.0], [-4.0, -1.0, 0.0], [8.0, 1.0, 0.0])];
+const PUFFER_LOW: [Cube; 1] = [c([15.0, 20.0], [-4.0, 0.0, 0.0], [8.0, 1.0, 0.0])];
+const PUFFER_R: [[Cube; 1]; 2] = [
+    [c([5.0, 17.0], [-1.0, -8.0, 0.0], [1.0, 8.0, 0.0])],
+    [c([9.0, 17.0], [-1.0, -8.0, 0.0], [1.0, 8.0, 0.0])],
+];
+const PUFFER_L: [Cube; 1] = [c([1.0, 17.0], [0.0, -8.0, 0.0], [1.0, 8.0, 0.0])];
+const PUFFER_MID_TOP: [[Cube; 1]; 2] = [
+    [c([19.0, 17.0], [-2.5, -1.0, 0.0], [5.0, 1.0, 0.0])],
+    [c([18.0, 17.0], [-2.5, -1.0, 0.0], [5.0, 1.0, 0.0])],
+];
+const PUFFER_MID_LOW: [[Cube; 1]; 2] = [
+    [c([18.0, 20.0], [-2.5, 0.0, 0.0], [5.0, 1.0, 0.0])],
+    [c([18.0, 20.0], [0.0, 0.0, 0.0], [5.0, 1.0, 0.0])],
+];
+const PUFFER_MID_R: [[Cube; 1]; 2] = [
+    [c([5.0, 17.0], [-1.0, -5.0, 0.0], [1.0, 5.0, 0.0])],
+    [c([9.0, 17.0], [-1.0, -5.0, 0.0], [1.0, 5.0, 0.0])],
+];
+const PUFFER_MID_L: [Cube; 1] = [c([1.0, 17.0], [0.0, -5.0, 0.0], [1.0, 5.0, 0.0])];
 
-static PUFFER_PARTS: [PPart; 5] = [
-    pp("small", &PUFFER_SMALL, [0.0, 22.0, 0.0]).mask(STATE_A),
-    pp("small_eye_r", &PUFFER_EYE_R, [0.0, 22.0, 0.0]).mask(STATE_A),
-    pp("small_eye_l", &PUFFER_EYE_L, [0.0, 22.0, 0.0]).mask(STATE_A),
-    pp("mid", &PUFFER_MID, [0.0, 24.0, 0.0]).mask(STATE_B),
-    pp("big", &PUFFER_BIG, [0.0, 24.0, 0.0]).mask(BASE),
+static PUFFER_PARTS: [PPart; 30] = [
+    pp("small", &PUFFER_SMALL, [0.0, 23.0, 0.0]).mask(STATE_A),
+    pp("small_right_eye", &PUFFER_EYE_R, [0.0, 20.0, 0.0]).mask(STATE_A),
+    pp("small_left_eye", &PUFFER_EYE_L, [0.0, 20.0, 0.0]).mask(STATE_A),
+    pp("small_back_fin", &PUFFER_BACK, [0.0, 22.0, 1.5]).mask(STATE_A),
+    pp("small_right_fin", &PUFFER_SIDE_R, [-1.5, 22.0, -1.5])
+        .rot(0.0, 0.0, -0.5405)
+        .mask(STATE_A),
+    pp("small_left_fin", &PUFFER_SIDE_L, [1.5, 22.0, -1.5])
+        .rot(0.0, 0.0, 0.5405)
+        .mask(STATE_A),
+    pp("mid", &PUFFER_MID, [0.0, 22.0, 0.0]).mask(STATE_B),
+    pp("mid_right_blue_fin", &PUFFER_BLUE_R[1], [-2.5, 18.0, -1.5])
+        .rot(0.0, 0.0, -0.5405)
+        .mask(STATE_B),
+    pp("mid_left_blue_fin", &PUFFER_BLUE_L[1], [2.5, 18.0, -1.5])
+        .rot(0.0, 0.0, 0.5405)
+        .mask(STATE_B),
+    pp("mid_top_front_fin", &PUFFER_MID_TOP[0], [0.0, 17.0, -2.5])
+        .rot(FRAC_PI_4, 0.0, 0.0)
+        .mask(STATE_B),
+    pp("mid_top_back_fin", &PUFFER_MID_TOP[1], [0.0, 17.0, 2.5])
+        .rot(-FRAC_PI_4, 0.0, 0.0)
+        .mask(STATE_B),
+    pp(
+        "mid_bottom_front_fin",
+        &PUFFER_MID_LOW[0],
+        [0.0, 22.0, -2.5],
+    )
+    .rot(-FRAC_PI_4, 0.0, 0.0)
+    .mask(STATE_B),
+    pp("mid_bottom_back_fin", &PUFFER_MID_LOW[1], [-2.5, 22.0, 2.5])
+        .rot(FRAC_PI_4, 0.0, 0.0)
+        .mask(STATE_B),
+    pp("mid_right_front_fin", &PUFFER_MID_R[0], [-2.5, 22.0, -2.5])
+        .rot(0.0, -FRAC_PI_4, 0.0)
+        .mask(STATE_B),
+    pp("mid_right_back_fin", &PUFFER_MID_R[1], [-2.5, 22.0, 2.5])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .mask(STATE_B),
+    pp("mid_left_front_fin", &PUFFER_MID_L, [2.5, 22.0, -2.5])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .mask(STATE_B),
+    pp("mid_left_back_fin", &PUFFER_MID_L, [2.5, 22.0, 2.5])
+        .rot(0.0, -FRAC_PI_4, 0.0)
+        .mask(STATE_B),
+    pp("big", &PUFFER_BIG, [0.0, 22.0, 0.0]).mask(BASE),
+    pp("right_blue_fin", &PUFFER_BLUE_R[0], [-4.0, 15.0, -2.0])
+        .rot(0.0, 0.0, -0.5405)
+        .mask(BASE),
+    pp("left_blue_fin", &PUFFER_BLUE_L[0], [4.0, 15.0, -2.0])
+        .rot(0.0, 0.0, 0.5405)
+        .mask(BASE),
+    pp("top_front_fin", &PUFFER_TOP, [0.0, 14.0, -4.0])
+        .rot(FRAC_PI_4, 0.0, 0.0)
+        .mask(BASE),
+    pp("top_middle_fin", &PUFFER_TOP, [0.0, 14.0, 0.0]).mask(BASE),
+    pp("top_back_fin", &PUFFER_TOP_BACK, [0.0, 14.0, 4.0])
+        .rot(-FRAC_PI_4, 0.0, 0.0)
+        .mask(BASE),
+    pp("bottom_front_fin", &PUFFER_LOW, [0.0, 22.0, -4.0])
+        .rot(-FRAC_PI_4, 0.0, 0.0)
+        .mask(BASE),
+    pp("bottom_middle_fin", &PUFFER_LOW, [0.0, 22.0, 0.0]).mask(BASE),
+    pp("bottom_back_fin", &PUFFER_LOW, [0.0, 22.0, 4.0])
+        .rot(FRAC_PI_4, 0.0, 0.0)
+        .mask(BASE),
+    pp("right_front_fin", &PUFFER_R[0], [-4.0, 22.0, -4.0])
+        .rot(0.0, -FRAC_PI_4, 0.0)
+        .mask(BASE),
+    pp("right_back_fin", &PUFFER_R[1], [-4.0, 22.0, 4.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .mask(BASE),
+    pp("left_front_fin", &PUFFER_L, [4.0, 22.0, -4.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .mask(BASE),
+    pp("left_back_fin", &PUFFER_L, [4.0, 22.0, 4.0])
+        .rot(0.0, -FRAC_PI_4, 0.0)
+        .mask(BASE),
 ];
 
 fn puffer_layers(look: &Look, out: &mut Layers) {
@@ -323,36 +428,34 @@ fn puffer_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: fish/tropical_a.png
-const TROP_A_BODY: [Cube; 1] = [c([0.0, 0.0], [-1.0, -1.5, 0.0], [2.0, 3.0, 6.0])];
+const TROP_A_BODY: [Cube; 1] = [c([0.0, 0.0], [-1.0, -1.5, -3.0], [2.0, 3.0, 6.0])];
 const TROP_A_TAIL: [Cube; 1] = [c([22.0, -6.0], [0.0, -1.5, 0.0], [0.0, 3.0, 6.0])];
-const TROP_A_FIN_R: [Cube; 1] = [c([2.0, 16.0], [-2.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
-const TROP_A_FIN_L: [Cube; 1] = [c([2.0, 12.0], [0.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
+const TROP_FIN_R: [Cube; 1] = [c([2.0, 16.0], [-2.0, -1.0, 0.0], [2.0, 2.0, 0.0])];
+const TROP_FIN_L: [Cube; 1] = [c([2.0, 12.0], [0.0, -1.0, 0.0], [2.0, 2.0, 0.0])];
 const TROP_A_TOP: [Cube; 1] = [c([10.0, -5.0], [0.0, -3.0, 0.0], [0.0, 3.0, 6.0])];
 
 // net: fish/tropical_b.png
-const TROP_B_BODY: [Cube; 1] = [c([0.0, 20.0], [-1.0, -3.0, 0.0], [2.0, 6.0, 6.0])];
+const TROP_B_BODY: [Cube; 1] = [c([0.0, 20.0], [-1.0, -3.0, -3.0], [2.0, 6.0, 6.0])];
 const TROP_B_TAIL: [Cube; 1] = [c([21.0, 16.0], [0.0, -3.0, 0.0], [0.0, 6.0, 5.0])];
-const TROP_B_FIN_R: [Cube; 1] = [c([2.0, 16.0], [-2.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
-const TROP_B_FIN_L: [Cube; 1] = [c([2.0, 12.0], [0.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
-const TROP_B_TOP: [Cube; 1] = [c([20.0, 11.0], [0.0, -3.0, 0.0], [0.0, 5.0, 6.0])];
+const TROP_B_TOP: [Cube; 1] = [c([20.0, 11.0], [0.0, -4.0, 0.0], [0.0, 4.0, 6.0])];
+const TROP_B_LOW: [Cube; 1] = [c([20.0, 21.0], [0.0, 0.0, 0.0], [0.0, 5.0, 6.0])];
 
-static TROP_PARTS: [PPart; 10] = [
-    pp("body", &TROP_A_BODY, [0.0, 22.5, -3.0]),
-    pp("tail", &TROP_A_TAIL, [0.0, 22.5, 3.0]).sine(1, 0.3, 0.3, 0.0),
-    pp("right_fin", &TROP_A_FIN_R, [-1.0, 23.0, 0.0]).rot(0.0, 0.0, 0.7),
-    pp("left_fin", &TROP_A_FIN_L, [1.0, 23.0, 0.0]).rot(0.0, 0.0, -0.7),
-    pp("top_fin", &TROP_A_TOP, [0.0, 21.0, -3.0]),
-    pp("b_body", &TROP_B_BODY, [0.0, 19.0, -3.0]).mask(STATE_A),
-    pp("b_tail", &TROP_B_TAIL, [0.0, 19.0, 3.0])
+static TROP_PARTS: [PPart; 11] = [
+    pp("body", &TROP_A_BODY, [0.0, 22.0, 0.0]),
+    pp("tail", &TROP_A_TAIL, [0.0, 22.0, 3.0]),
+    pp("right_fin", &TROP_FIN_R, [-1.0, 22.5, 0.0]).rot(0.0, FRAC_PI_4, 0.0),
+    pp("left_fin", &TROP_FIN_L, [1.0, 22.5, 0.0]).rot(0.0, -FRAC_PI_4, 0.0),
+    pp("top_fin", &TROP_A_TOP, [0.0, 20.5, -3.0]),
+    pp("b_body", &TROP_B_BODY, [0.0, 19.0, 0.0]).mask(STATE_A),
+    pp("b_tail", &TROP_B_TAIL, [0.0, 19.0, 3.0]).mask(STATE_A),
+    pp("b_right_fin", &TROP_FIN_R, [-1.0, 20.0, 0.0])
         .mask(STATE_A)
-        .sine(1, 0.3, 0.3, 0.0),
-    pp("b_right_fin", &TROP_B_FIN_R, [-1.0, 20.0, 0.0])
+        .rot(0.0, FRAC_PI_4, 0.0),
+    pp("b_left_fin", &TROP_FIN_L, [1.0, 20.0, 0.0])
         .mask(STATE_A)
-        .rot(0.0, 0.0, 0.7),
-    pp("b_left_fin", &TROP_B_FIN_L, [1.0, 20.0, 0.0])
-        .mask(STATE_A)
-        .rot(0.0, 0.0, -0.7),
-    pp("b_top_fin", &TROP_B_TOP, [0.0, 15.0, -3.0]).mask(STATE_A),
+        .rot(0.0, -FRAC_PI_4, 0.0),
+    pp("b_top_fin", &TROP_B_TOP, [0.0, 16.0, -3.0]).mask(STATE_A),
+    pp("b_bottom_fin", &TROP_B_LOW, [0.0, 22.0, -3.0]).mask(STATE_A),
 ];
 
 const TROP_A_PATTERNS: [&str; 6] = [
@@ -472,12 +575,12 @@ static CAMEL_PARTS: [PPart; 14] = [
     pp("head", &CAMEL_HEAD, [0.0, -3.0, -19.5]).of(0).look(),
     pp("left_ear", &CAMEL_EAR_L, [2.5, -21.0, -9.5])
         .of(3)
-        .rot(0.0, 0.0, 0.5),
+        .rot(0.0, 0.0, -FRAC_PI_4),
     pp("right_ear", &CAMEL_EAR_R, [-2.5, -21.0, -9.5])
         .of(3)
-        .rot(0.0, 0.0, -0.5),
-    pp("left_hind_leg", &CAMEL_LEG_HL, [4.9, 1.0, 10.5]).limb(PI, 1.0),
-    pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 10.5]).limb(0.0, 1.0),
+        .rot(0.0, 0.0, FRAC_PI_4),
+    pp("left_hind_leg", &CAMEL_LEG_HL, [4.9, 1.0, 9.5]).limb(PI, 1.0),
+    pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 9.5]).limb(0.0, 1.0),
     pp("left_front_leg", &CAMEL_LEG_FL, [4.9, 1.0, -10.5]).limb(0.0, 1.0),
     pp("right_front_leg", &CAMEL_LEG_FR, [-4.9, 1.0, -10.5]).limb(PI, 1.0),
     pp("saddle", &CAMEL_SADDLE_A, [0.0; 3]).of(0).mask(SADDLE),
@@ -507,27 +610,40 @@ fn camel_husk_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: armadillo.png
-const ARMA_BODY: [Cube; 1] = [c([0.0, 20.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0])];
-const ARMA_SHELL: [Cube; 1] = [c([0.0, 40.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0]).grow(0.3)];
+const ARMA_SHELL: [Cube; 1] = [c([0.0, 20.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0]).grow(0.3)];
+const ARMA_BODY: [Cube; 1] = [c([0.0, 40.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0])];
 const ARMA_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, -10.0, -6.0], [10.0, 10.0, 10.0])];
-const ARMA_HEAD: [Cube; 1] = [c([43.0, 15.0], [-1.5, 0.0, -1.0], [3.0, 5.0, 2.0])];
-const ARMA_TAIL: [Cube; 1] = [c([44.0, 53.0], [-0.5, 0.0, 0.0], [1.0, 6.0, 1.0])];
-const ARMA_LEG_HR: [Cube; 1] = [c([42.0, 31.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
-const ARMA_LEG_HL: [Cube; 1] = [c([51.0, 31.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
-const ARMA_LEG_FR: [Cube; 1] = [c([42.0, 43.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
-const ARMA_LEG_FL: [Cube; 1] = [c([51.0, 43.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
+const ARMA_HEAD: [Cube; 1] = [c([43.0, 15.0], [-1.5, -1.0, -1.0], [3.0, 5.0, 2.0])];
+const ARMA_EAR_R: [Cube; 1] = [c([43.0, 10.0], [-2.0, -3.0, 0.0], [2.0, 5.0, 0.0])];
+const ARMA_EAR_L: [Cube; 1] = [c([47.0, 10.0], [0.0, -3.0, 0.0], [2.0, 5.0, 0.0])];
+const ARMA_TAIL: [Cube; 1] = [c([44.0, 53.0], [-0.5, -0.0865, 0.0933], [1.0, 6.0, 1.0])];
+const ARMA_LEG_HR: [Cube; 1] = [c([51.0, 31.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
+const ARMA_LEG_HL: [Cube; 1] = [c([42.0, 31.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
+const ARMA_LEG_FR: [Cube; 1] = [c([51.0, 43.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
+const ARMA_LEG_FL: [Cube; 1] = [c([42.0, 43.0], [-1.0, 0.0, -1.0], [2.0, 3.0, 2.0])];
 
-static ARMADILLO_PARTS: [PPart; 9] = [
+static ARMADILLO_PARTS: [PPart; 14] = [
     pp("body", &ARMA_BODY, [0.0, 21.0, 4.0]),
-    pp("shell", &ARMA_SHELL, [0.0, 21.0, 4.0]),
-    pp("head", &ARMA_HEAD, [0.0, 19.0, -6.0])
-        .rot(-HALF_PI, 0.0, 0.0)
-        .look(),
-    pp("tail", &ARMA_TAIL, [0.0, 19.0, 10.0]).rot(0.5, 0.0, 0.0),
-    pp("right_hind_leg", &ARMA_LEG_HR, [-3.0, 21.0, 5.0]).limb(0.0, LEG_SWING),
-    pp("left_hind_leg", &ARMA_LEG_HL, [3.0, 21.0, 5.0]).limb(PI, LEG_SWING),
-    pp("right_front_leg", &ARMA_LEG_FR, [-3.0, 21.0, -5.0]).limb(PI, LEG_SWING),
-    pp("left_front_leg", &ARMA_LEG_FL, [3.0, 21.0, -5.0]).limb(0.0, LEG_SWING),
+    pp("shell", &ARMA_SHELL, [0.0; 3]).of(0),
+    pp("head", &NO_CUBES, [0.0, -2.0, -11.0]).of(0).look(),
+    pp("head_cube", &ARMA_HEAD, [0.0; 3])
+        .of(2)
+        .rot(-FRAC_PI_8, 0.0, 0.0),
+    pp("right_ear", &NO_CUBES, [-1.0, -1.0, 0.0]).of(2),
+    pp("right_ear_cube", &ARMA_EAR_R, [-0.5, 0.0, -0.6])
+        .of(4)
+        .rot(0.1886, -0.3864, -0.0718),
+    pp("left_ear", &NO_CUBES, [1.0, -2.0, 0.0]).of(2),
+    pp("left_ear_cube", &ARMA_EAR_L, [0.5, 1.0, -0.6])
+        .of(6)
+        .rot(0.1886, 0.3864, 0.0718),
+    pp("tail", &ARMA_TAIL, [0.0, -3.0, 1.0])
+        .of(0)
+        .rot(0.5061, 0.0, 0.0),
+    pp("right_hind_leg", &ARMA_LEG_HR, [-2.0, 21.0, 4.0]).limb(0.0, LEG_SWING),
+    pp("left_hind_leg", &ARMA_LEG_HL, [2.0, 21.0, 4.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &ARMA_LEG_FR, [-2.0, 21.0, -4.0]).limb(PI, LEG_SWING),
+    pp("left_front_leg", &ARMA_LEG_FL, [2.0, 21.0, -4.0]).limb(0.0, LEG_SWING),
     pp("cube", &ARMA_CUBE, [0.43, 24.45, 0.52]).mask(STATE_A),
 ];
 
@@ -539,31 +655,35 @@ fn armadillo_layers(look: &Look, out: &mut Layers) {
 
 // net: goat/goat.png
 const GOAT_BODY: [Cube; 2] = [
-    c([1.0, 1.0], [-4.5, -17.0, -7.0], [9.0, 11.0, 16.0]),
-    c([0.0, 28.0], [-5.5, -18.0, -8.0], [11.0, 14.0, 11.0]),
+    c([1.0, 1.0], [-4.0, -17.0, -7.0], [9.0, 11.0, 16.0]),
+    c([0.0, 28.0], [-5.0, -18.0, -8.0], [11.0, 14.0, 11.0]),
 ];
-const GOAT_HEAD: [Cube; 1] = [c([34.0, 46.0], [-2.5, -4.0, -8.0], [5.0, 7.0, 10.0])];
-const GOAT_HORN: [Cube; 1] = [c([12.0, 55.0], [-1.0, -7.0, -1.0], [2.0, 7.0, 2.0])];
-const GOAT_LEG_FL: [Cube; 1] = [c([35.0, 2.0], [-1.5, 0.0, -1.5], [3.0, 10.0, 3.0])];
-const GOAT_LEG_FR: [Cube; 1] = [c([49.0, 2.0], [-1.5, 0.0, -1.5], [3.0, 10.0, 3.0])];
-const GOAT_LEG_HL: [Cube; 1] = [c([36.0, 29.0], [-1.5, 0.0, -1.5], [3.0, 6.0, 3.0])];
-const GOAT_LEG_HR: [Cube; 1] = [c([49.0, 29.0], [-1.5, 0.0, -1.5], [3.0, 6.0, 3.0])];
+const GOAT_NOSE: [Cube; 1] = [c([34.0, 46.0], [-3.0, -4.0, -8.0], [5.0, 7.0, 10.0])];
+// The ears and the beard.
+const GOAT_HEAD: [Cube; 3] = [
+    c([2.0, 61.0], [-6.0, -11.0, -10.0], [3.0, 2.0, 1.0]),
+    c([2.0, 61.0], [2.0, -11.0, -10.0], [3.0, 2.0, 1.0]).flip(),
+    c([23.0, 52.0], [-0.5, -3.0, -14.0], [0.0, 7.0, 5.0]),
+];
+const GOAT_HORN_R: [Cube; 1] = [c([12.0, 55.0], [-2.99, -16.0, -10.0], [2.0, 7.0, 2.0])];
+const GOAT_HORN_L: [Cube; 1] = [c([12.0, 55.0], [-0.01, -16.0, -10.0], [2.0, 7.0, 2.0])];
+const GOAT_LEG_FL: [Cube; 1] = [c([35.0, 2.0], [0.0, 0.0, 0.0], [3.0, 10.0, 3.0])];
+const GOAT_LEG_FR: [Cube; 1] = [c([49.0, 2.0], [0.0, 0.0, 0.0], [3.0, 10.0, 3.0])];
+const GOAT_LEG_HL: [Cube; 1] = [c([36.0, 29.0], [0.0, 4.0, 0.0], [3.0, 6.0, 3.0])];
+const GOAT_LEG_HR: [Cube; 1] = [c([49.0, 29.0], [0.0, 4.0, 0.0], [3.0, 6.0, 3.0])];
 
-static GOAT_PARTS: [PPart; 8] = [
+static GOAT_PARTS: [PPart; 9] = [
     pp("body", &GOAT_BODY, [0.0, 24.0, 0.0]),
-    pp("head", &GOAT_HEAD, [0.0, 10.4, -8.24])
-        .rot(-0.148, 0.0, 0.0)
-        .look(),
-    pp("right_horn", &GOAT_HORN, [-2.0, -1.69, -4.0])
+    pp("head", &GOAT_HEAD, [1.0, 14.0, 0.0]).look(),
+    pp("nose", &GOAT_NOSE, [0.0, -8.0, -8.0])
         .of(1)
-        .mask(STATE_A),
-    pp("left_horn", &GOAT_HORN, [2.0, -1.69, -4.0])
-        .of(1)
-        .mask(STATE_B),
-    pp("front_left_leg", &GOAT_LEG_FL, [2.5, 14.0, -4.5]).limb(PI, LEG_SWING),
-    pp("front_right_leg", &GOAT_LEG_FR, [-2.5, 14.0, -4.5]).limb(0.0, LEG_SWING),
-    pp("hind_left_leg", &GOAT_LEG_HL, [2.5, 18.0, 6.0]).limb(0.0, LEG_SWING),
-    pp("hind_right_leg", &GOAT_LEG_HR, [-2.5, 18.0, 6.0]).limb(PI, LEG_SWING),
+        .rot(0.9599, 0.0, 0.0),
+    pp("right_horn", &GOAT_HORN_R, [0.0; 3]).of(1).mask(STATE_A),
+    pp("left_horn", &GOAT_HORN_L, [0.0; 3]).of(1).mask(STATE_B),
+    pp("left_front_leg", &GOAT_LEG_FL, [1.0, 14.0, -6.0]).limb(0.0, LEG_SWING),
+    pp("right_front_leg", &GOAT_LEG_FR, [-3.0, 14.0, -6.0]).limb(PI, LEG_SWING),
+    pp("left_hind_leg", &GOAT_LEG_HL, [1.0, 14.0, 4.0]).limb(PI, LEG_SWING),
+    pp("right_hind_leg", &GOAT_LEG_HR, [-3.0, 14.0, 4.0]).limb(0.0, LEG_SWING),
 ];
 
 fn goat_layers(look: &Look, out: &mut Layers) {
@@ -579,30 +699,62 @@ const STRIDER_LEG_R: [Cube; 1] = [c([0.0, 32.0], [-2.0, 0.0, -2.0], [4.0, 16.0, 
 const STRIDER_LEG_L: [Cube; 1] = [c([0.0, 55.0], [-2.0, 0.0, -2.0], [4.0, 16.0, 4.0])];
 
 // net: strider/strider.png (the bristles are 12 x 0 x 16 planes)
-const STRIDER_BRISTLE_R: [Cube; 3] = [
-    c([16.0, 33.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
-    c([16.0, 49.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
-    c([16.0, 65.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+const STRIDER_BRISTLE_R: [[Cube; 1]; 3] = [
+    [c([16.0, 33.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]).flip()],
+    [c([16.0, 49.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]).flip()],
+    [c([16.0, 65.0], [-12.0, 0.0, 0.0], [12.0, 0.0, 16.0]).flip()],
 ];
-const STRIDER_BRISTLE_L: [Cube; 3] = [
-    c([16.0, 33.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
-    c([16.0, 49.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
-    c([16.0, 65.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0]),
+const STRIDER_BRISTLE_L: [[Cube; 1]; 3] = [
+    [c([16.0, 33.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0])],
+    [c([16.0, 49.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0])],
+    [c([16.0, 65.0], [0.0, 0.0, 0.0], [12.0, 0.0, 16.0])],
 ];
 const STRIDER_SADDLE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -6.0, -8.0], [16.0, 14.0, 16.0]).grow(0.5)];
 
-static STRIDER_PARTS: [PPart; 6] = [
-    pp("body", &STRIDER_BODY, [0.0, 1.0, 0.0]),
-    pp("right_leg", &STRIDER_LEG_R, [-4.0, 8.0, 0.0]).limb(0.0, 1.0),
-    pp("left_leg", &STRIDER_LEG_L, [4.0, 8.0, 0.0]).limb(PI, 1.0),
-    pp("right_bristles", &STRIDER_BRISTLE_R, [-8.0, -2.0, -8.0])
-        .of(0)
-        .rot(0.0, 0.0, -1.0)
-        .sine(2, 0.5, 0.05, 0.0),
-    pp("left_bristles", &STRIDER_BRISTLE_L, [8.0, -2.0, -8.0])
-        .of(0)
-        .rot(0.0, 0.0, 1.0)
-        .sine(2, 0.5, -0.05, 0.0),
+const fn bristle(name: &'static str, cubes: &'static [Cube], x: f32, y: f32, droop: f32) -> PPart {
+    pp(name, cubes, [x, y, -8.0]).of(0).rot(0.0, 0.0, droop)
+}
+
+static STRIDER_PARTS: [PPart; 10] = [
+    pp("body", &STRIDER_BODY, [0.0, 2.0, 0.0]),
+    pp("right_leg", &STRIDER_LEG_R, [-4.0, 8.0, 0.0]),
+    pp("left_leg", &STRIDER_LEG_L, [4.0, 8.0, 0.0]),
+    bristle(
+        "right_top_bristle",
+        &STRIDER_BRISTLE_R[0],
+        -8.0,
+        -5.0,
+        -0.8727,
+    ),
+    bristle(
+        "right_middle_bristle",
+        &STRIDER_BRISTLE_R[1],
+        -8.0,
+        -1.0,
+        -1.1345,
+    ),
+    bristle(
+        "right_bottom_bristle",
+        &STRIDER_BRISTLE_R[2],
+        -8.0,
+        4.0,
+        -1.2217,
+    ),
+    bristle("left_top_bristle", &STRIDER_BRISTLE_L[0], 8.0, -6.0, 0.8727),
+    bristle(
+        "left_middle_bristle",
+        &STRIDER_BRISTLE_L[1],
+        8.0,
+        -2.0,
+        1.1345,
+    ),
+    bristle(
+        "left_bottom_bristle",
+        &STRIDER_BRISTLE_L[2],
+        8.0,
+        3.0,
+        1.2217,
+    ),
     pp("saddle", &STRIDER_SADDLE, [0.0; 3]).of(0).mask(SADDLE),
 ];
 
@@ -631,22 +783,22 @@ const SNIFFER_LEG_RH: [Cube; 1] = [c([32.0, 123.0], [-3.5, -1.0, -4.0], [7.0, 10
 const SNIFFER_LEG_L: [Cube; 1] = [c([0.0, 87.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
 const SNIFFER_LEG_LM: [Cube; 1] = [c([0.0, 105.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
 const SNIFFER_LEG_LH: [Cube; 1] = [c([0.0, 123.0], [-3.5, -1.0, -4.0], [7.0, 10.0, 8.0])];
-const SNIFFER_HEAD: [Cube; 4] = [
+const SNIFFER_HEAD: [Cube; 2] = [
     c([8.0, 15.0], [-6.5, -7.5, -11.5], [13.0, 18.0, 11.0]),
-    c([8.0, 4.0], [-6.5, 7.5, -11.5], [13.0, 2.0, 11.0]),
-    c([10.0, 45.0], [-6.5, -3.5, -20.5], [13.0, 2.0, 9.0]),
-    c([10.0, 57.0], [-6.5, -1.5, -20.5], [13.0, 12.0, 9.0]),
+    c([8.0, 4.0], [-6.5, 7.5, -11.5], [13.0, 0.0, 11.0]),
 ];
+const SNIFFER_NOSE: [Cube; 1] = [c([10.0, 45.0], [-6.5, -2.0, -9.0], [13.0, 2.0, 9.0])];
+const SNIFFER_BEAK: [Cube; 1] = [c([10.0, 57.0], [-6.5, -7.0, -8.0], [13.0, 12.0, 9.0])];
 const SNIFFER_EAR_L: [Cube; 1] = [c([2.0, 0.0], [0.0, 0.0, -3.0], [1.0, 19.0, 7.0])];
 const SNIFFER_EAR_R: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -3.0], [1.0, 19.0, 7.0])];
 
-static SNIFFER_PARTS: [PPart; 10] = [
+static SNIFFER_PARTS: [PPart; 12] = [
     pp("body", &SNIFFER_BODY, [0.0, 5.0, 0.0]),
-    pp("head", &SNIFFER_HEAD, [0.0, 12.5, -18.0])
-        .rot(-0.25, 0.0, 0.0)
-        .look(),
-    pp("left_ear", &SNIFFER_EAR_L, [6.5, 4.0, -2.5]).of(1),
-    pp("right_ear", &SNIFFER_EAR_R, [-6.5, 4.0, -2.5]).of(1),
+    pp("head", &SNIFFER_HEAD, [0.0, 6.5, -19.48]).of(0).look(),
+    pp("left_ear", &SNIFFER_EAR_L, [6.51, -7.5, -4.51]).of(1),
+    pp("right_ear", &SNIFFER_EAR_R, [-6.51, -7.5, -4.51]).of(1),
+    pp("nose", &SNIFFER_NOSE, [0.0, -4.5, -11.5]).of(1),
+    pp("lower_beak", &SNIFFER_BEAK, [0.0, 2.5, -12.5]).of(1),
     pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]).limb(0.0, LEG_SWING),
     pp("right_mid_leg", &SNIFFER_LEG_RM, [-7.5, 15.0, 0.0]).limb(PI, LEG_SWING),
     pp("right_hind_leg", &SNIFFER_LEG_RH, [-7.5, 15.0, 15.0]).limb(0.0, LEG_SWING),
@@ -661,51 +813,50 @@ fn sniffer_layers(_: &Look, out: &mut Layers) {
 
 // net: cow/red_mooshroom.png
 const MOO_HEAD: [Cube; 4] = [
-    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 1.0]),
+    c([1.0, 33.0], [-3.0, 1.0, -7.0], [6.0, 3.0, 1.0]),
     c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0]),
-    c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
+    c([22.0, 0.0], [-5.0, -5.0, -5.0], [1.0, 3.0, 1.0]),
+    c([22.0, 0.0], [4.0, -5.0, -5.0], [1.0, 3.0, 1.0]),
 ];
 const MOO_BODY: [Cube; 2] = [
     c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
     c([52.0, 0.0], [-2.0, 2.0, -8.0], [4.0, 6.0, 1.0]),
 ];
 const MOO_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
+const MOO_LEG_L: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).flip()];
 
-// The mushrooms on a mooshroom: crossed planes of the block texture (16 x 16), each plane twice so both
-// sides show, half size. Pivots are fitted against the real frames (`1.21.11-shots-passive3` mooshroom).
+// The mushrooms on a mooshroom are blocks of full size: two planes of the block texture, crossed,
+// each twice so both sides show. Places and turns are those of the recorded block matrices.
 const MUSH_PLANE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -16.0, 0.0], [16.0, 16.0, 0.0])];
-const MUSH_SCALE: f32 = 0.5;
-const fn mush(name: &'static str, pivot: [f32; 3], yaw: f32) -> PPart {
+/// The planes of `block/cross.json` reach from 0.8 to 15.2 pixels before they are turned by 45
+/// degrees and stretched to the block's corners.
+const MUSH_WIDTH: f32 = 14.4 * std::f32::consts::SQRT_2 / 16.0;
+const fn mush(name: &'static str, pivot: [f32; 3], degrees: f32) -> PPart {
     pp(name, &MUSH_PLANE, pivot)
-        .rot(0.0, yaw, 0.0)
-        .scaled(MUSH_SCALE)
+        .rot(0.0, degrees * (PI / 180.0), 0.0)
+        .stretched([MUSH_WIDTH, 1.0, 1.0])
         .mask(DECOR)
 }
 
-static MOOSHROOM_PARTS: [PPart; 22] = [
+static MOOSHROOM_PARTS: [PPart; 18] = [
     pp("head", &MOO_HEAD, [0.0, 4.0, -8.0]).look(),
     pp("body", &MOO_BODY, [0.0, 5.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
-    pp("leg_back_right", &MOO_LEG, [-4.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
-    pp("leg_back_left", &MOO_LEG, [4.0, 12.0, 7.0]).limb(PI, LEG_SWING),
-    pp("leg_front_right", &MOO_LEG, [-4.0, 12.0, -6.0]).limb(PI, LEG_SWING),
-    pp("leg_front_left", &MOO_LEG, [4.0, 12.0, -6.0]).limb(0.0, LEG_SWING),
-    mush("m1_0", [3.5, 2.0, 8.0], PI / 4.0),
-    mush("m1_1", [3.5, 2.0, 8.0], PI * 5.0 / 4.0),
-    mush("m1_2", [3.5, 2.0, 8.0], -PI / 4.0),
-    mush("m1_3", [3.5, 2.0, 8.0], PI * 3.0 / 4.0),
-    mush("m2_0", [-0.68, 2.0, 0.61], PI / 4.0),
-    mush("m2_1", [-0.68, 2.0, 0.61], PI * 5.0 / 4.0),
-    mush("m2_2", [-0.68, 2.0, 0.61], -PI / 4.0),
-    mush("m2_3", [-0.68, 2.0, 0.61], PI * 3.0 / 4.0),
-    mush("m3_0", [3.5, 2.0, -2.27], PI / 4.0),
-    mush("m3_1", [3.5, 2.0, -2.27], PI * 5.0 / 4.0),
-    mush("m3_2", [3.5, 2.0, -2.27], -PI / 4.0),
-    mush("m3_3", [3.5, 2.0, -2.27], PI * 3.0 / 4.0),
-    mush("m4_0", [3.12, -2.0, -9.47], PI / 4.0),
-    mush("m4_1", [3.12, -2.0, -9.47], PI * 5.0 / 4.0),
-    mush("m4_2", [3.12, -2.0, -9.47], -PI / 4.0),
-    mush("m4_3", [3.12, -2.0, -9.47], PI * 3.0 / 4.0),
+    pp("right_hind_leg", &MOO_LEG, [-4.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
+    pp("left_hind_leg", &MOO_LEG_L, [4.0, 12.0, 7.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &MOO_LEG, [-4.0, 12.0, -5.0]).limb(PI, LEG_SWING),
+    pp("left_front_leg", &MOO_LEG_L, [4.0, 12.0, -5.0]).limb(0.0, LEG_SWING),
+    mush("m1_0", [3.2, 2.4, 8.0], 87.0),
+    mush("m1_1", [3.2, 2.4, 8.0], 177.0),
+    mush("m1_2", [3.2, 2.4, 8.0], 267.0),
+    mush("m1_3", [3.2, 2.4, 8.0], 357.0),
+    mush("m2_0", [-2.04, 2.4, -0.2], 39.0),
+    mush("m2_1", [-2.04, 2.4, -0.2], 129.0),
+    mush("m2_2", [-2.04, 2.4, -0.2], 219.0),
+    mush("m2_3", [-2.04, 2.4, -0.2], 309.0),
+    mush("m3_0", [0.0, -3.2, -3.2], 57.0).of(0),
+    mush("m3_1", [0.0, -3.2, -3.2], 147.0).of(0),
+    mush("m3_2", [0.0, -3.2, -3.2], 237.0).of(0),
+    mush("m3_3", [0.0, -3.2, -3.2], 327.0).of(0),
 ];
 
 fn mooshroom_layers(look: &Look, out: &mut Layers) {
@@ -818,10 +969,10 @@ const PIG_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
 static PIG_PARTS: [PPart; 7] = [
     pp("head", &PIG_HEAD, [0.0, 12.0, -6.0]).look(),
     pp("body", &PIG_BODY, [0.0, 11.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
-    pp("leg_back_right", &PIG_LEG, [-3.0, 18.0, 7.0]).limb(0.0, LEG_SWING),
-    pp("leg_back_left", &PIG_LEG, [3.0, 18.0, 7.0]).limb(PI, LEG_SWING),
-    pp("leg_front_right", &PIG_LEG, [-3.0, 18.0, -5.0]).limb(PI, LEG_SWING),
-    pp("leg_front_left", &PIG_LEG, [3.0, 18.0, -5.0]).limb(0.0, LEG_SWING),
+    pp("right_hind_leg", &PIG_LEG, [-3.0, 18.0, 7.0]).limb(0.0, LEG_SWING),
+    pp("left_hind_leg", &PIG_LEG, [3.0, 18.0, 7.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &PIG_LEG, [-3.0, 18.0, -5.0]).limb(PI, LEG_SWING),
+    pp("left_front_leg", &PIG_LEG, [3.0, 18.0, -5.0]).limb(0.0, LEG_SWING),
     pp("saddle", &PIG_SADDLE, [0.0, 11.0, 2.0])
         .rot(HALF_PI, 0.0, 0.0)
         .mask(SADDLE),
@@ -833,22 +984,23 @@ fn pig_layers(look: &Look, out: &mut Layers) {
         2 => tex!("pig/warm_pig.png"),
         _ => tex!("pig/temperate_pig.png"),
     };
-    out.push(Layer::base(path, [64, 32]));
+    out.push(Layer::base(path, [64, 64]));
     if look.saddled {
-        out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 32]).on(SADDLE, 0.0));
+        out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 64]).on(SADDLE, 0.0));
     }
 }
 
 pub static MORE_MODELS: &[PModel] = &[
-    model("minecraft:bat", 1.0, &BAT_PARTS, bat_layers, 0.25),
+    model("minecraft:bat", 1.0, &BAT_PARTS, bat_layers, 0.25).acting(animal_poses::bat),
     model("minecraft:allay", 1.0, &ALLAY_PARTS, allay_layers, 0.2),
     model(
         "minecraft:tadpole",
         1.0,
         &TADPOLE_PARTS,
         tadpole_layers,
-        0.2,
-    ),
+        0.14,
+    )
+    .acting(animal_poses::tadpole),
     model(
         "minecraft:axolotl",
         1.0,
@@ -857,15 +1009,10 @@ pub static MORE_MODELS: &[PModel] = &[
         0.4,
     )
     .with_baby(Baby::Whole),
-    model("minecraft:frog", 1.0, &FROG_PARTS, frog_layers, 0.25).with_baby(Baby::Whole),
-    model(
-        "minecraft:turtle",
-        1.0,
-        &TURTLE_PARTS_ALL,
-        turtle_layers,
-        0.6,
-    )
-    .with_baby(Baby::Whole),
+    model("minecraft:frog", 1.0, &FROG_PARTS, frog_layers, 0.3).acting(animal_poses::frog),
+    model("minecraft:turtle", 1.0, &TURTLE_PARTS, turtle_layers, 0.7)
+        .with_young(&young::TURTLE)
+        .acting(animal_poses::turtle),
     model(
         "minecraft:dolphin",
         1.0,
@@ -874,25 +1021,29 @@ pub static MORE_MODELS: &[PModel] = &[
         0.0,
     )
     .with_baby(Baby::Whole),
-    model("minecraft:cod", 1.0, &COD_PARTS, cod_layers, 0.0),
-    model("minecraft:salmon", 1.0, &SALMON_PARTS, salmon_layers, 0.0),
+    model("minecraft:cod", 1.0, &COD_PARTS, cod_layers, 0.3).acting(animal_poses::cod),
+    model("minecraft:salmon", 1.0, &SALMON_PARTS, salmon_layers, 0.4).acting(animal_poses::salmon),
     model(
         "minecraft:pufferfish",
         1.0,
         &PUFFER_PARTS,
         puffer_layers,
-        0.0,
-    ),
-    model("minecraft:panda", 1.0, &PANDA_PARTS, panda_layers, 0.65).with_baby(Baby::Whole),
-    model("minecraft:camel", 1.0, &CAMEL_PARTS, camel_layers, 0.85).with_baby(Baby::Whole),
+        0.3,
+    )
+    .acting(animal_poses::pufferfish),
+    model("minecraft:panda", 1.0, &PANDA_PARTS, panda_layers, 0.9).with_young(&young::PANDA),
+    model("minecraft:camel", 1.0, &CAMEL_PARTS, camel_layers, 0.7)
+        .with_young(&young::CAMEL)
+        .acting(animal_poses::camel),
     model(
         "minecraft:camel_husk",
         1.0,
         &CAMEL_PARTS,
         camel_husk_layers,
-        0.85,
+        0.7,
     )
-    .with_baby(Baby::Whole),
+    .with_young(&young::CAMEL)
+    .acting(animal_poses::camel),
     model(
         "minecraft:armadillo",
         1.0,
@@ -901,7 +1052,9 @@ pub static MORE_MODELS: &[PModel] = &[
         0.35,
     )
     .with_baby(Baby::Whole),
-    model("minecraft:goat", 1.0, &GOAT_PARTS, goat_layers, 0.45).with_baby(Baby::Whole),
+    model("minecraft:goat", 1.0, &GOAT_PARTS, goat_layers, 0.7)
+        .with_young(&young::GOAT)
+        .acting(animal_poses::goat),
     model(
         "minecraft:strider",
         1.0,
@@ -909,7 +1062,8 @@ pub static MORE_MODELS: &[PModel] = &[
         strider_layers,
         0.5,
     )
-    .with_baby(Baby::Whole),
+    .with_baby(Baby::Whole)
+    .acting(animal_poses::strider),
     model(
         "minecraft:sniffer",
         1.0,
@@ -923,9 +1077,9 @@ pub static MORE_MODELS: &[PModel] = &[
         1.0,
         &MOOSHROOM_PARTS,
         mooshroom_layers,
-        0.45,
+        0.7,
     )
-    .with_baby(Baby::Quad),
+    .with_young(&young::MOOSHROOM),
     model(
         "minecraft:wandering_trader",
         0.9375,
@@ -938,9 +1092,10 @@ pub static MORE_MODELS: &[PModel] = &[
         1.0,
         &TROP_PARTS,
         tropical_layers,
-        0.0,
-    ),
-    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.5).with_baby(Baby::Quad),
+        0.15,
+    )
+    .acting(animal_poses::tropical_fish),
+    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.7).with_young(&young::PIG),
     model(
         "minecraft:copper_golem",
         1.0,

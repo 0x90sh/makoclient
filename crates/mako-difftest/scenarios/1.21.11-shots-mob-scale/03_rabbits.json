@@ -1,0 +1,57 @@
+{
+ "name": "03_rabbits",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 2.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:rabbit 2.0 4.0 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:rabbit 0.5 4.0 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f]}",
+    "summon minecraft:rabbit -1.0 4.0 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:zombie -4.0 4.0 7.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:creeper 4.5 4.0 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:1.5d}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
