@@ -54,10 +54,13 @@ fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32
         }
     };
     let face = |quad: &ShapeQuad| quad.corners.map(|corner| corner.map(|v| v / 16.0));
-    Some(quads.iter().map(face).collect())
+    let faces = quads.iter().map(face).collect();
+    Some(match name {
+        "bell" | "conduit" => wound_outward(faces),
+        _ => faces,
+    })
 }
 
-/// The statue's faces wound from outside, as the crack pass culls the other side.
 fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4]> {
     let property = |key| registry.property(state, key);
     let mut quads = Vec::new();
@@ -68,15 +71,26 @@ fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4
         Vec3::ZERO,
         &mut quads,
     );
-    quads
+    let corners = quads
         .iter()
-        .map(|quad| {
-            let [a, b, c, d] = quad.corners;
-            let outward = (b - a).cross(c - a).dot(quad.normal) > 0.0;
-            let corners = if outward { [a, b, c, d] } else { [a, d, c, b] };
-            corners.map(|corner| corner.to_array())
-        })
-        .collect()
+        .map(|quad| quad.corners.map(|corner| corner.to_array()));
+    wound_outward(corners.collect())
+}
+
+/// Winds the faces of boxes, six a box, counterclockwise seen from outside: the crack pass culls
+/// the other side.
+fn wound_outward(mut faces: Vec<[[f32; 3]; 4]>) -> Vec<[[f32; 3]; 4]> {
+    for cuboid in faces.chunks_mut(6) {
+        let corners = cuboid.iter().flatten().copied().map(Vec3::from_array);
+        let inside = corners.sum::<Vec3>() / 24.0;
+        for face in cuboid {
+            let [a, b, c, d] = face.map(Vec3::from_array);
+            if (b - a).cross(c - a).dot((a + b + c + d) / 4.0 - inside) < 0.0 {
+                face.swap(1, 3);
+            }
+        }
+    }
+    faces
 }
 
 /// The boxes to outline for a block state at `at`, in block units: the real client's outline
@@ -486,19 +500,23 @@ mod tests {
     }
 
     #[test]
-    fn a_statue_cracks_on_faces_that_look_outward() {
+    fn a_statue_a_bell_and_a_conduit_crack_on_faces_that_look_outward() {
         let report =
-            br#"{"minecraft:copper_golem_statue": {"states": [{"id": 0, "default": true}]}}"#;
+            br#"{"minecraft:copper_golem_statue": {"states": [{"id": 0, "default": true}]},
+            "minecraft:bell": {"states": [{"id": 1, "default": true}]},
+            "minecraft:conduit": {"states": [{"id": 2, "default": true}]}}"#;
         let registry = BlockRegistry::from_blocks_report(report).unwrap();
-        let faces = statue_faces(&registry, 0);
-        assert_eq!(faces.len(), 54);
-        for cuboid in faces.chunks(6) {
-            let inside = cuboid.iter().flatten().copied().map(Vec3::from_array);
-            let inside = inside.sum::<Vec3>() / 24.0;
-            for face in cuboid {
-                let [a, b, c, d] = face.map(Vec3::from_array);
-                let outward = (a + b + c + d) / 4.0 - inside;
-                assert!((b - a).cross(c - a).dot(outward) > 0.0);
+        for (state, count) in [(0, 54), (1, 12), (2, 6)] {
+            let faces = entity_faces(&registry, state).unwrap();
+            assert_eq!(faces.len(), count);
+            for cuboid in faces.chunks(6) {
+                let corners = cuboid.iter().flatten().copied().map(Vec3::from_array);
+                let inside = corners.sum::<Vec3>() / 24.0;
+                for face in cuboid {
+                    let [a, b, c, d] = face.map(Vec3::from_array);
+                    let outward = (a + b + c + d) / 4.0 - inside;
+                    assert!((b - a).cross(c - a).dot(outward) > 0.0);
+                }
             }
         }
     }
