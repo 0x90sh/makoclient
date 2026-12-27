@@ -18,8 +18,7 @@ use mako_client_v774::v774_spectator_view::Watched;
 use mako_physics_v774::{Input, InteractionPacket, MovePacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
-use mako_protocol::v774::entities::clientbound::{MoveEntityRot, RotateHead};
-use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
+use mako_protocol::v774::entities::clientbound::{MoveEntityRot, RemoveEntities, SpawnEntity};
 use mako_protocol::v774::hud::clientbound::SetCamera;
 use mako_protocol::v774::play::clientbound::{PlayerAbilities, SyncPosition};
 use mako_world_v774::{
