@@ -8634,23 +8634,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
-                renderer.ui_mut().set_mc_font(None);
-                renderer.world_mut().forget_tile_table();
-                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
-                renderer.entities_mut().clear();
-                renderer.entities_v774_mut().clear();
-                renderer.hand_v774_mut().clear();
-                renderer.set_gui_v774_at(None);
-                renderer.gui_v774_mut().clear();
-                renderer.set_boss_darken(0.0);
-                renderer.set_camera_overlay_texture(None);
-                renderer.set_cracks(&[]);
-                renderer.set_face_cracks(&[]);
-                renderer.set_outline_boxes(&[]);
-                renderer.set_cloud_weather(0.0, 0.0);
-                renderer.set_cloud_layer(None);
-                renderer.set_weather(WeatherView::default());
-                renderer.set_sky_state(SkyState::default());
+                renderer.leave_game();
                 (window, renderer)
             },
         );
