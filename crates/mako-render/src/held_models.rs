@@ -10,11 +10,12 @@ use glam::Mat4;
 use mako_assets::{HeldQuad, TINT_NONE};
 
 use crate::frame_arena::{ArenaSlice, FrameArena};
+use crate::player_model::PartKind;
 use crate::queue_gate::GatedQueue;
 use crate::ui::Color;
 
-/// Faces kept at most, 19 MB of them. Models that come after are drawn face by face.
-const MAX_FACES: usize = 1 << 17;
+/// Faces kept at most, 38 MB of them. Models that come after are drawn face by face.
+const MAX_FACES: usize = 1 << 18;
 /// A model not drawn for this many frames is let go, looked for every `SWEEP_EVERY` frames.
 const KEPT_FRAMES: u32 = 1024;
 const SWEEP_EVERY: u32 = 256;
@@ -117,6 +118,17 @@ impl ModelInstance {
     }
 }
 
+/// The faces of something worn, for each part of the body they hang on, in the order of `PARTS`.
+pub(crate) type PartFaces = [Arc<[HeldQuad]>; 6];
+
+pub(crate) fn part_faces(quads: impl Iterator<Item = (PartKind, HeldQuad)>) -> PartFaces {
+    let mut parts: [Vec<HeldQuad>; 6] = Default::default();
+    for (part, quad) in quads {
+        parts[part as usize].push(quad);
+    }
+    parts.map(Arc::from)
+}
+
 /// Where a model's faces lie in the client's memory, and how many there are.
 type Key = (usize, usize);
 
@@ -127,7 +139,9 @@ fn key(quads: &[HeldQuad]) -> Key {
 #[derive(Debug)]
 struct Model {
     id: u32,
-    quads: Vec<HeldQuad>,
+    quads: Arc<[HeldQuad]>,
+    /// Whether `quads` is the client's own memory, which then cannot hold anything else.
+    shared: bool,
     rows: [f32; 2],
     /// The last frame it was drawn in, and compared with the client's.
     seen: AtomicU32,
@@ -166,7 +180,7 @@ impl Store {
         let model = self.models.get(&key(quads))?;
         if model.seen.load(Ordering::Relaxed) != self.frame {
             // Its memory may hold another model by now, after a change of resource packs.
-            if model.quads != quads {
+            if !model.shared && *model.quads != *quads {
                 return None;
             }
             model.seen.store(self.frame, Ordering::Relaxed);
@@ -178,9 +192,9 @@ impl Store {
         self.faces + faces <= MAX_FACES
     }
 
-    fn add(&mut self, key: Key, quads: Vec<HeldQuad>) {
+    fn add(&mut self, Wanted { key, quads, shared }: Wanted) {
         if let Some(old) = self.models.get(&key) {
-            if old.quads == quads {
+            if old.shared == shared && old.quads == quads {
                 return;
             }
             self.faces -= old.quads.len();
@@ -197,6 +211,7 @@ impl Store {
         let model = Model {
             id: self.next_id,
             quads,
+            shared,
             rows,
             seen: AtomicU32::new(self.frame.wrapping_sub(1)),
         };
@@ -213,6 +228,14 @@ impl Store {
             self.faces = self.models.values().map(|model| model.quads.len()).sum();
         }
     }
+}
+
+/// A model met for the first time.
+#[derive(Debug, Clone)]
+struct Wanted {
+    key: Key,
+    quads: Arc<[HeldQuad]>,
+    shared: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -238,7 +261,7 @@ pub(crate) struct HeldModels {
     store: Option<Arc<Store>>,
     records: Vec<Record>,
     /// Models met for the first time this frame.
-    wanted: Vec<(Key, Vec<HeldQuad>)>,
+    wanted: Vec<Wanted>,
 }
 
 impl HeldModels {
@@ -251,6 +274,19 @@ impl HeldModels {
 
     /// The model with these faces, if they are known already. If not, they are in the next frame.
     pub(crate) fn find(&mut self, quads: &[HeldQuad]) -> Option<Known> {
+        self.look_up(quads, || (Arc::from(quads), false))
+    }
+
+    /// The same for faces that never change, which are kept without a copy.
+    pub(crate) fn find_shared(&mut self, quads: &Arc<[HeldQuad]>) -> Option<Known> {
+        self.look_up(quads, || (quads.clone(), true))
+    }
+
+    fn look_up(
+        &mut self,
+        quads: &[HeldQuad],
+        keep: impl FnOnce() -> (Arc<[HeldQuad]>, bool),
+    ) -> Option<Known> {
         let store = self.store.as_deref()?;
         if let Some(model) = store.find(quads) {
             return Some(Known {
@@ -262,9 +298,10 @@ impl HeldModels {
         let key = key(quads);
         if !quads.is_empty()
             && store.has_room(quads.len())
-            && self.wanted.iter().all(|(wanted, _)| *wanted != key)
+            && self.wanted.iter().all(|wanted| wanted.key != key)
         {
-            self.wanted.push((key, quads.to_vec()));
+            let (quads, shared) = keep();
+            self.wanted.push(Wanted { key, quads, shared });
         }
         None
     }
@@ -291,8 +328,8 @@ impl HeldModels {
         if let Some(store) = self.store.as_mut().and_then(Arc::get_mut) {
             store.next_frame();
             let missed = parts.flat_map(|part| part.wanted.iter().cloned());
-            for (key, quads) in self.wanted.drain(..).chain(missed) {
-                store.add(key, quads);
+            for wanted in self.wanted.drain(..).chain(missed) {
+                store.add(wanted);
             }
         }
         self.wanted.clear();
@@ -627,6 +664,19 @@ mod tests {
         part.release();
         models.next_frame([&part].into_iter());
         assert!(models.find(&sword).is_some());
+    }
+
+    #[test]
+    fn faces_that_never_change_are_kept_without_a_copy() {
+        let head = quads(0.5).into_iter().map(|quad| (PartKind::Head, quad));
+        let arm = quads(0.7).into_iter().map(|quad| (PartKind::LeftArm, quad));
+        let parts = part_faces(head.chain(arm));
+        assert_eq!(parts.each_ref().map(|part| part.len()), [1, 0, 0, 1, 0, 0]);
+        let mut models = HeldModels::kept();
+        assert!(models.find_shared(&parts[0]).is_none());
+        frame(&mut models);
+        assert!(models.find_shared(&parts[0]).is_some());
+        assert_eq!(Arc::strong_count(&parts[0]), 2);
     }
 
     #[test]

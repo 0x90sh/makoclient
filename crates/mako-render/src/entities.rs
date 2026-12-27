@@ -5,7 +5,7 @@ use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
     ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
     GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
-    GUI_WINDOWS_TOP, HeldModel, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
+    GUI_WINDOWS_TOP, HeldModel, HeldQuad, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
     MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
 };
 use mako_world::SkinModel;
@@ -23,7 +23,9 @@ use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
 use crate::hearts::{self, HeartBar};
-use crate::held_models::{HeldModels, MODEL_LAYOUTS, ModelGeometry, ModelInstance, packed_tints};
+use crate::held_models::{
+    HeldModels, MODEL_LAYOUTS, ModelGeometry, ModelInstance, TINTS, packed_tints,
+};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
     INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
@@ -1566,18 +1568,22 @@ impl EntityMesh {
         self.held_quads(m, held, normals, 0.0);
     }
 
-    /// Adds an item as one record. `false` if it has to go quad by quad: its model is new, or its
-    /// place or colours are not ones a record can hold.
-    fn held_record(&mut self, m: &Mat4, held: &HeldItem<'_>, normals: Mat3, hurt: f32) -> bool {
+    /// Whether a model with this matrix and these normals can be a record of this mesh.
+    fn takes_models(&self, m: &Mat4, normals: Mat3) -> bool {
         #[cfg(test)]
         if self.reference {
             return false;
         }
-        if !self.box_instances
-            || !m.is_finite()
-            || normals != Mat3::from_mat4(*m)
-            || !self.lamp.iter().all(|c| c.is_finite())
-        {
+        self.box_instances
+            && m.is_finite()
+            && normals == Mat3::from_mat4(*m)
+            && self.lamp.iter().all(|c| c.is_finite())
+    }
+
+    /// Adds an item as one record. `false` if it has to go quad by quad: its model is new, or its
+    /// place or colours are not ones a record can hold.
+    fn held_record(&mut self, m: &Mat4, held: &HeldItem<'_>, normals: Mat3, hurt: f32) -> bool {
+        if !self.takes_models(m, normals) {
             return false;
         }
         let Some(tints) = packed_tints(&held.tints) else {
@@ -1672,8 +1678,20 @@ impl EntityMesh {
         base: Color,
         extra: [f32; 2],
     ) {
+        // Parts that no record holds, or that are new, go face by face.
+        let mut faces_of = 0;
+        for part in PARTS {
+            let bit = layers & layer_bit(part);
+            let (m, faces) = (&parts[part as usize], &mesh.models()[part as usize]);
+            if bit != 0 && !self.part_record(m, faces, light, origin, base, extra) {
+                faces_of |= bit;
+            }
+        }
+        if faces_of == 0 {
+            return;
+        }
         for face in mesh.faces() {
-            if layers & layer_bit(face.part) == 0 {
+            if faces_of & layer_bit(face.part) == 0 {
                 continue;
             }
             let m = &parts[face.part as usize];
@@ -1681,16 +1699,38 @@ impl EntityMesh {
             let (light, _) = entity_lights(light * normal);
             let color = lit(base, light, self.lamp);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-            // The middle of the pixel, so filtering never reaches a neighbour.
-            let (u, v) = (f32::from(face.texel[0]), f32::from(face.texel[1]));
-            let uv = [
-                sheet_uv(origin, u + 0.25, v + 0.25),
-                sheet_uv(origin, u + 0.75, v + 0.25),
-                sheet_uv(origin, u + 0.75, v + 0.75),
-                sheet_uv(origin, u + 0.25, v + 0.75),
-            ];
+            let uv = face.uv().map(|[u, v]| sheet_uv(origin, u, v));
             self.quad(Layer::Model, corners, uv, color, extra);
         }
+    }
+
+    /// Adds what hangs on one part of a body as one record, coloured `base` and with its texture
+    /// at `origin`. `false` if it has to go face by face.
+    fn part_record(
+        &mut self,
+        m: &Mat4,
+        faces: &Arc<[HeldQuad]>,
+        light: Mat3,
+        origin: (u32, u32),
+        base: Color,
+        [textured, hurt]: [f32; 2],
+    ) -> bool {
+        if faces.is_empty() {
+            return true;
+        }
+        if textured != 1.0 || !self.takes_models(m, light * Mat3::from_mat4(*m)) {
+            return false;
+        }
+        let Some(tints) = packed_tints(&[base; TINTS]) else {
+            return false;
+        };
+        let Some(model) = self.held_models.find_shared(faces) else {
+            return false;
+        };
+        let to_sheet = [origin.0 as f32, origin.1 as f32];
+        let instance = ModelInstance::new(m, (self.lamp, hurt), to_sheet, [0.0; 2], tints);
+        self.held_models.push(model, instance);
+        true
     }
 
     pub(crate) fn skin_box(
@@ -5452,6 +5492,45 @@ mod tests {
             arena.flush(&device, &queue);
             let draws = geometry.draws.len();
             assert!(draws < 200, "one in {every} armed: {draws} draws");
+        }
+    }
+
+    #[test]
+    fn a_3d_skin_layer_looks_the_same_as_records() {
+        let boxes = [[0, -72], [16, -72], [48, 64]].map(|[x, z]| crate::skin_mesh::MeshBox {
+            part: PartKind::Head,
+            min: [x, -128, z],
+            size: [16, 16, 8],
+            texel: [40 + (x / 16) as u8, 8],
+        });
+        let layer = Arc::new(crate::skin_mesh::SkinMesh::new(SkinModel::Classic, &boxes));
+        let skinned = PlayerInstance {
+            skin: Some(7),
+            hurt: true,
+            ..player(SkinModel::Classic, true)
+        };
+        let mut plain = EntityMesh::reference(true);
+        let mut fast = EntityMesh::with_box_instances();
+        for mesh in [&mut plain, &mut fast] {
+            mesh.set_skin_mesh(7, [Some(layer.clone()), None]);
+            // The mesh is new in the first frame and still goes face by face.
+            for _ in 0..2 {
+                mesh.clear();
+                mesh.set_lamp([0.5, 0.6, 0.7]);
+                mesh.player(&skinned);
+            }
+        }
+        assert_eq!((plain.held_records(), fast.held_records()), (0, 1));
+        let [want, got] = [&plain, &fast].map(|mesh| mesh.flattened(Layer::Detail as usize));
+        assert_eq!(want.len(), layer.faces().len() * 4);
+        assert_eq!(want.len(), got.len());
+        for (want, got) in want.iter().zip(&got) {
+            assert_eq!(
+                (want.pos, want.uv, want.extra),
+                (got.pos, got.uv, got.extra)
+            );
+            let off = want.color.iter().zip(got.color).map(|(a, b)| (a - b).abs());
+            assert!(off.fold(0.0, f32::max) < 1e-5);
         }
     }
 
