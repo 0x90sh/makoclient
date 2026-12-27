@@ -5038,6 +5038,7 @@ impl Shots {
                         .unwrap_or(1);
                     if let Some(mut slot) = Self::item_slot(items, name, count) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(state_components(items, line));
                         slot.added
                             .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {

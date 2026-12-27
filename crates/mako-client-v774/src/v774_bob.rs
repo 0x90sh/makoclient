@@ -65,6 +65,14 @@ impl ViewBob {
         self.amount += (target - self.amount) * BOB_FOLLOW;
     }
 
+    /// How far the walk swings the own cape, in degrees: exact in the recorded frames of nine walks
+    /// (`1.21.11-model-use`, oracle run 52156907421). Unlike the view it lies between two ticks.
+    pub fn cape_swing(&self, partial: f32) -> f32 {
+        let between = |from: f32, to: f32| from + (to - from) * partial;
+        let walked = between(self.prev_walked, self.walked);
+        (walked * 6.0).sin() * 32.0 * between(self.prev_amount, self.amount)
+    }
+
     /// The phase runs on from the last tick's step, so it is extrapolated by
     /// `partial` (0 to 1) rather than blended back.
     pub fn sample(&self, partial: f32) -> Bobbing {
@@ -90,6 +98,39 @@ mod tests {
             on_ground: true,
             ..BobTick::default()
         }
+    }
+
+    /// The own player steps forward and back and walks with a drawn bow (`1.21.11-model-use/02_bow`,
+    /// oracle run 52156907421); it had walked 3.9763 before.
+    #[test]
+    fn the_cape_swings_with_the_recorded_walk() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-model-use/bow.json"
+        ))
+        .unwrap();
+        let ticks = trace["ticks"].as_array().unwrap();
+        let of = |tick: &serde_json::Value, key: &str| {
+            let bits = u64::from_str_radix(tick[key].as_str().unwrap(), 16).unwrap();
+            f64::from_bits(bits)
+        };
+        let mut bob = ViewBob::started_at(3.9763, 0.0);
+        let mut most = 0.0f32;
+        for (at, tick) in ticks.iter().enumerate().skip(3) {
+            // What is drawn after a tick lies between the two before it.
+            let [old, new] = [&ticks[at - 2], &ticks[at - 1]];
+            let step = |key: &str| of(new, key) - of(old, key);
+            bob.tick(ground(
+                step("x").hypot(step("z")),
+                of(old, "motion_x").hypot(of(old, "motion_z")),
+            ));
+            for frame in tick["models"].as_array().into_iter().flatten() {
+                let real = frame["state"]["capeFlap"].as_f64().unwrap() as f32;
+                let ours = bob.cape_swing(frame["partial"].as_f64().unwrap() as f32);
+                assert!((ours - real).abs() < 0.02, "tick {at}: {ours}, {real}");
+                most = most.max(real.abs());
+            }
+        }
+        assert!(most > 0.5, "{most}");
     }
 
     #[test]

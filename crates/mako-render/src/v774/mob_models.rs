@@ -1,6 +1,6 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 
-use glam::{Mat4, Vec3};
+use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
@@ -673,7 +673,7 @@ static PLAYER_PARTS: [MobPart; 9] = [
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
-const CAPE_REST: f32 = 0.1;
+const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
@@ -1769,9 +1769,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    // Turned half round, so the hem goes back on a negative pitch.
-                    a.x = -(CAPE_REST + pose.cape[0]);
-                    a.z = -pose.cape[1];
+                    let [back, aside] = pose.cape;
+                    let turn = Mat3::from_rotation_x(CAPE_REST + back)
+                        * Mat3::from_rotation_z(aside)
+                        * Mat3::from_rotation_y(PI - aside);
+                    let (z, y, x) = Quat::from_mat3(&turn).to_euler(EulerRot::ZYX);
+                    *a = Vec3::new(x, y, z);
                 } else {
                     *a = wing_turn(pose, side);
                 }
@@ -4355,6 +4358,51 @@ mod tests {
         assert_eq!(count(0), (0, 0));
         assert!(count(1).0 > 0 && count(1).1 == 0);
         assert!(count(2).0 == 0 && count(2).1 > 0);
+    }
+
+    /// Every cape of `1.21.11-model-cape/02_cape` (oracle run 52167150875) hangs where the real client's
+    /// model has it, for the recorded values it follows.
+    #[test]
+    fn a_cape_turns_like_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-cape/moves.json"
+        ))
+        .unwrap();
+        let number = |value: &serde_json::Value| value.as_f64().unwrap() as f32;
+        let ticks = || trace["ticks"].as_array().unwrap().iter();
+        let key = |id: &serde_json::Value, age: f32| (id.as_i64(), (age * 100.0).round() as i32);
+        let mut states = std::collections::HashMap::new();
+        for frame in ticks().flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let state = &frame["state"];
+            if state["capeLean"].is_f64() {
+                states.insert(key(&frame["id"], number(&state["ageInTicks"])), state);
+            }
+        }
+        let model = mob_model("minecraft:player").unwrap();
+        let cloak = model.part_index("cloak").unwrap();
+        let mut compared = 0;
+        for worn in ticks().flat_map(|tick| tick["submitted"].as_array().into_iter().flatten()) {
+            let Some(state) = states.get(&key(&worn["id"], number(&worn["age"]))) else {
+                continue;
+            };
+            let value = |name: &str| number(&state[name]);
+            let back = value("capeLean") / 2.0 + value("capeFlap");
+            let pose = MobPose {
+                accessories: 1,
+                cape: [back, value("capeLean2") / 2.0].map(f32::to_radians),
+                ..MobPose::default()
+            };
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+            let body = mats[model.part_index("body").unwrap()];
+            let ours = Mat3::from_mat4(body.inverse() * mats[cloak]);
+            let part = &worn["parts"]["body/cape"];
+            let [x, y, z] = [3, 4, 5].map(|i| number(&part[i]));
+            let real = Mat3::from_quat(Quat::from_euler(EulerRot::ZYX, z, y, x));
+            assert!(ours.abs_diff_eq(real, 1e-3), "{worn}: {ours:?}, {real:?}");
+            compared += 1;
+        }
+        assert!(compared > 800, "{compared}");
     }
 
     #[test]
