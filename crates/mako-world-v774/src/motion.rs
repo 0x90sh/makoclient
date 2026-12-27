@@ -290,17 +290,20 @@ pub struct MotionRules {
     pub stride: Stride,
 }
 
-/// How much its legs swing for a block a tick, and the most they do. Past 1 they only step faster.
+/// How much its legs swing for a block a tick, the most they do, and the share of the way to that they
+/// go in a tick. Past 1 they only step faster.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stride {
     pub rate: f32,
     pub most: f32,
+    pub ease: f32,
 }
 
 impl Stride {
     const DEFAULT: Self = Self {
         rate: 4.0,
         most: 1.0,
+        ease: 0.4,
     };
 
     /// 4 for 54 kinds of mob, measured at an even pace; the legs of a camel, a frog and a
@@ -310,15 +313,17 @@ impl Stride {
         match name {
             "minecraft:camel" | "minecraft:camel_husk" => Self {
                 rate: 6.0,
-                most: 1.0,
+                ease: 0.2,
+                ..Self::DEFAULT
             },
             "minecraft:frog" => Self {
                 rate: 25.0,
-                most: 1.0,
+                ..Self::DEFAULT
             },
             "minecraft:creaking" => Self {
                 rate: 25.0,
                 most: 3.0,
+                ..Self::DEFAULT
             },
             _ => Self::DEFAULT,
         }
@@ -1366,7 +1371,7 @@ impl Motion {
 
         let speed = (moved_sq.sqrt() * f64::from(self.stride.rate)) as f32;
         let speed = speed.min(self.stride.most);
-        self.limb_amount += (speed - self.limb_amount) * 0.4;
+        self.limb_amount += (speed - self.limb_amount) * self.stride.ease;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
         if is_dead(entity) {
@@ -1909,7 +1914,7 @@ mod tests {
                 ..motion_rules(name)
             });
             let mut before = 0.0;
-            for tick in 1..40 {
+            for tick in 1..80 {
                 store.get_mut(7).unwrap().position[0] = pace * f64::from(tick);
                 before = motions.get(7).unwrap().sample(1.0).limb_swing;
                 motions.advance(0.05, &store);
