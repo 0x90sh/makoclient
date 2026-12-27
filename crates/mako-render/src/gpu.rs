@@ -48,6 +48,7 @@ use crate::tile_mesh::TileVertex;
 use crate::tiles::TileRenderer;
 use crate::ui::{ICON_SIZE, Ui, UiRenderer};
 use crate::upload_ring::UploadRing;
+use crate::upscale::Upscaler;
 use crate::water_overlay::{WaterOverlay, WaterView};
 use crate::weather::{Bolt, RainColumn, WeatherRenderer};
 use crate::world_renderer::{RelativeView, WorldRenderer};
@@ -210,6 +211,7 @@ pub struct Renderer {
     depth_view: wgpu::TextureView,
     render_scale: u8,
     scaled: Option<ScaledScene>,
+    upscaler: Option<Upscaler>,
     cull_readback: Option<Readback>,
     suspended: bool,
     drew_frame: bool,
@@ -1168,6 +1170,7 @@ impl Renderer {
             depth_view,
             render_scale: render_scale::FULL_PERCENT,
             scaled: None,
+            upscaler: None,
             cull_readback: None,
             suspended: size.0 == 0 || size.1 == 0,
             drew_frame: false,
@@ -2038,12 +2041,15 @@ impl Renderer {
         if self.render_scale < render_scale::FULL_PERCENT {
             let size = render_scale::scaled_size(self.size(), self.render_scale);
             let depth = create_depth_view(&self.device, size.0, size.1);
-            self.scaled = Some(ScaledScene::new(
-                &self.device,
-                self.config.format,
-                size,
-                depth,
-            ));
+            let scaled = ScaledScene::new(&self.device, self.config.format, size, depth);
+            self.upscaler
+                .get_or_insert_with(|| {
+                    Upscaler::new(&self.device, self.config.format, DEPTH_FORMAT)
+                })
+                .set_source(&self.device, &scaled.color);
+            self.scaled = Some(scaled);
+        } else if let Some(upscaler) = &mut self.upscaler {
+            upscaler.clear_source();
         }
         let (width, height) = self.scene_size();
         let depth = self
@@ -2520,8 +2526,14 @@ impl Renderer {
                 .motion_blur
                 .as_ref()
                 .is_some_and(MotionBlur::reads_source);
+        let upscaler = self
+            .upscaler
+            .as_ref()
+            .filter(|_| scaled.is_some() && motion.is_none() && blur.is_none())
+            .filter(|_| !self.panorama_active);
         if let Some(scaled) = scaled
             && !motion_reads_scaled
+            && upscaler.is_none()
         {
             scaled.draw(&mut encoder, scene_view);
         }
@@ -2544,7 +2556,7 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
+        let post = motion.is_some() || self.panorama_active || blur.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
@@ -2582,7 +2594,11 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: if upscaler.is_some() {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -2599,6 +2615,9 @@ impl Renderer {
                 timestamp_writes: timer.pass_writes(Section::Hud),
                 ..Default::default()
             });
+            if let Some(upscaler) = upscaler {
+                upscaler.draw(&mut pass, gui_layer);
+            }
             if gui_layer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                 self.sky.draw_preview(&mut pass, preview_target);
