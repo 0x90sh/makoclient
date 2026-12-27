@@ -32,24 +32,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-run-u
+          ref: tmp/ci-run-w
           path: hooks
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-u-main
-          path: main
+          ref: tmp/ci-w-before
+          path: before
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-u-fixed
-          path: fixed
+          ref: tmp/ci-w-old
+          path: old
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-u-less
-          path: less
-      - uses: actions/checkout@v7
-        with:
-          ref: tmp/ci-u-four
-          path: four
+          ref: tmp/ci-w-new
+          path: new
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
@@ -57,7 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: |
-          for b in main fixed less four; do
+          for b in before old new; do
             # the checkouts share the target folder: make this one's files newer than what is built
             find $b/crates $b/Cargo.toml -type f -exec touch {} +
             (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
@@ -120,9 +116,10 @@ jobs:
           cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
       - name: Measure
         env:
-          LEAVE: '90'
+          LEAVE: '150'
+          BUSY: '4'
         run: |
           set -euo pipefail
           nproc; grep -m1 'model name' /proc/cpuinfo
-          xvfb-run -a -s "-screen 0 1280x720x24" python3 hooks/tools/join-time.py "${{ inputs.runs }}" $RUNNER_TEMP/serve main=$RUNNER_TEMP/main fixed=$RUNNER_TEMP/fixed less=$RUNNER_TEMP/less four=$RUNNER_TEMP/four | tee out.txt
+          xvfb-run -a -s "-screen 0 1280x720x24" python3 hooks/tools/join-time.py "${{ inputs.runs }}" $RUNNER_TEMP/serve before=$RUNNER_TEMP/before old=$RUNNER_TEMP/old new=$RUNNER_TEMP/new | tee out.txt
           grep '^@@' out.txt | cut -c4- >> "$GITHUB_STEP_SUMMARY"
