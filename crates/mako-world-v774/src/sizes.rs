@@ -3,7 +3,8 @@
 //! Widths and heights come from PrismarineJS minecraft-data `pc/1.21.11/entities.json`
 //! (MIT License, see THIRD_PARTY_NOTICES.md). `pickable` says whether the crosshair can
 //! target the entity; items, orbs, most projectiles, displays and markers cannot. `pushes` says
-//! whether it pushes the player when their boxes overlap: mobs, players and boats do.
+//! whether it pushes the player when their boxes overlap: mobs, players and boats do. `obstructs` says
+//! whether it is in the way of a block.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntitySize {
@@ -11,6 +12,8 @@ pub struct EntitySize {
     pub height: f32,
     pub pickable: bool,
     pub pushes: bool,
+    /// Whether no block can be placed into it.
+    pub obstructs: bool,
 }
 
 /// A mob or boat (`solid`), or something the player walks and clicks through.
@@ -20,17 +23,30 @@ const fn size(width: f32, height: f32, solid: bool) -> EntitySize {
         height,
         pickable: solid,
         pushes: solid,
+        obstructs: solid,
     }
 }
 
-/// Something the crosshair targets but the player walks through. A bat, a parrot and a vex are the
-/// only mobs like that (`1.21.11-every-type`).
+/// Something the player walks through and that is still in the way of a block: a bat, a parrot and a
+/// vex are the only mobs like that (`1.21.11-every-type`, `1.21.11-place-into`).
+const fn obstacle(width: f32, height: f32) -> EntitySize {
+    EntitySize {
+        width,
+        height,
+        pickable: true,
+        pushes: false,
+        obstructs: true,
+    }
+}
+
+/// Something that only the crosshair meets.
 const fn target(width: f32, height: f32) -> EntitySize {
     EntitySize {
         width,
         height,
         pickable: true,
         pushes: false,
+        obstructs: false,
     }
 }
 
@@ -41,12 +57,12 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("allay", size(0.35, 0.6, true)),
     ("area_effect_cloud", size(6.0, 0.5, false)),
     ("armadillo", size(0.7, 0.65, true)),
-    ("armor_stand", target(0.5, 1.975)),
+    ("armor_stand", obstacle(0.5, 1.975)),
     ("arrow", size(0.5, 0.5, false)),
     ("axolotl", size(0.75, 0.42, true)),
     ("bamboo_chest_raft", size(1.375, 0.5625, true)),
     ("bamboo_raft", size(1.375, 0.5625, true)),
-    ("bat", target(0.5, 0.9)),
+    ("bat", obstacle(0.5, 0.9)),
     ("bee", size(0.7, 0.6, true)),
     ("birch_boat", size(1.375, 0.5625, true)),
     ("birch_chest_boat", size(1.375, 0.5625, true)),
@@ -61,10 +77,10 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("cave_spider", size(0.7, 0.5, true)),
     ("cherry_boat", size(1.375, 0.5625, true)),
     ("cherry_chest_boat", size(1.375, 0.5625, true)),
-    ("chest_minecart", target(0.98, 0.7)),
+    ("chest_minecart", obstacle(0.98, 0.7)),
     ("chicken", size(0.4, 0.7, true)),
     ("cod", size(0.5, 0.3, true)),
-    ("command_block_minecart", target(0.98, 0.7)),
+    ("command_block_minecart", obstacle(0.98, 0.7)),
     ("copper_golem", size(0.49, 0.98, true)),
     ("cow", size(0.9, 1.4, true)),
     ("creaking", size(0.9, 2.7, true)),
@@ -77,7 +93,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("drowned", size(0.6, 1.95, true)),
     ("egg", size(0.25, 0.25, false)),
     ("elder_guardian", size(1.9975, 1.9975, true)),
-    ("end_crystal", target(2.0, 2.0)),
+    ("end_crystal", obstacle(2.0, 2.0)),
     ("ender_dragon", size(16.0, 8.0, true)),
     ("ender_pearl", size(0.25, 0.25, false)),
     ("enderman", size(0.6, 2.9, true)),
@@ -87,13 +103,13 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("experience_bottle", size(0.25, 0.25, false)),
     ("experience_orb", size(0.5, 0.5, false)),
     ("eye_of_ender", size(0.25, 0.25, false)),
-    ("falling_block", target(0.98, 0.98)),
+    ("falling_block", obstacle(0.98, 0.98)),
     ("fireball", target(1.0, 1.0)),
     ("firework_rocket", size(0.25, 0.25, false)),
     ("fishing_bobber", size(0.25, 0.25, false)),
     ("fox", size(0.6, 0.7, true)),
     ("frog", size(0.5, 0.5, true)),
-    ("furnace_minecart", target(0.98, 0.7)),
+    ("furnace_minecart", obstacle(0.98, 0.7)),
     ("ghast", size(4.0, 4.0, true)),
     ("giant", size(3.6, 12.0, true)),
     ("glow_item_frame", target(0.5, 0.5)),
@@ -102,7 +118,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("guardian", size(0.85, 0.85, true)),
     ("happy_ghast", size(4.0, 4.0, true)),
     ("hoglin", size(1.3964844, 1.4, true)),
-    ("hopper_minecart", target(0.98, 0.7)),
+    ("hopper_minecart", obstacle(0.98, 0.7)),
     ("horse", size(1.3964844, 1.6, true)),
     ("husk", size(0.6, 1.95, true)),
     ("illusioner", size(0.6, 1.95, true)),
@@ -123,7 +139,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("mangrove_chest_boat", size(1.375, 0.5625, true)),
     ("mannequin", size(0.6, 1.8, true)),
     ("marker", size(0.0, 0.0, false)),
-    ("minecart", target(0.98, 0.7)),
+    ("minecart", obstacle(0.98, 0.7)),
     ("mooshroom", size(0.9, 1.4, true)),
     ("mule", size(1.3964844, 1.6, true)),
     ("nautilus", size(0.875, 0.95, true)),
@@ -136,7 +152,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("pale_oak_chest_boat", size(1.375, 0.5625, true)),
     ("panda", size(1.3, 1.25, true)),
     ("parched", size(0.6, 1.99, true)),
-    ("parrot", target(0.5, 0.9)),
+    ("parrot", obstacle(0.5, 0.9)),
     ("phantom", size(0.9, 0.5, true)),
     ("pig", size(0.9, 0.9, true)),
     ("piglin", size(0.6, 1.95, true)),
@@ -159,7 +175,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("sniffer", size(1.9, 1.75, true)),
     ("snow_golem", size(0.7, 1.9, true)),
     ("snowball", size(0.25, 0.25, false)),
-    ("spawner_minecart", target(0.98, 0.7)),
+    ("spawner_minecart", obstacle(0.98, 0.7)),
     ("spectral_arrow", size(0.5, 0.5, false)),
     ("spider", size(1.4, 0.9, true)),
     ("splash_potion", size(0.25, 0.25, false)),
@@ -170,13 +186,13 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("strider", size(0.9, 1.7, true)),
     ("tadpole", size(0.4, 0.3, true)),
     ("text_display", size(0.0, 0.0, false)),
-    ("tnt", target(0.98, 0.98)),
-    ("tnt_minecart", target(0.98, 0.7)),
+    ("tnt", obstacle(0.98, 0.98)),
+    ("tnt_minecart", obstacle(0.98, 0.7)),
     ("trader_llama", size(0.9, 1.87, true)),
     ("trident", size(0.5, 0.5, false)),
     ("tropical_fish", size(0.5, 0.4, true)),
     ("turtle", size(1.2, 0.4, true)),
-    ("vex", target(0.4, 0.8)),
+    ("vex", obstacle(0.4, 0.8)),
     ("villager", size(0.6, 1.95, true)),
     ("vindicator", size(0.6, 1.95, true)),
     ("wandering_trader", size(0.6, 1.95, true)),

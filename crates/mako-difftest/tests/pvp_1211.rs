@@ -58,6 +58,7 @@ const SETS: &[&str] = &[
     "1.21.11-eye-inside",
     "1.21.11-pick-edge",
     "1.21.11-pick-edge-fine",
+    "1.21.11-place-into",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
     "1.21.11-spectator-more",
@@ -895,9 +896,8 @@ fn input_of(step: &Value) -> Input {
 /// from then on, which this harness does not play.
 fn clicks_only(scenario: &Value) -> Result<bool> {
     let name = scenario["name"].as_str().ok_or("name")?;
-    Ok(["mount_", "boat_passenger_", "spec_"]
-        .iter()
-        .any(|kind| name.starts_with(kind)))
+    let rides = ["mount_", "boat_passenger_", "into_own_", "into_passenger_"];
+    Ok(name.starts_with("spec_") || rides.iter().any(|kind| name.starts_with(kind)))
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
