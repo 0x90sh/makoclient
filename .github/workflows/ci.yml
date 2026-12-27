@@ -189,3 +189,39 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
+
+  # Apple silicon. Intel Macs are only built, by the macOS release workflow.
+  macos:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && (github.event_name == 'push' || github.event.pull_request.draft == false) }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: cargo clippy --workspace --all-targets
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
+        run: |
+          set -euo pipefail
+          dir="$HOME/Library/Application Support/minecraft/versions/1.8.9"
+          mkdir -p "$dir"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.8.9") | .url')"
+          curl -fsSL "$meta" -o "$dir/1.8.9.json"
+          read -r url sha < <(jq -r '.downloads.client | "\(.url) \(.sha1)"' "$dir/1.8.9.json")
+          curl -fsSL "$url" -o "$dir/1.8.9.jar"
+          echo "$sha  $dir/1.8.9.jar" | shasum -a 1 -c -
+      - run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
