@@ -39,7 +39,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("block_display", size(0.0, 0.0, false)),
     ("bogged", size(0.6, 1.99, true)),
     ("breeze", size(0.6, 1.77, true)),
-    ("breeze_wind_charge", size(0.3125, 0.3125, false)),
+    ("breeze_wind_charge", size(0.3125, 0.3125, true)),
     ("camel", size(1.7, 2.375, true)),
     ("camel_husk", size(1.7, 2.375, true)),
     ("cat", size(0.6, 0.7, true)),
@@ -72,7 +72,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("experience_bottle", size(0.25, 0.25, false)),
     ("experience_orb", size(0.5, 0.5, false)),
     ("eye_of_ender", size(0.25, 0.25, false)),
-    ("falling_block", size(0.98, 0.98, false)),
+    ("falling_block", size(0.98, 0.98, true)),
     ("fireball", size(1.0, 1.0, true)),
     ("firework_rocket", size(0.25, 0.25, false)),
     ("fishing_bobber", size(0.25, 0.25, false)),
@@ -155,7 +155,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("strider", size(0.9, 1.7, true)),
     ("tadpole", size(0.4, 0.3, true)),
     ("text_display", size(0.0, 0.0, false)),
-    ("tnt", size(0.98, 0.98, false)),
+    ("tnt", size(0.98, 0.98, true)),
     ("tnt_minecart", size(0.98, 0.7, true)),
     ("trader_llama", size(0.9, 1.87, true)),
     ("trident", size(0.5, 0.5, false)),
@@ -166,7 +166,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("vindicator", size(0.6, 1.95, true)),
     ("wandering_trader", size(0.6, 1.95, true)),
     ("warden", size(0.9, 2.9, true)),
-    ("wind_charge", size(0.3125, 0.3125, false)),
+    ("wind_charge", size(0.3125, 0.3125, true)),
     ("witch", size(0.6, 1.95, true)),
     ("wither", size(0.9, 3.5, true)),
     ("wither_skeleton", size(0.7, 2.4, true)),
@@ -267,9 +267,9 @@ pub fn baby_metadata_index(name: &str) -> Option<u8> {
 }
 
 /// Whether an entity of this type pushes the player when their boxes
-/// overlap: mobs, players, boats and minecarts. Items, orbs, projectiles,
-/// hanging entities and armour stands do not (armour stands checked in the
-/// `1.21.11-push` recordings).
+/// overlap: mobs, players and boats. Items, orbs, projectiles, hanging entities,
+/// armour stands and minecarts do not (armour stands checked in the
+/// `1.21.11-push` recordings, minecarts in `push_cart`).
 pub fn pushes_player(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     if matches!(
@@ -286,7 +286,7 @@ pub fn pushes_player(name: &str) -> bool {
     ) {
         return false;
     }
-    entity_size(short).is_some_and(|size| size.pickable)
+    !short.ends_with("minecart") && entity_size(short).is_some_and(|size| size.pickable)
 }
 
 /// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
@@ -294,10 +294,7 @@ pub fn pushes_player(name: &str) -> bool {
 pub fn is_living(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     short == "armor_stand"
-        || (pushes_player(short)
-            && !short.ends_with("boat")
-            && !short.ends_with("raft")
-            && !short.ends_with("minecart"))
+        || (pushes_player(short) && !short.ends_with("boat") && !short.ends_with("raft"))
 }
 
 /// Eye heights of the entity types whose eyes are not at 0.85 of their height, as the running
@@ -443,17 +440,18 @@ mod tests {
     }
 
     #[test]
-    fn mobs_players_and_vehicles_push_but_items_and_stands_do_not() {
-        for name in [
-            "minecraft:player",
-            "zombie",
-            "chicken",
-            "oak_boat",
-            "minecart",
-        ] {
+    fn mobs_players_and_boats_push_but_carts_items_and_stands_do_not() {
+        for name in ["minecraft:player", "zombie", "chicken", "oak_boat"] {
             assert!(pushes_player(name), "{name}");
         }
-        for name in ["armor_stand", "item", "experience_orb", "arrow", "painting"] {
+        for name in [
+            "armor_stand",
+            "item",
+            "experience_orb",
+            "arrow",
+            "painting",
+            "minecart",
+        ] {
             assert!(!pushes_player(name), "{name}");
         }
     }

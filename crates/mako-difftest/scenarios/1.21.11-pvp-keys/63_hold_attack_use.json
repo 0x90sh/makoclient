@@ -1,0 +1,37 @@
+{
+ "name": "hold_attack_use",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:diamond_sword"}
+ ],
+ "offhand": {"slot": 0, "item": "minecraft:shield"},
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 6, "keys": "L"},
+  {"ticks": 6, "keys": "LU", "still_held": true},
+  {"ticks": 6, "keys": "U", "still_held": true},
+  {"ticks": 1, "keys": "UL", "still_held": true},
+  {"ticks": 4, "keys": "U", "still_held": true},
+  {"ticks": 6, "keys": ""},
+  {"ticks": 10, "keys": "LU"},
+  {"ticks": 6, "keys": ""},
+  {"ticks": 4, "keys": "LU", "yaw": 180},
+  {"ticks": 12, "keys": "LU", "still_held": true},
+  {"ticks": 4, "keys": "LU", "still_held": true, "yaw": 0},
+  {"ticks": 8, "keys": ""}
+ ]
+}

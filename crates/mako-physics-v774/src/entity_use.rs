@@ -61,6 +61,10 @@ pub struct EntityUseState {
     pub sleeping: bool,
     /// An item frame already holds an item.
     pub frame_filled: bool,
+    /// An interaction entity whose `response` is on: the click swings the arm.
+    pub responds: bool,
+    /// It lies there dying: a click does nothing (`dying_use`).
+    pub dead: bool,
     /// The player holds the target's lead.
     pub leashed: bool,
     /// Somebody or something else holds it.
@@ -161,6 +165,9 @@ impl EntityUseState {
                     entity.metadata.get(&9),
                     Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()
                 ),
+            responds: short == "interaction" && flag(10),
+            dead: mako_world_v774::sizes::is_living(short)
+                && matches!(entity.metadata.get(&9), Some(EntityDataValue::Float(health)) if *health <= 0.0),
             leashed: entity.leash_holder == Some(viewer.entity_id),
             led_by_other: entity
                 .leash_holder
@@ -250,11 +257,11 @@ impl EntityUse {
     /// What a click with `item` (see [`held_item_key`]) does on an entity of type `name`.
     pub fn of_state(name: &str, state: &EntityUseState, item: &str) -> Self {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        if state.spectator {
+        if state.spectator || state.dead {
             return Self::Pass;
         }
         // A filled frame turns its item whatever the hand holds; the probe's frames are empty.
-        if state.frame_filled {
+        if state.frame_filled || state.responds {
             return Self::ConsumeSwing;
         }
         let bits = state.bits();

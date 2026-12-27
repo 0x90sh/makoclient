@@ -1070,6 +1070,11 @@ impl Motion {
         self.riding = true;
     }
 
+    /// Where the entity is after the last tick.
+    pub fn position(&self) -> [f64; 3] {
+        self.pos
+    }
+
     pub fn event(&mut self, event: MotionEvent) {
         match event {
             MotionEvent::Swing | MotionEvent::SwingOffHand => {
