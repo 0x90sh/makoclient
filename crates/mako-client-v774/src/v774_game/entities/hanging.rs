@@ -309,7 +309,11 @@ impl Hanging {
         }
         let frame = self.frame;
         let Some(index) = (0..PAINTING_RING_SLOTS)
-            .filter(|&i| self.ring[i].as_ref().is_none_or(|(_, used)| *used < frame))
+            .filter(|&i| {
+                self.ring[i]
+                    .as_ref()
+                    .is_none_or(|(_, used)| *used + 1 < frame)
+            })
             .min_by_key(|&i| self.ring[i].as_ref().map_or(0, |(_, used)| *used))
         else {
             return;
