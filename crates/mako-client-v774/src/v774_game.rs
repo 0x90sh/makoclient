@@ -5688,14 +5688,16 @@ impl Game {
                     let away = DVec3::from_array(entity.position).distance(eye);
                     let drawn = entity.id != own_id && self.entities.watched != Some(entity.id);
                     let range = self.entities.draw_reach(&self.world, entity, kind);
-                    (drawn && v774_debug_world::box_shown(entity, away, range)).then(|| {
-                        v774_debug_world::Boxed {
+                    let info = self.world.players.get(entity.uuid);
+                    let spectator = info.is_some_and(|info| info.game_mode == 3);
+                    (drawn && v774_debug_world::box_shown(entity, spectator, away, range)).then(
+                        || v774_debug_world::Boxed {
                             kind,
                             entity,
                             feet: entity.position,
                             painting: self.entities.painting_size(&self.world, entity),
-                        }
-                    })
+                        },
+                    )
                 });
                 // A spectator is invisible to everybody, the own body too.
                 let spectator = self.local.game_mode() == 3;

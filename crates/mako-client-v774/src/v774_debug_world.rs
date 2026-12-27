@@ -97,8 +97,9 @@ pub fn chunk_borders(boxes: &mut Boxes, view: &LineView, feet: [f64; 3], floor: 
 /// drawn up to `range`. An invisible one has no box for anybody: not for its own team, not for a
 /// spectator, not when it glows or wears armour (oracle run 52171251439,
 /// `1.21.11-shots-hitboxes`).
-pub fn box_shown(entity: &Entity, distance: f64, range: f64) -> bool {
-    !entity.is_invisible() && distance < range
+pub fn box_shown(entity: &Entity, spectator: bool, distance: f64, range: f64) -> bool {
+    // A spectator has the flag from the server; the player list says it too.
+    !entity.is_invisible() && !spectator && distance < range
 }
 
 /// The box of `entity` from its feet, `None` for one without a size (a display, a marker stand),
@@ -274,16 +275,17 @@ mod tests {
     #[test]
     fn an_invisible_entity_has_no_box() {
         let flags = |flags| entity(vec![(0, EntityDataValue::Byte(flags))]);
-        assert!(box_shown(&entity(vec![]), 5.0, 64.0));
-        assert!(box_shown(&flags(0x40), 5.0, 64.0));
-        assert!(!box_shown(&flags(0x20), 5.0, 64.0));
-        assert!(!box_shown(&flags(0x60), 5.0, 64.0));
+        assert!(box_shown(&entity(vec![]), false, 5.0, 64.0));
+        assert!(box_shown(&flags(0x40), false, 5.0, 64.0));
+        assert!(!box_shown(&flags(0x20), false, 5.0, 64.0));
+        assert!(!box_shown(&flags(0x60), false, 5.0, 64.0));
+        assert!(!box_shown(&entity(vec![]), true, 5.0, 64.0));
     }
 
     #[test]
     fn an_entity_too_far_to_be_drawn_has_no_box() {
-        assert!(box_shown(&entity(vec![]), 63.9, 64.0));
-        assert!(!box_shown(&entity(vec![]), 64.0, 64.0));
+        assert!(box_shown(&entity(vec![]), false, 63.9, 64.0));
+        assert!(!box_shown(&entity(vec![]), false, 64.0, 64.0));
     }
 
     #[test]
