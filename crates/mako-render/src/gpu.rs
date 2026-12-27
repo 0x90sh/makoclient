@@ -621,11 +621,14 @@ fn choose_surface_format(available: &[wgpu::TextureFormat]) -> Option<wgpu::Text
         .or_else(|| available.iter().copied().find(|f| !f.is_srgb()))
 }
 
+/// `MAKO_MULTI_DRAW=0` keeps the plain draws, for drivers that are bad at indirect ones. Metal has
+/// no multi-draw: wgpu encodes one indirect draw per command there.
 fn multi_draw_supported(adapter: &wgpu::Adapter) -> bool {
-    adapter
-        .get_downlevel_capabilities()
-        .flags
-        .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
+    std::env::var_os("MAKO_MULTI_DRAW").is_none_or(|value| value != "0")
+        && adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
         && adapter
             .features()
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
