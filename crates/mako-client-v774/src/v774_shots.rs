@@ -5276,6 +5276,26 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                if raw_type == "minecraft:interaction" {
+                    let side = |key: &str| {
+                        let text = line.split(key).nth(1)?.split([',', '}']).next()?;
+                        text.trim_end_matches('f').parse::<f32>().ok()
+                    };
+                    for (index, key) in [(8, "width:"), (9, "height:")] {
+                        meta.extend(side(key).map(|value| EntityDataEntry {
+                            index,
+                            value: EntityDataValue::Float(value),
+                        }));
+                    }
+                }
+                if raw_type == "minecraft:phantom"
+                    && let Some(size) = nbt_number(line, "size:")
+                {
+                    meta.push(EntityDataEntry {
+                        index: 16,
+                        value: EntityDataValue::Int(size),
+                    });
+                }
                 if let Some(at) = line.find("Size:") {
                     let rest_nbt = &line[at + 5..];
                     let digits: String = rest_nbt

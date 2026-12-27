@@ -2403,9 +2403,11 @@ impl EntitiesV774Client {
     /// body and stands at once where the server puts it (`others`, oracle run 52182350751).
     pub fn stance(&self, kind: &str, entity: &mako_world_v774::Entity) -> Stance {
         let id = entity.id;
+        // Only what lives has a head; the server turns the others by their own yaw.
+        let living = mako_world_v774::sizes::is_living(kind);
         let still = Stance {
             feet: entity.position,
-            yaw: entity.head_yaw,
+            yaw: if living { entity.head_yaw } else { entity.yaw },
             pitch: entity.pitch,
         };
         if kind == "minecraft:interaction" {
@@ -2431,7 +2433,14 @@ impl EntitiesV774Client {
                 pitch: at.pitch,
             };
         }
-        self.motions.sample(id).map_or(still, Stance::from)
+        let Some(pose) = self.motions.sample(id) else {
+            return still;
+        };
+        let own = self.motions.sample_yaw(id).filter(|_| !living);
+        Stance {
+            yaw: own.unwrap_or(pose.body_yaw + pose.head_yaw),
+            ..pose.into()
+        }
     }
 
     /// Width and height of a painting, nothing for any other entity.
@@ -4350,6 +4359,17 @@ mod tests {
             client.stance("minecraft:interaction", entity).feet[0],
             server
         );
+
+        // A boat has no head: its arrow goes with its own yaw (`vehicles`, `others`).
+        for _ in 0..8 {
+            store.place(1, [1.2, 0.0, 0.0], 90.0);
+            client.motions.advance(0.05, &store);
+        }
+        let entity = store.get(1).unwrap();
+        for kind in ["minecraft:oak_boat", "minecraft:interaction"] {
+            assert_eq!(client.stance(kind, entity).yaw.rem_euclid(360.0), 90.0);
+        }
+        assert_eq!(client.stance("minecraft:player", entity).yaw, 0.0);
     }
 
     #[test]
