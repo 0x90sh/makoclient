@@ -1,0 +1,365 @@
+{
+ "name": "state_scaffolding",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "predict": true,
+ "loose": true,
+ "sequence_from_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -7,
+    2,
+    -7
+   ],
+   "to": [
+    7,
+    3,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    3
+   ],
+   "to": [
+    0,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    3
+   ],
+   "to": [
+    -3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:scaffolding[distance=1,bottom=true]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    0
+   ],
+   "to": [
+    3,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    0
+   ],
+   "to": [
+    -3,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:scaffolding",
+   "count": 64
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:stone",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   3,
+   4,
+   3
+  ],
+  [
+   3,
+   5,
+   3
+  ],
+  [
+   3,
+   4,
+   3
+  ],
+  [
+   -3,
+   4,
+   3
+  ],
+  [
+   -3,
+   5,
+   3
+  ],
+  [
+   -3,
+   4,
+   3
+  ],
+  [
+   3,
+   4,
+   0
+  ],
+  [
+   3,
+   5,
+   0
+  ],
+  [
+   3,
+   3,
+   0
+  ],
+  [
+   -3,
+   4,
+   0
+  ],
+  [
+   -3,
+   5,
+   0
+  ],
+  [
+   -3,
+   4,
+   0
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 9.6888,
+   "pitch": 13.4144,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 9.6888,
+   "pitch": 13.4144
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 9.6888,
+   "pitch": 13.4144
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 9.7085,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -45.0,
+   "pitch": 9.7085
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 9.7085
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 53.2971,
+   "pitch": 8.2283,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 53.2971,
+   "pitch": 8.2283
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 53.2971,
+   "pitch": 8.2283
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 28.369,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -90.0,
+   "pitch": 28.369
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 28.369
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 97.2532,
+   "pitch": 10.144,
+   "slot": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 97.2532,
+   "pitch": 10.144
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 97.2532,
+   "pitch": 10.144
+  }
+ ]
+}

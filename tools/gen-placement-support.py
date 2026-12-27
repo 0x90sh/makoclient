@@ -75,14 +75,15 @@ def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
     """A placed sign opens its screen, so it comes last. `clicks`: (item, support state, {offset from the target: state}, where) for each place of the
     ring; the last two may be left out. "sunk" has the target in the floor, "raised" one block
     above it (for supports lower than a full block), "behind" clicks the wall behind a block that is
-    already in the target."""
+    already in the target. A "height" moves the point on the clicked side."""
     items = []
     placed, probe, steps = [], [], [{"ticks": 30, "keys": "N" if sneak else ""}]
     keys = "N" if sneak else ""
     if len(clicks) > len(RING):
         raise SystemExit(f"{name}: too many clicks")
     for (item, support, *rest), (x, z) in zip(clicks, RING):
-        around = rest[0] if rest else {}
+        around = dict(rest[0]) if rest else {}
+        height = around.pop("height", None)
         kind = rest[1] if len(rest) > 1 else where
         if item not in items:
             items.append(item)
@@ -109,6 +110,8 @@ def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
         if hit != "water" and kind != "behind":
             at, support = target, hit
         point = [a + b for a, b in zip(at, middle(support.split(":")[-1], face))]
+        if height is not None:
+            point[1] = at[1] + height
         yaw, pitch = aim(point, sneak)
         slot = items.index(item)
         steps += [
@@ -325,6 +328,58 @@ TAG_SCENES = [
 ]
 
 
+def behind(item, state, below="stone", height=0.5, also=None):
+    return item, "stone", {(0, -1, 0): below, (0, 0, 0): state, "height": height, **(also or {})}
+
+
+W, E = (-1, 0, 0), (1, 0, 0)
+STATE_SCENES = [
+    scene("state_faces", "behind", [
+        behind("glow_lichen", "glow_lichen[down=true]"), behind("vine", "vine[up=true]", "air", also={UP: "stone"}),
+        behind("glow_lichen", "glow_lichen[north=true]", "air", also={N: "stone"}), behind("vine", "glow_lichen[down=true]"),
+        behind("sculk_vein", "sculk_vein[down=true]"), behind("resin_clump", "glow_lichen[down=true]"),
+        behind("glow_lichen", "glow_lichen[down=true]", LEAVES), behind("glow_lichen", "air")]),
+    scene("state_slabs", "behind", [
+        behind("stone_slab", "stone_slab", height=0.75), behind("stone_slab", "stone_slab[type=top]", "air", 0.25),
+        behind("stone_slab", "oak_slab", height=0.75), behind("stone_slab", "stone_slab", height=0.6),
+        behind("oak_slab", "oak_slab", height=0.9), behind("stone_slab", "stone_slab[type=top]", "air", 0.4),
+        behind("stone_slab", "air", "air", 0.75), behind("stone_slab", "air", "air", 0.25)]),
+    scene("state_slabs_covered", "floor", [
+        ("stone_slab", "stone", {(0, 0, 0): "stone_slab", (0, 1, 0): "torch"}, "floor"),
+        ("stone_slab", "stone", {(0, 0, 0): "stone_slab", (0, 1, -1): "stone"}, "floor"),
+        ("oak_slab", "stone", on("stone_slab")), ("stone_slab", "stone", on("stone_slab"))]),
+    scene("state_scaffolding", "floor", [
+        ("scaffolding", "stone", on("scaffolding[distance=0]")),
+        ("scaffolding", "stone", {(0, 0, 0): "scaffolding[distance=0]", S: "stone"}),
+        ("scaffolding", "stone", {(0, 0, 0): "scaffolding[distance=0]", (0, 0, 1): "scaffolding[distance=1,bottom=true]"}),
+        ("scaffolding", "stone"), ("stone", "stone", on("scaffolding[distance=0]"))]),
+    scene("state_scaffolding_side", "wall", [
+        ("scaffolding", "scaffolding[distance=0]", {(0, -1, -1): "scaffolding[distance=0]"}),
+        ("scaffolding", "scaffolding[distance=0]"), ("scaffolding", "stone")]),
+    scene("state_scaffolding_sneak", "floor", [
+        ("scaffolding", "stone", on("scaffolding[distance=0]"))], sneak=True),
+    scene("state_corner", "floor", [
+        ("torch", "stone", {W: "stone", E: "stone"}), ("torch", "stone", {N: "stone"}), ("torch", "stone", {S: "stone"}),
+        ("lever", "stone", {N: "stone", S: "stone"}), ("skeleton_skull", "stone", {E: "stone"}),
+        ("glow_lichen", "stone", {N: "stone", S: "stone"}), ("lantern", "stone", {UP: "stone"}),
+        ("pointed_dripstone", "stone", {UP: "stone"}), ("white_banner", "stone", {S: "stone"})]),
+    scene("state_turned_a", "floor", [
+        ("furnace", "stone"), ("observer", "stone"), ("piston", "stone"), ("hopper", "stone"), ("anvil", "stone"),
+        ("shulker_box", "stone"), ("oak_fence_gate", "stone"), ("crafter", "stone"), ("carved_pumpkin", "stone")]),
+    scene("state_turned_b", "wall", [
+        ("furnace", "stone"), ("observer", "stone"), ("piston", "stone"), ("hopper", "stone"), ("anvil", "stone"),
+        ("oak_log", "stone"), ("end_rod", "stone"), ("skeleton_skull", "stone")]),
+    scene("state_turned_c", "ceiling", [
+        ("barrel", "stone"), ("observer", "stone"), ("piston", "stone"), ("hopper", "stone"), ("shulker_box", "stone"),
+        ("grindstone", "stone"), ("chest", "stone"), ("oak_leaves", "stone"), ("campfire", "stone")]),
+    scene("state_soil", "floor", [
+        ("farmland", "stone", {UP: "stone"}), ("farmland", "stone"), ("dirt_path", "stone", {UP: "oak_fence_gate"}),
+        ("big_dripleaf", "clay", on("big_dripleaf[facing=east]")), ("bamboo", "sand", on("bamboo")),
+        ("bamboo", "sand", on("bamboo_sapling")), ("white_concrete_powder", "stone", {(0, -1, 1): "water"}),
+        ("mangrove_propagule", "grass_block")]),
+]
+
+
 def write(out, scenes):
     out.mkdir(parents=True, exist_ok=True)
     for index, one in enumerate(scenes, start=1):
@@ -335,6 +390,7 @@ def write(out, scenes):
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "crates/mako-difftest/scenarios/1.21.11-placement-support")
     write(out, SCENES)
+    write(out.with_name("1.21.11-placement-states"), STATE_SCENES)
     tags = out.with_name(out.name + "-tags")
     write(tags, TAG_SCENES)
     pack = tags / "datapack/tags"
