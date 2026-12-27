@@ -120,7 +120,7 @@ impl<T: Send + 'static> PackChanges<T> {
     }
 
     /// `true` until the packs of the pack menu are in use or have failed.
-    pub fn from_menu(&self) -> bool {
+    pub fn menu_waits(&self) -> bool {
         self.all()
             .any(|change| matches!(change, PackChange::Menu { .. }))
     }
@@ -225,7 +225,7 @@ mod tests {
             names: vec!["c".into()],
             packs: Vec::new(),
         });
-        assert!(changes.choice_waits() && changes.from_menu());
+        assert!(changes.choice_waits() && changes.menu_waits());
         changes.start(|_| || "too early".to_owned());
         assert!(changes.poll().is_none(), "one change loads at a time");
         go.send(()).unwrap();

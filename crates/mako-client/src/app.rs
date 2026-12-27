@@ -5601,7 +5601,7 @@ impl App {
         let Some(menu) = &mut self.pack_menu else {
             return false;
         };
-        if self.pack_changes.from_menu() && !matches!(event, WindowEvent::CursorMoved { .. }) {
+        if self.pack_changes.menu_waits() && !matches!(event, WindowEvent::CursorMoved { .. }) {
             return input;
         }
         if escape {
