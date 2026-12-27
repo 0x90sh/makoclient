@@ -33,7 +33,7 @@ use crate::outline::{OutlineRenderer, OutlineStyle};
 use crate::pacing::{InFlight, PresentPacer, frames_in_flight};
 use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
-use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
+use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
 use crate::render_scale::{self, ScaledScene};
 
 pub const POST_MOTION_BLUR: u8 = 1;
@@ -47,6 +47,8 @@ use crate::sky::SkyRenderer;
 use crate::tile_mesh::TileVertex;
 use crate::tiles::TileRenderer;
 use crate::ui::{ICON_SIZE, Ui, UiRenderer};
+use crate::upload_ring::UploadRing;
+use crate::upscale::Upscaler;
 use crate::water_overlay::{WaterOverlay, WaterView};
 use crate::weather::{Bolt, RainColumn, WeatherRenderer};
 use crate::world_renderer::{RelativeView, WorldRenderer};
@@ -104,6 +106,8 @@ fn frame_latency(present_mode: wgpu::PresentMode, low_latency: bool) -> u32 {
         FRAME_LATENCY
     }
 }
+/// How long the blur targets, 2.25 times the memory of the picture, outlive the last blur.
+const BLUR_KEEP: Duration = Duration::from_secs(10);
 const OCCLUSION_REFRESH: Duration = Duration::from_millis(200);
 const GUI_DEPTH_RANGE: f32 = 1000.0;
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -133,7 +137,8 @@ struct Offscreen {
 struct Pacing {
     pacer: PresentPacer,
     in_flight: InFlight<wgpu::SubmissionIndex>,
-    unpresented: wgpu::TextureView,
+    /// Where frames that are not shown are drawn, once there is one.
+    unpresented: Option<wgpu::TextureView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,8 +161,12 @@ pub struct Renderer {
     blur_regions: bool,
     background_blur: Option<BackgroundBlur>,
     blur_pipelines: Deferred<BlurPipelines>,
+    /// When a blur was last drawn; its targets are freed some time after.
+    blur_used: Instant,
     motion_weight: Option<f32>,
     motion_blur: Option<MotionBlur>,
+    /// The history holds the frame before this one, not one from before a menu.
+    motion_running: bool,
     boxes: Boxes,
     box_renderer: BoxRenderer,
     entities: EntityMesh,
@@ -200,6 +209,8 @@ pub struct Renderer {
     /// The panorama in the 1.21.11 look, not the 1.8.9 title's.
     panorama_plain: bool,
     panorama_time: f64,
+    /// Whether the panorama has its pictures: without them it draws nothing.
+    panorama_loaded: bool,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -207,8 +218,11 @@ pub struct Renderer {
     lod: LodRenderer,
     started: Instant,
     depth_view: wgpu::TextureView,
+    /// The depth buffer lives in the GPU's tile memory only: see `depth_stays_in_tiles`.
+    tile_depth: bool,
     render_scale: u8,
     scaled: Option<ScaledScene>,
+    upscaler: Option<Upscaler>,
     cull_readback: Option<Readback>,
     suspended: bool,
     drew_frame: bool,
@@ -312,6 +326,7 @@ impl Worker {
         queue: wgpu::Queue,
         gate: Arc<Gate>,
         low_latency: Arc<AtomicBool>,
+        ring: Option<UploadRing>,
     ) -> Option<Self> {
         let (sender, receiver) = mpsc::channel::<Job>();
         let (encoded_sender, encoded) = mpsc::channel::<Encoded>();
@@ -332,6 +347,7 @@ impl Worker {
                 run_worker(
                     &device,
                     &queue,
+                    ring,
                     &WorkerSync {
                         gate,
                         presenting: render_presenting,
@@ -389,22 +405,28 @@ impl Drop for Worker {
     }
 }
 
-fn next<T>(receiver: &mpsc::Receiver<T>, thread: FrameThread) -> Option<T> {
+fn next<T>(receiver: &mpsc::Receiver<T>, spin: &SpinWait, thread: FrameThread) -> Option<T> {
     threads::sample(thread);
-    let waiting = Instant::now();
-    loop {
-        match receiver.try_recv() {
-            Ok(item) => return Some(item),
-            Err(mpsc::TryRecvError::Disconnected) => return None,
-            Err(mpsc::TryRecvError::Empty) if waiting.elapsed() < SPIN => {
-                std::hint::spin_loop();
-            }
-            Err(mpsc::TryRecvError::Empty) => {
-                threads::slept(thread);
-                return receiver.recv().ok();
-            }
-        }
+    match receiver.try_recv() {
+        Ok(item) => return Some(item),
+        Err(mpsc::TryRecvError::Disconnected) => return None,
+        Err(mpsc::TryRecvError::Empty) => {}
     }
+    let waiting = Instant::now();
+    let limit = spin.limit();
+    let item = loop {
+        if waiting.elapsed() >= limit {
+            threads::slept(thread);
+            break receiver.recv().ok();
+        }
+        match receiver.try_recv() {
+            Ok(item) => break Some(item),
+            Err(mpsc::TryRecvError::Disconnected) => break None,
+            Err(mpsc::TryRecvError::Empty) => std::hint::spin_loop(),
+        }
+    };
+    spin.waited(waiting.elapsed());
+    item
 }
 
 fn run_encoder(
@@ -412,7 +434,8 @@ fn run_encoder(
     receiver: &mpsc::Receiver<Job>,
     encoded: &mpsc::Sender<Encoded>,
 ) {
-    while let Some(job) = next(receiver, FrameThread::Encode) {
+    let spin = SpinWait::default();
+    while let Some(job) = next(receiver, &spin, FrameThread::Encode) {
         let started = Instant::now();
         let commands = job.encoder.finish();
         stats
@@ -447,6 +470,7 @@ struct WorkerSync {
 fn run_worker(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    mut ring: Option<UploadRing>,
     sync: &WorkerSync,
     stats: &WorkerStats,
     receiver: &mpsc::Receiver<Encoded>,
@@ -460,16 +484,26 @@ fn run_worker(
     let mut limit = frames_in_flight(low_latency.load(Ordering::Relaxed));
     let mut in_flight = InFlight::new(limit);
     let mut limited = false;
-    while let Some(mut job) = next(receiver, FrameThread::Render) {
+    let spin = SpinWait::default();
+    while let Some(mut job) = next(receiver, &spin, FrameThread::Render) {
         let wanted = frames_in_flight(low_latency.load(Ordering::Relaxed));
         if wanted != limit {
             limit = wanted;
             in_flight = InFlight::new(limit);
         }
         let started = Instant::now();
-        job.writes.apply(queue);
+        let uploads = match &mut ring {
+            Some(ring) => job.writes.upload(ring, queue),
+            None => {
+                job.writes.apply(queue);
+                None
+            }
+        };
         let _ = replies.spares.send(job.writes);
-        let submission = queue.submit(Some(job.commands));
+        let submission = queue.submit(uploads.into_iter().chain([job.commands]));
+        if let Some(ring) = &mut ring {
+            ring.recall();
+        }
         let submitted = Instant::now();
         if let Some(readback) = job.readback {
             readback.map();
@@ -583,7 +617,6 @@ fn choose_present_mode(
 }
 
 fn create_pacing(
-    device: &wgpu::Device,
     config: &wgpu::SurfaceConfiguration,
     vsync: bool,
     refresh_millihertz: Option<u32>,
@@ -603,7 +636,7 @@ fn create_pacing(
         Pacing {
             pacer,
             in_flight: InFlight::new(frames_in_flight(low_latency)),
-            unpresented: create_unpresented_view(device, config),
+            unpresented: None,
         }
     })
 }
@@ -769,14 +802,7 @@ impl FoundGpu {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         surface.configure(&gpu.device, &config);
-        let pacing = create_pacing(
-            &gpu.device,
-            &config,
-            vsync,
-            refresh_millihertz,
-            false,
-            false,
-        );
+        let pacing = create_pacing(&config, vsync, refresh_millihertz, false, false);
         Ok(OpenedGpu {
             surface,
             gpu,
@@ -915,6 +941,7 @@ impl Renderer {
             renderer.queue.raw().clone(),
             renderer.gate.clone(),
             renderer.latency.clone(),
+            UploadRing::new(&renderer.device, renderer.adapter_info.backend),
         );
         renderer.queue.set_deferred(renderer.worker.is_some());
         renderer.present_modes = present_modes;
@@ -1079,7 +1106,16 @@ impl Renderer {
         };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
-        let depth_view = create_depth_view(&device, config.width, config.height);
+        let tile_depth = depth_stays_in_tiles(
+            std::env::var_os("MAKO_TILE_DEPTH"),
+            adapter_info.backend,
+            adapter_info.transient_saves_memory,
+            multi_draw && crate::cull::supported(device.features()),
+        );
+        if tile_depth {
+            log::info!("the depth buffer stays in the GPU's tile memory");
+        }
+        let depth_view = create_depth_view(&device, config.width, config.height, tile_depth);
         world.set_depth(&depth_view, config.width, config.height);
         log::info!("renderer ready, format {:?}", config.format);
         Self {
@@ -1095,8 +1131,10 @@ impl Renderer {
             blur_regions: false,
             background_blur: None,
             blur_pipelines,
+            blur_used: Instant::now(),
             motion_weight: None,
             motion_blur: None,
+            motion_running: false,
             boxes: Boxes::default(),
             box_renderer,
             entities: EntityMesh::with_box_instances(),
@@ -1137,6 +1175,7 @@ impl Renderer {
             panorama_active: false,
             panorama_plain: false,
             panorama_time: 0.0,
+            panorama_loaded: false,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1144,8 +1183,10 @@ impl Renderer {
             lod,
             started: Instant::now(),
             depth_view,
+            tile_depth,
             render_scale: render_scale::FULL_PERCENT,
             scaled: None,
+            upscaler: None,
             cull_readback: None,
             suspended: size.0 == 0 || size.1 == 0,
             drew_frame: false,
@@ -1190,7 +1231,6 @@ impl Renderer {
         self.config.desired_maximum_frame_latency =
             frame_latency(self.config.present_mode, self.low_latency);
         self.pacing = create_pacing(
-            &self.device,
             &self.config,
             vsync,
             self.refresh_millihertz,
@@ -1617,7 +1657,9 @@ impl Renderer {
     }
 
     pub fn set_panorama_textures(&mut self, faces: &[Image; 6]) -> bool {
-        self.panorama.set_textures(faces)
+        let set = self.panorama.set_textures(faces);
+        self.panorama_loaded |= set;
+        set
     }
 
     pub fn set_panorama(&mut self, active: bool, seconds: f64) {
@@ -1960,10 +2002,15 @@ impl Renderer {
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, &self.config);
         }
-        self.depth_view = create_depth_view(&self.device, self.config.width, self.config.height);
+        self.depth_view = create_depth_view(
+            &self.device,
+            self.config.width,
+            self.config.height,
+            self.tile_depth,
+        );
         self.rebuild_scene_targets();
         if let Some(pacing) = &mut self.pacing {
-            pacing.unpresented = create_unpresented_view(&self.device, &self.config);
+            pacing.unpresented = None;
         }
         self.offscreen = None;
     }
@@ -2015,13 +2062,16 @@ impl Renderer {
         self.motion_blur = None;
         if self.render_scale < render_scale::FULL_PERCENT {
             let size = render_scale::scaled_size(self.size(), self.render_scale);
-            let depth = create_depth_view(&self.device, size.0, size.1);
-            self.scaled = Some(ScaledScene::new(
-                &self.device,
-                self.config.format,
-                size,
-                depth,
-            ));
+            let depth = create_depth_view(&self.device, size.0, size.1, self.tile_depth);
+            let scaled = ScaledScene::new(&self.device, self.config.format, size, depth);
+            self.upscaler
+                .get_or_insert_with(|| {
+                    Upscaler::new(&self.device, self.config.format, DEPTH_FORMAT)
+                })
+                .set_source(&self.device, &scaled.color);
+            self.scaled = Some(scaled);
+        } else if let Some(upscaler) = &mut self.upscaler {
+            upscaler.clear_source();
         }
         let (width, height) = self.scene_size();
         let depth = self
@@ -2031,13 +2081,15 @@ impl Renderer {
         self.world.set_depth(depth, width, height);
     }
 
+    /// `store` is what happens to the finished picture in `view`.
     fn draw_frame(
         &mut self,
         camera: &Camera,
         view: &wgpu::TextureView,
+        store: wgpu::StoreOp,
     ) -> (wgpu::CommandEncoder, Option<Readback>) {
         self.gpu_timer.begin_frame();
-        let mut encoder = self.encode_frame(camera, view);
+        let mut encoder = self.encode_frame(camera, view, store);
         if !std::mem::replace(&mut self.drew_frame, true) {
             crate::deferred::first_frame_drawn();
         }
@@ -2045,7 +2097,12 @@ impl Renderer {
         (encoder, Readback::join(self.cull_readback.take(), readback))
     }
 
-    fn encode_frame(&mut self, camera: &Camera, view: &wgpu::TextureView) -> wgpu::CommandEncoder {
+    fn encode_frame(
+        &mut self,
+        camera: &Camera,
+        view: &wgpu::TextureView,
+        store: wgpu::StoreOp,
+    ) -> wgpu::CommandEncoder {
         let t_prepare = Instant::now();
         let full_blur = self.blur_background;
         let blur = if full_blur || (self.blur_regions && self.ui.has_blur()) {
@@ -2072,13 +2129,23 @@ impl Renderer {
             if let Some(blur) = self.background_blur.as_mut() {
                 blur.set_look(&self.queue, look);
             }
+            self.blur_used = t_prepare;
             self.background_blur.as_ref()
         } else {
+            if self.background_blur.is_some()
+                && t_prepare.saturating_duration_since(self.blur_used) >= BLUR_KEEP
+            {
+                self.background_blur = None;
+                let empty = create_backdrop_pixel(&self.device, &self.queue);
+                self.ui_renderer.set_backdrop(&self.device, &empty);
+            }
             None
         };
         let motion = self
             .motion_weight
             .filter(|_| blur.is_none() && !self.panorama_active);
+        // A menu only pauses it: building its pipeline again made the frame after the menu late.
+        let paused = self.motion_weight.is_some() && !self.panorama_active;
         match motion {
             Some(_) => {
                 let size = self.size();
@@ -2094,9 +2161,11 @@ impl Renderer {
                     ));
                 }
             }
+            None if paused => {}
             None => self.motion_blur = None,
         }
-        let scene_view = match (&self.motion_blur, blur) {
+        let motion_target = self.motion_blur.as_ref().filter(|_| motion.is_some());
+        let scene_view = match (motion_target, blur) {
             (Some(motion), _) => motion.scene.as_ref().unwrap_or(view),
             (None, Some(blur)) => &blur.scene,
             (None, None) => view,
@@ -2359,13 +2428,20 @@ impl Renderer {
             b: f64::from(environment.fog[2]),
             a: 1.0,
         };
+        let world_store = if merge_overlay {
+            store
+        } else {
+            wgpu::StoreOp::Store
+        };
+        // The panorama fills the screen, so nothing under it is drawn. A blur shows the world.
+        let panorama_only = self.panorama_active && self.panorama_loaded && blur.is_none();
         let gpu_culled = self.world.culls_on_gpu();
         let split = self.world.culls_this_frame() && self.world.cull_splits();
-        if self.world.culls_this_frame() {
+        if self.world.culls_this_frame() && !panorama_only {
             self.cull_readback = self.world.cull_early(&mut encoder);
             timer.mark_encoder(&mut encoder, Section::Cull);
         }
-        {
+        if !panorama_only {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2374,7 +2450,11 @@ impl Renderer {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
+                        store: if split {
+                            wgpu::StoreOp::Store
+                        } else {
+                            world_store
+                        },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2419,7 +2499,7 @@ impl Renderer {
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
+                            store: world_store,
                         },
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2468,15 +2548,15 @@ impl Renderer {
             self.particles.draw(&mut pass);
             self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
+            if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
+                self.entity_renderer.reset_depth(&mut pass);
+                self.entity_renderer.draw_hand(&mut pass);
+                self.entities_v774_renderer.draw_hand(&mut pass);
+            }
+            self.water_overlay.draw(&mut pass);
+            self.screen_overlay.draw(&mut pass);
+            timer.mark(&mut pass, Section::Hand);
             if merge_overlay {
-                if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
-                    self.entity_renderer.reset_depth(&mut pass);
-                    self.entity_renderer.draw_hand(&mut pass);
-                    self.entities_v774_renderer.draw_hand(&mut pass);
-                }
-                self.water_overlay.draw(&mut pass);
-                self.screen_overlay.draw(&mut pass);
-                timer.mark(&mut pass, Section::Hand);
                 if gui_layer {
                     self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                     self.sky.draw_preview(&mut pass, preview_target);
@@ -2493,48 +2573,20 @@ impl Renderer {
         if merge_overlay {
             return encoder;
         }
-        if self.entity_renderer.has_hand()
-            || self.entities_v774_renderer.has_hand()
-            || self.water_overlay.is_active()
-            || self.screen_overlay.is_active()
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("hand"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: world_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: world_depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: timer.pass_writes(Section::Hand),
-                ..Default::default()
-            });
-            if self.entity_renderer.has_hand() {
-                self.entity_renderer.draw_hand(&mut pass);
-            }
-            self.entities_v774_renderer.draw_hand(&mut pass);
-            self.water_overlay.draw(&mut pass);
-            self.screen_overlay.draw(&mut pass);
-            timer.mark(&mut pass, Section::Hand);
-        }
         let motion_reads_scaled = motion.is_some()
             && self
                 .motion_blur
                 .as_ref()
                 .is_some_and(MotionBlur::reads_source);
+        let upscaler = self
+            .upscaler
+            .as_ref()
+            .filter(|_| scaled.is_some() && motion.is_none() && blur.is_none())
+            .filter(|_| !self.panorama_active);
         if let Some(scaled) = scaled
             && !motion_reads_scaled
+            && !panorama_only
+            && upscaler.is_none()
         {
             scaled.draw(&mut encoder, scene_view);
         }
@@ -2557,10 +2609,12 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
+        let post = motion.is_some() || self.panorama_active || blur.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
+            let weight = if self.motion_running { weight } else { 0.0 };
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
+        self.motion_running = motion.is_some();
         if self.panorama_active {
             self.panorama.draw(
                 &mut encoder,
@@ -2595,66 +2649,41 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                        load: if upscaler.is_some() {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store,
                     },
                 })],
-                timestamp_writes: timer.pass_writes(Section::Hud),
-                ..Default::default()
-            });
-            if gui_layer {
-                self.ui_renderer.draw_before_models(&mut pass);
-            } else if hud_under_blur {
-                self.ui_renderer.draw_over_blur(&mut pass);
-            } else {
-                self.ui_renderer.draw(&mut pass);
-            }
-            timer.mark(&mut pass, Section::Hud);
-        }
-        if gui_layer {
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("gui models"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: gui_layer.then(|| {
+                    wgpu::RenderPassDepthStencilAttachment {
                         view: &self.depth_view,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
                             store: wgpu::StoreOp::Discard,
                         }),
                         stencil_ops: None,
-                    }),
-                    timestamp_writes: timer.pass_writes(Section::Hud),
-                    ..Default::default()
-                });
-                self.sky.draw_preview(&mut pass, preview_target);
-                self.entity_renderer.draw_gui(&mut pass);
-                self.entities_v774_renderer.draw_gui(&mut pass);
-                timer.mark(&mut pass, Section::Hud);
-            }
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ui over models"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                    }
+                }),
                 timestamp_writes: timer.pass_writes(Section::Hud),
                 ..Default::default()
             });
-            self.ui_renderer.draw_after_models(&mut pass);
+            if let Some(upscaler) = upscaler {
+                upscaler.draw(&mut pass, gui_layer);
+            }
+            if gui_layer {
+                self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
+                self.sky.draw_preview(&mut pass, preview_target);
+                self.entity_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(&mut pass);
+                self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
+            } else if hud_under_blur {
+                self.ui_renderer.draw_over_blur(&mut pass);
+            } else {
+                self.ui_renderer.draw(&mut pass);
+            }
             timer.mark(&mut pass, Section::Hud);
         }
         encoder
@@ -2706,14 +2735,24 @@ impl Renderer {
                 _ => return false,
             }
         };
-        let view = match (&frame, &self.pacing) {
-            (Some(frame), _) => frame.texture.create_view(&Default::default()),
-            (None, Some(pacing)) => pacing.unpresented.clone(),
+        // Nobody reads a frame that is not shown, so its picture need not leave the GPU's tiles.
+        let (view, store) = match (&frame, &mut self.pacing) {
+            (Some(frame), _) => (
+                frame.texture.create_view(&Default::default()),
+                wgpu::StoreOp::Store,
+            ),
+            (None, Some(pacing)) => (
+                pacing
+                    .unpresented
+                    .get_or_insert_with(|| create_unpresented_view(&self.device, &self.config))
+                    .clone(),
+                wgpu::StoreOp::Discard,
+            ),
             (None, None) => return false,
         };
         let t1 = Instant::now();
         self.last_timings.acquire = t1 - t0;
-        let (encoder, readback) = self.draw_frame(camera, &view);
+        let (encoder, readback) = self.draw_frame(camera, &view, store);
         let t2 = Instant::now();
         self.last_timings.encode = (t2 - t1).saturating_sub(self.last_timings.prepare);
         let capture = frame.is_some() && self.capture_requested;
@@ -2813,7 +2852,7 @@ impl Renderer {
         let view = offscreen.view.clone();
         let t1 = Instant::now();
         self.last_timings.acquire = Duration::ZERO;
-        let (encoder, readback) = self.draw_frame(camera, &view);
+        let (encoder, readback) = self.draw_frame(camera, &view, wgpu::StoreOp::Store);
         let t2 = Instant::now();
         self.last_timings.encode = (t2 - t1).saturating_sub(self.last_timings.prepare);
         let commands = encoder.finish();
@@ -2861,7 +2900,7 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let (mut encoder, readback) = self.draw_frame(camera, &view);
+        let (mut encoder, readback) = self.draw_frame(camera, &view, wgpu::StoreOp::Store);
         let row = width * 4;
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -2946,6 +2985,36 @@ fn create_unpresented_view(
         .create_view(&Default::default())
 }
 
+/// The black pixel the interface samples while no blur is drawn.
+fn create_backdrop_pixel(device: &wgpu::Device, queue: &GatedQueue) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("no backdrop"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &[0, 0, 0, 255],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        size,
+    );
+    texture.create_view(&Default::default())
+}
+
 fn capture_pixel_bytes(format: wgpu::TextureFormat) -> Option<usize> {
     match format {
         wgpu::TextureFormat::Rgba8Unorm
@@ -2986,7 +3055,29 @@ fn capture_pixel(format: wgpu::TextureFormat, bytes: &[u8]) -> [u8; 4] {
     }
 }
 
-fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+/// Whether the depth buffer needs no memory of its own. Every pass clears and discards it, so on
+/// a tile-based GPU (Apple, ARM) it can stay in the tiles, unless GPU culling reads it back.
+/// Metal can fail a frame with too much geometry for that, and wgpu does not report it, so there
+/// it is off unless asked for.
+fn depth_stays_in_tiles(
+    switch: Option<std::ffi::OsString>,
+    backend: wgpu::Backend,
+    saves_memory: Option<bool>,
+    culls_on_gpu: bool,
+) -> bool {
+    let wanted = match backend {
+        wgpu::Backend::Metal => switch.is_some_and(|value| value == "1"),
+        _ => switch.is_none_or(|value| value != "0"),
+    };
+    wanted && saves_memory == Some(true) && !culls_on_gpu
+}
+
+fn create_depth_view(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    in_tiles: bool,
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -2999,7 +3090,12 @@ fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | if in_tiles {
+                    wgpu::TextureUsages::TRANSIENT_ATTACHMENT
+                } else {
+                    wgpu::TextureUsages::TEXTURE_BINDING
+                },
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -3038,6 +3134,27 @@ mod tests {
     use super::*;
     use wgpu::Backend;
     use wgpu::PresentMode::{Fifo, FifoRelaxed, Immediate, Mailbox};
+
+    #[test]
+    fn depth_leaves_memory_only_on_tile_gpus_without_gpu_culling() {
+        let vulkan = wgpu::Backend::Vulkan;
+        assert!(depth_stays_in_tiles(None, vulkan, Some(true), false));
+        assert!(!depth_stays_in_tiles(None, vulkan, Some(true), true));
+        assert!(!depth_stays_in_tiles(None, vulkan, Some(false), false));
+        assert!(!depth_stays_in_tiles(None, vulkan, None, false));
+        let off = Some("0".into());
+        assert!(!depth_stays_in_tiles(off, vulkan, Some(true), false));
+    }
+
+    #[test]
+    fn depth_leaves_memory_on_metal_only_when_asked() {
+        let metal = wgpu::Backend::Metal;
+        let on = || Some("1".into());
+        assert!(!depth_stays_in_tiles(None, metal, Some(true), false));
+        assert!(depth_stays_in_tiles(on(), metal, Some(true), false));
+        assert!(!depth_stays_in_tiles(on(), metal, Some(true), true));
+        assert!(!depth_stays_in_tiles(on(), metal, Some(false), false));
+    }
 
     #[test]
     fn release_builds_skip_indirect_validation_on_every_backend() {
