@@ -50,6 +50,7 @@ pub mod owner_badge;
 pub mod pack_cache;
 pub mod pack_download;
 pub mod picking;
+pub mod platform_input;
 pub mod profile_chip;
 pub mod scoreboard_ui;
 pub mod screenshot;
