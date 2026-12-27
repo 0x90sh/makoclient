@@ -3347,37 +3347,6 @@ impl LocalPlayer {
         }
     }
 
-    /// Whether the block under the crosshair gets its outline (`1.21.11-shots-outline`, oracle run
-    /// 52132018792): not behind an entity, for a spectator only when it opens a screen, and in
-    /// Adventure Mode only when the held item works on it.
-    pub fn outline_shown(
-        &self,
-        world: &mako_world_v774::World,
-        registry: &mako_world_v774::BlockRegistry,
-        block: &BlockHit,
-    ) -> bool {
-        let Some(state) = world.block(block.pos[0], block.pos[1], block.pos[2]) else {
-            return false;
-        };
-        let shown = match self.game_mode {
-            GAME_MODE_SPECTATOR => registry.block_name(state).is_some_and(|name| {
-                spectator_opens_block(name, registry.property(state, "has_book"))
-            }),
-            GAME_MODE_ADVENTURE => v774_adventure::works_on(
-                world.inventory.hotbar_item(self.selected_slot()),
-                state,
-                registry,
-                &world.registries,
-            ),
-            _ => true,
-        };
-        // Looked at last, and only at entities near enough to be hit.
-        shown
-            && self
-                .crosshair_entity(Some(block), self.pick_targets(world))
-                .is_none()
-    }
-
     /// Where the client has an entity: it walks toward the place the server gave it in three
     /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
     fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
@@ -3468,6 +3437,37 @@ impl LocalPlayer {
         }
         self.player.push_apart(&pushers);
         self.pushers = pushers;
+    }
+
+    /// Whether the block under the crosshair gets its outline (`1.21.11-shots-outline`, oracle run
+    /// 52132018792): not behind an entity, for a spectator only when it opens a screen, and in
+    /// Adventure Mode only when the held item works on it.
+    pub fn outline_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        block: &BlockHit,
+    ) -> bool {
+        let Some(state) = world.block(block.pos[0], block.pos[1], block.pos[2]) else {
+            return false;
+        };
+        let shown = match self.game_mode {
+            GAME_MODE_SPECTATOR => registry.block_name(state).is_some_and(|name| {
+                spectator_opens_block(name, registry.property(state, "has_book"))
+            }),
+            GAME_MODE_ADVENTURE => crate::v774_adventure::works_on(
+                world.inventory.hotbar_item(self.selected_slot()),
+                state,
+                registry,
+                &world.registries,
+            ),
+            _ => true,
+        };
+        // Looked at last, and only at entities near enough to be hit.
+        shown
+            && self
+                .crosshair_entity(Some(block), self.pick_targets(world))
+                .is_none()
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
