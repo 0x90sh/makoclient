@@ -1,10 +1,13 @@
+use std::ops::Range;
+
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use mako_assets::Image;
 
 use crate::daylight::{Dimension, Environment, brightness, horizon_glow};
 use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
+use crate::frustum::Frustum;
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
@@ -30,6 +33,9 @@ const THUNDER_GREY: f32 = 0.35;
 const INITIAL_VERTICES: usize = 4096;
 const INITIAL_QUADS: u32 = INITIAL_VERTICES as u32 / 4;
 const NEAR_MARGIN: f32 = 0.1;
+/// Cells along each side of a tile, the unit the view cull works in.
+const TILE: i32 = 8;
+const CULL_MARGIN: f32 = 1.0;
 
 /// A cloud layer other than the 1.8.9 one.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -183,6 +189,14 @@ fn runs(
     }
 }
 
+/// A square of the mesh: its quads and its bounds in mesh coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudTile {
+    min: [f32; 2],
+    max: [f32; 2],
+    quads: Range<u32>,
+}
+
 pub fn build_mesh(
     mask: &CloudMask,
     center: (i64, i64),
@@ -190,54 +204,107 @@ pub fn build_mesh(
     cell: f32,
     fancy: bool,
     out: &mut Vec<CloudVertex>,
+    tiles: &mut Vec<CloudTile>,
 ) {
     out.clear();
+    tiles.clear();
     let filled = |i: i32, j: i32| mask.get(center.0 + i64::from(i), center.1 + i64::from(j));
     let top = if fancy { THICKNESS } else { 0.0 };
-    let span = -radius..radius + 1;
-    for j in span.clone() {
-        let z0 = j as f32 * cell;
-        let z1 = z0 + cell;
-        runs(
-            span.clone(),
-            |i| filled(i, j),
-            |a, b| {
-                let x0 = a as f32 * cell;
-                let x1 = b as f32 * cell;
-                let quad = [[x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1]];
-                push_quad(out, if fancy { flipped(quad) } else { quad }, SHADE_TOP);
-                if !fancy {
-                    return;
-                }
-                push_quad(
-                    out,
-                    [[x0, 0.0, z0], [x1, 0.0, z0], [x1, 0.0, z1], [x0, 0.0, z1]],
-                    SHADE_BOTTOM,
+    let end = radius + 1;
+    for tile_z in (-radius..end).step_by(TILE as usize) {
+        for tile_x in (-radius..end).step_by(TILE as usize) {
+            let span = tile_x..(tile_x + TILE).min(end);
+            let rows = tile_z..(tile_z + TILE).min(end);
+            let first = (out.len() / 4) as u32;
+            for j in rows.clone() {
+                let z0 = j as f32 * cell;
+                let z1 = z0 + cell;
+                runs(
+                    span.clone(),
+                    |i| filled(i, j),
+                    |a, b| {
+                        let x0 = a as f32 * cell;
+                        let x1 = b as f32 * cell;
+                        let quad = [[x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1]];
+                        push_quad(out, if fancy { flipped(quad) } else { quad }, SHADE_TOP);
+                        if !fancy {
+                            return;
+                        }
+                        push_quad(
+                            out,
+                            [[x0, 0.0, z0], [x1, 0.0, z0], [x1, 0.0, z1], [x0, 0.0, z1]],
+                            SHADE_BOTTOM,
+                        );
+                        for (x, open, outward) in
+                            [(x0, !filled(a - 1, j), false), (x1, !filled(b, j), true)]
+                        {
+                            if open {
+                                let quad = [[x, 0.0, z0], [x, top, z0], [x, top, z1], [x, 0.0, z1]];
+                                push_quad(out, if outward { quad } else { flipped(quad) }, SHADE_X);
+                            }
+                        }
+                    },
                 );
-                for (x, open, outward) in
-                    [(x0, !filled(a - 1, j), false), (x1, !filled(b, j), true)]
-                {
-                    if open {
-                        let quad = [[x, 0.0, z0], [x, top, z0], [x, top, z1], [x, 0.0, z1]];
-                        push_quad(out, if outward { quad } else { flipped(quad) }, SHADE_X);
-                    }
+                if !fancy {
+                    continue;
                 }
-            },
-        );
-        if !fancy {
+                for (z, dj) in [(z0, -1), (z1, 1)] {
+                    runs(
+                        span.clone(),
+                        |i| filled(i, j) && !filled(i, j + dj),
+                        |a, b| {
+                            let x0 = a as f32 * cell;
+                            let x1 = b as f32 * cell;
+                            let quad = [[x0, 0.0, z], [x1, 0.0, z], [x1, top, z], [x0, top, z]];
+                            push_quad(out, if dj > 0 { quad } else { flipped(quad) }, SHADE_Z);
+                        },
+                    );
+                }
+            }
+            let quads = first..(out.len() / 4) as u32;
+            if !quads.is_empty() {
+                tiles.push(CloudTile {
+                    min: [span.start as f32 * cell, rows.start as f32 * cell],
+                    max: [span.end as f32 * cell, rows.end as f32 * cell],
+                    quads,
+                });
+            }
+        }
+    }
+}
+
+/// The index ranges of the tiles the eye can see, neighbours joined into one draw. `origin` is
+/// the mesh origin relative to the eye. A fading layer (`reach`) reaches past the far plane and
+/// is invisible from `reach` on.
+fn visible_ranges(
+    tiles: &[CloudTile],
+    view_proj: &Mat4,
+    origin: Vec3,
+    top: f32,
+    reach: Option<f32>,
+    out: &mut Vec<Range<u32>>,
+) {
+    out.clear();
+    let planes = Frustum::from_view_proj(view_proj).planes().map(Vec4::from);
+    let planes = &planes[..if reach.is_some() { 5 } else { 6 }];
+    for tile in tiles {
+        let min = origin + Vec3::new(tile.min[0], 0.0, tile.min[1]) - Vec3::splat(CULL_MARGIN);
+        let max = origin + Vec3::new(tile.max[0], top, tile.max[1]) + Vec3::splat(CULL_MARGIN);
+        if reach.is_some_and(|reach| Vec3::ZERO.clamp(min, max).length() > reach) {
             continue;
         }
-        for (z, dj) in [(z0, -1), (z1, 1)] {
-            runs(
-                span.clone(),
-                |i| filled(i, j) && !filled(i, j + dj),
-                |a, b| {
-                    let x0 = a as f32 * cell;
-                    let x1 = b as f32 * cell;
-                    let quad = [[x0, 0.0, z], [x1, 0.0, z], [x1, top, z], [x0, top, z]];
-                    push_quad(out, if dj > 0 { quad } else { flipped(quad) }, SHADE_Z);
-                },
-            );
+        let seen = planes.iter().all(|plane| {
+            let normal = plane.truncate();
+            let far = Vec3::select(normal.cmpge(Vec3::ZERO), max, min);
+            normal.dot(far) + plane.w >= 0.0
+        });
+        if !seen {
+            continue;
+        }
+        let indices = tile.quads.start * 6..tile.quads.end * 6;
+        match out.last_mut() {
+            Some(last) if last.end == indices.start => last.end = indices.end,
+            _ => out.push(indices),
         }
     }
 }
@@ -287,6 +354,8 @@ pub struct CloudRenderer {
     capacity: usize,
     indices: QuadIndices,
     scratch: Vec<CloudVertex>,
+    tiles: Vec<CloudTile>,
+    visible: Vec<Range<u32>>,
     built: Option<MeshKey>,
     vertex_count: u32,
     mask: Option<CloudMask>,
@@ -398,6 +467,8 @@ impl CloudRenderer {
             indices: QuadIndices::new(device, "cloud indices", INITIAL_QUADS, QUAD_WINDING),
             group,
             scratch: Vec::new(),
+            tiles: Vec::new(),
+            visible: Vec::new(),
             built: None,
             vertex_count: 0,
             mask: None,
@@ -475,6 +546,7 @@ impl CloudRenderer {
                 cell,
                 key.fancy,
                 &mut self.scratch,
+                &mut self.tiles,
             );
             if self.scratch.len() > self.capacity {
                 self.capacity = self.scratch.len().next_power_of_two();
@@ -512,6 +584,15 @@ impl CloudRenderer {
             offset: [origin.x, origin.y, origin.z, env.far * env.fog_start],
         };
         uniforms.set(Slot::Clouds, bytemuck::bytes_of(&uniform));
+        visible_ranges(
+            &self.tiles,
+            &Mat4::from_cols_array_2d(&uniform.view_proj),
+            origin,
+            if settings.fancy { THICKNESS } else { 0.0 },
+            self.layer.map(|layer| layer.reach),
+            &mut self.visible,
+        );
+        self.active &= !self.visible.is_empty();
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -525,7 +606,6 @@ impl CloudRenderer {
                 .slice(..u64::from(self.vertex_count) * VERTEX_SIZE),
         );
         pass.set_index_buffer(self.indices.buffer().slice(..), wgpu::IndexFormat::Uint32);
-        let index_count = self.vertex_count / 4 * 6;
         let (depth, color) = if self.cull {
             (&self.pipelines.culled_depth, &self.pipelines.culled_color)
         } else {
@@ -533,10 +613,14 @@ impl CloudRenderer {
         };
         if self.fancy {
             pass.set_pipeline(depth);
-            pass.draw_indexed(0..index_count, 0, 0..1);
+            for range in &self.visible {
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
         }
         pass.set_pipeline(color);
-        pass.draw_indexed(0..index_count, 0, 0..1);
+        for range in &self.visible {
+            pass.draw_indexed(range.clone(), 0, 0..1);
+        }
     }
 }
 
@@ -560,7 +644,8 @@ mod tests {
 
     fn mesh(mask: &CloudMask, center: (i64, i64), radius: i32, fancy: bool) -> Vec<CloudVertex> {
         let mut out = Vec::new();
-        build_mesh(mask, center, radius, cell_size(fancy), fancy, &mut out);
+        let cell = cell_size(fancy);
+        build_mesh(mask, center, radius, cell, fancy, &mut out, &mut Vec::new());
         out
     }
 
@@ -782,6 +867,37 @@ mod tests {
         assert!(!inside(-1.0, 2.0, 6.0));
         assert!(!inside(18.0, 2.0, 6.0));
         assert!(!inside(6.0, -1.0, 6.0));
+    }
+
+    #[test]
+    fn tiles_cover_the_mesh_and_only_those_in_view_are_drawn() {
+        let cells: Vec<_> = (0..GRID)
+            .flat_map(|x| (0..GRID).map(move |z| (x, z)))
+            .filter(|&(x, z)| (x + z) % 3 == 0)
+            .collect();
+        let mask = mask_from(&cells);
+        let (mut out, mut tiles) = (Vec::new(), Vec::new());
+        build_mesh(&mask, (0, 0), 20, CELL, true, &mut out, &mut tiles);
+        let quads = tiles.iter().fold(0, |next, tile| {
+            assert_eq!(tile.quads.start, next);
+            tile.quads.end
+        });
+        assert_eq!(quads as usize * 4, out.len());
+        let view_proj = Mat4::perspective_rh(1.2, 1.6, 0.1, 1000.0);
+        let origin = Vec3::new(0.0, 60.0, 0.0);
+        let mut ranges = Vec::new();
+        visible_ranges(&tiles, &view_proj, origin, THICKNESS, None, &mut ranges);
+        let drawn: u32 = ranges.iter().map(|r| r.end - r.start).sum();
+        assert!(drawn > 0 && drawn < quads * 6);
+        visible_ranges(
+            &tiles,
+            &view_proj,
+            origin,
+            THICKNESS,
+            Some(1.0),
+            &mut ranges,
+        );
+        assert!(ranges.is_empty());
     }
 
     #[test]
