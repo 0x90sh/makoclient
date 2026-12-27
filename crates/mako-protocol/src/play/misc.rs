@@ -455,6 +455,7 @@ mod tests {
     fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(packet: P) -> Vec<u8> {
         let bytes = packet.encode().unwrap();
         assert_eq!(P::decode(&bytes).unwrap(), packet);
+        crate::mutation::packet::<P>(&bytes);
         for len in 1..bytes.len() {
             assert!(P::decode(&bytes[..len]).is_err(), "{packet:?} cut at {len}");
         }

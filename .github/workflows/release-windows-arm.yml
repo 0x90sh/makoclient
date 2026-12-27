@@ -34,8 +34,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      # Files that players download are built without a cache that other workflow runs can write.
       - uses: Swatinem/rust-cache@v2
+        if: env.TAG == ''
       - name: Tauri CLI
         shell: pwsh
         run: |

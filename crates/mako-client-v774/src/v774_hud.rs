@@ -74,6 +74,11 @@ const XP_LEVEL_GREEN: u32 = 0x80ff20;
 const HEART_ROW_STEP: f32 = 10.0;
 const MIN_HEART_ROW_STEP: f32 = 3.0;
 const MAX_HEART_SLOTS: u32 = 100;
+/// The hearts of 2048 points, the most the `max_absorption` attribute allows (minecraft.wiki,
+/// Attribute).
+const MAX_ABSORPTION_HEARTS: u32 = 1024;
+/// More air than any entity has: a hundred bubbles.
+const MAX_SHOWN_AIR: i32 = 100 * AIR_BUBBLE_TICKS;
 /// A heart in the regeneration wave sits two pixels higher.
 const REGENERATION_LIFT: f32 = 2.0;
 const FROZEN_TICKS_FOR_HEARTS: i32 = 140;
@@ -1414,7 +1419,9 @@ pub fn health_hearts(max_health: f32) -> u32 {
 }
 
 pub fn absorption_hearts(absorption: i32) -> u32 {
-    (absorption.max(0) as u32).div_ceil(2)
+    (absorption.max(0) as u32)
+        .div_ceil(2)
+        .min(MAX_ABSORPTION_HEARTS)
 }
 
 pub fn heart_rows(hearts: u32) -> u32 {
@@ -1472,6 +1479,7 @@ fn ceil_div(value: i32, divisor: i32) -> i32 {
 
 /// Whole bubbles and the bubble that is bursting, counted from the right.
 pub fn air_bubbles(air: i32) -> (u32, u32) {
+    let air = air.clamp(0, MAX_SHOWN_AIR);
     let full = ceil_div(air - AIR_BURST_TICKS, AIR_BUBBLE_TICKS);
     let total = ceil_div(air, AIR_BUBBLE_TICKS);
     (full as u32, (total - full).max(0) as u32)
@@ -2649,6 +2657,9 @@ mod tests {
         assert_eq!(health_hearts(20.0), 10);
         assert_eq!(health_hearts(30.0), 15);
         assert_eq!(health_hearts(1.0), 1);
+        assert_eq!(absorption_hearts(i32::MAX), 1024);
+        assert_eq!(air_bubbles(i32::MAX), (100, 0));
+        assert_eq!(air_bubbles(i32::MIN), (0, 0));
         assert_eq!(absorption_hearts(0), 0);
         assert_eq!(absorption_hearts(1), 1);
         assert_eq!(absorption_hearts(4), 2);

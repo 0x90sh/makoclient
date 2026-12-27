@@ -1,4 +1,4 @@
-use std::io::{BufReader, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
@@ -143,6 +143,25 @@ fn connect_addrs(addrs: &[SocketAddr], timeout: Duration) -> Option<Result<TcpSt
     last_error.map(|e| Err(Error::from(e)))
 }
 
+/// The longest a whole status answer may take. The read timeout alone starts again with every
+/// byte, so a server that sends one now and then would hold the thread for good.
+const STATUS_DEADLINE: Duration = Duration::from_secs(60);
+
+/// Reads from a stream whose own read timeout covers one read, until `deadline`.
+struct UntilDeadline {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for UntilDeadline {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if Instant::now() >= self.deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.read(buf)
+    }
+}
+
 pub fn ping(host: &str, port: u16, timeout: Duration) -> Result<Status> {
     ping_version(host, port, timeout, ProtocolVersion::V1_8_9)
 }
@@ -171,7 +190,10 @@ pub fn ping_version(
     )?;
     send(&mut stream, &codec, &StatusRequest)?;
 
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut reader = BufReader::new(UntilDeadline {
+        stream: stream.try_clone()?,
+        deadline: Instant::now() + STATUS_DEADLINE,
+    });
     let response = StatusResponse::decode(&codec.read_frame(&mut reader)?)?;
     let info = parse_status(&response.json)?;
     let latency = measure_latency(&mut stream, &mut reader, &codec).ok();
@@ -187,7 +209,7 @@ pub fn ping_version(
 
 fn measure_latency(
     stream: &mut TcpStream,
-    reader: &mut BufReader<TcpStream>,
+    reader: &mut impl Read,
     codec: &FrameCodec,
 ) -> Result<Duration> {
     let token = i64::try_from(
@@ -222,6 +244,27 @@ mod tests {
             vec![v4a, v4b, v6a, v6b]
         );
     }
+
+    #[test]
+    fn a_dripping_server_is_left_at_the_deadline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            while stream.write_all(&[1]).is_ok() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let mut reader = UntilDeadline {
+            stream: TcpStream::connect(address).unwrap(),
+            deadline: Instant::now() + Duration::from_millis(100),
+        };
+        let error = reader.read_to_end(&mut Vec::new()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        drop(reader);
+        server.join().unwrap();
+    }
+
     #[test]
     fn connect_falls_back_to_the_next_address() {
         let dead = {
