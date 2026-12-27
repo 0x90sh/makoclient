@@ -129,7 +129,7 @@ const EFFECT_INFINITE: i32 = -1;
 
 /// A brush throws crumbs in the fifth tick of its use and every ten ticks from then on
 /// (`1.21.11-particles-brush`, oracle run 52174212061). `used` does not count the running tick.
-fn brush_stroke_due(used: u32) -> bool {
+pub fn brush_stroke_due(used: u32) -> bool {
     used % 10 == 4
 }
 
@@ -4565,6 +4565,11 @@ impl LocalPlayer {
     /// server's last known state. Returns the cells that changed.
     pub fn acknowledge_block_changes(&mut self, world: &mut World, sequence: i32) -> Vec<[i32; 3]> {
         self.block_predictions.acknowledge(world, sequence)
+    }
+
+    /// What a right click does with `slot`, for the hands of others.
+    pub fn use_of(&self, slot: &Slot, lookups: &RegistryLookups) -> HeldUse {
+        self.dig_data.held_use(slot, lookups)
     }
 
     pub fn drain_brush_strokes(&mut self) -> std::vec::Drain<'_, BrushStroke> {

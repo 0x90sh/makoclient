@@ -66,6 +66,7 @@ pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 pub use shot_objects::{boosted_by, shot_object_cells};
+pub use using::active_hand;
 use visibility::{Body, Viewer};
 
 pub const SKIN_RING_SLOTS: usize = 32;
@@ -1885,8 +1886,7 @@ impl EntitiesV774Client {
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
-            let ready =
-                using::active_hand(entity).is_some() || using::holds_crossbow(world, entity);
+            let ready = active_hand(entity).is_some() || using::holds_crossbow(world, entity);
             if ready && near(0) && near(1) && near(2) {
                 let using = self.motions.sample(entity.id).and_then(|pose| pose.using);
                 for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
@@ -1981,6 +1981,11 @@ impl EntitiesV774Client {
                 self.trims.ensure(look, read);
             }
         }
+    }
+
+    /// Who used an item since the last call ([`Motions::drain_used`]).
+    pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
+        self.motions.drain_used()
     }
 
     pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {

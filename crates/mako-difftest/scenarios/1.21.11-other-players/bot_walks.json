@@ -1,0 +1,439 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -45.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    14,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:sand"
+  }
+ ],
+ "record_particles": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:brush"
+  }
+ ],
+ "name": "bot_walks",
+ "record_model": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p"
+   ],
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "bot",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp Bot -4 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp Bot -3.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp Bot -3.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp Bot -3.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tp Bot -3.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp Bot -3.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "tp Bot -2.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp Bot -2.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp Bot -2.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp Bot -2.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "tp Bot -2.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp Bot -1.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tp Bot -1.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp Bot -1.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp Bot -1.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp Bot -1.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tp Bot -0.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp Bot -0.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "tp Bot -0.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp Bot -0.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tp Bot 0.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp Bot 0.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "tp Bot 0.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp Bot 0.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "tp Bot 0.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "tp Bot 1.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp Bot 1.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp Bot 1.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "tp Bot 1.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "tp Bot 1.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "tp Bot 2.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp Bot 2.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp Bot 2.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp Bot 2.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "tp Bot 2.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp Bot 3.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp Bot 3.100 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "tp Bot 3.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp Bot 3.300 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp Bot 3.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 69,
+   "commands": [
+    "tp Bot 3.500 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp Bot 3.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "tp Bot 3.700 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp Bot 3.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tp Bot 3.900 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "tp Bot 4.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "tp Bot 4.100 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp Bot 4.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 77,
+   "commands": [
+    "tp Bot 4.300 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "tp Bot 4.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "tp Bot 4.500 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp Bot 4.600 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "tp Bot 4.700 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp Bot 4.800 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "tp Bot 4.900 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "tp Bot 5.000 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "tp Bot 5.100 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "tp Bot 5.200 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 87,
+   "commands": [
+    "tp Bot 5.300 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp Bot 5.400 4 6 -90 0"
+   ]
+  },
+  {
+   "tick": 89,
+   "commands": [
+    "tp Bot 5.500 4 6 -90 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}

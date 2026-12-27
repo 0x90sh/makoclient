@@ -135,6 +135,8 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
 /// The share of the way the cape's point closes a tick (fitted on real frames of mannequins moved
 /// at 0.1, 0.2 and 0.4 blocks a tick, `1.21.11-shots-cape`).
 const CAPE_FOLLOW: f64 = 0.16;
+/// Uses kept while nobody asks for them.
+const MOST_USED: usize = 4096;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
 
@@ -1487,6 +1489,8 @@ pub struct Motions {
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
+    /// Who used an item in a tick, and for how many ticks by then; see [`Self::drain_used`].
+    used: Vec<(i32, u32)>,
     /// The item id of the shield, which turns the body of who holds it up.
     shield: Option<i32>,
     /// Scratch for `seat_riders`: (vehicle, passenger) pairs of the tick.
@@ -1571,6 +1575,12 @@ impl Motions {
         }
     }
 
+    /// The entities that used an item in the ticks since the last call, once for every tick, with the
+    /// ticks of use at its end. The first tick is 0.
+    pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
+        self.used.drain(..)
+    }
+
     pub fn advance(&mut self, dt: f32, entities: &EntityStore) {
         self.accumulator += f64::from(dt.max(0.0));
         let mut ticks = 0;
@@ -1585,6 +1595,11 @@ impl Motions {
                 if let Some(entity) = entities.get(*id) {
                     motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
                     motion.tick(entity);
+                    if let Some(ticks) = motion.using.filter(|_| !motion.exact)
+                        && self.used.len() < MOST_USED
+                    {
+                        self.used.push((*id, ticks));
+                    }
                 }
             }
             self.seat_riders(entities);
