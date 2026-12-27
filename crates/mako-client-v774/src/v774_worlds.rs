@@ -537,11 +537,13 @@ impl WorldScreen {
             mako_integrated_server::now_ms(),
         );
         match created.and_then(|(folder, _)| {
-            if hardcore {
-                self.saves.set_hardcore(&folder)?;
+            let marked = if hardcore {
+                self.saves.set_hardcore(&folder)
             } else {
-                self.saves.set_difficulty(&folder, difficulty)?;
-            }
+                self.saves.set_difficulty(&folder, difficulty)
+            };
+            // A world that is not what was asked for does not stay in the list.
+            marked.inspect_err(|_| drop(self.saves.delete(&folder)))?;
             Ok(folder)
         }) {
             Ok(folder) => WorldAction::Play(folder),

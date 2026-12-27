@@ -15,6 +15,9 @@ use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, val
 use crate::save::{now_ms, write_atomic};
 
 pub const FORMAT_VERSION: u32 = 1;
+/// The world file of a hardcore world. A version that knows only format 1 would play it as a
+/// normal one and write it back without the mark; this makes it refuse.
+const HARDCORE_FORMAT: u32 = 2;
 pub const PLAYER_FORMAT: u32 = 1;
 pub const ENTITY_FORMAT: u32 = 1;
 
@@ -76,6 +79,12 @@ pub struct WorldMetaV774 {
     pub weather: crate::v774::weather::SavedWeather,
     #[serde(default)]
     pub hardcore: bool,
+    /// The player of a hardcore world has died: no player file brings the life back.
+    #[serde(default)]
+    pub over: bool,
+    /// Whose player file the world goes on with, whatever account plays it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
 }
 
 fn first_generator() -> u32 {
@@ -107,6 +116,8 @@ impl WorldMetaV774 {
             generator: GENERATOR_VERSION,
             weather: Default::default(),
             hardcore: false,
+            over: false,
+            player: None,
         })
     }
 
@@ -702,6 +713,32 @@ impl SaveTarget {
         }
     }
 
+    /// The player file the world goes on with when `uuid` plays: real singleplayer keeps its one
+    /// player in `level.dat`, whatever the account (Minecraft Wiki, "Java Edition level format").
+    /// A world from before this was kept goes on with the only file it has.
+    pub fn choose_player(&mut self, uuid: u128) -> u128 {
+        let parse = |name: &str| u128::from_str_radix(name, 16).ok();
+        if let Some(player) = self.meta.player.as_deref().and_then(parse) {
+            return player;
+        }
+        let player = if player_path(&self.dir, uuid).is_file() {
+            uuid
+        } else {
+            let files = fs::read_dir(self.dir.join(PLAYER_DIR));
+            let mut players = files
+                .into_iter()
+                .flatten()
+                .filter_map(|file| parse(file.ok()?.path().file_stem()?.to_str()?))
+                .take(2);
+            match (players.next(), players.next()) {
+                (Some(only), None) => only,
+                _ => uuid,
+            }
+        };
+        self.meta.player = Some(format!("{player:032x}"));
+        player
+    }
+
     /// A damaged player file is moved aside as `<uuid>.json.damaged` before the
     /// player starts fresh, so the next save does not overwrite what is left.
     pub fn load_player(&self, uuid: u128) -> Option<PlayerDataV774> {
@@ -905,6 +942,7 @@ impl SavesV774 {
     pub fn set_hardcore(&self, folder: &str) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
+        meta.format = HARDCORE_FORMAT;
         meta.hardcore = true;
         meta.difficulty = 3;
         write_meta(&dir, &meta)
@@ -985,13 +1023,13 @@ pub fn read_meta(dir: &Path) -> Result<WorldMetaV774, SaveError> {
     }
     let header: Header =
         serde_json::from_str(&text).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if header.format > FORMAT_VERSION {
+    if header.format > HARDCORE_FORMAT {
         return Err(SaveError::Newer {
             what: WHAT,
             found: header.format,
         });
     }
-    if header.format != FORMAT_VERSION {
+    if !matches!(header.format, FORMAT_VERSION | HARDCORE_FORMAT) {
         return Err(SaveError::Unknown {
             what: WHAT,
             found: header.format,
@@ -1537,6 +1575,29 @@ mod tests {
             WorldTypeV774::Flat,
             "saves written before world types existed stay flat"
         );
+    }
+
+    /// A Mako without hardcore worlds reads format 1 only. It would let the dead player go on and
+    /// write the world back without the mark.
+    #[test]
+    fn a_hardcore_world_is_too_new_for_an_older_version() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Hard", 7, GameMode::Survival, WorldTypeV774::Flat, 500)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let format = || {
+            let text = std::fs::read(dir.join("world.json")).expect("file");
+            let file: serde_json::Value = serde_json::from_slice(&text).expect("json");
+            file["format"].as_u64()
+        };
+        assert_eq!(format(), Some(1), "other worlds stay readable");
+        saves.set_hardcore(&folder).expect("hardcore");
+        assert_eq!(format(), Some(2));
+        saves.rename(&folder, "Harder").expect("rename");
+        assert_eq!(format(), Some(2));
+        let meta = read_meta(&dir).expect("this version reads it");
+        assert!(meta.hardcore);
     }
 
     #[test]

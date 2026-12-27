@@ -93,6 +93,7 @@ pub fn open_world(
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
         distances: Some(distances.clone()),
+        one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
     };
     let target = saves()
