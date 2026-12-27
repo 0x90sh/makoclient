@@ -14,6 +14,8 @@ use std::sync::OnceLock;
 use mako_assets::{Image, VersionJar};
 use serde_json::Value;
 
+use super::fog::{WATER_COLOR, WATER_END};
+
 /// The biome registry of the configuration phase.
 pub const BIOME_REGISTRY_NAME: &str = "minecraft:worldgen/biome";
 const MAP_SIDE: usize = 256;
@@ -49,6 +51,8 @@ pub struct BiomeVisual {
     pub dry_foliage: Option<[u8; 3]>,
     pub water: [u8; 3],
     pub water_fog: Option<[u8; 3]>,
+    /// Where the water fog is thickest.
+    pub water_fog_end: f32,
     pub sky: Option<[u8; 3]>,
     pub fog: Option<[u8; 3]>,
     pub modifier: GrassModifier,
@@ -69,6 +73,13 @@ impl BiomeVisual {
             .map(|c| f32::from(c) / 255.0)
     }
 
+    /// The water fog colour as floats: the biome's own, or the default.
+    pub fn water_fog_rgb(&self) -> [f32; 3] {
+        self.water_fog
+            .unwrap_or(WATER_COLOR)
+            .map(|c| f32::from(c) / 255.0)
+    }
+
     /// The plains values, used for biome names the install does not define.
     pub fn plains() -> Self {
         Self {
@@ -79,6 +90,7 @@ impl BiomeVisual {
             dry_foliage: None,
             water: [0x3F, 0x76, 0xE4],
             water_fog: None,
+            water_fog_end: WATER_END,
             sky: Some([0x78, 0xA7, 0xFF]),
             fog: None,
             modifier: GrassModifier::None,
@@ -101,6 +113,10 @@ impl BiomeVisual {
             dry_foliage: colour(&effects["dry_foliage_color"]),
             water: colour(&effects["water_color"]).unwrap_or(Self::plains().water),
             water_fog: colour(&attributes["minecraft:visual/water_fog_color"]),
+            water_fog_end: distance(
+                &attributes["minecraft:visual/water_fog_end_distance"],
+                WATER_END,
+            ),
             sky: colour(&attributes["minecraft:visual/sky_color"]),
             fog: colour(&attributes["minecraft:visual/fog_color"]),
             modifier: match effects["grass_color_modifier"].as_str() {
@@ -110,6 +126,15 @@ impl BiomeVisual {
             },
         })
     }
+}
+
+/// A distance attribute of a biome: a number, or a factor for `base`.
+fn distance(value: &Value, base: f32) -> f32 {
+    let factor = (value["modifier"] == "multiply")
+        .then(|| value["argument"].as_f64())
+        .flatten();
+    let blocks = factor.map_or(value.as_f64(), |factor| Some(factor * f64::from(base)));
+    blocks.map_or(base, |blocks| (blocks as f32).max(0.0))
 }
 
 /// The colour maps and every biome of the install.
@@ -403,7 +428,7 @@ mod tests {
     #[test]
     fn biome_json_is_parsed() {
         let json: Value = serde_json::from_str(
-            r##"{"temperature":0.8,"downfall":0.9,"effects":{"water_color":"#617b64","grass_color_modifier":"swamp","foliage_color":"#6a7039"},"attributes":{"minecraft:visual/sky_color":"#78a7ff","minecraft:visual/water_fog_color":"#232317"}}"##,
+            r##"{"temperature":0.8,"downfall":0.9,"effects":{"water_color":"#617b64","grass_color_modifier":"swamp","foliage_color":"#6a7039"},"attributes":{"minecraft:visual/sky_color":"#78a7ff","minecraft:visual/water_fog_color":"#232317","minecraft:visual/water_fog_end_distance":{"argument":0.85,"modifier":"multiply"}}}"##,
         )
         .unwrap();
         let v = BiomeVisual::from_json(&json).unwrap();
@@ -411,6 +436,7 @@ mod tests {
         assert_eq!(v.foliage, Some([0x6A, 0x70, 0x39]));
         assert_eq!(v.sky, Some([0x78, 0xA7, 0xFF]));
         assert_eq!(v.water_fog, Some([0x23, 0x23, 0x17]));
+        assert!((v.water_fog_end - 81.6).abs() < 1e-4);
         assert_eq!(v.modifier, GrassModifier::Swamp);
         assert_eq!(v.fog, None);
     }

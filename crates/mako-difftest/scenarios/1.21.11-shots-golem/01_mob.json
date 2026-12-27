@@ -1,0 +1,72 @@
+{
+ "name": "gm_mob",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    3
+   ],
+   "to": [
+    1,
+    4,
+    3
+   ],
+   "state": "minecraft:copper_golem_statue[facing=north]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:copper_golem -0.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "f1": true,
+   "screenshot": "front",
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "low",
+   "yaw": 0.0
+  }
+ ]
+}

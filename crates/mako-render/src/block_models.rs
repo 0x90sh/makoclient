@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
 use mako_assets::{Blockstate, ModelJsonCache, VersionJar, bake_cached, blockstate_path};
 use mako_world::BlockState;
@@ -330,8 +331,54 @@ pub(crate) fn quantise_uv(value: f32) -> u8 {
 
 static MODELS: OnceLock<ModelSet> = OnceLock::new();
 
+/// Whether another thread bakes the models at the moment.
+static BAKING: AtomicBool = AtomicBool::new(false);
+static BAKED: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
+/// The models. While another thread bakes them, this waits for it.
 pub fn installed() -> Option<&'static ModelSet> {
+    if BAKING.load(Ordering::Acquire) {
+        let (lock, baked) = &BAKED;
+        let guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(baked.wait_while(guard, |()| BAKING.load(Ordering::Acquire)));
+    }
     MODELS.get()
+}
+
+/// The models if they are there already.
+pub(crate) fn installed_by_now() -> Option<&'static ModelSet> {
+    MODELS.get()
+}
+
+/// False while another thread bakes the models. Tile tables made until then lack the textures
+/// that only models use.
+pub fn ready() -> bool {
+    !BAKING.load(Ordering::Acquire)
+}
+
+/// The task to bake the models, taken once per process. Until it is done or dropped, `installed`
+/// waits.
+pub struct Baking(());
+
+impl Baking {
+    /// `None` when the models are there or somebody has the task already.
+    pub fn take() -> Option<Self> {
+        let free = MODELS.get().is_none() && !BAKING.swap(true, Ordering::AcqRel);
+        free.then_some(Self(()))
+    }
+
+    pub fn bake(self, jar: &mut VersionJar) {
+        install_from_jar(jar);
+    }
+}
+
+impl Drop for Baking {
+    fn drop(&mut self) {
+        let guard = BAKED.0.lock().unwrap_or_else(PoisonError::into_inner);
+        BAKING.store(false, Ordering::Release);
+        drop(guard);
+        BAKED.1.notify_all();
+    }
 }
 
 pub fn install(set: ModelSet) -> bool {

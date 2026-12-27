@@ -32,7 +32,6 @@ impl DirtyQueue {
         self.members.is_empty()
     }
 
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.members.len()
     }
