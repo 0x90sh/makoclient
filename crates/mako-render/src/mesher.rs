@@ -2,7 +2,7 @@ use mako_world::blocks::{RenderKind, RenderTables, StateRender, render_tables, t
 use mako_world::flow;
 use mako_world::light::{MAX_LIGHT, light_tables};
 use mako_world::model_state;
-use mako_world::{BlockState, ColumnPos, SECTION_SIZE, Section, SectionPos, World};
+use mako_world::{BlockState, SECTION_SIZE, SectionPos, World};
 use rayon::prelude::*;
 
 use crate::biome_colors::{self, BiomeColors, ColumnNoise, Kind};
@@ -10,6 +10,11 @@ use crate::block_models::{self, Model, ModelSet};
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex, VertexFields};
 use crate::visibility::PASS_SLOT_ORDER;
+
+mod snapshot;
+
+use snapshot::{BIOME_PAD, BLOCK_LEVEL_SHIFT, PAD, PAD_LAYER, PAD_VOLUME, pad_index};
+pub use snapshot::{SectionSnapshot, snapshot_section};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerrainSettings {
@@ -30,9 +35,6 @@ impl Default for TerrainSettings {
     }
 }
 
-const PAD: usize = SECTION_SIZE + 2;
-const PAD_LAYER: usize = PAD * PAD;
-const PAD_VOLUME: usize = PAD * PAD * PAD;
 const FULL: u32 = 16;
 const MODEL_UNITS: u32 = 128;
 
@@ -244,7 +246,6 @@ const LOOKUP_SIZE: usize = 1 << LOOKUP_BITS;
 fn lookup_start(color: u32) -> usize {
     (color.wrapping_mul(0x9E37_79B1) >> (32 - LOOKUP_BITS)) as usize
 }
-const BIOME_PAD: usize = SECTION_SIZE + 2;
 const COLUMNS: usize = SECTION_SIZE * SECTION_SIZE;
 
 fn pack_rgb([r, g, b]: [u8; 3]) -> u32 {
@@ -522,191 +523,20 @@ impl SectionMesh {
     }
 }
 
-const fn pad_index(x: usize, y: usize, z: usize) -> usize {
-    (y + 1) * PAD_LAYER + (z + 1) * PAD + (x + 1)
-}
-
-#[derive(Clone)]
-pub struct SectionSnapshot {
-    pub pos: SectionPos,
-    around: [Option<Section>; 27],
-    outside: u8,
-    /// Light of the border cells that lie in sections that were never sent, when a block
-    /// above them shades them (see `World::absent_section_sky`).
-    shaded: Option<Box<[u8; PAD_VOLUME]>>,
-    biomes: Box<[u8; BIOME_PAD * BIOME_PAD]>,
-    pots: Vec<(u16, u8)>,
-}
-
-fn load_pots(out: &mut Vec<(u16, u8)>, world: &World, pos: SectionPos) {
-    let size = SECTION_SIZE as i32;
-    for (at, contents) in world.tiles.flower_pots() {
-        let local = [
-            at[0] - pos.x * size,
-            at[1] - pos.y * size,
-            at[2] - pos.z * size,
-        ];
-        if local.iter().all(|c| (0..size).contains(c)) {
-            let cell = pad_index(local[0] as usize, local[1] as usize, local[2] as usize);
-            out.push((cell as u16, contents));
-        }
-    }
-}
-
-pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapshot> {
-    world.section(pos).filter(|s| !s.is_empty())?;
-    let around = std::array::from_fn(|slot| {
-        let slot = slot as i32;
-        world
-            .section(SectionPos {
-                x: pos.x + slot % 3 - 1,
-                y: pos.y + slot / 9 - 1,
-                z: pos.z + slot / 3 % 3 - 1,
-            })
-            .cloned()
-    });
-    let mut biomes = Box::new([mako_world::biome::PLAINS; BIOME_PAD * BIOME_PAD]);
-    load_biomes(&mut biomes, world, pos);
-    let mut pots = Vec::new();
-    load_pots(&mut pots, world, pos);
-    let shaded = shaded_border(world, pos, &around);
-    Some(SectionSnapshot {
-        pos,
-        around,
-        outside: world.default_sky_light() << 4,
-        shaded,
-        biomes,
-        pots,
-    })
-}
-
-/// The border cells inside absent sections, lit like the real client lights them. `None` when
-/// every absent neighbour is open to the sky (the common case: the air above the terrain).
-fn shaded_border(
-    world: &World,
-    pos: SectionPos,
-    around: &[Option<Section>; 27],
-) -> Option<Box<[u8; PAD_VOLUME]>> {
-    if !world.has_sky_light() {
-        return None;
-    }
-    let side = |a: usize| match a {
-        0 => (0usize, SECTION_SIZE - 1),
-        a if a > SECTION_SIZE => (2, 0),
-        a => (1, a - 1),
-    };
-    let size = SECTION_SIZE as i32;
-    let mut map: Option<Box<[u8; PAD_VOLUME]>> = None;
-    for py in 0..PAD {
-        for pz in 0..PAD {
-            let border_row = py == 0 || py == PAD - 1 || pz == 0 || pz == PAD - 1;
-            let step = if border_row { 1 } else { PAD - 1 };
-            let (sy, _) = side(py);
-            let (sz, _) = side(pz);
-            for px in (0..PAD).step_by(step) {
-                let (sx, _) = side(px);
-                if around[sy * 9 + sz * 3 + sx].is_some() {
-                    continue;
-                }
-                let at = [
-                    pos.x * size + px as i32 - 1,
-                    pos.y * size + py as i32 - 1,
-                    pos.z * size + pz as i32 - 1,
-                ];
-                if let Some(level) = world.absent_section_sky(at[0], at[1], at[2])
-                    && level != world.default_sky_light()
-                {
-                    let map = map.get_or_insert_with(|| {
-                        Box::new([world.default_sky_light() << 4; PAD_VOLUME])
-                    });
-                    map[py * PAD_LAYER + pz * PAD + px] = level << 4;
-                }
-            }
-        }
-    }
-    map
-}
-
-fn load_biomes(out: &mut [u8; BIOME_PAD * BIOME_PAD], world: &World, pos: SectionPos) {
-    let mut around: [Option<&[u8; 256]>; 9] = [None; 9];
-    for dz in -1..=1i32 {
-        for dx in -1..=1i32 {
-            around[((dz + 1) * 3 + dx + 1) as usize] = world
-                .column(ColumnPos {
-                    x: pos.x + dx,
-                    z: pos.z + dz,
-                })
-                .and_then(|column| column.biomes.as_deref());
-        }
-    }
-    let side = |a: usize| match a {
-        0 => (0usize, SECTION_SIZE - 1),
-        a if a > SECTION_SIZE => (2, 0),
-        a => (1, a - 1),
-    };
-    for pz in 0..BIOME_PAD {
-        let (cz, lz) = side(pz);
-        for px in 0..BIOME_PAD {
-            let (cx, lx) = side(px);
-            if let Some(biomes) = around[cz * 3 + cx] {
-                out[pz * BIOME_PAD + px] = biomes[lz * SECTION_SIZE + lx];
-            }
-        }
-    }
-}
-
 fn load_padded(
     padded: &mut [BlockState; PAD_VOLUME],
     light: &mut [u8; PAD_VOLUME],
-    around: &[Option<Section>; 27],
-    outside: u8,
-    shaded: Option<&[u8; PAD_VOLUME]>,
+    snap: &SectionSnapshot,
 ) {
-    let Some(section) = &around[13] else {
-        padded.fill(BlockState::AIR);
-        light.fill(outside);
-        return;
-    };
-    let blocks = section.blocks();
-    for y in 0..SECTION_SIZE {
-        for z in 0..SECTION_SIZE {
-            let src = Section::index(0, y, z);
-            let dst = pad_index(0, y, z);
-            padded[dst..dst + SECTION_SIZE].copy_from_slice(&blocks[src..src + SECTION_SIZE]);
-            let sky = section.sky_light().row(src);
-            let block = section.block_light().row(src);
-            for x in 0..SECTION_SIZE {
-                light[dst + x] = sky[x] << 4 | block[x];
-            }
-        }
-    }
-
-    let side = |a: usize| match a {
-        0 => (0usize, SECTION_SIZE - 1),
-        a if a > SECTION_SIZE => (2, 0),
-        a => (1, a - 1),
-    };
-    for py in 0..PAD {
-        for pz in 0..PAD {
-            let border_row = py == 0 || py == PAD - 1 || pz == 0 || pz == PAD - 1;
-            let step = if border_row { 1 } else { PAD - 1 };
-            let (sy, ly) = side(py);
-            let (sz, lz) = side(pz);
-            for px in (0..PAD).step_by(step) {
-                let (sx, lx) = side(px);
-                let i = py * PAD_LAYER + pz * PAD + px;
-                match &around[sy * 9 + sz * 3 + sx] {
-                    Some(sec) => {
-                        let cell = Section::index(lx, ly, lz);
-                        padded[i] = sec.blocks()[cell];
-                        light[i] = sec.sky_light().get(cell) << 4 | sec.block_light().get(cell);
-                    }
-                    None => {
-                        padded[i] = BlockState::AIR;
-                        light[i] = shaded.map_or(outside, |map| map[i]);
-                    }
-                }
-            }
+    let rows = padded.as_chunks_mut::<PAD>().0.iter_mut();
+    let light = light.as_chunks_mut::<PAD>().0.iter_mut();
+    let mut levels = [0; PAD];
+    for (at, (states, light)) in rows.zip(light).enumerate() {
+        let (py, pz) = (at / PAD, at % PAD);
+        snap.copy_states(py, pz, states);
+        snap.copy_levels(py, pz, &mut levels);
+        for (light, level) in light.iter_mut().zip(levels) {
+            *light = ((level << 4) | (level >> BLOCK_LEVEL_SHIFT)) as u8;
         }
     }
 }
@@ -772,13 +602,7 @@ impl Mesher {
     }
 
     pub fn mesh_snapshot(&mut self, snap: &SectionSnapshot) -> SectionMesh {
-        load_padded(
-            &mut self.padded,
-            &mut self.light,
-            &snap.around,
-            snap.outside,
-            snap.shaded.as_deref(),
-        );
+        load_padded(&mut self.padded, &mut self.light, snap);
         self.tinter.begin(&snap.biomes, snap.pos);
         self.pots.clear();
         self.pots.extend_from_slice(&snap.pots);
