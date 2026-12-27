@@ -707,6 +707,12 @@ impl FogUniform {
         }
     }
 
+    /// This fog for positions that are relative to the eye already (the hand's).
+    pub fn in_view_space(mut self) -> Self {
+        self.eye_start = [0.0, 0.0, 0.0, self.eye_start[3]];
+        self
+    }
+
     pub fn with_edge(mut self, [start, end]: [f32; 2]) -> Self {
         self.edge = [start, end, 1.0, 0.0];
         self
