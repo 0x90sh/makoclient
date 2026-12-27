@@ -11,7 +11,7 @@ use mako_client_base::{
 };
 #[allow(unused_imports)]
 use mako_client_cosmetics::{
-    cape_cloth, coin_pill, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
+    cape_cloth, coin_toast, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
 };
 use mako_client_survival::{block_ticks, mobs, survival};
 #[allow(unused_imports)]
