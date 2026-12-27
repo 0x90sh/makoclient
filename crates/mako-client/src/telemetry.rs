@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reqwest::header::CONTENT_TYPE;
@@ -154,6 +155,7 @@ static MARKER_WRITER: OnceLock<Sender<(Marker, String)>> = OnceLock::new();
 static HELD_LOCK: OnceLock<File> = OnceLock::new();
 static OTHER_RUNNING: AtomicBool = AtomicBool::new(false);
 static STARTED_BY: OnceLock<StartedBy> = OnceLock::new();
+static STARTING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 /// The running marker, kept open: a start writes it at every stage, and opening it anew each time is slow with a virus
 /// scanner or a busy disk.
@@ -336,6 +338,7 @@ pub fn reached(phase: Phase) {
     if phase == Phase::FirstFrame {
         crate::startup::first_frame_drawn();
     }
+    settle();
     let Ok(mut run) = RUN.lock() else {
         return;
     };
@@ -421,6 +424,8 @@ pub fn gpu() -> Gpu {
     GPU.get().cloned().unwrap_or_default()
 }
 
+/// The files of the last run are looked through on a thread of their own, so the start does not wait for the disk.
+/// [`settle`] waits for it.
 pub fn start(consent: Consent) {
     let _ = CONSENT.set(consent);
     if !SENDS {
@@ -429,17 +434,41 @@ pub fn start(consent: Consent) {
     let Some(dir) = dir() else {
         return;
     };
-    match claim(&dir) {
+    let folder = dir.clone();
+    let thread = std::thread::Builder::new()
+        .name("mako-telemetry-start".into())
+        .spawn(move || start_in(&folder, consent));
+    match thread {
+        Ok(thread) => *STARTING.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread),
+        Err(_) => start_in(&dir, consent),
+    }
+}
+
+/// Waits until [`start`] has written this run's marker.
+fn settle() {
+    let thread = STARTING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(thread) = thread
+        && thread.thread().id() != std::thread::current().id()
+    {
+        let _ = thread.join();
+    }
+}
+
+fn start_in(dir: &Path, consent: Consent) {
+    match claim(dir) {
         Some(lock) => {
             if let Some(lock) = lock {
                 let _ = HELD_LOCK.set(lock);
             }
-            prepare(&dir, consent);
+            prepare(dir, consent);
             time_the_start();
         }
         None => {
             OTHER_RUNNING.store(true, Ordering::Relaxed);
-            apply_consent(&dir, consent);
+            apply_consent(dir, consent);
         }
     }
     if consent.analytics || consent.crash_reports || consent.daily_count {
@@ -667,6 +696,7 @@ pub fn deliberate_exit() {
 }
 
 fn remove_marker(dir: &Path) {
+    settle();
     end_run();
     if OTHER_RUNNING.load(Ordering::Relaxed) {
         return;
