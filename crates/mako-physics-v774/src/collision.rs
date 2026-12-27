@@ -260,6 +260,9 @@ pub struct BlockPhysics {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+    /// Whether water beside a drop is held back here, where that differs from what
+    /// [`Self::is_solid_support`] says.
+    pub holds_water: Option<bool>,
 }
 
 impl Default for BlockPhysics {
@@ -291,6 +294,7 @@ impl BlockPhysics {
         friction: 0.6,
         speed_factor: 1.0,
         jump_factor: 1.0,
+        holds_water: None,
     };
 
     pub const SOLID: Self = Self {
@@ -298,6 +302,7 @@ impl BlockPhysics {
         friction: 0.6,
         speed_factor: 1.0,
         jump_factor: 1.0,
+        holds_water: None,
     };
 
     pub fn is_liquid(self) -> bool {
@@ -308,6 +313,11 @@ impl BlockPhysics {
                 | BlockKind::BubbleColumnUp
                 | BlockKind::BubbleColumnDown
         )
+    }
+
+    /// Whether the block is a wall for water that runs off beside it.
+    pub fn stops_water(self) -> bool {
+        self.holds_water.unwrap_or_else(|| self.is_solid_support())
     }
 
     pub fn is_solid_support(self) -> bool {
@@ -379,7 +389,44 @@ fn has_solid_cutout_shape(short_name: &str) -> bool {
     .any(|suffix| short_name.ends_with(suffix))
 }
 
+/// Blocks whose answer to water is another than to a player (`1.21.11-current-edge`,
+/// `1.21.11-current-edge-more`): `Some(false)` lets it run off over them, `Some(true)` holds it.
+fn holds_water(short_name: &str) -> Option<bool> {
+    let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| short_name.ends_with(suffix));
+    if matches!(
+        short_name,
+        "candle"
+            | "sea_pickle"
+            | "heavy_core"
+            | "azalea"
+            | "flowering_azalea"
+            | "snow"
+            | "repeater"
+            | "comparator"
+            | "flower_pot"
+            | "cocoa"
+            | "end_rod"
+    ) || short_name.starts_with("potted_")
+        || ends(&["_candle", "_golem_statue", "_skull", "_head"]) && short_name != "piston_head"
+    {
+        return Some(false);
+    }
+    let dead_coral = short_name.starts_with("dead_") && ends(&["_coral", "_fan"]);
+    (dead_coral
+        || matches!(short_name, "pointed_dripstone" | "amethyst_cluster")
+        || ends(&["_amethyst_bud"]))
+    .then_some(true)
+}
+
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
+    let short = registry.short_name(state);
+    BlockPhysics {
+        holds_water: short.and_then(holds_water),
+        ..block_physics(registry, state)
+    }
+}
+
+fn block_physics(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
     if state == AIR || registry.is_air(state) {
         return BlockPhysics::AIR;
     }
@@ -427,36 +474,42 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             friction: 0.6,
             speed_factor: 0.4,
             jump_factor: 0.5,
+            ..BlockPhysics::SOLID
         },
         "slime_block" => BlockPhysics {
             kind: BlockKind::Slime,
             friction: 0.8,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "ice" | "frosted_ice" => BlockPhysics {
             kind: BlockKind::Ice,
             friction: 0.98,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "packed_ice" => BlockPhysics {
             kind: BlockKind::PackedIce,
             friction: 0.98,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "blue_ice" => BlockPhysics {
             kind: BlockKind::BlueIce,
             friction: 0.989,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "soul_sand" => BlockPhysics {
             kind: BlockKind::SoulSand,
             friction: 0.6,
             speed_factor: 0.4,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "soul_soil" => BlockPhysics {
             kind: BlockKind::SoulSoil,

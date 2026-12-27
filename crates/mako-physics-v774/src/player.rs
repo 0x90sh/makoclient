@@ -2257,9 +2257,9 @@ fn water_reaches(world: &impl CollisionWorld, x: i32, y: i32, z: i32, min_y: f64
     f64::from(y as f32 + fluid_height(world, x, y, z)) >= min_y + 0.001
 }
 
-/// Whether the block stops a mover (a wall of the water's channel).
+/// Whether the block is a wall of the water's channel.
 fn blocks_motion(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
-    world.block_physics(x, y, z).is_solid_support()
+    world.block_physics(x, y, z).stops_water()
 }
 
 /// Whether the block shows a full, sturdy face to water beside it.
