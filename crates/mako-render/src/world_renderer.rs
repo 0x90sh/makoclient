@@ -839,7 +839,7 @@ impl WorldRenderer {
         self.boss_darken
     }
 
-    #[cfg(test)]
+    /// Whether the tiles are those of [`Self::set_tile_table`].
     pub fn has_tile_table(&self) -> bool {
         self.tile_override.is_some()
     }

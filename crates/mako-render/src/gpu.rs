@@ -1824,22 +1824,6 @@ impl Renderer {
         self.outline.set_style(style);
     }
 
-    /// Takes back what the 1.8.9 program and its mods have set, which 1.21.11 would keep because it
-    /// has no such mods: Fullbright and the light of the Nether would show the player more than the
-    /// real client does, the rest would look wrong. 1.8.9 sets it all again, the light when it joins
-    /// a world and the others in every frame.
-    pub fn forget_mods(&mut self) {
-        self.set_fullbright(0.0);
-        self.set_ambient_light(0.0);
-        self.set_eye_in_solid(false);
-        self.set_custom_sky(None);
-        self.set_sky_preview(None);
-        self.set_hit_colour(VANILLA_HIT_COLOUR, VANILLA_HURT_FLASH);
-        self.set_outline_style(OutlineStyle::default());
-        self.set_motion_blur(None);
-        self.set_view_roll(0.0);
-    }
-
     pub fn set_hit_colour(&mut self, rgb: [f32; 3], strength: f32) {
         self.hit_colour = (rgb, strength);
     }
