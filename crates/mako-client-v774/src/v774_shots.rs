@@ -573,6 +573,8 @@ enum ScreenEvent {
         front: bool,
     },
     OpenBook,
+    /// `harness_record`: `{"pos": [x, y, z], "song": id}`, the level event of a disc that starts.
+    Record(Value),
     Advancement(Value),
     /// `harness_select_tab`: the tab the real server's last Select Advancements Tab named.
     SelectTab(String),
@@ -1311,6 +1313,9 @@ impl Shots {
             }
             if event["harness_open_book"].as_bool() == Some(true) {
                 screens.push(ScreenEvent::OpenBook);
+            }
+            if event["harness_record"].is_object() {
+                screens.push(ScreenEvent::Record(event["harness_record"].clone()));
             }
             if event["harness_server_links"].is_array() {
                 screens.push(ScreenEvent::ServerLinks(
@@ -3118,6 +3123,20 @@ impl Shots {
                         z: pos[2],
                     },
                     front,
+                })]
+            }
+            ScreenEvent::Record(record) => {
+                let whole = |value: &Value| value.as_i64().unwrap_or(0) as i32;
+                let pos = &record["pos"];
+                vec![PlayEvent::LevelEvent(hud_cb::LevelEvent {
+                    event: 1010,
+                    location: BlockPos {
+                        x: whole(&pos[0]),
+                        y: whole(&pos[1]),
+                        z: whole(&pos[2]),
+                    },
+                    data: whole(&record["song"]),
+                    global: false,
                 })]
             }
             ScreenEvent::OpenBook => {
