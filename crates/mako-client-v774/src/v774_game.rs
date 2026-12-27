@@ -4410,15 +4410,12 @@ impl Game {
             if self.world.column(x, z).is_none() {
                 continue;
             }
-            for y in min..min + sections {
-                self.dirty.insert(SectionPos { x, y, z });
-            }
+            self.dirty.insert_column(x, z, min..min + sections);
         }
     }
 
     fn drop_column(&mut self, chunk_x: i32, chunk_z: i32) {
-        self.dirty
-            .retain(|pos| pos.x != chunk_x || pos.z != chunk_z);
+        self.dirty.remove_column(chunk_x, chunk_z);
         let Some(gfx) = &mut self.gfx else {
             return;
         };
