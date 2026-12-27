@@ -1,3 +1,5 @@
+mod commands;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,7 +32,7 @@ use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
 use crate::overworld::GENERATOR_VERSION;
-use crate::save::{GameMode, PlayerState, SaveError, now_ms};
+use crate::save::{PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
 const KEEP_ALIVE_TICKS: u64 = 300;
@@ -168,6 +170,7 @@ impl LocalServer {
     ) -> Result<Self, ServerError> {
         config.game_mode = target.meta.game_mode;
         config.hardcore = target.meta.hardcore;
+        config.commands = config.one_player && target.meta.allows_commands();
         config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
@@ -855,15 +858,13 @@ impl State {
                 if let Some(difficulty) = out.difficulty.take()
                     && !self.config.hardcore
                 {
-                    self.mobs.set_difficulty(difficulty);
-                    if let Ok(payload) = (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
-                        difficulty: i32::from(difficulty.index()),
-                        locked: false,
-                    })
-                    .encode()
-                    {
-                        self.broadcast(&[payload]);
-                    }
+                    self.set_difficulty(difficulty);
+                }
+                if let Some(typed) = out.command.take()
+                    && self.run_command(id, &typed, &mut out).is_err()
+                {
+                    self.peers.remove(&id);
+                    return;
                 }
                 if entered {
                     for event in self.weather.joining() {

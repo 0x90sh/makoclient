@@ -1,5 +1,6 @@
 mod announce;
 mod chests;
+mod commands;
 mod crafting;
 mod drops;
 mod environment;

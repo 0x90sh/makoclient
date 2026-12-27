@@ -1,0 +1,250 @@
+//! Types the recorded commands (`1.21.11-own-commands`, run 52155847355) into an own world and
+//! compares what the server answers.
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use mako_integrated_server::v774::{
+    FlatBlocks, LocalConnection, LocalServer, SavesV774, ServerConfig, WorldTypeV774,
+};
+use mako_integrated_server::{GameMode, now_ms};
+use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
+use mako_protocol::v774::PROTOCOL;
+use mako_protocol::v774::configuration::clientbound as cfg_cb;
+use mako_protocol::v774::configuration::serverbound as cfg_sb;
+use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::play::serverbound as play_sb;
+use mako_world_v774::{BlockRegistry, ItemRegistry};
+use serde_json::Value;
+
+const WAIT: Duration = Duration::from_secs(10);
+/// The recorder's player.
+const NAME: &str = "MakoOracle";
+const UUID: u128 = 0xe6fe_4328_f877_35aa_9a44_1529_4b77_b1e6;
+
+const BLOCKS_REPORT: &[u8] = br#"{
+    "minecraft:air": {"states": [{"id": 0, "default": true}]},
+    "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+    "minecraft:grass_block": {"states": [{"id": 2, "default": true}]},
+    "minecraft:dirt": {"states": [{"id": 3, "default": true}]},
+    "minecraft:bedrock": {"states": [{"id": 4, "default": true}]},
+    "minecraft:gold_block": {"states": [{"id": 5, "default": true}]}
+}"#;
+
+const ITEMS_REPORT: &[u8] = br#"{
+    "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}, "minecraft:max_stack_size": 64}},
+    "minecraft:diamond": {"components": {"minecraft:item_name": {"translate": "item.minecraft.diamond"}, "minecraft:max_stack_size": 64}},
+    "minecraft:apple": {"components": {"minecraft:item_name": {"translate": "item.minecraft.apple"}, "minecraft:max_stack_size": 64}}
+}"#;
+
+fn serve(dir: &std::path::Path, mode: GameMode, commands: Option<bool>) -> LocalServer {
+    let saves = SavesV774::new(Some(dir.join("saves")));
+    let (folder, _) = saves
+        .create("Test", 0, mode, WorldTypeV774::Flat, now_ms())
+        .unwrap();
+    if let Some(commands) = commands {
+        saves.set_commands(&folder, commands).unwrap();
+    }
+    let blocks = Arc::new(BlockRegistry::from_blocks_report(BLOCKS_REPORT).unwrap());
+    let items = Arc::new(ItemRegistry::from_items_report(ITEMS_REPORT).unwrap());
+    let target = saves.open_locked(&folder, blocks.clone(), items).unwrap();
+    let config = ServerConfig {
+        one_player: true,
+        ..ServerConfig::default()
+    };
+    LocalServer::spawn_saved(config, FlatBlocks::from_registry(&blocks), target).unwrap()
+}
+
+struct Client(LocalConnection);
+
+impl Client {
+    fn send(&self, packet: &impl Packet) {
+        self.0.send(packet.encode().unwrap()).unwrap();
+    }
+
+    fn join(server: &LocalServer) -> Self {
+        let client = Self(server.connect().unwrap());
+        client.send(&Handshake {
+            protocol_version: PROTOCOL,
+            server_address: "localhost".into(),
+            server_port: 25565,
+            next_state: NextState::Login,
+        });
+        client.send(&LoginStart {
+            name: NAME.into(),
+            uuid: UUID,
+        });
+        LoginSuccess::decode(&client.0.recv_timeout(WAIT).unwrap()).unwrap();
+        client.send(&LoginAcknowledged);
+        loop {
+            let payload = client.0.recv_timeout(WAIT).unwrap();
+            match packet_id(&payload).unwrap() {
+                cfg_cb::KnownPacks::ID => {
+                    client.send(&cfg_sb::ClientInformation::default());
+                    client.send(&cfg_sb::KnownPacks { packs: Vec::new() });
+                }
+                cfg_cb::FinishConfiguration::ID => break,
+                _ => {}
+            }
+        }
+        client.send(&cfg_sb::AcknowledgeFinishConfiguration);
+        // Without what a new world hands out, and past everything the join sends.
+        client.run("clear");
+        client
+    }
+
+    /// Everything that comes for a command; `list` behind it marks the end.
+    fn run(&self, typed: &str) -> Vec<Vec<u8>> {
+        for command in [typed, "list"] {
+            self.send(&play_sb::ChatCommand {
+                command: command.into(),
+            });
+        }
+        let mut came = Vec::new();
+        loop {
+            let payload = self.0.recv_timeout(WAIT).unwrap();
+            if chat(&payload).is_some_and(|line| {
+                line.get("translate").and_then(Nbt::as_str) == Some("commands.list.players")
+            }) {
+                return came;
+            }
+            came.push(payload);
+        }
+    }
+}
+
+fn chat(payload: &[u8]) -> Option<Nbt> {
+    (packet_id(payload).unwrap() == play_cb::SystemChat::ID)
+        .then(|| play_cb::SystemChat::decode(payload).unwrap().content)
+}
+
+/// A text without the ways to write the same one: a part in a mixed list is wrapped in a compound
+/// with an empty name, and a plain text can be a string.
+fn plain(nbt: &Nbt) -> String {
+    match nbt {
+        Nbt::Compound(entries) => {
+            if let [(name, inner)] = &entries[..]
+                && (name.is_empty() || name == "text")
+            {
+                return plain(inner);
+            }
+            let sorted: BTreeMap<&str, String> = entries
+                .iter()
+                .map(|(name, inner)| (name.as_str(), plain(inner)))
+                .collect();
+            format!("{sorted:?}")
+        }
+        Nbt::List(list) => format!("{:?}", list.iter().map(plain).collect::<Vec<_>>()),
+        other => format!("{other:?}"),
+    }
+}
+
+fn recorded(scene: &str) -> Vec<(String, Vec<String>)> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../mako-difftest/traces/1.21.11-own-commands/answers.json"
+    );
+    let all: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let rows = all[scene].as_array().unwrap().iter().map(|row| {
+        let lines = row["answers"].as_array().unwrap().iter().map(|wire| {
+            let wire = wire.as_str().unwrap();
+            let mut payload = vec![u8::try_from(play_cb::SystemChat::ID).unwrap()];
+            payload.extend(
+                (0..wire.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&wire[i..i + 2], 16).unwrap()),
+            );
+            plain(&chat(&payload).unwrap())
+        });
+        (row["typed"].as_str().unwrap().to_string(), lines.collect())
+    });
+    rows.collect()
+}
+
+/// Commands ours does not have, or whose answer holds the clock of the recording.
+fn compared(typed: &str) -> bool {
+    let name = typed.split(' ').next().unwrap();
+    !matches!(
+        name,
+        "fill" | "enchant" | "effect" | "gamerule" | "spawnpoint" | "setworldspawn" | "list"
+    ) && !["time add", "time query", "say", "me "]
+        .iter()
+        .any(|start| typed.starts_with(start))
+}
+
+fn replay(scene: &str) -> usize {
+    let temp = tempfile::tempdir().unwrap();
+    let server = serve(temp.path(), GameMode::Survival, Some(true));
+    let client = Client::join(&server);
+    let mut count = 0;
+    for (typed, real) in recorded(scene) {
+        let came = client.run(&typed);
+        if !compared(&typed) {
+            continue;
+        }
+        let ours: Vec<String> = came
+            .iter()
+            .filter_map(|payload| chat(payload))
+            .map(|line| plain(&line))
+            .collect();
+        assert_eq!(ours, real, "/{typed}");
+        count += 1;
+    }
+    server.shutdown().unwrap();
+    count
+}
+
+#[test]
+fn commands_answer_like_the_real_server() {
+    let counts = ["mode", "time", "items", "world"].map(replay);
+    assert_eq!(counts, [11, 13, 15, 14]);
+}
+
+#[test]
+fn a_game_mode_reaches_the_client_as_recorded() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = serve(temp.path(), GameMode::Survival, Some(true));
+    let client = Client::join(&server);
+    for (name, flags, id) in [
+        ("creative", 0x0d, 1.0),
+        ("spectator", 0x07, 3.0),
+        ("adventure", 0, 2.0),
+    ] {
+        let came = client.run(&format!("gamemode {name}"));
+        let abilities = came
+            .iter()
+            .find(|p| packet_id(p).unwrap() == play_cb::PlayerAbilities::ID)
+            .map(|p| play_cb::PlayerAbilities::decode(p).unwrap().flags);
+        assert_eq!(abilities, Some(flags), "{name}");
+        let event = came
+            .iter()
+            .filter(|p| packet_id(p).unwrap() == play_cb::GameEvent::ID)
+            .map(|p| play_cb::GameEvent::decode(p).unwrap())
+            .find(|event| event.reason == 3)
+            .unwrap();
+        assert_eq!(event.value, id, "{name}");
+    }
+    server.shutdown().unwrap();
+}
+
+/// Survival worlds have no commands unless the player allowed them, Creative ones have.
+#[test]
+fn commands_have_to_be_allowed() {
+    for (mode, commands, works) in [
+        (GameMode::Survival, None, false),
+        (GameMode::Creative, None, true),
+        (GameMode::Creative, Some(false), false),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let server = serve(temp.path(), mode, commands);
+        let client = Client::join(&server);
+        let came = client.run("time set day");
+        let answer = came.iter().find_map(|payload| chat(payload)).unwrap();
+        assert_eq!(plain(&answer).contains("commands.time.set"), works);
+        server.shutdown().unwrap();
+    }
+}

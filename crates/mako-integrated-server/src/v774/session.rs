@@ -164,6 +164,8 @@ pub struct ServerConfig {
     pub game_mode: GameMode,
     /// Who dies here can only look on.
     pub hardcore: bool,
+    /// The world allows commands.
+    pub commands: bool,
     /// Singleplayer: whoever plays goes on as the one player of the world.
     pub one_player: bool,
     pub fall_reset_states: Arc<[u32]>,
@@ -188,6 +190,7 @@ impl Default for ServerConfig {
             max_players: 8,
             game_mode: GameMode::Creative,
             hardcore: false,
+            commands: false,
             one_player: false,
             fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
@@ -228,6 +231,7 @@ impl Phase {
 pub(super) mod bed_tests;
 mod beds;
 mod mode;
+mod orders;
 
 pub use mode::PlayerMode;
 
@@ -239,7 +243,9 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
-    /// A `/difficulty` the player ran; the server applies it.
+    /// What the player typed after a slash; the server runs it.
+    pub command: Option<String>,
+    /// A difficulty the player chose in the options; the server applies it.
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
     pub bed: Option<BlockPos>,
@@ -390,6 +396,7 @@ impl Session {
                     Some(Hazard::Cactus) => "death.attack.cactus",
                     Some(Hazard::InWall) => "death.attack.inWall",
                     Some(Hazard::Void) => "death.attack.outOfWorld",
+                    None if cause == super::mobs::DAMAGE_GENERIC_KILL => "death.attack.genericKill",
                     None => "death.attack.generic",
                 };
                 (key.to_string(), false)
@@ -693,74 +700,6 @@ impl Session {
             pitch,
             seed,
         ));
-    }
-
-    /// Runs a typed command (without the slash). Only `difficulty <level>` exists.
-    fn run_command(&mut self, text: &str, out: &mut Output) -> Result<(), SessionError> {
-        let mut words = text.split_whitespace();
-        let content = match (words.next(), words.next(), words.next()) {
-            (Some("difficulty"), Some(level), None)
-                if !self.config.hardcore
-                    && let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
-            {
-                out.difficulty = Some(difficulty);
-                Nbt::Compound(vec![
-                    (
-                        "translate".into(),
-                        Nbt::String("commands.difficulty.success".into()),
-                    ),
-                    (
-                        "with".into(),
-                        Nbt::List(vec![Nbt::Compound(vec![(
-                            "translate".into(),
-                            Nbt::String(format!("options.difficulty.{}", difficulty.name())),
-                        )])]),
-                    ),
-                ])
-            }
-            _ => Nbt::Compound(vec![
-                (
-                    "translate".into(),
-                    Nbt::String("command.unknown.command".into()),
-                ),
-                ("color".into(), Nbt::String("red".into())),
-            ]),
-        };
-        out.send(&play_cb::SystemChat {
-            content,
-            action_bar: false,
-        })
-    }
-
-    /// The command tree the client completes against: `difficulty` and its four levels.
-    fn command_tree() -> play_cb::Commands {
-        use mako_protocol::v774::play::{
-            COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
-        };
-        let node = |kind, executable, children: Vec<i32>, name: Option<&str>| CommandNode {
-            kind,
-            executable,
-            restricted: false,
-            children,
-            redirect: None,
-            name: name.map(str::to_string),
-            parser: None,
-            properties: CommandProperties::None,
-            suggestion: None,
-        };
-        let mut nodes = vec![
-            node(COMMAND_NODE_ROOT, false, vec![1], None),
-            node(
-                COMMAND_NODE_LITERAL,
-                false,
-                vec![2, 3, 4, 5],
-                Some("difficulty"),
-            ),
-        ];
-        for level in ["peaceful", "easy", "normal", "hard"] {
-            nodes.push(node(COMMAND_NODE_LITERAL, true, Vec::new(), Some(level)));
-        }
-        play_cb::Commands { nodes, root: 0 }
     }
 
     /// Armour points and toughness of what the player wears (menu slots 5 to 8).
@@ -1362,7 +1301,12 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let spawn = world.spawn_point();
-        out.send(&Self::command_tree())?;
+        out.send(&super::commands::tree(self.config.commands))?;
+        // Permission level 4 or 0, as the real server tells it (`1.21.11-own-commands`).
+        out.send(&EntityEvent {
+            entity_id: self.entity_id,
+            status: if self.config.commands { 28 } else { 24 },
+        })?;
         out.send(&mako_protocol::v774::hud::clientbound::ChangeDifficulty {
             difficulty: i32::from(self.difficulty),
             locked: false,
@@ -1711,14 +1655,25 @@ impl Session {
                 out.difficulty = super::mobs::Difficulty::from_index(packet.difficulty);
                 Ok(())
             }
+            play_sb::ChangeGameMode::ID => {
+                let wanted = play_sb::ChangeGameMode::decode(payload)?.mode;
+                if self.config.commands
+                    && let Some(mode) = PlayerMode::from_id(wanted)
+                {
+                    out.command = Some(format!("gamemode {}", mode.name()));
+                }
+                Ok(())
+            }
             play_sb::ChatCommand::ID => {
                 let command = play_sb::ChatCommand::decode(payload)?;
-                self.run_command(&command.command, out)
+                out.command = Some(command.command);
+                Ok(())
             }
             mako_protocol::v774::hud::serverbound::ChatCommandSigned::ID => {
                 let command =
                     mako_protocol::v774::hud::serverbound::ChatCommandSigned::decode(payload)?;
-                self.run_command(&command.command, out)
+                out.command = Some(command.command);
+                Ok(())
             }
             play_sb::ClientCommand::ID => {
                 let command = play_sb::ClientCommand::decode(payload)?;
@@ -2321,7 +2276,7 @@ impl Session {
 
     /// Puts a stack into the world in front of the player, thrown along the
     /// look direction.
-    fn throw(&mut self, stack: Slot, out: &mut Output) {
+    pub(super) fn throw(&mut self, stack: Slot, out: &mut Output) {
         let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
         let (sin_yaw, cos_yaw) = (f64::from(yaw.sin()), f64::from(yaw.cos()));
         let (sin_pitch, cos_pitch) = (f64::from(pitch.sin()), f64::from(pitch.cos()));
