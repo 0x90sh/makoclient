@@ -96,40 +96,38 @@ struct Playing {
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
     context: MusicContext,
-    frames: Vec<[f32; 2]>,
+    pending: Pending,
 }
 
 struct Track {
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
-    frames: Vec<[f32; 2]>,
+    pending: Pending,
 }
 
 struct Record {
     at: [i32; 3],
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
-    frames: Vec<[f32; 2]>,
+    pending: Pending,
 }
 
 pub const MAX_RECORDS: usize = 8;
 pub const RECORD_VOLUME: f32 = 4.0;
 
-fn refill(buffer: &StreamBuffer, stream: &mut OggStream, frames: &mut Vec<[f32; 2]>) -> bool {
+/// The last decoded packet and how far it has been handed to the mixer.
+#[derive(Default)]
+struct Pending {
+    packet: Vec<i16>,
+    at: usize,
+}
+
+fn refill(buffer: &StreamBuffer, stream: &mut OggStream, pending: &mut Pending) -> bool {
+    let channels = usize::from(stream.channels);
     while buffer.queue.len() + STREAM_REFILL_MARGIN < STREAM_QUEUE_FRAMES {
-        if frames.is_empty() {
+        if pending.at + channels > pending.packet.len() {
             match stream.next_packet() {
-                Ok(Some(packet)) => {
-                    let channels = usize::from(stream.channels);
-                    *frames = packet
-                        .chunks_exact(channels)
-                        .rev()
-                        .map(|c| {
-                            let l = f32::from(c[0]) / 32768.0;
-                            [l, f32::from(c[channels - 1]) / 32768.0]
-                        })
-                        .collect();
-                }
+                Ok(Some(packet)) => *pending = Pending { packet, at: 0 },
                 Ok(None) => return true,
                 Err(error) => {
                     log::warn!("stream: {error}");
@@ -137,11 +135,15 @@ fn refill(buffer: &StreamBuffer, stream: &mut OggStream, frames: &mut Vec<[f32; 
                 }
             }
         }
-        while let Some(frame) = frames.pop() {
-            if buffer.queue.push(frame).is_err() {
-                frames.push(frame);
+        while let Some(frame) = pending.packet.get(pending.at..pending.at + channels) {
+            let pair = [
+                f32::from(frame[0]) / 32768.0,
+                f32::from(frame[channels - 1]) / 32768.0,
+            ];
+            if buffer.queue.push(pair).is_err() {
                 return false;
             }
+            pending.at += channels;
         }
     }
     false
@@ -344,7 +346,7 @@ impl<F: SoundFiles> Core<F> {
         self.track = Some(Track {
             buffer,
             stream,
-            frames: Vec::new(),
+            pending: Pending::default(),
         });
         Some(file)
     }
@@ -363,7 +365,7 @@ impl<F: SoundFiles> Core<F> {
         let Some(track) = &mut self.track else {
             return;
         };
-        if refill(&track.buffer, &mut track.stream, &mut track.frames) {
+        if refill(&track.buffer, &mut track.stream, &mut track.pending) {
             track.buffer.finished.store(true, Ordering::Release);
             self.track = None;
         }
@@ -435,7 +437,7 @@ impl<F: SoundFiles> Core<F> {
             buffer,
             stream,
             context,
-            frames: Vec::new(),
+            pending: Pending::default(),
         });
     }
 
@@ -443,7 +445,7 @@ impl<F: SoundFiles> Core<F> {
         let Some(playing) = &mut self.music else {
             return;
         };
-        if refill(&playing.buffer, &mut playing.stream, &mut playing.frames) {
+        if refill(&playing.buffer, &mut playing.stream, &mut playing.pending) {
             playing.buffer.finished.store(true, Ordering::Release);
             self.music = None;
             let roll = self.rng.next_f32();
@@ -499,7 +501,7 @@ impl<F: SoundFiles> Core<F> {
             at,
             buffer,
             stream,
-            frames: Vec::new(),
+            pending: Pending::default(),
         });
     }
 
@@ -525,7 +527,7 @@ impl<F: SoundFiles> Core<F> {
 
     fn pump_records(&mut self) {
         self.records.retain_mut(|record| {
-            let ended = refill(&record.buffer, &mut record.stream, &mut record.frames);
+            let ended = refill(&record.buffer, &mut record.stream, &mut record.pending);
             if ended {
                 record.buffer.finished.store(true, Ordering::Release);
             }
