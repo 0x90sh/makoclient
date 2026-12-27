@@ -1,0 +1,151 @@
+{
+ "name": "25_team_a",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -14,
+    13,
+    -8
+   ],
+   "to": [
+    14,
+    13,
+    13
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "team add mates",
+    "team join mates @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:horse -2.5 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],Variant:257,equipment:{saddle:{id:\"minecraft:saddle\",count:1},body:{id:\"minecraft:diamond_horse_armor\",count:1}}}",
+    "summon minecraft:horse -1.0 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],Variant:769}",
+    "summon minecraft:donkey 0.5 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],ChestedHorse:1b,Tame:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:llama 2.0 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],ChestedHorse:1b,Tame:1b,equipment:{body:{id:\"minecraft:red_carpet\",count:1}}}",
+    "summon minecraft:camel 3.5 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "team join mates @e[type=minecraft:allay]",
+    "team join mates @e[type=minecraft:armor_stand]",
+    "team join mates @e[type=minecraft:blaze]",
+    "team join mates @e[type=minecraft:bogged]",
+    "team join mates @e[type=minecraft:breeze]",
+    "team join mates @e[type=minecraft:camel]",
+    "team join mates @e[type=minecraft:cat]",
+    "team join mates @e[type=minecraft:chicken]",
+    "team join mates @e[type=minecraft:copper_golem]",
+    "team join mates @e[type=minecraft:creaking]",
+    "team join mates @e[type=minecraft:creeper]",
+    "team join mates @e[type=minecraft:dolphin]",
+    "team join mates @e[type=minecraft:donkey]",
+    "team join mates @e[type=minecraft:drowned]",
+    "team join mates @e[type=minecraft:enderman]",
+    "team join mates @e[type=minecraft:evoker]",
+    "team join mates @e[type=minecraft:fox]",
+    "team join mates @e[type=minecraft:glow_squid]",
+    "team join mates @e[type=minecraft:horse]",
+    "team join mates @e[type=minecraft:husk]",
+    "team join mates @e[type=minecraft:illusioner]",
+    "team join mates @e[type=minecraft:iron_golem]",
+    "team join mates @e[type=minecraft:llama]",
+    "team join mates @e[type=minecraft:magma_cube]",
+    "team join mates @e[type=minecraft:mannequin]",
+    "team join mates @e[type=minecraft:mooshroom]",
+    "team join mates @e[type=minecraft:nautilus]",
+    "team join mates @e[type=minecraft:panda]",
+    "team join mates @e[type=minecraft:parched]",
+    "team join mates @e[type=minecraft:phantom]",
+    "team join mates @e[type=minecraft:pig]",
+    "team join mates @e[type=minecraft:piglin]",
+    "team join mates @e[type=minecraft:pillager]",
+    "team join mates @e[type=minecraft:sheep]",
+    "team join mates @e[type=minecraft:shulker]",
+    "team join mates @e[type=minecraft:skeleton]",
+    "team join mates @e[type=minecraft:slime]",
+    "team join mates @e[type=minecraft:snow_golem]",
+    "team join mates @e[type=minecraft:spider]",
+    "team join mates @e[type=minecraft:squid]",
+    "team join mates @e[type=minecraft:stray]",
+    "team join mates @e[type=minecraft:strider]",
+    "team join mates @e[type=minecraft:tropical_fish]",
+    "team join mates @e[type=minecraft:vex]",
+    "team join mates @e[type=minecraft:villager]",
+    "team join mates @e[type=minecraft:vindicator]",
+    "team join mates @e[type=minecraft:wandering_trader]",
+    "team join mates @e[type=minecraft:warden]",
+    "team join mates @e[type=minecraft:witch]",
+    "team join mates @e[type=minecraft:wither_skeleton]",
+    "team join mates @e[type=minecraft:wolf]",
+    "team join mates @e[type=minecraft:zombie]",
+    "team join mates @e[type=minecraft:zombie_villager]",
+    "team join mates @e[type=minecraft:zombified_piglin]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "fill -14 4 -8 14 6 13 minecraft:air",
+  "team remove mates"
+ ]
+}

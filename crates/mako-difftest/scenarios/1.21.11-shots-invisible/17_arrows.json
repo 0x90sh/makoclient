@@ -37,6 +37,19 @@
     14
    ],
    "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -14,
+    13,
+    -8
+   ],
+   "to": [
+    14,
+    13,
+    13
+   ],
+   "state": "minecraft:sea_lantern"
   }
  ],
  "events": [
@@ -49,84 +62,44 @@
   {
    "tick": 5,
    "commands": [
-    "summon minecraft:mannequin -1.0 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,Health:20f}",
-    "summon minecraft:mannequin 0.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,Health:20f}",
-    "summon minecraft:mannequin 2.0 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1}}}"
+    "summon minecraft:mannequin -3.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"a1\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b}",
+    "summon minecraft:mannequin -1.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"a5\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b}",
+    "summon minecraft:mannequin -0.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"a5\"],hide_description:1b}",
+    "summon minecraft:mannequin 1.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"b5\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b}",
+    "summon minecraft:mannequin 2.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"b5\"],hide_description:1b}",
+    "summon minecraft:zombie 4.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"a5\"]}"
    ]
   },
   {
    "tick": 20,
-   "commands": [
-    "summon minecraft:arrow -1.12 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.38 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 1.88 7.5 5.0 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 22,
-   "commands": [
-    "summon minecraft:arrow -1.00 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.50 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 2.00 7.5 5.1 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 24,
-   "commands": [
-    "summon minecraft:arrow -0.88 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.62 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 2.12 7.5 5.0 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 26,
-   "commands": [
-    "summon minecraft:arrow -1.12 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.38 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 1.88 7.5 5.1 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 28,
-   "commands": [
-    "summon minecraft:arrow -1.00 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.50 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 2.00 7.5 5.0 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 30,
-   "commands": [
-    "summon minecraft:arrow -0.88 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.62 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 2.12 7.5 5.1 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 32,
-   "commands": [
-    "summon minecraft:arrow -1.12 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.38 7.5 5.0 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 1.88 7.5 5.0 {Motion:[0.0,-1.5,0.0]}"
-   ]
-  },
-  {
-   "tick": 34,
-   "commands": [
-    "summon minecraft:arrow -1.00 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 0.50 7.5 5.1 {Motion:[0.0,-1.5,0.0]}",
-    "summon minecraft:arrow 2.00 7.5 5.1 {Motion:[0.0,-1.5,0.0]}"
+   "entity_data": [
+    {
+     "tag": "a1",
+     "index": 12,
+     "value": "1"
+    },
+    {
+     "tag": "a5",
+     "index": 12,
+     "value": "5"
+    },
+    {
+     "tag": "b5",
+     "index": 13,
+     "value": "5"
+    }
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 80,
+   "ticks": 50,
    "keys": "",
    "screenshot": "s"
   }
  ],
  "cleanup": [
-  "kill @e[type=!minecraft:player]"
+  "kill @e[type=!minecraft:player]",
+  "fill -14 4 -8 14 6 13 minecraft:air"
  ]
 }

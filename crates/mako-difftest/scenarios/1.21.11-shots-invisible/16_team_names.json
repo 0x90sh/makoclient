@@ -37,6 +37,19 @@
     14
    ],
    "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -14,
+    13,
+    -8
+   ],
+   "to": [
+    14,
+    13,
+    13
+   ],
+   "state": "minecraft:sea_lantern"
   }
  ],
  "events": [
@@ -100,6 +113,7 @@
  ],
  "cleanup": [
   "kill @e[type=!minecraft:player]",
+  "fill -14 4 -8 14 6 13 minecraft:air",
   "team remove mates"
  ]
 }
