@@ -820,6 +820,7 @@ impl EntitiesV774Client {
             swing: motion.swing,
             swing_off_hand: motion.swing_off_hand,
             on_ground: entity.on_ground,
+            swim_in_water: swimming_water,
             baby,
             scale: self.attribute_scale(entity),
             ..MobPose::default()

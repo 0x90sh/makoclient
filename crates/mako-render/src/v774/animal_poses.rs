@@ -256,19 +256,21 @@ pub fn snow_golem(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 
 pub fn turtle(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     let amount = pose.limb_amount;
-    if pose.on_ground && !pose.swim_in_water {
-        // On land it swings its flippers forward and back, more than a whole turn at a run.
-        let step = (pose.limb_swing * 5.0).cos() * amount;
-        rig.pair("front_leg", |j, side| j.angles.y = side * step * 8.0);
-        rig.pair("hind_leg", |j, side| j.angles.y = side * step * 3.0);
+    let stride = (pose.limb_swing * LIMB_FREQUENCY).cos() * 1.4 * amount;
+    rig.pair("front_leg", |j, side| j.angles.x = side * stride);
+    if !pose.swim_in_water {
+        rig.pair("hind_leg", |j, side| j.angles.x = -side * stride);
+        if pose.on_ground {
+            // It also swings its flippers forward and back, more than a whole turn at a run.
+            let step = (pose.limb_swing * 5.0).cos() * amount;
+            rig.pair("front_leg", |j, side| j.angles.y = side * step * 8.0);
+            rig.pair("hind_leg", |j, side| j.angles.y = side * step * 3.0);
+        }
         return;
     }
     let slow = (pose.limb_swing * LIMB_FREQUENCY * 0.6).cos() * 0.5 * amount;
     rig.pair("hind_leg", |j, side| j.angles.x = -side * slow);
-    rig.pair("front_leg", |j, side| {
-        j.angles.x = side * (pose.limb_swing * LIMB_FREQUENCY).cos() * 1.4 * amount;
-        j.angles.z = side * slow;
-    });
+    rig.pair("front_leg", |j, side| j.angles.z = side * slow);
 }
 
 pub fn camel(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {

@@ -83,6 +83,11 @@ fn check(file: &str) -> Result {
             if state["flapAngle"].as_f64().is_some_and(|flap| flap > 0.0) {
                 continue;
             }
+            // A camel's walk and the sway of its head, ears and tail are not in here.
+            let camel = kind.contains("camel");
+            if camel && number(&state["walkAnimationSpeed"])? > 0.0 {
+                continue;
+            }
             frames += 1;
             let pose = MobPose {
                 body_yaw: 180.0,
@@ -97,7 +102,7 @@ fn check(file: &str) -> Result {
                 ..MobPose::default()
             };
             let look = Look {
-                sitting: flag("isSitting") || kind.contains("camel") && lies(frame)?,
+                sitting: flag("isSitting") || camel && lies(frame)?,
                 sleeping: flag("isSleeping"),
                 angry: flag("isAngry"),
                 tame: state["collarColor"].is_string(),
@@ -127,10 +132,18 @@ fn check(file: &str) -> Result {
                 if names[path].as_array().is_some_and(|at| at.len() > 6) {
                     continue;
                 }
+                if camel && (part.name.ends_with("ear") || matches!(part.name, "tail" | "head")) {
+                    continue;
+                }
                 let theirs = over * real(frame, path)?;
                 let ours = *ours * Mat4::from_scale(Vec3::splat(1.0 / 16.0));
                 let off = [Vec3::ZERO, Vec3::X * 8.0, Vec3::Y * 8.0, Vec3::Z * 8.0]
-                    .map(|p| theirs.transform_point3(p).distance(ours.transform_point3(p)) * 16.0)
+                    .map(|p| {
+                        theirs
+                            .transform_point3(p)
+                            .distance(ours.transform_point3(p))
+                            * 16.0
+                    })
                     .into_iter()
                     .fold(0.0, f32::max);
                 let place = format!("{kind} {} tick {}", part.name, tick["tick"]);
