@@ -1,0 +1,231 @@
+{
+ "name": "h0_hand",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword",
+   "count": 1
+  }
+ ],
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:block_display -2.6 4 2.5 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}",
+    "summon minecraft:zombie 1.5 4 6 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],CustomName:\"Long name of Zed\",CustomNameVisible:1b}",
+    "summon minecraft:block_display 1 5.7 5 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:block_display -4 4 3.5 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}",
+    "summon minecraft:block_display 3 4 3.5 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}",
+    "summon minecraft:block_display -0.5 7 3.5 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}",
+    "summon minecraft:block_display -0.5 2.2 3.0 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:block_display -1 4 0 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:glass\"}}"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "a_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "a_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "cut_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "cut_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "in_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "in_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

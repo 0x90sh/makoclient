@@ -1,0 +1,286 @@
+{
+ "name": "h1_text",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:text_display -3 5 6 {Tags:[\"v\"],text:\"Glow\",billboard:\"center\"}",
+    "summon minecraft:text_display 0 5 6 {Tags:[\"v\"],text:\"None\",billboard:\"center\",background:0}",
+    "summon minecraft:text_display 3 5 6 {Tags:[\"v\"],text:\"Red\",billboard:\"center\",glow_color_override:16711680}"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:falling_block -6 5 8 {Tags:[\"v\",\"a\"],BlockState:{Name:\"minecraft:stone\"},NoGravity:1b,Time:1}",
+    "summon minecraft:armor_stand -4 4 8 {Tags:[\"v\",\"a\"],Marker:1b,Rotation:[180f,0f]}",
+    "summon minecraft:armor_stand -2 4 8 {Tags:[\"v\",\"a\"],Marker:1b,Invisible:1b,Rotation:[180f,0f]}",
+    "summon minecraft:armor_stand 0 4 8 {Tags:[\"v\",\"a\"],Marker:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:iron_helmet\",count:1}}}",
+    "summon minecraft:armor_stand 2 4 8 {Tags:[\"v\",\"a\"],Small:1b,Rotation:[180f,0f]}",
+    "summon minecraft:end_crystal 5 4 10 {Tags:[\"v\",\"a\"],ShowBottom:1b,beam_target:[I;5,10,14]}"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:arrow -5 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Rotation:[90f,0f]}",
+    "summon minecraft:wind_charge -3 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b}",
+    "summon minecraft:fireball -1 5 7 {Tags:[\"v\",\"a\"],NoGravity:1b}",
+    "summon minecraft:wither_skull 1 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b}",
+    "summon minecraft:shulker_bullet 3 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b}",
+    "summon minecraft:leash_knot 5 4 6 {Tags:[\"v\",\"a\"]}",
+    "summon minecraft:evoker_fangs 7 4 8 {Tags:[\"v\",\"a\"],Warmup:0}"
+   ]
+  },
+  {
+   "tick": 153,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 154,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 174,
+   "commands": [
+    "summon minecraft:snow_golem -7 4 9 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:mooshroom -5 4 9 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:warden -2 4 10 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:llama 1 4 9 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],equipment:{body:{id:\"minecraft:red_carpet\",count:1}}}",
+    "summon minecraft:breeze 3.5 4 9 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:allay 5.5 5 9 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wolf 7.5 4 9 {Tags:[\"v\",\"a\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tame:1b,CollarColor:14b}"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 199,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "a_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "a_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "b_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "b_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "c_off"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "c_on"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  }
+ ]
+}
