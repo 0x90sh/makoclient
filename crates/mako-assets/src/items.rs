@@ -980,13 +980,13 @@ fn without_namespace(name: &str) -> &str {
 /// The model an item definition (`items/<name>.json`) shows by default:
 /// plain models, the fallback or first case of selects, conditions and range
 /// dispatches, and the first part of composites. Special (entity-drawn)
-/// models have none.
-fn definition_model(value: &Value, depth: u8) -> Option<&str> {
+/// models have none. With it comes the object that names it, which also lists its tints.
+fn definition_model(value: &Value, depth: u8) -> Option<(&Value, &str)> {
     if depth > MAX_DEFINITION_DEPTH {
         return None;
     }
     match value.get("model") {
-        Some(Value::String(model)) => return Some(model),
+        Some(Value::String(model)) => return Some((value, model)),
         Some(nested @ Value::Object(_)) => {
             if let Some(model) = definition_model(nested, depth + 1) {
                 return Some(model);
@@ -1022,7 +1022,11 @@ fn safe_name(name: &str) -> bool {
 /// Bakes the first-person model of a 1.21 item through `read`, which returns
 /// the bytes of a jar file by path. Item textures come from the same jar.
 fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> Option<HeldSprite> {
-    let item = without_namespace(item);
+    // `potion|tint:RRGGBB` is the item in the colour its stack carries.
+    let (item, own) = match without_namespace(item).split_once("|tint:") {
+        Some((item, colour)) => (item, u32::from_str_radix(colour, 16).ok()),
+        None => (without_namespace(item), None),
+    };
     if !safe_name(item) {
         return None;
     }
@@ -1062,34 +1066,91 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if let Some(sprite) = bake_special_head(read, &definition) {
         return Some(sprite);
     }
-    let model = without_namespace(definition_model(&definition, 0)?).to_string();
-    let mut sprite = bake_model_v774(read, &model)?;
-    tint_map_layers(&mut sprite.atlas, &definition);
+    let (node, model) = definition_model(&definition, 0)?;
+    let mut sprite = bake_model_v774(read, without_namespace(model))?;
+    let tints = definition_tints(read, node, own);
+    tint_cells(&mut sprite, &tints);
     Some(sprite)
 }
 
-/// A filled map's markings layer is grey in the jar: the item definition gives its map colour.
-/// Layer `n` of a flat item sits in atlas cell `n`.
-fn tint_map_layers(atlas: &mut Image, definition: &Value) {
-    let tints = definition
-        .pointer("/model/tints")
-        .and_then(Value::as_array)
+/// The colours an item definition gives the tint indices of its model, white for a tint nobody
+/// can work out here. `own` is the colour the stack itself carries (a potion's, a dye's).
+fn definition_tints(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    node: &Value,
+    own: Option<u32>,
+) -> Vec<u32> {
+    const WHITE: u32 = 0xff_ffff;
+    let colour = |tint: &Value, key: &str| {
+        let value = tint.get(key)?;
+        match value.as_array() {
+            Some(parts) => parts.iter().take(3).try_fold(0, |all, part| {
+                Some(all << 8 | (part.as_f64()? * 255.0).round() as u32)
+            }),
+            None => value.as_i64().map(|value| value as u32 & WHITE),
+        }
+    };
+    let tints = node.get("tints").and_then(Value::as_array);
+    tints
         .into_iter()
-        .flatten();
-    for (layer, tint) in (0..HELD_COLUMNS * HELD_COLUMNS).zip(tints) {
-        let kind = tint.get("type").and_then(Value::as_str);
-        let Some(colour) = tint.get("default").and_then(Value::as_i64) else {
+        .flatten()
+        .map(|tint| {
+            let kind = tint.get("type").and_then(Value::as_str).unwrap_or_default();
+            match without_namespace(kind) {
+                "constant" => colour(tint, "value"),
+                "grass" => {
+                    let climate = |key| tint.get(key).and_then(Value::as_f64).unwrap_or(0.5);
+                    grass_colour(read, climate("temperature"), climate("downfall"))
+                }
+                "potion" | "dye" | "firework" => own.or_else(|| colour(tint, "default")),
+                _ => colour(tint, "default"),
+            }
+            .unwrap_or(WHITE)
+        })
+        .collect()
+}
+
+/// The pixel of the grass colour map for a climate (Minecraft Wiki, "Block colors").
+fn grass_colour(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    temperature: f64,
+    downfall: f64,
+) -> Option<u32> {
+    let map = read("assets/minecraft/textures/colormap/grass.png")?;
+    let map = crate::decode_png(&map).ok()?;
+    let warm = temperature.clamp(0.0, 1.0);
+    let wet = downfall.clamp(0.0, 1.0) * warm;
+    let x = ((1.0 - warm) * 255.0) as usize;
+    let y = ((1.0 - wet) * 255.0) as usize;
+    let at = (y * map.width as usize + x) * 4;
+    match map.rgba.get(at..at + 3)? {
+        [red, green, blue] => Some(u32::from_be_bytes([0, *red, *green, *blue])),
+        _ => None,
+    }
+}
+
+/// Colours the cells of the atlas that faces with a tint index take their texture from.
+fn tint_cells(sprite: &mut HeldSprite, tints: &[u32]) {
+    let mut done = [false; (HELD_COLUMNS * HELD_COLUMNS) as usize];
+    for quad in &sprite.model.quads {
+        let Some(tint) = tints.get(usize::from(quad.tint)) else {
             continue;
         };
-        if kind.map(without_namespace) != Some("map_color") {
+        let [x, y] = quad.uv.iter().fold([f32::MAX; 2], |low, uv| {
+            [low[0].min(uv[0]), low[1].min(uv[1])]
+        });
+        let (column, row) = (x as u32 / CELL, y as u32 / CELL);
+        let Some(done) = done.get_mut((row * HELD_COLUMNS + column) as usize) else {
+            continue;
+        };
+        if std::mem::replace(done, true) {
             continue;
         }
-        let (x0, y0) = (layer % HELD_COLUMNS * CELL, layer / HELD_COLUMNS * CELL);
-        let [_, red, green, blue] = (colour as u32).to_be_bytes();
-        for y in y0..y0 + CELL {
-            for x in x0..x0 + CELL {
-                let at = (y * atlas.width + x) as usize * 4;
-                let Some(pixel) = atlas.rgba.get_mut(at..at + 3) else {
+        let [_, red, green, blue] = tint.to_be_bytes();
+        for y in row * CELL..(row + 1) * CELL {
+            for x in column * CELL..(column + 1) * CELL {
+                let at = (y * sprite.atlas.width + x) as usize * 4;
+                let Some(pixel) = sprite.atlas.rgba.get_mut(at..at + 3) else {
                     continue;
                 };
                 for (channel, by) in pixel.iter_mut().zip([red, green, blue]) {
@@ -1964,17 +2025,26 @@ mod tests {
     fn definitions_resolve_plain_fallback_and_first_case_models() {
         let parse = |text: &str| serde_json::from_str::<Value>(text).unwrap();
         let plain = parse(r#"{"model":{"type":"minecraft:model","model":"minecraft:item/stick"}}"#);
-        assert_eq!(definition_model(&plain, 0), Some("minecraft:item/stick"));
+        assert_eq!(
+            definition_model(&plain, 0).map(|found| found.1),
+            Some("minecraft:item/stick")
+        );
         let select = parse(
             r#"{"model":{"type":"minecraft:select","cases":[{"when":"a","model":{"type":"minecraft:model","model":"item/a"}}],"fallback":{"type":"minecraft:model","model":"item/b"}}}"#,
         );
-        assert_eq!(definition_model(&select, 0), Some("item/b"));
+        assert_eq!(
+            definition_model(&select, 0).map(|found| found.1),
+            Some("item/b")
+        );
         let cases = parse(
             r#"{"model":{"type":"minecraft:select","cases":[{"when":"a","model":{"type":"minecraft:model","model":"item/a"}}]}}"#,
         );
-        assert_eq!(definition_model(&cases, 0), Some("item/a"));
+        assert_eq!(
+            definition_model(&cases, 0).map(|found| found.1),
+            Some("item/a")
+        );
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
-        assert_eq!(definition_model(&special, 0), None);
+        assert_eq!(definition_model(&special, 0).map(|found| found.1), None);
     }
 
     #[test]
@@ -2003,6 +2073,56 @@ mod tests {
         };
         assert_eq!(pixel(0), [255; 4]);
         assert_eq!(pixel(1), [0x46, 0x40, 0x2e, 255]);
+    }
+
+    #[test]
+    fn a_potion_takes_its_own_colour_and_a_block_only_tints_the_faces_that_ask_for_it() {
+        let mut map = files(&[
+            (
+                "assets/minecraft/items/potion.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:item/potion","tints":[{"type":"minecraft:potion","default":-13083194}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/potion.json",
+                r#"{"parent":"builtin/generated","textures":{"layer0":"item/overlay","layer1":"item/bottle"}}"#,
+            ),
+            (
+                "assets/minecraft/items/turf.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:block/turf","tints":[{"type":"minecraft:grass","downfall":1.0,"temperature":0.5}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/turf.json",
+                r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#top","tintindex":0},"down":{"texture":"#dirt"}}}],"textures":{"top":"block/top","dirt":"block/dirt"}}"##,
+            ),
+        ]);
+        let white = png(16, 16, &[255; 16 * 16 * 4]);
+        for name in ["item/overlay", "item/bottle", "block/top", "block/dirt"] {
+            map.insert(
+                format!("assets/minecraft/textures/{name}.png"),
+                white.clone(),
+            );
+        }
+        let mut climate = vec![0; 256 * 256 * 4];
+        climate[(127 * 256 + 127) * 4..][..4].copy_from_slice(&[10, 200, 30, 255]);
+        map.insert(
+            "assets/minecraft/textures/colormap/grass.png".into(),
+            png(256, 256, &climate),
+        );
+        let colour = |sprite: &HeldSprite, quad: usize| {
+            let uv = sprite.model.quads[quad].uv[0];
+            let (x, y) = (uv[0] as u32 / CELL, uv[1] as u32 / CELL);
+            let at = (((y * CELL + 1) * sprite.atlas.width + x * CELL + 1) * 4) as usize;
+            sprite.atlas.rgba[at..at + 3].to_vec()
+        };
+        let plain = bake(&map, "potion").expect("a potion bakes");
+        assert_eq!(colour(&plain, 0), [0x38, 0x5d, 0xc6]);
+        let healing = bake(&map, "potion|tint:f82423").expect("a potion bakes");
+        assert_eq!(colour(&healing, 0), [0xf8, 0x24, 0x23]);
+        let last = healing.model.quads.len() - 1;
+        assert_eq!(colour(&healing, last), [255; 3], "the glass stays clear");
+        let turf = bake(&map, "turf").expect("a block bakes");
+        let tinted: Vec<_> = (0..2).map(|quad| colour(&turf, quad)).collect();
+        assert!(tinted.contains(&vec![10, 200, 30]) && tinted.contains(&vec![255; 3]));
     }
 
     #[test]

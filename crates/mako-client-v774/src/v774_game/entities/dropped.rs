@@ -206,15 +206,15 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| world.item_name(stack.item_id))
+                    .and_then(|stack| super::item_look(world, stack))
                     .filter(|name| {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
                     let name = if hand == super::worn_head::HEAD {
-                        name
+                        &name
                     } else {
-                        hand_model(name)
+                        hand_model(&name)
                     };
                     self.ensure(name, bake);
                 }
@@ -235,27 +235,27 @@ impl DroppedItems {
                 None => {}
             }
             let item = if kind == ITEM_ENTITY {
-                stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
+                stack_of(entity).and_then(|stack| super::item_look(world, stack))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
-                thrown_item(world, entity, kind)
+                thrown_item(world, entity, kind).map(Into::into)
             } else if matches!(
                 super::hanging::kind_of(kind),
                 Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
             ) {
-                super::hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
+                super::hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
             } else {
                 None
             };
             if let Some(name) = item {
-                self.ensure(name, bake);
+                self.ensure(&name, bake);
             }
             match display::kind_of(kind) {
                 Some(display::Kind::Item) => {
                     if let Some((stack, _)) = display::item(entity)
-                        && let Some(name) = world.item_name(stack.item_id)
+                        && let Some(name) = super::item_look(world, stack)
                     {
-                        self.ensure(name, bake);
-                        self.ensure(hand_model(name), bake);
+                        self.ensure(&name, bake);
+                        self.ensure(hand_model(&name), bake);
                     }
                 }
                 Some(display::Kind::Block) => {

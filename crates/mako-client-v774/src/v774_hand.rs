@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
 use mako_render::v774::hand::{arm_part_quads, display_matrix, held_quads};
@@ -113,6 +114,30 @@ pub fn hand_model(item: &str) -> &str {
         "minecraft:diamond_spear" => "minecraft:diamond_spear_in_hand",
         "minecraft:netherite_spear" => "minecraft:netherite_spear_in_hand",
         _ => item,
+    }
+}
+
+/// The item's name with the colour its stack gives it, as `minecraft:potion|tint:RRGGBB`: a potion
+/// or tipped arrow with an effect and dyed leather.
+pub fn coloured<'a>(
+    name: &'a str,
+    stack: &Slot,
+    lookups: &mako_world_v774::RegistryLookups,
+) -> std::borrow::Cow<'a, str> {
+    let colour = stack.added.iter().find_map(|component| match component {
+        DataComponent::PotionContents(contents)
+            if name.ends_with("potion") || name == "minecraft:tipped_arrow" =>
+        {
+            Some(crate::v774_tooltip::potion_color(contents, lookups))
+        }
+        DataComponent::DyedColor(rgb) if name.starts_with("minecraft:leather_") => {
+            Some(*rgb as u32 & 0xff_ffff)
+        }
+        _ => None,
+    });
+    match colour {
+        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
+        None => name.into(),
     }
 }
 

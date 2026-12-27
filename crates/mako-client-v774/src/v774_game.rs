@@ -5216,21 +5216,23 @@ impl Game {
                         return None;
                     }
                     let name = self.world.item_name(slot.item_id)?;
-                    Some(
-                        v774_item_use::loaded_crossbow_model(name, slot, |id| {
-                            self.world.item_name(id)
-                        })
-                        .unwrap_or(name),
-                    )
+                    let loaded = v774_item_use::loaded_crossbow_model(name, slot, |id| {
+                        self.world.item_name(id)
+                    });
+                    Some(match loaded {
+                        Some(loaded) => loaded.into(),
+                        None => crate::v774_hand::coloured(name, slot, &self.world.registries),
+                    })
                 };
+                let (main_name, off_name) = (name(frame.visible), name(off.visible));
                 let scene = HandScene {
                     main: HandItem {
-                        name: name(frame.visible),
+                        name: main_name.as_deref(),
                         lowered: frame.lowered,
                         glint: crate::v774_hud::glints(frame.visible, &self.world.registries),
                     },
                     off: HandItem {
-                        name: name(off.visible),
+                        name: off_name.as_deref(),
                         lowered: off.lowered,
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                     },
