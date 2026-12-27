@@ -34,6 +34,25 @@ pub fn current_cpu() -> Option<u32> {
 }
 
 pub fn lower_current_thread() -> io::Result<()> {
+    use_batch_scheduling();
+    lower_priority()
+}
+
+/// A batch thread does not interrupt a running one when it wakes up, so a worker that gets a job
+/// waits for a free core instead of pushing a frame thread off its own. Without it the worker only
+/// runs at a lower priority, so a refusal is not an error.
+fn use_batch_scheduling() {
+    // SAFETY: sched_getscheduler only returns the policy; 0 is the calling thread.
+    if unsafe { libc::sched_getscheduler(0) } != libc::SCHED_OTHER {
+        return;
+    }
+    // SAFETY: the struct holds only integers and time values, for which zero is valid.
+    let param: libc::sched_param = unsafe { std::mem::zeroed() };
+    // SAFETY: `param` is a live struct that the call only reads; 0 is the calling thread.
+    unsafe { libc::sched_setscheduler(0, libc::SCHED_BATCH, &raw const param) };
+}
+
+fn lower_priority() -> io::Result<()> {
     const NICE: libc::c_int = 5;
     // SAFETY: gettid takes no arguments and only returns the id of the calling thread.
     let tid = unsafe { libc::gettid() };
