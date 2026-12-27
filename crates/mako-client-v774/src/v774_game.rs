@@ -6048,7 +6048,8 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| {
                     if trim_jar.is_none() {
-                        trim_jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
+                        let jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok()?;
+                        trim_jar = Some(jar.with_packs(v774_packs::current_stack()));
                     }
                     trim_jar.as_mut()?.read(path).ok()
                 },
@@ -8033,6 +8034,7 @@ impl Game {
         let ok = match result {
             Ok(assets) => {
                 self.adopt_assets(assets, job.stack);
+                self.entities.forget_worn_textures();
                 let mut gfx = self.gfx.take();
                 if let Some(gfx) = &mut gfx {
                     match gfx.renderer.set_block_atlas(&self.assets.atlas) {

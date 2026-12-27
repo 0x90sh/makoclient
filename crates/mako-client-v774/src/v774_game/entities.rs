@@ -1999,6 +1999,12 @@ impl EntitiesV774Client {
         }
     }
 
+    /// The packs have changed: trims and the armour of packs are read again.
+    pub fn forget_worn_textures(&mut self) {
+        self.trims = trims::Trims::default();
+        self.custom_armour = custom_armour::CustomArmour::default();
+    }
+
     pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.trims.drain_uploads()
     }
