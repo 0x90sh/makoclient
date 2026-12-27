@@ -1873,6 +1873,9 @@ impl App {
                     Window::default_attributes()
                         .with_title(TITLE)
                         .with_visible(!self.options.smoke)
+// SPEED-BEGIN
+                        .with_active(std::env::var_os("MAKO_SPEED_CONNECT").is_none())
+// SPEED-END
                         .with_inner_size({
                             let (w, h) = self
                                 .frame_stats
@@ -10598,6 +10601,53 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+// SPEED-BEGIN
+        {
+            use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+            static STEP: AtomicU32 = AtomicU32::new(0);
+            static SINCE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+            let secs = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
+            let since = || SINCE.lock().unwrap().map_or(0.0, |s| s.elapsed().as_secs_f32());
+            if let Ok(to) = std::env::var("MAKO_SPEED_CONNECT") {
+                match STEP.load(Relaxed) {
+                    0 if self.frames > 0 => {
+                        *SINCE.lock().unwrap() = Some(Instant::now());
+                        STEP.store(1, Relaxed);
+                    }
+                    1 if since() >= secs("MAKO_SPEED_WAIT").unwrap_or(0.0) => {
+                        *SINCE.lock().unwrap() = Some(Instant::now());
+                        STEP.store(2, Relaxed);
+                        log::info!("speed: connect");
+                        let name = self.options.name.clone();
+                        match Target::parse(&to, &name) {
+                            Ok(target) => self.menu_event(MenuEvent::Connect(target), event_loop),
+                            Err(error) => log::error!("{error:#}"),
+                        }
+                    }
+                    2 if self.hosted.is_some() || self.in_game => {
+                        log::info!("speed: game has the window after {:.0} ms", since() * 1000.0);
+                        STEP.store(3, Relaxed);
+                    }
+                    3 if since() >= secs("MAKO_SPEED_LEAVE").unwrap_or(10.0) => {
+                        *SINCE.lock().unwrap() = Some(Instant::now());
+                        STEP.store(4, Relaxed);
+                        log::info!("speed: leave");
+                        match &mut self.hosted {
+                            Some(game) => game.speed_leave(),
+                            None => self.leave_game(Page::Title),
+                        }
+                        self.frames = 0;
+                    }
+                    4 if self.hosted.is_none() && self.frames > 1 => {
+                        log::info!("speed: title drawn after {:.0} ms", since() * 1000.0);
+                        STEP.store(5, Relaxed);
+                        event_loop.exit();
+                    }
+                    _ => {}
+                }
+            }
+        }
+// SPEED-END
         if let Some(game) = &mut self.hosted {
             game.about_to_wait(event_loop);
             self.after_hosted(event_loop);

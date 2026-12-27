@@ -1127,6 +1127,13 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
     }
 }
 
+// SPEED-BEGIN
+impl Game {
+    pub fn speed_leave(&mut self) {
+        self.exit = Some(Exit::Menu(None));
+    }
+}
+// SPEED-END
 impl Game {
     /// Builds the game state for a start; the window and renderer come later
     /// in `resumed`.
@@ -2271,6 +2278,9 @@ impl Game {
                 .create_window(
                     Window::default_attributes()
                         .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
+// SPEED-BEGIN
+                        .with_active(std::env::var_os("MAKO_SPEED_CONNECT").is_none())
+// SPEED-END
                         .with_inner_size(PhysicalSize::new(width, height)),
                 )
                 .context("cannot create window")?,

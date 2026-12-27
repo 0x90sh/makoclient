@@ -90,6 +90,9 @@ pub struct Source<'a> {
     pub models: &'a ModelSetV774,
 }
 
+// SPEED-BEGIN
+fn threads_off() -> bool { true }
+// SPEED-END
 pub struct TerrainMesher {
     settings: TerrainSettings,
     blend: u8,
@@ -139,7 +142,15 @@ impl TerrainMesher {
         budget: Duration,
         upload: impl FnMut(SectionPos, &SectionMesh),
     ) {
+        // SPEED-BEGIN
+        let budget = if budget == LOADING_BUDGET { BUDGET } else { budget };
+        // SPEED-END
         let until = Instant::now() + budget;
+        // SPEED-BEGIN
+        if threads_off() {
+            return self.run_here(queue, source, upload, until);
+        }
+        // SPEED-END
         if queue.len() <= FEW || self.start_helpers().is_none() {
             self.run_here(queue, source, upload, until);
         } else if let Some(helpers) = &mut self.helpers {
