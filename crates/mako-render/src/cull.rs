@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
@@ -166,6 +166,7 @@ struct Kernels {
 
 pub struct GpuCull {
     device: wgpu::Device,
+    ready: Arc<AtomicBool>,
     kernels: Kernels,
     layout: wgpu::BindGroupLayout,
     reduce: [Deferred<wgpu::ComputePipeline>; 4],
@@ -409,6 +410,7 @@ impl GpuCull {
             .collect();
         let mut cull = Self {
             device: device.clone(),
+            ready: Arc::new(AtomicBool::new(true)),
             kernels,
             layout,
             reduce,
@@ -461,6 +463,35 @@ impl GpuCull {
         cull.grow_pages(MIN_PAGES);
         cull.grow_slots(MIN_SLOTS);
         cull
+    }
+
+    /// For a renderer that is already drawing: `ready` stays false until every shader is compiled,
+    /// so no frame has to wait for one.
+    pub fn compiled_ahead(device: &wgpu::Device) -> Self {
+        let mut cull = Self::new(device);
+        let ready = Arc::new(AtomicBool::new(false));
+        cull.ready = Arc::clone(&ready);
+        let kernels = &cull.kernels;
+        let pipelines: Vec<Deferred<wgpu::ComputePipeline>> = kernels
+            .test
+            .iter()
+            .chain([&kernels.scan_blocks])
+            .chain(&kernels.scan_pages)
+            .chain(&kernels.write)
+            .chain(&cull.reduce)
+            .cloned()
+            .collect();
+        let _compiling = Deferred::after_first_frame(move || {
+            for pipeline in &pipelines {
+                let _: &wgpu::ComputePipeline = pipeline;
+            }
+            ready.store(true, Ordering::Release);
+        });
+        cull
+    }
+
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
     }
 
     pub fn needs_slots(&self, slots: u32) -> bool {

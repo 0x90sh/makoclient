@@ -559,6 +559,9 @@ pub struct WorldRenderer {
     ranked_forward: Vec3,
     view_turns: u64,
     cull: Option<GpuCull>,
+    can_cull: bool,
+    /// The depth buffer and its size, for culling on the GPU.
+    depth: Option<(wgpu::TextureView, u32, u32)>,
     gpu_culling: Option<bool>,
     integrated: bool,
     relative: Option<RelativeView>,
@@ -811,7 +814,11 @@ impl WorldRenderer {
         } else {
             log::info!("chunk draws use the simple per-section path");
         }
-        let cull = (multi_draw && crate::cull::supported(device.features())).then(|| {
+        let can_cull = multi_draw && crate::cull::supported(device.features());
+        let gpu_culling = forced_gpu_culling(std::env::var_os("MAKO_GPU_CULL"));
+        let integrated = device_type == wgpu::DeviceType::IntegratedGpu;
+        // An integrated GPU gets the culling shaders when a render distance first asks for them.
+        let cull = (can_cull && gpu_culling_for(gpu_culling, integrated, Some(0))).then(|| {
             log::info!("chunk sections are culled on the GPU (two-phase depth pyramid)");
             GpuCull::new(device)
         });
@@ -1078,8 +1085,10 @@ impl WorldRenderer {
             ranked_forward: Vec3::ZERO,
             view_turns: 0,
             cull,
-            gpu_culling: forced_gpu_culling(std::env::var_os("MAKO_GPU_CULL")),
-            integrated: device_type == wgpu::DeviceType::IntegratedGpu,
+            can_cull,
+            depth: None,
+            gpu_culling,
+            integrated,
             relative: None,
             culling_now: false,
             translucent: Vec::new(),
@@ -1571,9 +1580,36 @@ impl WorldRenderer {
     }
 
     pub fn set_depth(&mut self, depth: &wgpu::TextureView, width: u32, height: u32) {
+        if self.can_cull {
+            self.depth = Some((depth.clone(), width, height));
+        }
         if let Some(cull) = &mut self.cull {
             cull.set_depth(depth, width, height);
         }
+    }
+
+    fn wants_gpu_culling(&self) -> bool {
+        !self.lookup.is_empty()
+            && gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
+    }
+
+    fn make_cull(&mut self) {
+        log::info!("chunk sections are culled on the GPU from now on (two-phase depth pyramid)");
+        let mut cull = if self.gpu_culling == Some(true) {
+            GpuCull::new(&self.device)
+        } else {
+            GpuCull::compiled_ahead(&self.device)
+        };
+        if let Some((depth, width, height)) = &self.depth {
+            cull.set_depth(depth, *width, *height);
+        }
+        for (slot, s) in self.slots.iter().enumerate() {
+            if let Some(s) = s {
+                cull.add_section(slot as u32, s.page, s.counts, s.min);
+            }
+        }
+        self.dirty_slots.mark_all(self.slots.len() as u32);
+        self.cull = Some(cull);
     }
 
     pub fn reset_gpu_culling(&mut self) {
@@ -1962,6 +1998,9 @@ impl WorldRenderer {
         profiling::scope!("world prepare");
         self.trim_pages();
         self.tidy_pages();
+        if self.can_cull && self.cull.is_none() && self.wants_gpu_culling() {
+            self.make_cull();
+        }
         self.write_changed_sections();
         let relative = self.relative.unwrap_or(RelativeView {
             view_proj: *view_proj,
@@ -1987,9 +2026,15 @@ impl WorldRenderer {
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
         let frustum = Frustum::from_view_proj(&relative.view_proj);
         let shift = relative.origin.as_vec3();
-        self.culling_now = !self.lookup.is_empty()
-            && gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
-            && self.cull.as_ref().is_some_and(GpuCull::has_depth);
+        let culling = self.wants_gpu_culling()
+            && self
+                .cull
+                .as_ref()
+                .is_some_and(|cull| cull.has_depth() && cull.ready());
+        if self.culling_now != culling {
+            self.culling_now = culling;
+            self.prepared = None;
+        }
         if let (false, Some(cull)) = (self.culling_now, &mut self.cull) {
             cull.forget();
         }
@@ -2634,6 +2679,29 @@ mod tests {
         r.update_section(pos(1), quad());
         assert!(translucent_slots(&r).is_empty());
         assert_eq!(listed(&r).map(|l| l.len()), Some(2));
+    }
+
+    #[test]
+    fn culling_made_while_drawing_knows_every_section() {
+        let mut r = renderer();
+        for x in 0..5 {
+            r.update_section(pos(x), quad());
+        }
+        r.remove_section(pos(1));
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        assert!(r.cull.is_none());
+        let depth = r.atlas_view.clone();
+        r.can_cull = true;
+        r.set_depth(&depth, 64, 48);
+        r.make_cull();
+        let cull = r.cull.as_ref().unwrap();
+        assert!(cull.has_depth());
+        let mut listed = cull.listed(0).to_vec();
+        listed.sort_unstable();
+        assert_eq!(listed, [0, 2, 3, 4]);
+        assert!(!r.dirty_slots.is_empty());
+        assert!(GpuCull::new(&r.device).ready());
     }
 
     #[test]
