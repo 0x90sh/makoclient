@@ -2936,16 +2936,19 @@ impl LocalPlayer {
         let Aim { block, entity } = aim;
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
-        // A click on a block that may not be broken only swings (`dig_hand`).
-        let refused = entity.is_none() && block.is_some_and(|hit| !self.may_break(world, hit.pos));
-        let block = block.filter(|_| !gone && !refused);
+        // A click on a block that may not be broken only swings, and the charge stays (`dig_hand`).
+        if entity.is_none() && !gone && block.is_some_and(|hit| !self.may_break(world, hit.pos)) {
+            out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+            return;
+        }
+        let block = block.filter(|_| !gone);
         let speed = if entity.is_some() {
             0.0
         } else {
             self.dig_speed(world, block.as_ref())
         };
         let strength = self.interactor.attack_strength(0.5);
-        if entity.is_none() && block.is_none() && !refused && !self.player.abilities.instabuild {
+        if entity.is_none() && block.is_none() && !self.player.abilities.instabuild {
             self.miss_delay = MISS_DELAY_TICKS;
         }
         let breaks = entity.is_none()
@@ -3026,6 +3029,8 @@ impl LocalPlayer {
             }
             return false;
         };
+        // Nor does it go on with another item in the hand (`switch_item`).
+        self.check_dig_tool();
         self.interactor.is_target(&hit)
     }
 
@@ -3050,8 +3055,14 @@ impl LocalPlayer {
         if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
-        let kept_out = self.game_mode == GAME_MODE_SPECTATOR
-            || aim.entity.is_none() && aim.block.is_some_and(|hit| !self.may_break(world, hit.pos));
+        // Over air an adventurer's dig ends too, unlike one in survival (`walk_match`).
+        let kept_out = match self.game_mode {
+            GAME_MODE_SPECTATOR => true,
+            GAME_MODE_ADVENTURE => {
+                aim.entity.is_none() && aim.block.is_none_or(|hit| !self.may_break(world, hit.pos))
+            }
+            _ => false,
+        };
         if kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
