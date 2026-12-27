@@ -23,8 +23,8 @@ fn vs_v774(in: VertexInput) -> TerrainOutput {
     let tile = vec4<u32>(statics.tiles[in.packed.y & 0xFFFu]);
     let info = vec4<u32>(statics.tiles[4095]);
     let side = tile.z - tile.x;
-    // A copy smaller than one texel does not exist.
-    let last = min(info.y, firstLeadingBit(side));
+    // A side that is odd cannot be halved again.
+    let last = min(info.y, countTrailingZeros(side));
     var out: TerrainOutput;
     out.clip = base.clip;
     out.texel = base.uv0;
