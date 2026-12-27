@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
@@ -225,11 +225,19 @@ struct DigData {
     max_damage: FxHashMap<Box<str>, i32>,
 }
 
+/// The data every player of this run shares.
+static DIG_DATA: OnceLock<Arc<DigData>> = OnceLock::new();
+
+/// Lends the item report of `dir` to the players of this run, which would read and parse the same
+/// file again for the first of them. Later calls change nothing.
+pub fn share_item_report(dir: &mako_assets::MinecraftDir, items: &ItemRegistry) {
+    DIG_DATA.get_or_init(|| Arc::new(DigData::from_reports(dir, items)));
+}
+
 impl DigData {
     #[cfg(not(test))]
     fn shared() -> Arc<Self> {
-        static SHARED: std::sync::OnceLock<Arc<DigData>> = std::sync::OnceLock::new();
-        SHARED.get_or_init(|| Arc::new(Self::load())).clone()
+        DIG_DATA.get_or_init(|| Arc::new(Self::load())).clone()
     }
 
     #[cfg(test)]
@@ -261,6 +269,12 @@ impl DigData {
                 ItemRegistry::empty()
             }
         };
+        Self::from_reports(&dir, &items)
+    }
+
+    /// `items` with the attribute and effect names of the reports in `dir`.
+    fn from_reports(dir: &mako_assets::MinecraftDir, items: &ItemRegistry) -> Self {
+        use crate::v774_game::VERSION_ID;
         let names = dir.registries_report_path(VERSION_ID).map(|path| {
             ReportNames::from_file(&path, &["minecraft:attribute", "minecraft:mob_effect"])
         });
@@ -275,7 +289,7 @@ impl DigData {
             }
             _ => Default::default(),
         };
-        Self::new(&items, attributes, effects)
+        Self::new(items, attributes, effects)
     }
 
     fn new(items: &ItemRegistry, attributes: ReportNames, effects: ReportNames) -> Self {
