@@ -177,6 +177,11 @@ pub fn leash_points(from: Vec3, to: Vec3, segments: usize) -> impl Iterator<Item
     })
 }
 
+/// The ends of each piece of a leash.
+fn leash_pieces(from: Vec3, to: Vec3, segments: usize) -> impl Iterator<Item = (Vec3, Vec3)> {
+    leash_points(from, to, segments).zip(leash_points(from, to, segments).skip(1))
+}
+
 fn radians(angles: [f32; 3]) -> Vec3 {
     Vec3::from(angles) * (PI / 180.0)
 }
@@ -617,8 +622,7 @@ impl EntityMesh {
     }
 
     pub fn leash(&mut self, from: Vec3, to: Vec3, toward: Vec3, lamp: [f32; 3]) {
-        let points: Vec<Vec3> = leash_points(from, to, LEASH_SEGMENTS).collect();
-        for (i, pair) in points.windows(2).enumerate() {
+        for (i, (a, b)) in leash_pieces(from, to, LEASH_SEGMENTS).enumerate() {
             let shade = if i % 2 == 0 { 1.0 } else { 0.7 };
             let color = [
                 0.5 * shade * lamp[0],
@@ -626,14 +630,13 @@ impl EntityMesh {
                 0.3 * shade * lamp[2],
                 1.0,
             ];
-            self.ribbon(pair[0], pair[1], 0.012, toward, color);
+            self.ribbon(a, b, 0.012, toward, color);
         }
     }
 
     pub fn fishing_line(&mut self, from: Vec3, to: Vec3, toward: Vec3) {
-        let points: Vec<Vec3> = leash_points(from, to, LINE_SEGMENTS).collect();
-        for pair in points.windows(2) {
-            self.ribbon(pair[0], pair[1], 0.006, toward, [0.0, 0.0, 0.0, 1.0]);
+        for (a, b) in leash_pieces(from, to, LINE_SEGMENTS) {
+            self.ribbon(a, b, 0.006, toward, [0.0, 0.0, 0.0, 1.0]);
         }
     }
 
