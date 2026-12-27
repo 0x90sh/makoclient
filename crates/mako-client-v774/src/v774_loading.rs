@@ -288,6 +288,8 @@ pub fn terrain_ready(
 
 #[cfg(test)]
 mod tests {
+    use mako_world_v774::{Column, Dimension};
+
     use super::*;
 
     #[test]
@@ -348,14 +350,28 @@ mod tests {
 
     #[test]
     fn only_the_first_position_decides_whether_the_player_is_in_air() {
+        let nothing = World::new(Dimension::OVERWORLD);
+        let mut air = World::new(Dimension::OVERWORLD);
+        let column = Column {
+            sections: Vec::new(),
+            biomes: Vec::new(),
+            sky_light: Vec::new(),
+            block_light: Vec::new(),
+            block_entities: Default::default(),
+        };
+        air.insert_column(-1, 0, column);
+        let at = [-0.5, 70.0, 0.5];
         let mut screen = LoadingScreen::default();
-        screen.placed(true);
+        screen.place(&air, at);
         assert!(!screen.placed_in_air());
         screen.begin(Instant::now(), LoadingBackdrop::Plain);
         assert!(screen.waits_for_placement());
-        screen.placed(false);
-        screen.placed(true);
+        screen.place(&nothing, at);
+        screen.place(&air, at);
         assert!(!screen.placed_in_air());
+        screen.begin(Instant::now(), LoadingBackdrop::Plain);
+        screen.place(&air, at);
+        assert!(screen.placed_in_air());
     }
 
     #[test]
