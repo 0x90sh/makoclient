@@ -4002,6 +4002,23 @@ mod tests {
             press_key(&mut screens, key);
             assert_eq!(top_of(&mut screens).focus, Some(spot), "{key:?}");
         }
+        // A pixel on this slider is a twentieth of a step, so an arrow key leaves it where it is
+        // (`34_focus_use`).
+        for _ in 0..4 {
+            press_key(&mut screens, KeyCode::Tab);
+        }
+        assert_eq!(top_of(&mut screens).focus, Some(Spot::Input(3)));
+        for _ in 0..3 {
+            press_key(&mut screens, KeyCode::ArrowRight);
+        }
+        assert_eq!(top_of(&mut screens).focus, Some(Spot::Input(3)));
+        assert!(matches!(
+            top_of(&mut screens).inputs[3],
+            InputState::Range { value, .. } if value == 5.0
+        ));
+        for _ in 0..4 {
+            screens.key(KeyCode::Tab, None, false, true, &lang(), now());
+        }
         press_key(&mut screens, KeyCode::Enter);
         assert!(screens.info.is_some());
     }
