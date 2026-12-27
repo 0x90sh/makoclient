@@ -4,68 +4,15 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 6.0
- },
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 6.0},
  "blocks": [
-  {
-   "from": [
-    -14,
-    3,
-    -8
-   ],
-   "to": [
-    14,
-    3,
-    14
-   ],
-   "state": "minecraft:white_concrete"
-  },
-  {
-   "from": [
-    -14,
-    4,
-    14
-   ],
-   "to": [
-    14,
-    14,
-    14
-   ],
-   "state": "minecraft:light_blue_concrete"
-  },
-  {
-   "from": [
-    -14,
-    13,
-    -8
-   ],
-   "to": [
-    14,
-    13,
-    13
-   ],
-   "state": "minecraft:sea_lantern"
-  }
+  {"from": [-14, 3, -8], "to": [14, 3, 14], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 14], "to": [14, 14, 14], "state": "minecraft:light_blue_concrete"},
+  {"from": [-14, 13, -8], "to": [14, 13, 13], "state": "minecraft:sea_lantern"}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 2,
-   "commands": [
-    "team add mates",
-    "team join mates @p"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 2, "commands": ["team add mates", "team join mates @p"]},
   {
    "tick": 5,
    "commands": [
@@ -145,17 +92,6 @@
    ]
   }
  ],
- "steps": [
-  {
-   "ticks": 50,
-   "keys": "",
-   "screenshot": "s"
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]",
-  "fill -14 4 -8 14 6 13 minecraft:air",
-  "team remove mates",
-  "fill -14 4 -8 14 6 13 minecraft:air"
- ]
+ "steps": [{"ticks": 50, "keys": "", "screenshot": "s"}],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -14 4 -8 14 6 13 minecraft:air", "team remove mates", "fill -14 4 -8 14 6 13 minecraft:air"]
 }

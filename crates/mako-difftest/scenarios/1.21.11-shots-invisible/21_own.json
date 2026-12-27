@@ -4,123 +4,25 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 6.0
- },
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 6.0},
  "blocks": [
-  {
-   "from": [
-    -14,
-    3,
-    -8
-   ],
-   "to": [
-    14,
-    3,
-    14
-   ],
-   "state": "minecraft:white_concrete"
-  },
-  {
-   "from": [
-    -14,
-    4,
-    14
-   ],
-   "to": [
-    14,
-    14,
-    14
-   ],
-   "state": "minecraft:light_blue_concrete"
-  },
-  {
-   "from": [
-    -14,
-    13,
-    -8
-   ],
-   "to": [
-    14,
-    13,
-    13
-   ],
-   "state": "minecraft:sea_lantern"
-  }
+  {"from": [-14, 3, -8], "to": [14, 3, 14], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 14], "to": [14, 14, 14], "state": "minecraft:light_blue_concrete"},
+  {"from": [-14, 13, -8], "to": [14, 13, 13], "state": "minecraft:sea_lantern"}
  ],
- "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 2,
-   "commands": [
-    "effect give @p minecraft:invisibility infinite 0 true"
-   ]
-  }
- ],
+ "events": [{"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]}, {"tick": 2, "commands": ["effect give @p minecraft:invisibility infinite 0 true"]}],
  "steps": [
-  {
-   "ticks": 30,
-   "keys": "",
-   "f5": 1,
-   "screenshot": "back"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "f5": 1,
-   "screenshot": "front"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "f5": 1
-  }
+  {"ticks": 30, "keys": "", "f5": 1, "screenshot": "back"},
+  {"ticks": 20, "keys": "", "f5": 1, "screenshot": "front"},
+  {"ticks": 20, "keys": "", "f5": 1}
  ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]",
-  "fill -14 4 -8 14 6 13 minecraft:air"
- ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -14 4 -8 14 6 13 minecraft:air"],
  "armor": [
-  {
-   "slot": 3,
-   "item": "minecraft:iron_helmet",
-   "count": 1
-  },
-  {
-   "slot": 2,
-   "item": "minecraft:iron_chestplate",
-   "count": 1
-  },
-  {
-   "slot": 1,
-   "item": "minecraft:iron_leggings",
-   "count": 1
-  },
-  {
-   "slot": 0,
-   "item": "minecraft:iron_boots",
-   "count": 1
-  }
+  {"slot": 3, "item": "minecraft:iron_helmet", "count": 1},
+  {"slot": 2, "item": "minecraft:iron_chestplate", "count": 1},
+  {"slot": 1, "item": "minecraft:iron_leggings", "count": 1},
+  {"slot": 0, "item": "minecraft:iron_boots", "count": 1}
  ],
- "hotbar": [
-  {
-   "slot": 0,
-   "item": "minecraft:diamond_sword",
-   "count": 1
-  }
- ],
- "offhand": {
-  "slot": 0,
-  "item": "minecraft:shield",
-  "count": 1
- }
+ "hotbar": [{"slot": 0, "item": "minecraft:diamond_sword", "count": 1}],
+ "offhand": {"slot": 0, "item": "minecraft:shield", "count": 1}
 }

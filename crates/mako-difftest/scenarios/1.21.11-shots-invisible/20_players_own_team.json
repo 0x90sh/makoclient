@@ -4,111 +4,21 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 6.0
- },
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 6.0},
  "blocks": [
-  {
-   "from": [
-    -14,
-    3,
-    -8
-   ],
-   "to": [
-    14,
-    3,
-    14
-   ],
-   "state": "minecraft:white_concrete"
-  },
-  {
-   "from": [
-    -14,
-    4,
-    14
-   ],
-   "to": [
-    14,
-    14,
-    14
-   ],
-   "state": "minecraft:light_blue_concrete"
-  },
-  {
-   "from": [
-    -14,
-    13,
-    -8
-   ],
-   "to": [
-    14,
-    13,
-    13
-   ],
-   "state": "minecraft:sea_lantern"
-  }
+  {"from": [-14, 3, -8], "to": [14, 3, 14], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 14], "to": [14, 14, 14], "state": "minecraft:light_blue_concrete"},
+  {"from": [-14, 13, -8], "to": [14, 13, 13], "state": "minecraft:sea_lantern"}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 2,
-   "commands": [
-    "team add mates",
-    "team join mates @p"
-   ]
-  },
-  {
-   "tick": 30,
-   "commands": [
-    "team join mates Ann",
-    "team join mates Bob",
-    "team join mates Cid"
-   ]
-  },
-  {
-   "tick": 3,
-   "server_fake_player": {
-    "name": "Ann",
-    "tag": "f"
-   }
-  },
-  {
-   "tick": 4,
-   "server_fake_player": {
-    "name": "Bob",
-    "tag": "f"
-   }
-  },
-  {
-   "tick": 5,
-   "server_fake_player": {
-    "name": "Cid",
-    "tag": "f"
-   }
-  },
-  {
-   "tick": 6,
-   "server_fake_player": {
-    "name": "Dee",
-    "tag": "f"
-   }
-  },
-  {
-   "tick": 7,
-   "server_fake_player": {
-    "name": "Eve",
-    "tag": "f"
-   }
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 2, "commands": ["team add mates", "team join mates @p"]},
+  {"tick": 30, "commands": ["team join mates Ann", "team join mates Bob", "team join mates Cid"]},
+  {"tick": 3, "server_fake_player": {"name": "Ann", "tag": "f"}},
+  {"tick": 4, "server_fake_player": {"name": "Bob", "tag": "f"}},
+  {"tick": 5, "server_fake_player": {"name": "Cid", "tag": "f"}},
+  {"tick": 6, "server_fake_player": {"name": "Dee", "tag": "f"}},
+  {"tick": 7, "server_fake_player": {"name": "Eve", "tag": "f"}},
   {
    "tick": 20,
    "commands": [
@@ -135,27 +45,8 @@
     "item replace entity Eve armor.chest with minecraft:iron_chestplate"
    ]
   },
-  {
-   "tick": 62,
-   "server_fake_player": {
-    "all": true
-   }
-  }
+  {"tick": 62, "server_fake_player": {"all": true}}
  ],
- "steps": [
-  {
-   "ticks": 60,
-   "keys": "",
-   "screenshot": "s"
-  },
-  {
-   "ticks": 10,
-   "keys": ""
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]",
-  "fill -14 4 -8 14 6 13 minecraft:air",
-  "team remove mates"
- ]
+ "steps": [{"ticks": 60, "keys": "", "screenshot": "s"}, {"ticks": 10, "keys": ""}],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -14 4 -8 14 6 13 minecraft:air", "team remove mates"]
 }
