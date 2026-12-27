@@ -2670,13 +2670,13 @@ impl Renderer {
                 &self.queue,
             );
         }
-        if let Some(blur) = blur {
-            blur.draw(
-                &mut encoder,
-                view,
-                full_blur,
-                self.blur_regions && self.ui.has_blur(),
-            );
+        // Without models the interface pass starts with the blurred picture itself. A pass of its own
+        // would store the full-size picture and load it again right after.
+        let blur_in_ui = blur.filter(|_| !gui_layer);
+        if let Some(blur) = blur_in_ui {
+            blur.blur(&mut encoder);
+        } else if let Some(blur) = blur {
+            blur.draw(&mut encoder, view, full_blur);
         }
         let timer = &self.gpu_timer;
         if post {
@@ -2690,7 +2690,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: if upscaler.is_some() {
+                        load: if upscaler.is_some() || blur_in_ui.is_some() {
                             wgpu::LoadOp::Clear(wgpu::Color::BLACK)
                         } else {
                             wgpu::LoadOp::Load
@@ -2713,6 +2713,9 @@ impl Renderer {
             });
             if let Some(upscaler) = upscaler {
                 upscaler.draw(&mut pass, gui_layer);
+            }
+            if let Some(blur) = blur_in_ui {
+                blur.show(&mut pass, full_blur);
             }
             if gui_layer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
