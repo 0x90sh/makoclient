@@ -47,7 +47,7 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
-use dropped::{DroppedItems, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
+use dropped::{DroppedItems, ItemLook, MAIN_HAND, OFF_HAND, Viewer, stack_of};
 use hanging::Hanging;
 use kinds::{ById, Kind, Role};
 
@@ -1921,6 +1921,7 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         mesh.clear();
+        self.dropped.look_from(None);
         let (slot, skin_model) = self.own_skin(world, uuid);
         let name = if skin_model == SkinModel::Slim {
             "minecraft:player_slim"
@@ -2274,6 +2275,10 @@ impl EntitiesV774Client {
         self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
+        let eye = camera.eye_offset();
+        let view = wide_view(camera, scene.aspect);
+        self.dropped
+            .look_from(view.map(|view| Viewer { eye, view }));
         self.motions.track_rules(&world.entities, |entity| {
             mako_world_v774::motion_rules_for(
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
@@ -2308,10 +2313,8 @@ impl EntitiesV774Client {
             .is_some_and(|i| i.game_mode == 3);
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
-        let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         let billboards = Billboards::new(camera.forward());
-        self.dropped.look_from(wide_view(camera, scene.aspect));
         self.kinds.begin();
         for entity in world.entities.iter() {
             if entity.id == scene.local_id {

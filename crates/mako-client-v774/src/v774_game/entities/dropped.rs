@@ -3,7 +3,7 @@
 //! the held-item baker and kept in one cell of a small ring of texture cells.
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldSprite, Image, ItemDisplay};
+use mako_assets::{HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, Image, ItemDisplay};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::Frustum;
@@ -188,6 +188,8 @@ struct Baked {
     held: [Mat4; 2],
     /// The middle and half the size of the box around the quads; an entity model has none.
     bounds: Option<(Vec3, Vec3)>,
+    /// See [`closed`].
+    closed: bool,
     slot: Option<u16>,
 }
 
@@ -213,17 +215,30 @@ impl Baked {
                 })
             }),
             bounds: known.and_then(bounds),
+            closed: known.is_some_and(closed),
             sprite,
             slot: None,
         }
     }
 
-    /// Whether the model placed by `matrix` may be in `view`.
-    fn in_view(&self, matrix: &Mat4, view: Option<&Frustum>) -> bool {
-        match (self.bounds, view) {
-            (Some((middle, half)), Some(view)) => box_in_view(matrix, middle, half, view),
+    /// Whether the model placed by `matrix` may be on the screen of `viewer`.
+    fn in_view(&self, matrix: &Mat4, viewer: Option<Viewer>) -> bool {
+        match (self.bounds, viewer) {
+            (Some((middle, half)), Some(viewer)) => box_in_view(matrix, middle, half, &viewer.view),
             _ => true,
         }
+    }
+
+    /// Whether the model placed by `matrix` has `eye` in it, who then sees its inside.
+    fn surrounds(&self, matrix: &Mat4, eye: Vec3) -> bool {
+        self.bounds.is_some_and(|(middle, half)| {
+            let back = matrix.inverse();
+            let sway = back.x_axis.truncate().abs()
+                + back.y_axis.truncate().abs()
+                + back.z_axis.truncate().abs();
+            let from_middle = (back.transform_point3(eye) - middle).abs();
+            from_middle.cmple(half + sway * SIDE_SWAY).all()
+        })
     }
 
     /// The model and its texture cell, once it has both.
@@ -242,6 +257,61 @@ fn bounds(sprite: &HeldSprite) -> Option<(Vec3, Vec3)> {
         .map(|corner| (corner, corner))
         .reduce(|(low, high), (corner, _)| (low.min(corner), high.max(corner)))?;
     Some(((low + high) * 0.5, (high - low) * 0.5))
+}
+
+/// Whether a model hides its own inside, so nobody sees its sides from behind: an icon cut out
+/// with its edges, or a box of six faces, in both cases without see-through texels.
+fn closed(sprite: &HeldSprite) -> bool {
+    let HeldModel { quads, block, .. } = &sprite.model;
+    let Some((middle, half)) = bounds(sprite) else {
+        return false;
+    };
+    let sides = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| [axis, -axis]);
+    let has_side = |side: &Vec3| {
+        quads
+            .iter()
+            .any(|quad| Vec3::from(quad.normal).dot(*side) > 0.999)
+    };
+    if !sides.as_flattened().iter().all(has_side) {
+        return false;
+    }
+    let whole = |quad: &HeldQuad| covers_box_side(quad, middle, half);
+    if *block && !(quads.len() == 6 && half.min_element() > 1e-3 && quads.iter().all(whole)) {
+        return false;
+    }
+    let fine = |alpha: u8| alpha == 255 || (alpha == 0 && !block);
+    quads
+        .iter()
+        .all(|quad| alphas(&sprite.atlas, quad.uv).all(|alpha| alpha.is_some_and(fine)))
+}
+
+/// Whether the quad is the whole side of the box around `middle` that its normal points out of.
+fn covers_box_side(quad: &HeldQuad, middle: Vec3, half: Vec3) -> bool {
+    let normal = Vec3::from(quad.normal);
+    let [a, b, c, d] = quad.corners.map(|corner| Vec3::from(corner) - middle);
+    let at_corner = |v: Vec3| v.abs().abs_diff_eq(half, 1e-3);
+    let on_side = |v: Vec3| (v.dot(normal) - half.dot(normal.abs())).abs() < 1e-3;
+    [a, b, c, d].into_iter().all(|v| at_corner(v) && on_side(v))
+        && (a + c).abs_diff_eq(b + d, 1e-3)
+        && !a.abs_diff_eq(b, 1e-3)
+        && !b.abs_diff_eq(c, 1e-3)
+}
+
+/// The alphas of the texels a quad shows, `None` for one outside of the sheet.
+fn alphas(atlas: &Image, uv: [[f32; 2]; 4]) -> impl Iterator<Item = Option<u8>> + '_ {
+    let range = |axis: usize| {
+        let low = uv.iter().map(|at| at[axis]).fold(f32::MAX, f32::min);
+        let high = uv.iter().map(|at| at[axis]).fold(0.0, f32::max);
+        let first = low.max(0.0) as usize;
+        first..(high.ceil() as usize).max(first + 1)
+    };
+    let (columns, width) = (range(0), atlas.width as usize);
+    range(1).flat_map(move |y| {
+        columns.clone().map(move |x| {
+            let at = (y * width + x) * 4 + 3;
+            atlas.rgba.get(at).copied().filter(|_| x < width)
+        })
+    })
 }
 
 /// Cuts the sheet of a model down to the part its quads show: it has room for 36 textures, and
@@ -305,14 +375,26 @@ pub struct DroppedItems {
     full: Option<u64>,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
-    /// What this frame may show of the displays, see [`crate::v774_displays::wide_view`].
-    view: Option<Frustum>,
+    viewer: Option<Viewer>,
 }
 
+/// Who the models are drawn for, to leave out what they cannot see.
+#[derive(Clone, Copy)]
+pub struct Viewer {
+    /// The camera, relative to the render origin.
+    pub eye: Vec3,
+    /// See [`crate::v774_displays::wide_view`].
+    pub view: Frustum,
+}
+
+/// How far behind a side the camera must be before the side is left out: the drawn view bobs
+/// around it by less.
+const SIDE_SWAY: f32 = 0.25;
+
 impl DroppedItems {
-    /// Leaves out the displays outside of `view` from now on.
-    pub fn look_from(&mut self, view: Option<Frustum>) {
-        self.view = view;
+    /// Leaves out what `viewer` cannot see from now on, or nothing.
+    pub fn look_from(&mut self, viewer: Option<Viewer>) {
+        self.viewer = viewer;
     }
 
     /// Makes sure every item lying within `range` of `center` has a texture
@@ -429,9 +511,9 @@ impl DroppedItems {
         self.quads.clear();
         if let Some(baked) = self.models.of_state(state)
             && let Some((sprite, slot)) = baked.drawable()
-            && baked.in_view(&pose, self.view.as_ref())
+            && baked.in_view(&pose, self.viewer)
         {
-            push_quads(baked, sprite, pose, &mut self.quads);
+            push_quads(baked, sprite, pose, self.viewer, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
@@ -467,7 +549,7 @@ impl DroppedItems {
         if let Some(baked) = baked
             && let Some((sprite, slot)) = baked.drawable()
         {
-            push_quads(baked, sprite, matrix, &mut self.quads);
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
             mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
         }
     }
@@ -488,7 +570,7 @@ impl DroppedItems {
         if let Some(baked) = self.models.of_state(state)
             && let Some((sprite, slot)) = baked.drawable()
         {
-            push_quads(baked, sprite, Mat4::IDENTITY, &mut self.quads);
+            push_quads(baked, sprite, Mat4::IDENTITY, None, &mut self.quads);
             for quad in &mut self.quads {
                 if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
                     continue;
@@ -523,10 +605,10 @@ impl DroppedItems {
         {
             let context = baked.contexts.get(usize::from(context));
             let matrix = pose * *context.unwrap_or(&baked.contexts[0]);
-            if !baked.in_view(&matrix, self.view.as_ref()) {
+            if !baked.in_view(&matrix, self.viewer) {
                 return;
             }
-            push_quads(baked, sprite, matrix, &mut self.quads);
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
@@ -631,7 +713,7 @@ impl DroppedItems {
         };
         let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
-        push_quads(baked, sprite, matrix, &mut self.quads);
+        push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         if glint {
             self.draw_glint(mesh);
@@ -741,7 +823,7 @@ impl DroppedItems {
         if let Some(baked) = self.models.named(name)
             && let Some((sprite, slot)) = baked.drawable()
         {
-            push_quads(baked, sprite, matrix, &mut self.quads);
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
@@ -762,7 +844,10 @@ impl DroppedItems {
             brightness,
         } = *look;
         self.quads.clear();
-        let Some((sprite, slot)) = self.models.named(name).and_then(Baked::drawable) else {
+        let Some(baked) = self.models.named(name) else {
+            return;
+        };
+        let Some((sprite, slot)) = baked.drawable() else {
             return;
         };
         let phase = phase_of(uuid);
@@ -770,30 +855,52 @@ impl DroppedItems {
         let shifts = copy_offsets(n);
         for shift in shifts.iter().take(n) {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
-            held_quads(
-                matrix,
-                &sprite.model,
-                HELD_ATLAS as f32,
-                Mat3::IDENTITY,
-                &mut self.quads,
-            );
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
         }
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
     }
 }
 
-/// An item's quads under `matrix`: its baked ones, or the trident's own model.
-fn push_quads(baked: &Baked, sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
+/// An item's quads under `matrix`: its baked ones, or the trident's own model. The sides of a
+/// closed model that `viewer` is behind are left out, its other sides cover them.
+fn push_quads(
+    baked: &Baked,
+    sprite: &HeldSprite,
+    matrix: Mat4,
+    viewer: Option<Viewer>,
+    out: &mut Vec<MobQuad>,
+) {
+    let (model, size) = (&sprite.model, HELD_ATLAS as f32);
     if baked.trident {
-        held_trident_quads(matrix, Mat3::IDENTITY, HELD_ATLAS as f32, out);
+        held_trident_quads(matrix, Mat3::IDENTITY, size, out);
+    } else if let Some(viewer) =
+        viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
+    {
+        push_seen_quads(model, matrix, size, viewer.eye, out);
     } else {
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            out,
-        );
+        held_quads(matrix, model, size, Mat3::IDENTITY, out);
+    }
+}
+
+/// [`held_quads`] of the sides that `eye` is not behind.
+fn push_seen_quads(model: &HeldModel, matrix: Mat4, size: f32, eye: Vec3, out: &mut Vec<MobQuad>) {
+    let normals = Mat3::from_mat4(matrix).inverse().transpose();
+    for quad in &model.quads {
+        let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
+        let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
+        if normal.dot(eye - corner) < -SIDE_SWAY {
+            continue;
+        }
+        out.push(MobQuad {
+            corners: quad
+                .corners
+                .map(|corner| matrix.transform_point3(Vec3::from(corner))),
+            uvs: quad.uv.map(|[u, v]| [u / size, v / size]),
+            normal,
+            part: "held_item",
+            overlay: false,
+            translucent: false,
+        });
     }
 }
 
@@ -855,8 +962,6 @@ fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
 
 #[cfg(test)]
 mod tests {
-    use mako_assets::{HeldModel, HeldQuad};
-
     use super::*;
 
     fn sprite(block: bool) -> HeldSprite {
@@ -1120,5 +1225,83 @@ mod tests {
         assert_eq!([one.atlas.width, one.atlas.height], [18, 18]);
         assert_eq!(one.atlas.rgba.len(), 18 * 18 * 4);
         assert_eq!((one.atlas.rgba[4], one.atlas.rgba[18 * 4]), (9, 8));
+    }
+
+    /// A box with all its sides, `texel` all over its texture.
+    fn boxed(high: [f32; 3], texel: u8) -> HeldSprite {
+        let mut out = sprite(true);
+        out.atlas.rgba.fill(texel);
+        out.model.quads.clear();
+        for axis in 0..3 {
+            for side in [0.0, 1.0] {
+                let mut normal = [0.0; 3];
+                normal[axis] = side * 2.0 - 1.0;
+                let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[s, t]| {
+                    let mut corner = [0.0; 3];
+                    corner[axis] = side;
+                    corner[(axis + 1) % 3] = s;
+                    corner[(axis + 2) % 3] = t;
+                    std::array::from_fn(|i| corner[i] * high[i])
+                });
+                out.model.quads.push(HeldQuad {
+                    corners,
+                    uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+                    normal,
+                    tint: 255,
+                });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn only_solid_boxes_and_cut_out_icons_are_closed() {
+        assert!(closed(&boxed([1.0; 3], 255)));
+        assert!(closed(&boxed([1.0, 0.5, 1.0], 255)), "a slab");
+        assert!(!closed(&boxed([1.0; 3], 200)), "stained glass");
+        assert!(!closed(&boxed([1.0; 3], 0)), "a hole");
+        assert!(!closed(&boxed([1.0, 0.0, 1.0], 255)), "flat");
+        let mut open = boxed([1.0; 3], 255);
+        open.model.quads.pop();
+        assert!(!closed(&open));
+        let mut narrow = boxed([1.0; 3], 255);
+        narrow.model.quads[0].corners[2][1] = 0.5;
+        assert!(!closed(&narrow));
+        assert!(!closed(&sprite(false)), "an icon without its edges");
+        let mut icon = boxed([1.0; 3], 0);
+        icon.model.block = false;
+        assert!(closed(&icon), "clear texels are cut out");
+        icon.atlas.rgba[(HELD_ATLAS as usize + 1) * 4 + 3] = 90;
+        assert!(!closed(&icon));
+    }
+
+    #[test]
+    fn the_sides_turned_away_from_the_eye_are_left_out() {
+        let baked = Baked::new("minecraft:stone", Some(boxed([1.0; 3], 255)));
+        let sprite = baked.sprite.as_ref().unwrap();
+        let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+        let view = crate::v774_displays::wide_view(&camera, 1.0);
+        let normals = |matrix: Mat4, viewer: Option<Viewer>| {
+            let mut quads = Vec::new();
+            push_quads(&baked, sprite, matrix, viewer, &mut quads);
+            quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
+        };
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        assert_eq!(normals(at(0.0), None).len(), 6);
+        let Some(view) = view else {
+            return;
+        };
+        let viewer = |eye: Vec3| Some(Viewer { eye, view });
+        let seen = normals(at(0.0), viewer(Vec3::new(5.0, 5.0, 5.0)));
+        assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
+        // Mirrored, as a left hand holds it, the outside stays outside.
+        let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let seen = normals(mirrored, viewer(Vec3::new(5.0, 5.0, 5.0)));
+        assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
+        // Level with the block, a little above its top: the bobbing view may see the top.
+        let seen = normals(at(0.0), viewer(Vec3::new(5.0, 0.9, 0.5)));
+        assert_eq!(seen, [Vec3::X, Vec3::Y]);
+        let inside = normals(at(0.0), viewer(Vec3::new(0.5, 0.5, 1.1)));
+        assert_eq!(inside.len(), 6, "the inside of a block around the eye");
     }
 }
