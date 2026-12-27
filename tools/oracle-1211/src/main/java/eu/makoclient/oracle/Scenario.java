@@ -23,6 +23,9 @@ final class Scenario {
 	/** Asks the client what it predicts for every block item it places (BlockPlaceProbe). */
 	@SerializedName("block_place_probe")
 	boolean blockPlaceProbe;
+	/** The items it asks about, all when empty: for a probe in the dark. */
+	@SerializedName("block_place_items")
+	List<String> blockPlaceItems = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */

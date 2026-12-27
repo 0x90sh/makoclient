@@ -763,7 +763,7 @@ public final class Oracle {
 			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
 		}
 		if (scenario.blockPlaceProbe) {
-			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc));
+			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc, scenario.blockPlaceItems));
 		}
 		removeTargets(mc);
 		removeMount(mc);

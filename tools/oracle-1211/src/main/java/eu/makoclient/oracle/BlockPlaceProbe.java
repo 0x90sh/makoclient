@@ -72,11 +72,11 @@ final class BlockPlaceProbe {
 			new Setup("inside_south", 0, Direction.SOUTH, 180.0F, 10.0F, false, "d", "stone"),
 	};
 
-	static Map<String, Object> run(Minecraft mc) {
-		return new BlockPlaceProbe(mc).probe();
+	static Map<String, Object> run(Minecraft mc, List<String> only) {
+		return new BlockPlaceProbe(mc).probe(only);
 	}
 
-	private Map<String, Object> probe() {
+	private Map<String, Object> probe(List<String> only) {
 		ItemStack held = player.getMainHandItem().copy();
 		ItemStack off = player.getOffhandItem().copy();
 		float yaw = player.getYRot();
@@ -84,7 +84,7 @@ final class BlockPlaceProbe {
 		player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 		List<Item> items = new ArrayList<>();
 		for (Item item : BuiltInRegistries.ITEM) {
-			if (Block.byItem(item) != Blocks.AIR) {
+			if (Block.byItem(item) != Blocks.AIR && (only.isEmpty() || only.contains(name(item)))) {
 				items.add(item);
 			}
 		}
