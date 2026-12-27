@@ -42,8 +42,13 @@ struct Shared {
     state: Mutex<State>,
     wake: Condvar,
     idle: Condvar,
-    next: AtomicUsize,
+    next: NextJob,
 }
+
+/// Every thread writes this for each job. On a cache line of its own it does not slow down a helper
+/// that takes the lock to say it is done.
+#[repr(align(128))]
+struct NextJob(AtomicUsize);
 
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
@@ -52,7 +57,7 @@ impl Shared {
 
     fn work(&self, task: Task) {
         loop {
-            let index = self.next.fetch_add(1, Ordering::Relaxed);
+            let index = self.next.0.fetch_add(1, Ordering::Relaxed);
             if index >= task.count {
                 return;
             }
@@ -92,7 +97,7 @@ impl Helpers {
             }),
             wake: Condvar::new(),
             idle: Condvar::new(),
-            next: AtomicUsize::new(0),
+            next: NextJob(AtomicUsize::new(0)),
         });
         let mut started = 0;
         for index in 0..threads {
@@ -142,7 +147,7 @@ impl Helpers {
             call: call::<F>,
             count,
         };
-        shared.next.store(0, Ordering::Relaxed);
+        shared.next.0.store(0, Ordering::Relaxed);
         {
             let mut state = shared.state();
             state.task = Some(task);
@@ -189,7 +194,7 @@ fn help(shared: &Shared) {
         let mut state = shared.state();
         if let Err(panic) = outcome {
             state.panic.get_or_insert(panic);
-            shared.next.store(task.count, Ordering::Relaxed);
+            shared.next.0.store(task.count, Ordering::Relaxed);
         }
         state.busy -= 1;
         if state.busy == 0 {
