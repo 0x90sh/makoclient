@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +23,7 @@ use super::hud::{FilterMask, MAX_ARGUMENT_SIGNATURES, MAX_CHAT_MESSAGE_CHARS, Pa
 use super::known_data::KnownDataHook;
 use super::login::{
     CookieRequest, CookieResponse, EncryptionRequest, LoginAcknowledged, LoginPluginRequest,
-    LoginPluginResponse, LoginStart, LoginSuccess, ProfileProperty,
+    LoginPluginResponse, LoginStart, LoginSuccess, ProfileProperty, TransferHandshake,
 };
 use super::metadata::clientbound as meta_cb;
 use super::nbt::Nbt;
@@ -122,7 +122,53 @@ pub struct ConnectOptions {
     /// (`address::Address`).
     pub announced: Option<String>,
     pub requests: ConfigHook,
+    /// What servers stored; it goes along when one of them sends the client to another.
+    pub cookies: Cookies,
+    /// Another server sent the client here.
+    pub transferred: bool,
 }
+
+/// How many cookies one connection may keep. The real client has no limit.
+const MAX_COOKIES: usize = 1024;
+
+/// The cookies of a connection and of the ones it is transferred to.
+#[derive(Clone, Default)]
+pub struct Cookies(Arc<Mutex<HashMap<String, Vec<u8>>>>);
+
+impl Cookies {
+    fn jar(&self) -> MutexGuard<'_, HashMap<String, Vec<u8>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn store(&self, key: String, value: Vec<u8>) {
+        let mut jar = self.jar();
+        if jar.len() < MAX_COOKIES || jar.contains_key(&key) {
+            jar.insert(key, value);
+        }
+    }
+
+    fn answer(&self, request: CookieRequest) -> CookieResponse {
+        CookieResponse {
+            value: self.jar().get(&request.key).cloned(),
+            key: request.key,
+        }
+    }
+}
+
+impl std::fmt::Debug for Cookies {
+    /// The values are secrets between the player and the servers.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cookies({})", self.jar().len())
+    }
+}
+
+impl PartialEq for Cookies {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Cookies {}
 
 impl Default for ConnectOptions {
     fn default() -> Self {
@@ -135,6 +181,8 @@ impl Default for ConnectOptions {
             known_data: KnownDataHook::default(),
             announced: None,
             requests: ConfigHook::default(),
+            cookies: Cookies::default(),
+            transferred: false,
         }
     }
 }
@@ -423,6 +471,11 @@ fn height_range(data: &Nbt) -> Option<(i32, u32)> {
 }
 
 impl ConfiguredSession {
+    /// The certificates the chat is signed with now.
+    pub fn chat_keys(&self) -> Option<&ChatKeys> {
+        self.chat_keys.as_ref()
+    }
+
     pub fn registry(&self, id: &str) -> Option<&Registry> {
         self.registries.iter().find(|r| r.id == id)
     }
@@ -1082,14 +1135,14 @@ impl PlaySession {
                     tap,
                     &mut io.writer,
                     &io.codec,
-                    &play_sb::CookieResponse(CookieResponse {
-                        key: request.0.key.clone(),
-                        value: None,
-                    }),
+                    &play_sb::CookieResponse(options.cookies.answer(request.0.clone())),
                 )?;
                 PlayEvent::CookieRequest(request.0.key)
             }
-            PlayPacket::StoreCookie(c) => PlayEvent::StoreCookie(c),
+            PlayPacket::StoreCookie(c) => {
+                options.cookies.store(c.0.key.clone(), c.0.value.clone());
+                PlayEvent::StoreCookie(c)
+            }
             PlayPacket::ResourcePackPush(p) => PlayEvent::ResourcePackPush(p),
             PlayPacket::ResourcePackPop(p) => PlayEvent::ResourcePackPop(p),
             PlayPacket::Transfer(t) => PlayEvent::Transfer(t),
@@ -1163,16 +1216,17 @@ pub fn log_in(
     let mut writer = CipherWriter::new(stream.try_clone()?);
     let mut codec = FrameCodec::new();
 
-    status::send(
-        &mut writer,
-        &codec,
-        &Handshake {
-            protocol_version: PROTOCOL,
-            server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
-            server_port: port,
-            next_state: NextState::Login,
-        },
-    )?;
+    let handshake = Handshake {
+        protocol_version: PROTOCOL,
+        server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
+        server_port: port,
+        next_state: NextState::Login,
+    };
+    if options.transferred {
+        status::send(&mut writer, &codec, &TransferHandshake(handshake))?;
+    } else {
+        status::send(&mut writer, &codec, &handshake)?;
+    }
     status::send(
         &mut writer,
         &codec,
@@ -1182,7 +1236,7 @@ pub fn log_in(
         },
     )?;
 
-    let success = login(&mut reader, &mut writer, &mut codec, join)?;
+    let success = login(&mut reader, &mut writer, &mut codec, join, options)?;
     status::send(&mut writer, &codec, &LoginAcknowledged)?;
 
     let profile = GameProfile {
@@ -1214,6 +1268,7 @@ fn login(
     writer: &mut Writer,
     codec: &mut FrameCodec,
     join: Option<SessionJoin<'_>>,
+    options: &ConnectOptions,
 ) -> Result<LoginSuccess> {
     for _ in 0..MAX_LOGIN_PACKETS {
         let payload = codec.read_frame(reader)?;
@@ -1259,14 +1314,7 @@ fn login(
             }
             <CookieRequest as Packet>::ID => {
                 let request = CookieRequest::decode(&payload)?;
-                status::send(
-                    writer,
-                    codec,
-                    &CookieResponse {
-                        key: request.key,
-                        value: None,
-                    },
-                )?;
+                status::send(writer, codec, &options.cookies.answer(request))?;
             }
             LoginSuccess::ID => return LoginSuccess::decode(&payload),
             other => {
@@ -1334,7 +1382,10 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 return Err(Error::LoginDisconnected(d.reason.plain_text()));
             }
             ConfigPacket::Transfer(t) => {
-                return Err(Error::TransferUnsupported(format!("{}:{}", t.host, t.port)));
+                return Err(Error::Transferred {
+                    host: t.host,
+                    port: t.port,
+                });
             }
             ConfigPacket::CodeOfConduct(c) => {
                 if options.accept_code_of_conduct {
@@ -1359,10 +1410,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 status::send(
                     &mut io.writer,
                     &io.codec,
-                    &serverbound::CookieResponse(CookieResponse {
-                        key: c.0.key,
-                        value: None,
-                    }),
+                    &serverbound::CookieResponse(options.cookies.answer(c.0)),
                 )?;
             }
             ConfigPacket::PluginMessage(m) => {
@@ -1410,7 +1458,8 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             ConfigPacket::ShowDialog(dialog) => tell(handler, ConfigRequest::ShowDialog(dialog)),
             ConfigPacket::ClearDialog => tell(handler, ConfigRequest::ClearDialog),
             ConfigPacket::ResetChat => tell(handler, ConfigRequest::ResetChat),
-            ConfigPacket::StoreCookie(_) | ConfigPacket::Ignored(_) => {}
+            ConfigPacket::StoreCookie(c) => options.cookies.store(c.key, c.value),
+            ConfigPacket::Ignored(_) => {}
         }
     }
     Err(Error::ConfigurationTooLong)
@@ -2927,7 +2976,7 @@ mod tests {
     }
 
     #[test]
-    fn transfer_is_reported_not_followed() {
+    fn a_transfer_in_configuration_names_the_next_server() {
         let (port, server) = after_login(|s| {
             s.send(&cb::Transfer {
                 host: "other.example".into(),
@@ -2935,7 +2984,9 @@ mod tests {
             });
         });
         let err = connect_local(port).unwrap_err();
-        assert!(matches!(err, Error::TransferUnsupported(ref m) if m == "other.example:25570"));
+        assert!(
+            matches!(err, Error::Transferred { ref host, port: 25570 } if host == "other.example")
+        );
         server.join().unwrap();
     }
 

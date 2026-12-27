@@ -241,6 +241,10 @@ pub enum NetMessage {
     ChatTypes(Vec<ChatFormat>),
     /// The server asks something while it configures the client.
     Config(Box<ConfigRequest>),
+    /// The server sends the player to the server with this address.
+    Transferring(String),
+    /// The other server has let the player in, with this id.
+    Transferred(PlaySender, u128),
     Closed(String),
 }
 
@@ -1481,7 +1485,7 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
         sender: play.sender(),
         uuid: play.configured().profile.uuid,
     };
-    spawn_network(play, options, signing, messages, Some(ready))?;
+    spawn_network(play, target, options, signing, messages, Some(ready))?;
     match waiting.recv() {
         Ok(Ready::Playing | Ready::Asks) => Ok(net),
         Ok(Ready::Failed(error)) => {
@@ -2152,15 +2156,50 @@ pub fn fill_entity_types(lookups: &mut RegistryLookups) {
     }
 }
 
+/// Leaves for the server a Transfer packet names; the cookies go along.
+fn follow_transfer(
+    play: &mut PlaySession,
+    target: &mut Target,
+    options: &mut ConnectOptions,
+    (host, port): (String, i32),
+    tx: &Sender<NetMessage>,
+) -> std::result::Result<(), String> {
+    let failed = |reason: String| {
+        format!("disconnected: Connection failed while transferring to the server\n{reason}")
+    };
+    play.close();
+    let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
+    log::info!("the server transfers the player to {host}:{port}");
+    let gone = |_| "window closed".to_string();
+    tx.send(NetMessage::Transferring(format!("{host}:{port}")))
+        .map_err(gone)?;
+    target.host = host;
+    target.port = port;
+    target.explicit_port = true;
+    options.transferred = true;
+    // The certificates may have been renewed since the first join.
+    options.chat_keys = play.configured().chat_keys().cloned();
+    let mut next = v774_join::log_in(target, options)
+        .map_err(|error| failed(error.root_cause().to_string()))?;
+    next.reply_from_caller();
+    let uuid = next.configured().profile.uuid;
+    tx.send(NetMessage::Transferred(next.sender(), uuid))
+        .map_err(gone)?;
+    *play = next;
+    Ok(())
+}
+
 pub fn spawn_network(
     mut play: PlaySession,
-    options: ConnectOptions,
+    target: &Target,
+    mut options: ConnectOptions,
     mut signing: Option<v774_join::ChatSigning>,
     tx: Sender<NetMessage>,
     mut ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     // The game answers pings and teleports in packet order, like the vanilla main thread.
     play.reply_from_caller();
+    let mut target = target.clone();
     std::thread::Builder::new()
         .name("v774-net".into())
         .spawn(move || {
@@ -2169,6 +2208,28 @@ pub fn spawn_network(
             let reason = loop {
                 v774_join::apply_refresh(&mut play, signing.as_mut());
                 let event = match play.next_event(&options) {
+                    Ok(PlayEvent::Transfer(transfer)) => {
+                        let to = (transfer.0.host, transfer.0.port);
+                        match follow_transfer(&mut play, &mut target, &mut options, to, &tx) {
+                            Ok(()) => continue,
+                            Err(reason) => break reason,
+                        }
+                    }
+                    Err(mako_protocol::Error::Transferred { host, port }) => {
+                        let to = (host, port);
+                        match follow_transfer(&mut play, &mut target, &mut options, to, &tx) {
+                            Ok(()) => continue,
+                            Err(reason) => {
+                                if let Some(ready) = ready.take() {
+                                    let error = mako_protocol::Error::Kicked(
+                                        reason.trim_start_matches("disconnected: ").into(),
+                                    );
+                                    let _ = ready.send(Ready::Failed(error));
+                                }
+                                break reason;
+                            }
+                        }
+                    }
                     Ok(event) => event,
                     Err(error) => {
                         // A kick reads the same in every state.
@@ -3109,6 +3170,22 @@ impl Game {
                 }
                 Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
                 Ok(NetMessage::Config(request)) => self.configuration_request(*request),
+                Ok(NetMessage::Transferring(to)) => {
+                    self.target_name = to;
+                    self.outgoing.clear();
+                    self.local.leave_world();
+                    // The packs stay, like the answer to the question about them (`packs_transfer`
+                    // in `scenarios/1.21.11-network`); the lines of the chat go.
+                    self.leave_for(Label::Transferring);
+                    self.chat.clear_messages();
+                }
+                Ok(NetMessage::Transferred(sender, uuid)) => {
+                    if let Some(net) = &mut self.net {
+                        net.sender = sender;
+                        net.uuid = uuid;
+                    }
+                    self.wait_for_server(Label::Joining);
+                }
                 Ok(NetMessage::Closed(reason)) => {
                     if self.singleplayer {
                         self.leave_world();
@@ -3364,7 +3441,7 @@ impl Game {
                 }
                 self.restyle();
             }
-            PlayEvent::StartConfiguration => self.leave_for_configuration(),
+            PlayEvent::StartConfiguration => self.leave_for(Label::Reconfiguring),
             PlayEvent::Reconfigured => {
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
@@ -7175,8 +7252,9 @@ impl Game {
         }
     }
 
-    /// The server takes the player out of the world to configure the client again.
-    fn leave_for_configuration(&mut self) {
+    /// The server takes the player out of the world, to configure the client again or to send it
+    /// to another server.
+    fn leave_for(&mut self, label: Label) {
         self.close_screens_for_death();
         // No container is left to close after the next respawn.
         self.death.take_window();
@@ -7197,7 +7275,7 @@ impl Game {
         self.day = DayClock::default();
         self.chat.leave_server();
         self.server_packs.enter_configuration();
-        self.wait_for_server(Label::Reconfiguring);
+        self.wait_for_server(label);
     }
 
     fn wait_for_server(&mut self, label: Label) {

@@ -223,12 +223,12 @@ impl Waiting {
     }
 
     fn may_leave(&self) -> bool {
-        self.label == Label::Joining || self.since.elapsed() >= LEAVE_AFTER
+        self.label != Label::Reconfiguring || self.since.elapsed() >= LEAVE_AFTER
     }
 
     fn leave_button(&self, (w, h): (f32, f32)) -> Rect {
         match self.label {
-            Label::Joining => Rect::new(
+            Label::Joining | Label::Transferring => Rect::new(
                 (w / 2.0).floor() - 100.0,
                 (h / 4.0).floor() + 132.0,
                 200.0,
@@ -250,7 +250,7 @@ impl Waiting {
         }
         let rect = self.leave_button(ui.size());
         let (key, english) = match self.label {
-            Label::Joining => ("gui.cancel", "Cancel"),
+            Label::Joining | Label::Transferring => ("gui.cancel", "Cancel"),
             _ => ("menu.disconnect", "Disconnect"),
         };
         let label = lang.get(key).map_or(english, String::as_str);
