@@ -19,6 +19,7 @@ pub mod player;
 pub mod pose;
 pub mod projectile;
 pub mod raycast;
+pub mod shot;
 pub mod vehicle;
 
 pub use aabb::Aabb;
@@ -61,6 +62,7 @@ pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
+pub use shot::{Shot, ShotKind, ShotPose};
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
     passenger_attachment, seat_offset, turn_with_boat,

@@ -1661,6 +1661,9 @@ pub fn load_assets_with(
     } else {
         log::warn!("missing end crystal beam texture");
     }
+    entity_textures.extend(entities::shot_object_cells(|path, [w, h]| {
+        Some(jar.entity_texture(path, w, h)?.rgba)
+    }));
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
         // The item glint and, right of it in the same cell, the armour one.

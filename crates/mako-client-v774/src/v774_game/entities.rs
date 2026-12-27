@@ -9,6 +9,7 @@ pub(crate) mod falling;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
+mod shot_objects;
 mod trims;
 pub(super) mod vehicles;
 mod worn_head;
@@ -50,8 +51,9 @@ use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of
 use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
+pub use shot_objects::shot_object_cells;
 use mako_physics_v774::{CollisionWorld, baby_metadata};
-use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
+use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 
 pub const SKIN_RING_SLOTS: usize = 32;
 const EXTRA_SKIN_CELLS_LOW: usize = 12;
@@ -1410,6 +1412,7 @@ pub struct EntitiesV774Client {
     own_profile: OwnProfile,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    shot_objects: shot_objects::ShotObjects,
     falling: falling::FallingBlocks,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
@@ -1562,6 +1565,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.shot_objects.clear();
         self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
@@ -1577,6 +1581,7 @@ impl EntitiesV774Client {
         local: (i32, [f64; 3]),
     ) {
         self.projectiles.advance(dt, world, blocks, local);
+        self.shot_objects.advance(dt, world, blocks);
     }
 
     /// Lets primed TNT and falling blocks fall, `dt` seconds on.
@@ -1604,6 +1609,7 @@ impl EntitiesV774Client {
     /// An entity event packet, for what it changes in the way the entity is drawn.
     pub fn status(&mut self, world: &World, id: i32, status: i8) {
         self.falling.event(world, id, status);
+        self.shot_objects.event(world, id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -2259,9 +2265,17 @@ impl EntitiesV774Client {
                 }
                 let brightness = self.brightness(world, absolute.as_vec3());
                 if kind.is_item() {
-                    if let Some(item) = thrown_item(world, entity, name) {
-                        let matrix = thrown_matrix(position, eye);
-                        self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                    let age = self.projectiles.age(entity.id);
+                    if let Some(item) = thrown_item(world, entity, name)
+                        && !shot_objects::hidden(position, eye, age)
+                    {
+                        self.dropped.draw_display_item(
+                            item,
+                            shot_objects::GROUND,
+                            shot_objects::thrown_pose(position, camera, 1.0, false),
+                            brightness,
+                            mesh,
+                        );
                     }
                 } else {
                     self.projectiles.draw_model(
@@ -2275,6 +2289,9 @@ impl EntitiesV774Client {
                         mesh,
                     );
                 }
+                continue;
+            }
+            if self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh) {
                 continue;
             }
             if let Some((at, look)) = self.falling.sample(entity) {

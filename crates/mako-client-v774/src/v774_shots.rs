@@ -4296,12 +4296,17 @@ impl Shots {
                     uuid,
                     kind,
                     position,
-                    // A shot arrow flies along its Motion: the client turns it from this.
+                    // What is shot flies along its Motion: the client moves it from this.
                     velocity: mako_protocol::v774::entities::LpVec3(
-                        if matches!(
-                            raw_type,
-                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
-                        ) {
+                        if mako_physics_v774::ShotKind::of_entity(raw_type).is_some()
+                            || matches!(
+                                raw_type,
+                                "minecraft:arrow"
+                                    | "minecraft:spectral_arrow"
+                                    | "minecraft:trident"
+                                    | "minecraft:snowball"
+                            )
+                        {
                             motion
                         } else {
                             [0.0; 3]
@@ -4567,6 +4572,12 @@ impl Shots {
                             value: EntityDataValue::ItemStack(Box::new(slot)),
                         });
                     }
+                }
+                if raw_type == "minecraft:firework_rocket" && line.contains("ShotAtAngle:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 10,
+                        value: EntityDataValue::Boolean(true),
+                    });
                 }
                 if raw_type == "minecraft:wither_skull" && line.contains("dangerous:1b") {
                     meta.push(EntityDataEntry {

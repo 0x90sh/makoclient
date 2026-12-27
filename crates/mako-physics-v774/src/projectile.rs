@@ -208,7 +208,7 @@ pub fn motion_angles(v: [f64; 3]) -> (f32, f32) {
 
 /// `prev` moved by whole turns to within 180 degrees of `current`, so a
 /// blend between them takes the short way round.
-fn unwrap_towards(mut prev: f32, current: f32) -> f32 {
+pub(crate) fn unwrap_towards(mut prev: f32, current: f32) -> f32 {
     while current - prev < -180.0 {
         prev -= 360.0;
     }
