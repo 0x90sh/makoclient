@@ -76,7 +76,7 @@ const FULL_UV: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 /// The painting's picture: a quad for each of its `width` x `height` blocks, uv over the
 /// whole texture, in front of the box centre at `center`. `back` gets the
-/// back and the four edges, uv over the whole 16 x 16 back texture. Both
+/// back and the four edges, uv over the 16 x 16 back texture. Both
 /// vectors are cleared first. Wall paintings only (direction 2 to 5).
 pub fn painting_quads(
     center: Vec3,
@@ -94,52 +94,50 @@ pub fn painting_quads(
     let m = Mat4::from_translation(center) * facing_rotation(direction);
     let (hw, hh, d) = (width / 2.0, height / 2.0, HALF_DEPTH);
     let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z));
-    // Seen from the front (looking +Z), +X is on the left. Every block of it is lit by itself.
+    // Seen from the front (looking +Z), +X is on the left. Every block of it is lit by itself, and
+    // the wood behind it starts anew with each (`1.21.11-shots-hanging/00_walls`).
     let (columns, rows) = (
         width.round().max(1.0) as u16,
         height.round().max(1.0) as u16,
     );
+    // The edges show the outermost texels of the wood.
+    let thin = 2.0 * d;
+    let across = [[0.0, 0.0], [1.0, 0.0], [1.0, thin], [0.0, thin]];
+    let down = [[0.0, 0.0], [thin, 0.0], [thin, 1.0], [0.0, 1.0]];
     for row in 0..rows {
         for column in 0..columns {
             let [u0, u1] = [column, column + 1].map(|c| f32::from(c) / f32::from(columns));
             let [v0, v1] = [row, row + 1].map(|r| f32::from(r) / f32::from(rows));
-            let at = |u: f32, v: f32| p(hw - u * width, hh - v * height, -d);
+            let ([x0, x1], [y0, y1]) = (
+                [u0, u1].map(|u| hw - u * width),
+                [v0, v1].map(|v| hh - v * height),
+            );
             front.push(quad(
-                [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)],
+                [p(x0, y0, -d), p(x1, y0, -d), p(x1, y1, -d), p(x0, y1, -d)],
                 [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
             ));
+            back.push(quad(
+                [p(x1, y0, d), p(x0, y0, d), p(x0, y1, d), p(x1, y1, d)],
+                FULL_UV,
+            ));
+            if row == 0 {
+                let edge = [p(x0, y0, d), p(x1, y0, d), p(x1, y0, -d), p(x0, y0, -d)];
+                back.push(quad(edge, across));
+            }
+            if row + 1 == rows {
+                let edge = [p(x0, y1, -d), p(x1, y1, -d), p(x1, y1, d), p(x0, y1, d)];
+                back.push(quad(edge, across));
+            }
+            if column == 0 {
+                let edge = [p(x0, y0, d), p(x0, y0, -d), p(x0, y1, -d), p(x0, y1, d)];
+                back.push(quad(edge, down));
+            }
+            if column + 1 == columns {
+                let edge = [p(x1, y0, -d), p(x1, y0, d), p(x1, y1, d), p(x1, y1, -d)];
+                back.push(quad(edge, down));
+            }
         }
     }
-    back.push(quad(
-        [p(-hw, hh, d), p(hw, hh, d), p(hw, -hh, d), p(-hw, -hh, d)],
-        FULL_UV,
-    ));
-    back.push(quad(
-        [p(hw, hh, d), p(-hw, hh, d), p(-hw, hh, -d), p(hw, hh, -d)],
-        FULL_UV,
-    ));
-    back.push(quad(
-        [
-            p(hw, -hh, -d),
-            p(-hw, -hh, -d),
-            p(-hw, -hh, d),
-            p(hw, -hh, d),
-        ],
-        FULL_UV,
-    ));
-    back.push(quad(
-        [p(hw, hh, d), p(hw, hh, -d), p(hw, -hh, -d), p(hw, -hh, d)],
-        FULL_UV,
-    ));
-    back.push(quad(
-        [
-            p(-hw, hh, -d),
-            p(-hw, hh, d),
-            p(-hw, -hh, d),
-            p(-hw, -hh, -d),
-        ],
-        FULL_UV,
-    ));
 }
 
 /// One face of the frame model, in block-model units (0 to 16).
@@ -362,7 +360,7 @@ mod tests {
         let at = Vec3::new(10.0, 20.0, 30.0);
         for d in 2..6 {
             painting_quads(at, d, 4.0, 2.0, &mut front, &mut back);
-            assert_eq!((front.len(), back.len()), (8, 5));
+            assert_eq!((front.len(), back.len()), (8, 8 + 12));
             let (f, last) = (&front[0], &front[7]);
             assert!((f.normal - facing_vector(d)).length() < 1e-5, "{d}");
             assert!((centre(&front) - (at + facing_vector(d) * HALF_DEPTH)).length() < 1e-5);

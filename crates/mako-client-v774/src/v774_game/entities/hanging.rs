@@ -348,22 +348,16 @@ impl Hanging {
             &mut self.front,
             &mut self.back,
         );
-        for quad in &self.front {
-            let middle = quad.corners.iter().sum::<Vec3>() / 4.0;
-            let (brightness, tint) = light(middle);
-            mesh.set_light_tint(Some(tint));
-            mesh.push(slice::from_ref(quad), false, slot, size, brightness, false);
+        let wood = (cell_slot(BACK_CELL), PAINTING_BACK_SIZE);
+        for (quads, (slot, size)) in [(&self.front, (slot, size)), (&self.back, wood)] {
+            for quad in quads {
+                // Just inside the painting, so that no edge is lit by the block next to it.
+                let middle = quad.corners.iter().sum::<Vec3>() / 4.0 - quad.normal * 0.01;
+                let (brightness, tint) = light(middle);
+                mesh.set_light_tint(Some(tint));
+                mesh.push(slice::from_ref(quad), false, slot, size, brightness, false);
+            }
         }
-        let (brightness, tint) = light(position);
-        mesh.set_light_tint(Some(tint));
-        mesh.push(
-            &self.back,
-            false,
-            cell_slot(BACK_CELL),
-            PAINTING_BACK_SIZE,
-            brightness,
-            false,
-        );
         mesh.set_light_tint(None);
     }
 
