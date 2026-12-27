@@ -9,7 +9,6 @@ use crate::mob_parts::{Cube, NO_PARENT, c};
 use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
 
 const HALF_PI: f32 = FRAC_PI_2;
-const FRAC_PI_9: f32 = PI / 9.0;
 const LIMB_FREQUENCY: f32 = 0.6662;
 /// How far above the feet a model's origin sits, before the entity's scale
 /// (`1.21.11-model-pose`; 1.8.9 lifts by a little more).
@@ -659,8 +658,8 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    LEFT_WING,
+    RIGHT_WING,
 ];
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
@@ -672,14 +671,8 @@ const WING_SNEAK_DROP: f32 = 3.0;
 /// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
 /// 51038635567, `hold_side`), where any other item's arm is at 18.
 const SPEAR_ARM: f32 = FRAC_PI_4;
-const WING_REST_X: f32 = 0.2618;
-const WING_REST_Z: f32 = 0.2618;
-/// What a glider in level flight tends to: 20 degrees back and straight out.
-const WING_GLIDE_X: f32 = FRAC_PI_9;
-const WING_GLIDE_Z: f32 = HALF_PI;
-const WING_SNEAK_X: f32 = 0.6981;
-const WING_SNEAK_Y: f32 = 0.0873;
-const WING_SNEAK_Z: f32 = FRAC_PI_4;
+/// The turns of folded wings, see [`MobPose::wings`].
+const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 // The art's long slope lies on each wing's outer side (real frames, run 50960564122), so it is the
 // right wing that takes the mirrored copy.
@@ -688,7 +681,13 @@ const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
     .flip()];
 
-/// The elytra's own texture cell holds the picture only; the wings are parts of the players.
+const LEFT_WING: MobPart =
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 });
+const RIGHT_WING: MobPart =
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 });
+
+/// The elytra's own texture cell holds the picture only; the wings are parts of the players and
+/// hang on other wearers through [`MobModel::wing_quads`].
 static ELYTRA_PARTS: [MobPart; 0] = [];
 
 // The slim player: arms three pixels wide, same texture cells as the wide model.
@@ -712,8 +711,8 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    LEFT_WING,
+    RIGHT_WING,
 ];
 
 const SLIME_CUBE: [Cube; 1] = [c([0.0, 16.0], [-3.0, 17.0, -3.0], [6.0, 6.0, 6.0])];
@@ -963,7 +962,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 64],
         1.0,
         &PIGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Biped),
     model(
         "minecraft:piglin_brute",
         "assets/minecraft/textures/entity/piglin/piglin_brute.png",
@@ -1363,8 +1363,8 @@ pub struct MobPose {
     pub glide_lean: f32,
     /// A glider's roll about its own axis, radians.
     pub glide_roll: f32,
-    /// How far the elytra wings are spread, 0 to 1.
-    pub wing_spread: f32,
+    /// The x, y and z turns of the left elytra wing; the right one mirrors them.
+    pub wings: [f32; 3],
 }
 
 impl Default for MobPose {
@@ -1404,7 +1404,7 @@ impl Default for MobPose {
             gliding: false,
             glide_lean: 0.0,
             glide_roll: 0.0,
-            wing_spread: 0.0,
+            wings: WINGS_FOLDED,
         }
     }
 }
@@ -1694,14 +1694,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     // Turned half round, so the hem goes back on a negative pitch.
                     a.x = -(CAPE_REST + pose.cape[0]);
                     a.z = -pose.cape[1];
-                } else if pose.sneaking {
-                    a.x = WING_SNEAK_X;
-                    a.y = side * WING_SNEAK_Y;
-                    a.z = -side * WING_SNEAK_Z;
                 } else {
-                    let spread = pose.wing_spread;
-                    a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
-                    a.z = -side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
+                    *a = wing_turn(pose, side);
                 }
             }
             PartAnim::Tail => {
@@ -1825,6 +1819,11 @@ impl MobPose {
     fn piglin_fights(&self) -> bool {
         self.aggressive && self.holding[usize::from(self.left_handed)]
     }
+}
+
+fn wing_turn(pose: &MobPose, side: f32) -> Vec3 {
+    let [x, y, z] = pose.wings;
+    Vec3::new(x, side * y, side * z)
 }
 
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
@@ -2063,6 +2062,80 @@ impl MobModel {
         self.parts.iter().position(|part| part.name == name)
     }
 
+    /// The matrix the parts hang from in a model of this scale, and a baby's own matrices for its
+    /// head and its body.
+    fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
+        let whole_baby = if pose.baby && self.baby == Baby::Whole {
+            0.5
+        } else {
+            1.0
+        };
+        let scale = scale * pose.scale * whole_baby;
+        let flip = if pose.upside_down > 0.0 {
+            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
+                * Mat4::from_rotation_z(std::f32::consts::PI)
+        } else {
+            Mat4::IDENTITY
+        };
+        let root = body_frame(pose)
+            * flip
+            * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
+            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
+        let babied = if pose.baby {
+            baby_matrices(self.baby)
+        } else {
+            None
+        };
+        (root, babied)
+    }
+
+    /// Whether the real client draws an elytra on this mob or armour stand (oracle run
+    /// 51215852669: not on illagers, villagers and witches; run 52103824979: not on an enderman).
+    pub fn wears_wings(&self) -> bool {
+        matches!(
+            self.name,
+            "minecraft:zombie"
+                | "minecraft:husk"
+                | "minecraft:drowned"
+                | "minecraft:zombie_villager"
+                | "minecraft:skeleton"
+                | "minecraft:stray"
+                | "minecraft:bogged"
+                | "minecraft:parched"
+                | "minecraft:wither_skeleton"
+                | "minecraft:piglin"
+                | "minecraft:piglin_brute"
+                | "minecraft:zombified_piglin"
+                | "minecraft:armor_stand"
+        )
+    }
+
+    /// The two wings of an elytra on a mob that [`Self::wears_wings`], with UVs on the 64 x 32
+    /// elytra texture. They hang from the model's root, so no turn of the body moves them, and
+    /// those of a husk and a wither skeleton are no bigger than a zombie's.
+    pub fn wing_quads(&self, pose: &MobPose, out: &mut Vec<MobQuad>) {
+        out.clear();
+        let (root, babied) = self.root(pose, 1.0);
+        let group = babied.map_or(root, |(_, body)| root * body);
+        for (wing, side) in [(&LEFT_WING, 1.0), (&RIGHT_WING, -1.0)] {
+            let joint = Joint {
+                pivot: Vec3::from(wing.pivot),
+                angles: wing_turn(pose, side),
+            };
+            for cube in wing.cubes {
+                push_cube(
+                    out,
+                    group * joint.matrix(),
+                    cube,
+                    [1.0 / 64.0, 1.0 / 32.0],
+                    wing.name,
+                    false,
+                    false,
+                );
+            }
+        }
+    }
+
     /// Like [`Self::quads_into`], also writing each part's model matrix
     /// (block units, entity-relative like the quads) into `mats`.
     pub fn quads_and_parts(
@@ -2107,27 +2180,7 @@ impl MobModel {
                 names,
             );
         }
-        let whole_baby = if pose.baby && self.baby == Baby::Whole {
-            0.5
-        } else {
-            1.0
-        };
-        let scale = self.scale * pose.scale * whole_baby;
-        let flip = if pose.upside_down > 0.0 {
-            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
-                * Mat4::from_rotation_z(std::f32::consts::PI)
-        } else {
-            Mat4::IDENTITY
-        };
-        let root = body_frame(pose)
-            * flip
-            * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
-            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
-        let babied = if pose.baby {
-            baby_matrices(self.baby)
-        } else {
-            None
-        };
+        let (root, babied) = self.root(pose, self.scale);
         let u_inv = 1.0 / self.tex_size[0] as f32;
         let v_inv = 1.0 / self.tex_size[1] as f32;
         let armor_stand = self.name == "minecraft:armor_stand";
@@ -2958,7 +3011,7 @@ mod tests {
             let pose = MobPose {
                 accessories: 2,
                 gliding: true,
-                wing_spread: 1.0,
+                wings: [PI / 9.0, 0.0, -HALF_PI],
                 ..MobPose::default()
             };
             let mut quads = Vec::new();
@@ -2979,6 +3032,76 @@ mod tests {
         }
     }
 
+    /// Real frames (oracle runs 51215852669 and 52103824979): the wings of a baby zombie and of a
+    /// small armour stand are half as big as a grown one's and hang from the smaller neck.
+    #[test]
+    fn small_wearers_have_wings_of_half_the_size() {
+        let extent = |name: &str, pose: &MobPose| {
+            let mut quads = Vec::new();
+            mob_model(name).unwrap().wing_quads(pose, &mut quads);
+            assert_eq!(quads.len(), 12, "{name}");
+            quads
+                .iter()
+                .flat_map(|quad| quad.corners.map(|corner| corner.y - pose.position.y))
+                .fold((f32::MAX, f32::MIN), |(low, high), y| {
+                    (low.min(y), high.max(y))
+                })
+        };
+        let (low, high) = extent("minecraft:zombie", &pose());
+        let baby = MobPose {
+            baby: true,
+            ..pose()
+        };
+        let small = MobPose {
+            scale: 0.5,
+            ..pose()
+        };
+        for (name, pose) in [
+            ("minecraft:zombie", &baby),
+            ("minecraft:piglin", &baby),
+            ("minecraft:armor_stand", &small),
+        ] {
+            let (small_low, small_high) = extent(name, pose);
+            assert!(
+                (small_low - low / 2.0).abs() < 2e-3 && (small_high - high / 2.0).abs() < 2e-3,
+                "{name}: {small_low} to {small_high}, grown {low} to {high}"
+            );
+        }
+    }
+
+    /// Oracle run 51215852669: the wings of a husk (`01_undead`) and of a wither skeleton
+    /// (`02_undead_more`) look like those of the mobs beside them, though their models are bigger.
+    #[test]
+    fn big_models_have_no_bigger_wings() {
+        let wings = |name: &str| {
+            let mut quads = Vec::new();
+            mob_model(name).unwrap().wing_quads(&pose(), &mut quads);
+            quads
+        };
+        for name in ["minecraft:husk", "minecraft:wither_skeleton"] {
+            assert_eq!(wings(name), wings("minecraft:zombie"), "{name}");
+        }
+    }
+
+    #[test]
+    fn mobs_wear_wings_like_the_real_client() {
+        for name in [
+            "pillager",
+            "vindicator",
+            "evoker",
+            "villager",
+            "witch",
+            "enderman",
+        ] {
+            let model = mob_model(&format!("minecraft:{name}")).unwrap();
+            assert!(!model.wears_wings(), "{name}");
+        }
+        for name in ["zombie", "stray", "parched", "piglin_brute", "armor_stand"] {
+            let model = mob_model(&format!("minecraft:{name}")).unwrap();
+            assert!(model.wears_wings(), "{name}");
+        }
+    }
+
     #[test]
     fn folded_and_crouching_wings_sit_where_the_real_clients_model_puts_them() {
         let model = mob_model("minecraft:player").unwrap();
@@ -2995,6 +3118,7 @@ mod tests {
             let pose = MobPose {
                 sneaking,
                 accessories: 2,
+                wings: turns,
                 ..pose()
             };
             model.quads_and_parts(&pose, &mut quads, &mut mats);
