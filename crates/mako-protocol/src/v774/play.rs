@@ -1211,9 +1211,7 @@ pub mod clientbound {
             self.0.encode_body(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            config_cb::UpdateTags::decode_body(r).map(Self)
-        }
+        slice_body!(|s| config_cb::UpdateTags::read(s).map(Self));
     }
 
     #[derive(Debug, Clone, PartialEq)]

@@ -442,26 +442,8 @@ pub mod clientbound {
         pub registries: Vec<RegistryTags>,
     }
 
-    impl Packet for UpdateTags {
-        const ID: i32 = 0x0d;
-
-        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
-            write_len(out, self.registries.len(), MAX_REGISTRIES)?;
-            for registry in &self.registries {
-                write_string(out, &registry.registry, MAX_STRING_CHARS)?;
-                write_len(out, registry.tags.len(), MAX_REGISTRY_ENTRIES)?;
-                for tag in &registry.tags {
-                    write_string(out, &tag.name, MAX_STRING_CHARS)?;
-                    write_len(out, tag.entries.len(), MAX_TAG_ENTRIES)?;
-                    for entry in &tag.entries {
-                        write_var_int(out, *entry);
-                    }
-                }
-            }
-            Ok(())
-        }
-
-        slice_body!(|s| {
+    impl UpdateTags {
+        pub(in crate::v774) fn read(s: &mut &[u8]) -> Result<Self> {
             let count = len(s, MAX_REGISTRIES)?;
             let mut registries = Vec::with_capacity(count.min(64));
             for _ in 0..count {
@@ -483,7 +465,29 @@ pub mod clientbound {
                 registries.push(RegistryTags { registry, tags });
             }
             Ok(Self { registries })
-        });
+        }
+    }
+
+    impl Packet for UpdateTags {
+        const ID: i32 = 0x0d;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_len(out, self.registries.len(), MAX_REGISTRIES)?;
+            for registry in &self.registries {
+                write_string(out, &registry.registry, MAX_STRING_CHARS)?;
+                write_len(out, registry.tags.len(), MAX_REGISTRY_ENTRIES)?;
+                for tag in &registry.tags {
+                    write_string(out, &tag.name, MAX_STRING_CHARS)?;
+                    write_len(out, tag.entries.len(), MAX_TAG_ENTRIES)?;
+                    for entry in &tag.entries {
+                        write_var_int(out, *entry);
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        slice_body!(Self::read);
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
