@@ -6,6 +6,11 @@ use super::noise::Rng;
 const REACH_CHUNKS: i32 = 8;
 const MAX_LENGTH: i32 = 112;
 const LAVA_LEVEL: i32 = 10;
+const STEP_DRAWS: u64 = 5;
+const BRANCH_DRAWS: u64 = 4;
+const CHILD_DRAWS: u64 = 2;
+// Beyond this, f32 positions are too coarse to bound how far a walker still gets.
+const PRECISE: f32 = 8_000_000.0;
 
 struct Walker {
     pos: [f32; 3],
@@ -87,7 +92,17 @@ fn tunnel(
     };
     let (mut yaw_drift, mut pitch_drift) = (0.0f32, 0.0f32);
     let (mid_x, mid_z) = (blocks.cx as f32 * 16.0 + 8.0, blocks.cz as f32 * 16.0 + 8.0);
+    // Children start at this walker, move at most a block a step and are never wider.
+    let widest = radius.max(0.8) * 2.0 + 18.0 + 2.0;
+    let precise = mid_x.abs() < PRECISE && mid_z.abs() < PRECISE;
     for step in 0..length {
+        let away = (walker.pos[0] - mid_x)
+            .abs()
+            .max((walker.pos[2] - mid_z).abs());
+        if precise && away > widest + (length - step) as f32 {
+            rng.skip(draws_left(step, length, branch_at.filter(|_| depth < 2)));
+            return;
+        }
         let swell = (PI * step as f32 / length as f32).sin();
         let r = (radius * (0.3 + 0.7 * swell)).max(0.8);
         let flat = walker.pitch.cos();
@@ -130,6 +145,16 @@ fn tunnel(
     }
 }
 
+// How many numbers `tunnel` still takes from `step` on, so that stopping early leaves every
+// later cave exactly as it was.
+fn draws_left(step: i32, length: i32, branch_at: Option<i32>) -> u64 {
+    let steps = |from: i32, to: i32| (to - from).max(0) as u64 * STEP_DRAWS;
+    match branch_at.filter(|&at| at >= step) {
+        Some(at) => steps(step, at) + BRANCH_DRAWS + 2 * (CHILD_DRAWS + steps(0, length - at)),
+        None => steps(step, length),
+    }
+}
+
 fn ravine(blocks: &mut Blocks, rng: &mut Rng, origin: [f32; 3]) {
     let mut walker = Walker {
         pos: origin,
@@ -149,7 +174,15 @@ fn ravine(blocks: &mut Blocks, rng: &mut Rng, origin: [f32; 3]) {
     }
     let mut yaw_drift = 0.0f32;
     let (mid_x, mid_z) = (blocks.cx as f32 * 16.0 + 8.0, blocks.cz as f32 * 16.0 + 8.0);
+    let widest = width * 2.0 + 18.0 + 2.0;
+    let precise = mid_x.abs() < PRECISE && mid_z.abs() < PRECISE;
     for step in 0..length {
+        let away = (walker.pos[0] - mid_x)
+            .abs()
+            .max((walker.pos[2] - mid_z).abs());
+        if precise && away > widest + (length - step) as f32 {
+            break;
+        }
         let swell = (PI * step as f32 / length as f32).sin().powf(0.6);
         walker.pos[0] += walker.pitch.cos() * walker.yaw.cos();
         walker.pos[2] += walker.pitch.cos() * walker.yaw.sin();
@@ -235,5 +268,37 @@ fn slab(blocks: &mut Blocks, centre: [f32; 3], rh: f32, rv: f32, wall: &[f32; 25
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_counted_draws_match_a_full_walk() {
+        for seed in 0..32 {
+            // Past PRECISE, so the walk is never cut short.
+            let mut blocks = Blocks::new(1_000_000, 1_000_000);
+            let mut rng = Rng::new(seed);
+            let mut full = rng.clone();
+            let walker = Walker {
+                pos: [0.0, 40.0, 0.0],
+                yaw: 0.0,
+                pitch: 0.0,
+            };
+            let length = 90;
+            tunnel(&mut blocks, &mut rng, walker, 3.0, length, 0, true);
+            let at = full.range(length / 4, length * 3 / 4);
+            full.skip(draws_left(0, length, Some(at)));
+            assert_eq!(rng.next_u32(), full.next_u32());
+        }
+    }
+
+    #[test]
+    fn draws_add_up_with_and_without_a_branch() {
+        assert_eq!(draws_left(0, 30, None), 150);
+        assert_eq!(draws_left(20, 30, Some(10)), 50);
+        assert_eq!(draws_left(0, 30, Some(10)), 50 + 4 + 2 * (2 + 100));
     }
 }
