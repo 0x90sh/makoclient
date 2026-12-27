@@ -99,12 +99,14 @@ const HEALED_AT: f32 = 2.0;
 const HEAL_REACH: f64 = 32.0;
 
 impl EntitiesV774Client {
-    /// The beam from the nearest crystal to the living dragon `id` with its feet at `dragon`.
+    /// The beam from the nearest crystal to the living dragon `id` with its feet at `dragon`. Its
+    /// texture runs with the dragon's age, not the crystal's (`1.21.11-shots-dragon/crystal_two`).
     pub(super) fn draw_healing(
         &mut self,
         scene: &EntityScene<'_>,
         id: i32,
         dragon: DVec3,
+        dragon_age: f32,
         mesh: &mut EntityMeshV774,
     ) {
         if self.motions.dying(id).is_some() {
@@ -141,7 +143,7 @@ impl EntitiesV774Client {
         let age = mako_render::v774::crystal_age(age);
         let from = (at - origin).as_vec3() + Vec3::Y * centre_height(age);
         let to = (dragon - origin).as_vec3() + Vec3::Y * HEALED_AT;
-        beam_triangles(from, to, age, &mut self.crystals.beam);
+        beam_triangles(from, to, dragon_age, &mut self.crystals.beam);
         mesh.push_beam(&self.crystals.beam, beam_slot(), BEAM_CELL_SIZE);
     }
 }

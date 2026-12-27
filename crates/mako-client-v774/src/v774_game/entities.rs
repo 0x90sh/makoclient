@@ -2440,7 +2440,7 @@ impl EntitiesV774Client {
             }
             // The beam that heals a dragon shows even when the dragon is out of view.
             if name == DRAGON && !entity.is_invisible() {
-                self.draw_healing(scene, entity.id, absolute, mesh);
+                self.draw_healing(scene, entity.id, absolute, pose.age, mesh);
             }
             let (low, high) = cull_box(name);
             if !frustum.intersects_aabb(position + low, position + high) {
