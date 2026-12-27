@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use mako_assets::{Facts, ItemDefinitions, MISSING_MODEL, MODEL_LOOK, Place, full_id};
+use mako_assets::{Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::RegistryLookups;
 
@@ -49,7 +49,7 @@ fn look_in(
     }
     let own = lookups.item_name(stack.item_id);
     let missing = || Some(format!("{MODEL_LOOK}{MISSING_MODEL}"));
-    let name = match asked {
+    let mut name = match asked {
         Some(name) => match full_id(name) {
             Some(name) => Cow::Owned(name),
             None => return missing(),
@@ -58,6 +58,7 @@ fn look_in(
     };
     if let Some(definitions) = definitions {
         let mut facts = Facts::at(place);
+        facts.named = asked.is_some_and(|_| own != Some(&*name));
         for component in &stack.added {
             match component {
                 DataComponent::CustomModelData(data) => {
@@ -73,11 +74,12 @@ fn look_in(
                 _ => {}
             }
         }
-        if let Some(look) = definitions.look(&name, &facts) {
-            return Some(look);
+        match definitions.look(&name, &facts) {
+            Some(Look::Models(look)) => return Some(look),
+            Some(Look::Item(item)) => name = Cow::Owned(item),
+            Some(Look::Unknown) | None => {}
         }
     }
-    asked?;
     if own == Some(&*name) {
         return None;
     }

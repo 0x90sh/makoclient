@@ -57,6 +57,13 @@ impl Canvas {
         self.rgba[at + 3] = (out * 255.0).round() as u8;
     }
 
+    /// Lays a finished icon over what is there.
+    fn lay(&mut self, icon: &Image) {
+        for (index, pixel) in icon.rgba.as_chunks::<4>().0.iter().enumerate() {
+            self.over(index % SIZE, index / SIZE, *pixel);
+        }
+    }
+
     fn into_image(self) -> Image {
         Image {
             width: ICON_SIZE,
@@ -262,6 +269,35 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
 }
 
 impl Model {
+    /// Makes the layers of a flat model faces, so that its `display.gui` applies to them.
+    fn stand_up(&mut self) {
+        let layer = |index: usize| {
+            let name = format!("layer{index}");
+            self.textures.contains_key(&name).then(|| {
+                let front = 8.5 + index as f32 / 64.0;
+                serde_json::json!({
+                    "from": [0, 0, 7.5], "to": [16, 16, front],
+                    "faces": {"south": {"texture": format!("#{name}"), "tintindex": index}},
+                })
+            })
+        };
+        self.elements = (0..).map_while(layer).collect();
+        self.generated = false;
+        self.front_light = true;
+    }
+
+    /// Takes away the faces whose colour hides them.
+    fn hide(&mut self, tints: &[Option<u32>]) {
+        for element in &mut self.elements {
+            if let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) {
+                faces.retain(|_, face| {
+                    let index = face.get("tintindex").and_then(Value::as_u64);
+                    index.and_then(|index| tints.get(index as usize)) != Some(&None)
+                });
+            }
+        }
+    }
+
     fn texture<'a>(&'a self, reference: &'a str) -> Option<&'a str> {
         let mut current = reference;
         for _ in 0..MAX_PARENTS {
@@ -1098,17 +1134,20 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
 /// The icon of a look: the models it lists, each over the one before.
 fn build_look_icon<'a>(
     read: &mut Reader,
-    parts: impl Iterator<Item = (&'a str, Vec<u32>)>,
+    parts: impl Iterator<Item = (&'a str, Vec<Option<u32>>)>,
 ) -> Option<Image> {
     let mut canvas = Canvas::new();
     for (model, tints) in parts {
-        let tints: Vec<Value> = tints
-            .into_iter()
-            .map(|tint| serde_json::json!({"type": "constant", "value": tint}))
-            .collect();
+        if let Some(item) = model.strip_prefix('=') {
+            if let Some(layer) = build_icon(read, item) {
+                canvas.lay(&layer);
+            }
+            continue;
+        }
         let resolved = (model != MISSING_MODEL)
             .then(|| resolve_model(read, model, 0))
-            .flatten();
+            .flatten()
+            .filter(|model| model.generated || !model.elements.is_empty());
         let mut resolved = resolved.unwrap_or_else(missing_model);
         resolved.gui.get_or_insert(FRONT_GUI);
         for texture in resolved.textures.values_mut() {
@@ -1118,11 +1157,16 @@ fn build_look_icon<'a>(
                 *texture = MISSING_TEXTURE.to_string();
             }
         }
-        let Some(layer) = draw_resolved(read, &resolved, &tints) else {
-            continue;
-        };
-        for (index, pixel) in layer.rgba.as_chunks::<4>().0.iter().enumerate() {
-            canvas.over(index % SIZE, index / SIZE, *pixel);
+        if resolved.generated {
+            resolved.stand_up();
+        }
+        resolved.hide(&tints);
+        let tints: Vec<Value> = tints
+            .into_iter()
+            .map(|tint| serde_json::json!({"type": "constant", "value": tint}))
+            .collect();
+        if let Some(layer) = draw_resolved(read, &resolved, &tints) {
+            canvas.lay(&layer);
         }
     }
     Some(canvas.into_image())

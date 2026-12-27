@@ -20,7 +20,8 @@ const MAX_DEPTH: usize = 64;
 const MAX_PARTS: usize = 64;
 const MAX_TINTS: usize = 16;
 
-/// The start of a look name that lists models itself: `look:<id>#<colour>,<colour>+<id>`.
+/// The start of a look name that lists models itself: `look:<id>#<colour>,<colour>+<id>`. A colour
+/// of `-` hides what it tints, and `=<item>` is a model the game draws itself for one of its items.
 pub const MODEL_LOOK: &str = "look:";
 /// The model shown where a definition, a branch or a model is missing.
 pub const MISSING_MODEL: &str = "minecraft:builtin/missing";
@@ -81,6 +82,8 @@ impl Place {
 #[derive(Debug, Clone, Copy)]
 pub struct Facts<'a> {
     pub place: Place,
+    /// The server named the definition, so it applies whatever it asks.
+    pub named: bool,
     pub floats: &'a [f32],
     pub flags: &'a [bool],
     pub strings: &'a [String],
@@ -94,6 +97,7 @@ impl Facts<'_> {
     pub fn at(place: Place) -> Self {
         Self {
             place,
+            named: false,
             floats: &[],
             flags: &[],
             strings: &[],
@@ -107,8 +111,13 @@ impl Facts<'_> {
 #[derive(Debug, Clone, PartialEq)]
 enum Tint {
     Constant(u32),
-    Data { index: usize, default: u32 },
-    Dye(u32),
+    Data {
+        index: usize,
+        default: u32,
+    },
+    /// Without a dye it is this colour, or hidden: the real client takes the alpha of this one
+    /// default as written, and most packs leave it out.
+    Dye(Option<u32>),
     Potion(u32),
 }
 
@@ -145,8 +154,22 @@ enum Node {
         entries: Vec<(f32, Node)>,
         fallback: Box<Node>,
     },
+    /// A special model, as the game's item that draws it.
+    Item(String),
     Empty,
     Missing,
+}
+
+/// What a definition gives a stack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Look {
+    /// A look name that lists models.
+    Models(String),
+    /// The look of this item of the game.
+    Item(String),
+    /// The definition asks for something this client answers by the item's name (a drawn bow, the
+    /// needle of a compass).
+    Unknown,
 }
 
 /// One item definition.
@@ -167,13 +190,74 @@ impl ItemDefinition {
         Some(Self { root })
     }
 
-    /// The models a stack shows, as a look name.
-    pub fn look(&self, facts: &Facts) -> String {
-        let mut out = String::from(MODEL_LOOK);
-        let mut parts = 0;
-        self.root.write(facts, &mut out, &mut parts);
-        out
+    pub fn look(&self, facts: &Facts) -> Look {
+        let mut found = Found {
+            text: String::from(MODEL_LOOK),
+            parts: 0,
+            item: None,
+            unknown: false,
+        };
+        self.root.find(facts, facts.named, &mut found);
+        match found {
+            Found { unknown: true, .. } => Look::Unknown,
+            Found {
+                parts: 1,
+                item: Some(item),
+                ..
+            } => Look::Item(item.to_string()),
+            Found { text, .. } => Look::Models(text),
+        }
     }
+}
+
+struct Found<'a> {
+    text: String,
+    parts: usize,
+    /// The last item of the game among the parts.
+    item: Option<&'a str>,
+    unknown: bool,
+}
+
+impl Found<'_> {
+    /// Starts the next model; false when there are enough.
+    fn next(&mut self) -> bool {
+        if self.parts == MAX_PARTS {
+            return false;
+        }
+        if self.parts > 0 {
+            self.text.push('+');
+        }
+        self.parts += 1;
+        true
+    }
+}
+
+/// The game's item that is drawn by a special model.
+fn special_item(model: &Value) -> Option<String> {
+    let field = |name: &str| Some(plain(model.get(name)?.as_str()?));
+    let texture = || field("texture");
+    let item = match plain(model.get("type")?.as_str()?) {
+        kind @ ("player_head" | "shield" | "trident" | "conduit" | "decorated_pot") => kind.into(),
+        "head" => match field("kind")? {
+            kind @ ("skeleton" | "wither_skeleton") => format!("{kind}_skull"),
+            kind => format!("{kind}_head"),
+        },
+        "banner" => format!("{}_banner", field("color")?),
+        "bed" => format!("{}_bed", texture()?),
+        "chest" => match texture()? {
+            kind @ ("trapped" | "ender" | "copper") => format!("{kind}_chest"),
+            _ => "chest".into(),
+        },
+        "shulker_box" => match texture()?.strip_prefix("shulker_") {
+            Some(colour) => format!("{colour}_shulker_box"),
+            None => "shulker_box".into(),
+        },
+        "standing_sign" => format!("{}_sign", field("wood_type")?),
+        "hanging_sign" => format!("{}_hanging_sign", field("wood_type")?),
+        "copper_golem_statue" => "copper_golem_statue".into(),
+        _ => return None,
+    };
+    full_id(&item)
 }
 
 fn plain(name: &str) -> &str {
@@ -222,7 +306,15 @@ fn tint(value: &Value) -> Option<Tint> {
             index: index(value)?,
             default: default(),
         },
-        "dye" => Tint::Dye(default()),
+        "dye" => {
+            let seen = |value: &Value| value.as_i64().is_none_or(|value| value as u32 >> 24 != 0);
+            Tint::Dye(
+                value
+                    .get("default")
+                    .filter(|value| seen(value))
+                    .and_then(colour),
+            )
+        }
         "potion" => Tint::Potion(default()),
         _ => Tint::Constant(default()),
     })
@@ -312,51 +404,68 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
                 fallback: Box::new(value.get("fallback").map_or(Some(Node::Missing), inner)?),
             }
         }
-        "special" => Node::Model {
-            id: full_id(value.get("base")?.as_str()?)?,
-            tints: Vec::new(),
-        },
+        "special" => Node::Item(special_item(value.get("model")?)?),
         "empty" | "bundle/selected_item" => Node::Empty,
         _ => return None,
     })
 }
 
 impl Node {
-    fn write(&self, facts: &Facts, out: &mut String, parts: &mut usize) {
+    /// `chosen` is set once the stack has picked a branch by its own data: from there on a question
+    /// this client cannot answer is taken as not so, instead of leaving the whole definition.
+    fn find<'a>(&'a self, facts: &Facts, chosen: bool, found: &mut Found<'a>) {
         match self {
             Self::Model { id, tints } => {
-                if !next_part(out, parts) {
+                if !found.next() {
                     return;
                 }
-                out.push_str(id);
+                found.text.push_str(id);
                 for (at, tint) in tints.iter().enumerate() {
                     let colour = match *tint {
-                        Tint::Constant(colour) => colour,
-                        Tint::Data { index, default } => facts
-                            .colors
-                            .get(index)
-                            .map_or(default, |colour| *colour as u32 & WHITE),
-                        Tint::Dye(default) => facts.dye.unwrap_or(default),
-                        Tint::Potion(default) => facts.potion.unwrap_or(default),
+                        Tint::Constant(colour) => Some(colour),
+                        Tint::Data { index, default } => {
+                            let own = facts.colors.get(index).map(|colour| *colour as u32 & WHITE);
+                            Some(own.unwrap_or(default))
+                        }
+                        Tint::Dye(default) => facts.dye.or(default),
+                        Tint::Potion(default) => Some(facts.potion.unwrap_or(default)),
                     };
-                    let mark = if at == 0 { '#' } else { ',' };
-                    let _ = write!(out, "{mark}{colour:06x}");
+                    found.text.push(if at == 0 { '#' } else { ',' });
+                    match colour {
+                        Some(colour) => {
+                            let _ = write!(found.text, "{colour:06x}");
+                        }
+                        None => found.text.push('-'),
+                    }
+                }
+            }
+            Self::Item(name) => {
+                if found.next() {
+                    found.text.push('=');
+                    found.text.push_str(name);
+                    found.item = Some(name);
                 }
             }
             Self::Missing => {
-                if next_part(out, parts) {
-                    out.push_str(MISSING_MODEL);
+                if found.next() {
+                    found.text.push_str(MISSING_MODEL);
                 }
             }
             Self::Empty => {}
             Self::All(models) => {
                 for model in models {
-                    model.write(facts, out, parts);
+                    model.find(facts, chosen, found);
                 }
             }
             Self::Flag { index, yes, no } => {
                 let set = index.is_some_and(|index| facts.flags.get(index) == Some(&true));
-                if set { yes } else { no }.write(facts, out, parts);
+                if set {
+                    yes.find(facts, true, found);
+                } else if index.is_none() && !chosen {
+                    found.unknown = true;
+                } else {
+                    no.find(facts, chosen, found);
+                }
             }
             Self::Select {
                 by,
@@ -367,12 +476,16 @@ impl Node {
                 let value = match by {
                     Some(Choice::Data(index)) => facts.strings.get(*index).map(String::as_str),
                     Some(Choice::Place) => Some(facts.place.name()),
+                    None if !chosen => {
+                        found.unknown = true;
+                        return;
+                    }
                     None => None,
                 };
-                value
-                    .and_then(|value| models.get(*cases.get(value)?))
-                    .unwrap_or(fallback)
-                    .write(facts, out, parts);
+                let case = value.and_then(|value| models.get(*cases.get(value)?));
+                let by_data = matches!(by, Some(Choice::Data(_))) && case.is_some();
+                case.unwrap_or(fallback)
+                    .find(facts, chosen || by_data, found);
             }
             Self::Range {
                 index,
@@ -380,33 +493,26 @@ impl Node {
                 entries,
                 fallback,
             } => {
+                if index.is_none() && !chosen {
+                    found.unknown = true;
+                    return;
+                }
                 let value = index
                     .and_then(|index| facts.floats.get(index).copied())
                     .unwrap_or(0.0)
                     * scale;
                 let below = entries.partition_point(|(threshold, _)| *threshold <= value);
                 match below.checked_sub(1).and_then(|at| entries.get(at)) {
-                    Some((_, model)) => model.write(facts, out, parts),
-                    None => fallback.write(facts, out, parts),
+                    Some((_, model)) => model.find(facts, true, found),
+                    None => fallback.find(facts, chosen, found),
                 }
             }
         }
     }
 }
 
-fn next_part(out: &mut String, parts: &mut usize) -> bool {
-    if *parts == MAX_PARTS {
-        return false;
-    }
-    if *parts > 0 {
-        out.push('+');
-    }
-    *parts += 1;
-    true
-}
-
 /// The models and colours a look name lists, or `None` for the name of an item.
-pub fn look_parts(look: &str) -> Option<impl Iterator<Item = (&str, Vec<u32>)>> {
+pub fn look_parts(look: &str) -> Option<impl Iterator<Item = (&str, Vec<Option<u32>>)>> {
     let parts = look.strip_prefix(MODEL_LOOK)?;
     Some(
         parts
@@ -416,7 +522,8 @@ pub fn look_parts(look: &str) -> Option<impl Iterator<Item = (&str, Vec<u32>)>> 
                 let (model, tints) = part.split_once('#').unwrap_or((part, ""));
                 let tints = tints
                     .split(',')
-                    .map_while(|tint| u32::from_str_radix(tint, 16).ok())
+                    .filter(|tint| !tint.is_empty())
+                    .map(|tint| u32::from_str_radix(tint, 16).ok())
                     .collect();
                 (model, tints)
             }),
@@ -437,10 +544,10 @@ impl ItemDefinitions {
     }
 
     /// The look of the definition `name`, or `None` when no pack has one.
-    pub fn look(&self, name: &str, facts: &Facts) -> Option<String> {
+    pub fn look(&self, name: &str, facts: &Facts) -> Option<Look> {
         let definition = self.by_name.get(name)?;
         Some(definition.as_ref().map_or_else(
-            || format!("{MODEL_LOOK}{MISSING_MODEL}"),
+            || Look::Models(format!("{MODEL_LOOK}{MISSING_MODEL}")),
             |definition| definition.look(facts),
         ))
     }
@@ -493,6 +600,13 @@ mod tests {
         ItemDefinition::parse(format!(r#"{{"model":{model}}}"#).as_bytes()).unwrap()
     }
 
+    fn models(definition: &ItemDefinition, facts: &Facts) -> String {
+        match definition.look(facts) {
+            Look::Models(look) => look,
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn model(name: &str) -> String {
         format!(r#"{{"type":"model","model":"shop:{name}"}}"#)
     }
@@ -523,7 +637,7 @@ mod tests {
                 ..Facts::at(Place::Gui)
             };
             assert_eq!(
-                definition.look(&facts),
+                models(&definition, &facts),
                 format!("look:shop:{name}"),
                 "{floats:?}"
             );
@@ -539,10 +653,13 @@ mod tests {
         ));
         let look = |strings: &[&str]| {
             let strings: Vec<String> = strings.iter().map(ToString::to_string).collect();
-            select.look(&Facts {
-                strings: &strings,
-                ..Facts::at(Place::Gui)
-            })
+            models(
+                &select,
+                &Facts {
+                    strings: &strings,
+                    ..Facts::at(Place::Gui)
+                },
+            )
         };
         assert_eq!(look(&["x", "a"]), "look:shop:a");
         assert_eq!(look(&["x", "c"]), "look:shop:b");
@@ -557,16 +674,16 @@ mod tests {
                 flags,
                 ..Facts::at(Place::Gui)
             };
-            assert_eq!(flag.look(&facts), format!("look:shop:{name}"));
+            assert_eq!(models(&flag, &facts), format!("look:shop:{name}"));
         }
         let place = definition(&format!(
             r#"{{"type":"select","property":"display_context","cases":[{{"when":["gui","fixed"],"model":{}}}],"fallback":{}}}"#,
             model("flat"),
             model("hand"),
         ));
-        assert_eq!(place.look(&Facts::at(Place::Gui)), "look:shop:flat");
-        assert_eq!(place.look(&Facts::at(Place::Fixed)), "look:shop:flat");
-        assert_eq!(place.look(&Facts::at(Place::Head)), "look:shop:hand");
+        assert_eq!(models(&place, &Facts::at(Place::Gui)), "look:shop:flat");
+        assert_eq!(models(&place, &Facts::at(Place::Fixed)), "look:shop:flat");
+        assert_eq!(models(&place, &Facts::at(Place::Head)), "look:shop:hand");
     }
 
     #[test]
@@ -579,11 +696,14 @@ mod tests {
                 {"type":"empty"},
                 {"type":"model","model":"shop:gem","tints":[{"type":"dye","default":-1}]}]}"#,
         );
-        let look = definition.look(&Facts {
-            colors: &[7, 0x12_3456],
-            dye: Some(0xab_cdef),
-            ..Facts::at(Place::Gui)
-        });
+        let look = models(
+            &definition,
+            &Facts {
+                colors: &[7, 0x12_3456],
+                dye: Some(0xab_cdef),
+                ..Facts::at(Place::Gui)
+            },
+        );
         assert_eq!(
             look,
             "look:minecraft:item/ring#ff7f00,123456+shop:gem#abcdef"
@@ -591,11 +711,89 @@ mod tests {
         let parts: Vec<_> = look_parts(&look).unwrap().collect();
         assert_eq!(
             parts[0],
-            ("minecraft:item/ring", vec![0xff_7f00, 0x12_3456])
+            (
+                "minecraft:item/ring",
+                vec![Some(0xff_7f00), Some(0x12_3456)]
+            )
         );
-        assert_eq!(parts[1], ("shop:gem", vec![0xab_cdef]));
+        assert_eq!(parts[1], ("shop:gem", vec![Some(0xab_cdef)]));
         assert!(look_parts("minecraft:apple").is_none());
         assert_eq!(look_parts("look:").unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_dye_without_alpha_hides_what_it_tints() {
+        let look = |default: &str, dye| {
+            let definition = definition(&format!(
+                r#"{{"type":"model","model":"shop:a","tints":[{{"type":"dye","default":{default}}}]}}"#
+            ));
+            let facts = Facts {
+                dye,
+                ..Facts::at(Place::Gui)
+            };
+            models(&definition, &facts)
+        };
+        assert_eq!(look("3158271", None), "look:shop:a#-");
+        assert_eq!(look("-6265536", None), "look:shop:a#a06540");
+        assert_eq!(look("[0.0,0.0,1.0]", None), "look:shop:a#0000ff");
+        assert_eq!(look("3158271", Some(0xff00)), "look:shop:a#00ff00");
+        let hidden: Vec<_> = look_parts("look:shop:a#-,00ff00").unwrap().collect();
+        assert_eq!(hidden, [("shop:a", vec![None, Some(0xff00)])]);
+    }
+
+    #[test]
+    fn a_question_without_an_answer_leaves_the_item_as_it_is() {
+        let bow = r#"{"type":"condition","property":"using_item","on_true":{"type":"model","model":"shop:drawn"},"on_false":{"type":"model","model":"shop:rest"}}"#;
+        let plain_bow = definition(bow);
+        let at = Facts::at(Place::Gui);
+        assert_eq!(plain_bow.look(&at), Look::Unknown);
+        let named = Facts { named: true, ..at };
+        assert_eq!(models(&plain_bow, &named), "look:shop:rest");
+        let with_data = definition(&format!(
+            r#"{{"type":"range_dispatch","property":"custom_model_data","entries":[{{"threshold":1,"model":{bow}}}],"fallback":{bow}}}"#
+        ));
+        assert_eq!(with_data.look(&at), Look::Unknown);
+        let floats = Facts {
+            floats: &[1.0],
+            ..at
+        };
+        assert_eq!(models(&with_data, &floats), "look:shop:rest");
+    }
+
+    #[test]
+    fn special_models_are_the_games_own_items() {
+        for (model, item) in [
+            (r#""type":"minecraft:player_head""#, "player_head"),
+            (r#""type":"head","kind":"zombie""#, "zombie_head"),
+            (
+                r#""type":"head","kind":"wither_skeleton""#,
+                "wither_skeleton_skull",
+            ),
+            (
+                r#""type":"chest","texture":"minecraft:ender""#,
+                "ender_chest",
+            ),
+            (r#""type":"chest","texture":"shop:gold""#, "chest"),
+            (
+                r#""type":"shulker_box","texture":"minecraft:shulker_pink""#,
+                "pink_shulker_box",
+            ),
+            (
+                r#""type":"shulker_box","texture":"minecraft:shulker""#,
+                "shulker_box",
+            ),
+            (r#""type":"bed","texture":"minecraft:lime""#, "lime_bed"),
+        ] {
+            let special = format!(r#"{{"type":"special","base":"item/x","model":{{{model}}}}}"#);
+            let look = definition(&special).look(&Facts::at(Place::Gui));
+            assert_eq!(look, Look::Item(format!("minecraft:{item}")));
+            let two = format!(
+                r#"{{"type":"composite","models":[{special},{}]}}"#,
+                super::tests::model("a")
+            );
+            let look = models(&definition(&two), &Facts::at(Place::Gui));
+            assert_eq!(look, format!("look:=minecraft:{item}+shop:a"));
+        }
     }
 
     #[test]
@@ -618,7 +816,7 @@ mod tests {
         };
         assert!(wide(&many).is_none());
         let some = wide(&vec![model("m"); 1000].join(",")).unwrap();
-        let look = some.look(&Facts::at(Place::Gui));
+        let look = models(&some, &Facts::at(Place::Gui));
         assert_eq!(look_parts(&look).unwrap().count(), MAX_PARTS);
         for bad in [
             "",

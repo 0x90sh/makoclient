@@ -1112,17 +1112,30 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
 /// Bakes the models a look lists into one sprite. It takes the displays of the first.
 fn bake_look<'a>(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    parts: impl Iterator<Item = (&'a str, Vec<u32>)>,
+    parts: impl Iterator<Item = (&'a str, Vec<Option<u32>>)>,
 ) -> Option<HeldSprite> {
     let mut whole: Option<HeldSprite> = None;
     for (model, tints) in parts {
+        if let Some(item) = model.strip_prefix('=') {
+            match (&mut whole, bake_held_v774(read, item)) {
+                (None, baked) => whole = baked,
+                (Some(whole), Some(baked)) => add_sprite(whole, baked),
+                (Some(_), None) => {}
+            }
+            continue;
+        }
         let baked = (model != MISSING_MODEL)
             .then(|| bake_model_with(read, model, true))
             .flatten();
         let Some(mut sprite) = baked.or_else(missing_model) else {
             continue;
         };
-        let tints: Vec<Tint> = tints.into_iter().map(Tint::Fixed).collect();
+        let shown = |quad: &HeldQuad| tints.get(usize::from(quad.tint)) != Some(&None);
+        sprite.model.quads.retain(shown);
+        let tints: Vec<Tint> = tints
+            .into_iter()
+            .map(|tint| Tint::Fixed(tint.unwrap_or(WHITE)))
+            .collect();
         tint_faces(&mut sprite, &tints);
         match &mut whole {
             None => whole = Some(sprite),
