@@ -1393,11 +1393,8 @@ impl Creative {
     /// tab's, and the hotbar of an item tab.
     pub fn bundle_menu_at(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
         match self.hit(point, size) {
-            Hit::Menu(menu)
-                if self.survival || (MENU_HOTBAR_FIRST..MENU_HOTBAR_END).contains(&menu) =>
-            {
-                Some(menu)
-            }
+            Hit::Menu(menu) if self.survival => Some(menu),
+            Hit::Hotbar(column) => Some(MENU_HOTBAR_FIRST + column),
             _ => None,
         }
     }
