@@ -136,7 +136,7 @@ class Camera:
             return None
         windows = [(int(w) * int(h), window, f"{w}x{h}") for window, w, h in re.findall(r"^\s+(0x\w+) .*?\s(\d+)x(\d+)\+", tree, re.M)]
         if not windows or max(windows)[0] < 100_000:
-            print("no window:", tree)
+            print("no window")
             return None
         _, self.window, size = max(windows)
         if size != "854x480":

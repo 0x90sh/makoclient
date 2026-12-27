@@ -71,11 +71,12 @@ jobs:
           set -o pipefail
           root="$PWD"; out="$root/stream"; mkdir -p "$out"
           Xvfb :77 -screen 0 1280x1024x24 > /dev/null 2>&1 &
+          # Without CI in its environment Loom takes our screen instead of one of its own.
           real() {
             mkdir -p tools/oracle-1211/run
             cp tools/server-stream/options.txt tools/oracle-1211/run/options.txt
             printf '[{"name":"stream","stage":"play","end_ticks":12000}]' > "$RUNNER_TEMP/scene.json"
-            (cd tools/oracle-1211 && timeout 900 ./gradlew --no-daemon runClient -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" \
+            (cd tools/oracle-1211 && env -u CI timeout 900 ./gradlew --no-daemon runClient -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" \
               -PoracleOut="$out" -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$RUNNER_TEMP/scene.json" -PoracleShots=true > "$out/$1.log" 2>&1) || true
           }
           cp tools/server-stream/stream.json.gz "$out/"
