@@ -1,0 +1,76 @@
+{
+ "name": "frames",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    10,
+    5
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item_frame -2 6 4 {Facing:2b,Item:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}",
+    "summon minecraft:item_frame -1 6 4 {Facing:2b,Item:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:firework_rocket\"}]}}}",
+    "summon minecraft:item_frame 0 6 4 {Facing:2b,Item:{id:\"minecraft:crossbow\",count:1}}",
+    "summon minecraft:item_frame 1 6 4 {Facing:2b,Item:{id:\"minecraft:elytra\",count:1,components:{\"minecraft:damage\":431}}}",
+    "summon minecraft:item_frame 2 6 4 {Facing:2b,Item:{id:\"minecraft:elytra\",count:1,components:{\"minecraft:damage\":430}}}",
+    "summon minecraft:item_frame 3 6 4 {Facing:2b,Item:{id:\"minecraft:wolf_armor\",count:1}}",
+    "summon minecraft:item_frame -2 5 4 {Facing:2b,Item:{id:\"minecraft:wolf_armor\",count:1,components:{\"minecraft:dyed_color\":255}}}",
+    "summon minecraft:item_frame -1 5 4 {Facing:2b,Item:{id:\"minecraft:spyglass\",count:1}}",
+    "summon minecraft:item_frame 0 5 4 {Facing:2b,Item:{id:\"minecraft:shield\",count:1}}",
+    "summon minecraft:item_frame 1 5 4 {Facing:2b,Item:{id:\"minecraft:bow\",count:1}}",
+    "summon minecraft:item_frame 2 5 4 {Facing:2b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 3 5 4 {Facing:2b,Item:{id:\"minecraft:clock\",count:1}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "frames"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

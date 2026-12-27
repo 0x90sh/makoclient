@@ -1,0 +1,107 @@
+{
+ "name": "spyglass",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    10,
+    5
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:spyglass",
+   "count": 1
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 4,
+   "keys": "U",
+   "screenshot": "u04"
+  },
+  {
+   "ticks": 3,
+   "keys": "U",
+   "screenshot": "u07"
+  },
+  {
+   "ticks": 2,
+   "keys": "U",
+   "screenshot": "u09"
+  },
+  {
+   "ticks": 3,
+   "keys": "U",
+   "screenshot": "u12"
+  },
+  {
+   "ticks": 3,
+   "keys": "U",
+   "screenshot": "u15"
+  },
+  {
+   "ticks": 5,
+   "keys": "U",
+   "screenshot": "u20"
+  },
+  {
+   "ticks": 6,
+   "keys": "U",
+   "screenshot": "u26"
+  },
+  {
+   "ticks": 4,
+   "keys": "U",
+   "screenshot": "u30"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "after"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ]
+}
