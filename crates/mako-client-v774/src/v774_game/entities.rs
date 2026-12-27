@@ -1651,7 +1651,8 @@ impl EntitiesV774Client {
         {
             return;
         }
-        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let (brightness, tint) = self.light_at(scene.world, absolute.as_vec3(), 1.0);
+        mesh.set_light_tint(Some(tint));
         let age = mako_render::v774::crystal_age(pose.age + end_crystal::start(entity.uuid));
         self.crystals.draw(
             entity,
@@ -1662,6 +1663,7 @@ impl EntitiesV774Client {
             brightness,
             mesh,
         );
+        mesh.set_light_tint(None);
         // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
         // and far; `-shots-crystal` 13 and 14 show the same with the plate).
         if end_crystal::beam_target(entity).is_none() {

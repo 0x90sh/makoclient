@@ -702,8 +702,16 @@ impl EntityMeshV774 {
         }
     }
 
-    /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
-    pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
+    /// An end crystal's beam: unshaded triangles, each corner with its own brightness, in the
+    /// light `brightness` and the light colour.
+    pub fn push_beam(
+        &mut self,
+        triangles: &[[BeamVertex; 3]],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+    ) {
+        let light = self.light_tint.unwrap_or([1.0; 3]);
         self.without_outline(|mesh| {
             for triangle in triangles {
                 if !triangle.iter().all(|v| v.pos.is_finite()) {
@@ -711,10 +719,11 @@ impl EntityMeshV774 {
                 }
                 let base = mesh.vertices.len() as u32;
                 for v in triangle {
+                    let [r, g, b] = light.map(|c| c * brightness * v.shade);
                     mesh.vertices.push(EntityVertex {
                         pos: v.pos.to_array(),
                         uv: sheet_uv(slot, tex_size, v.uv),
-                        color: [v.shade, v.shade, v.shade, 1.0],
+                        color: [r, g, b, 1.0],
                         hurt: [0; 4],
                     });
                 }
