@@ -1779,7 +1779,9 @@ impl NameTags {
                 let scale = scene
                     .scale_attribute
                     .and_then(|id| entity.attributes.get(&id))
-                    .map_or(1.0, |attribute| attribute.value());
+                    .map_or(1.0, |scale| {
+                        mako_physics_v774::attribute_value("scale", scale)
+                    });
                 entity_height(kind, entity) * scale
             } else {
                 entity_height(kind, entity)

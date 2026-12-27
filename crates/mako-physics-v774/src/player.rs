@@ -1254,13 +1254,14 @@ impl Player {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if (self.on_ground || in_water) && self.jump_cooldown == 0 && self.jump_off(world) {
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
+            self.jump_off(world);
+            // Also after a jump without power (`jump_strength_limits`).
             self.jump_cooldown = 10;
         }
     }
 
-    /// Whether the player has the power to leave the ground.
-    fn jump_off(&mut self, world: &impl CollisionWorld) -> bool {
+    fn jump_off(&mut self, world: &impl CollisionWorld) {
         let boost = if self.effects.jump_boost > 0 {
             0.1f32 * f32::from(self.effects.jump_boost)
         } else {
@@ -1270,7 +1271,7 @@ impl Player {
         let power = self.attributes.jump_strength as f32 * factor + boost;
         // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
         if power <= 1.0e-5 {
-            return false;
+            return;
         }
         self.velocity[1] = f64::from(power);
         if self.sprinting {
@@ -1278,7 +1279,6 @@ impl Player {
             self.velocity[0] -= f64::from(sin(rad)) * 0.2;
             self.velocity[2] += f64::from(cos(rad)) * 0.2;
         }
-        true
     }
 
     fn step_travel(
