@@ -1288,6 +1288,11 @@ impl ServerScreens {
 
     // ---- drawing ----
 
+    /// Whether a sign or a book is open: the screens here that darken the world under a window.
+    pub fn dims_world(&self) -> bool {
+        matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_)))
+    }
+
     pub fn draw(
         &mut self,
         ui: &mut Ui,

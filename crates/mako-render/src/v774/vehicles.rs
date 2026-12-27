@@ -286,6 +286,25 @@ fn paddle_angles(time: f32, left: bool) -> [f32; 3] {
     [x, if left { y } else { PI - y }, PI / 16.0]
 }
 
+/// The opening of a boat's hull at the height of its rim, for a model posed by [`pose_vehicle`]:
+/// water behind it must not show inside the boat. Rafts and minecarts have no hull.
+pub fn hull_opening(model: &PModel, mats: &[Mat4; MAX_PARTS]) -> Option<[Vec3; 4]> {
+    if !matches!(model.name, "vehicle:boat" | "vehicle:chest_boat") {
+        return None;
+    }
+    let [x, y, z] = BOAT_BOTTOM[0].origin;
+    let [width, length, _] = BOAT_BOTTOM[0].size;
+    // In the bottom plate's frame: the walls end this far above the plate's underside.
+    let rim = z + BOAT_BOTTOM[0].size[2] + BOAT_RIGHT[0].size[1];
+    let at = |x: f32, y: f32| mats[0].transform_point3(Vec3::new(x, y, rim) / 16.0);
+    Some([
+        at(x, y),
+        at(x + width, y),
+        at(x + width, y + length),
+        at(x, y + length),
+    ])
+}
+
 /// The part matrices of `model` at `pose` (entity-relative like the quads of [`PModel::emit`]).
 pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PARTS]) {
     let cart = model.name.ends_with("minecart");
@@ -359,6 +378,27 @@ mod tests {
         let top = at("chest_lid", Vec3::new(8.0, 14.0, 8.0));
         let underside = at("chest_lid", Vec3::new(8.0, 9.0, 8.0));
         assert!(top.y > underside.y, "{top} {underside}");
+    }
+
+    #[test]
+    fn the_hull_opening_lies_between_the_walls_at_their_top() {
+        let pose = VehiclePose::default();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        for name in ["minecraft:oak_boat", "minecraft:oak_chest_boat"] {
+            let (model, _) = vehicle_model(name).unwrap();
+            pose_vehicle(model, &pose, &mut mats);
+            let corners = hull_opening(model, &mats).unwrap();
+            for corner in corners {
+                assert!((corner.y - 9.0 / 16.0).abs() < 1e-5, "{corner}");
+                assert!((corner.x.abs() - 0.5).abs() < 1e-5, "{corner}");
+                assert!((corner.z.abs() - 0.875).abs() < 1e-5, "{corner}");
+            }
+        }
+        for name in ["minecraft:bamboo_raft", "minecraft:minecart"] {
+            let (model, _) = vehicle_model(name).unwrap();
+            pose_vehicle(model, &pose, &mut mats);
+            assert!(hull_opening(model, &mats).is_none(), "{name}");
+        }
     }
 
     #[test]

@@ -125,9 +125,7 @@ enum Class {
     EnderChest,
     EndPortal,
     EndGateway,
-    NetherPortal {
-        along_x: bool,
-    },
+    NetherPortal,
     EndRod(u8),
     EnchantingTable,
     RespawnAnchor,
@@ -277,9 +275,7 @@ fn classify_block(registry: &BlockRegistry, id: u32) -> Class {
         "ender_chest" => Class::EnderChest,
         "end_portal" => Class::EndPortal,
         "end_gateway" => Class::EndGateway,
-        "nether_portal" => Class::NetherPortal {
-            along_x: property("axis") != Some("z"),
-        },
+        "nether_portal" => Class::NetherPortal,
         "end_rod" => Class::EndRod(facing_index(property("facing"))),
         "enchanting_table" => Class::EnchantingTable,
         "respawn_anchor" if number("charges") > 0 => Class::RespawnAnchor,
@@ -657,9 +653,17 @@ impl Ambient {
                     }
                 }
             }
-            Class::NetherPortal { along_x } => {
+            Class::NetherPortal => {
+                // Which way they fly goes by the neighbours, not by the block's axis: along x
+                // unless more portal is to the west or east, then along z (both axes, one and
+                // three wide, Oracle run 51067777147). A portal one wide throws them out of
+                // its frame's sides.
+                let wide_in_x = [-1, 1].iter().any(|&side| {
+                    self.state(world, [at[0] + side, at[1], at[2]])
+                        .is_some_and(|s| s.class == Class::NetherPortal)
+                });
                 for _ in 0..4 {
-                    portal(effects, at, !along_x);
+                    portal(effects, at, !wide_in_x);
                 }
             }
             Class::EndRod(facing) => {

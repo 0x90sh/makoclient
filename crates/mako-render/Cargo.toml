@@ -12,6 +12,7 @@ glam.workspace = true
 log.workspace = true
 mako-assets.workspace = true
 mako-physics.workspace = true
+pollster.workspace = true
 profiling.workspace = true
 rayon.workspace = true
 serde.workspace = true
@@ -27,11 +28,14 @@ mako-sysmem.workspace = true
 [dev-dependencies]
 divan.workspace = true
 mako-protocol.workspace = true
-pollster.workspace = true
 wgpu = { workspace = true, features = ["noop"] }
 
 [[bench]]
 name = "mesher"
+harness = false
+
+[[bench]]
+name = "crowd"
 harness = false
 
 [features]

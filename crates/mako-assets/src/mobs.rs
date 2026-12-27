@@ -172,18 +172,50 @@ const fn pack() -> [(u32, u32); MOB_TEXTURE_COUNT] {
     origins
 }
 
+/// Each texel is the average of what it covers in `image`, or the one it falls on in a
+/// smaller picture.
+fn glint_square(image: Image) -> Option<Image> {
+    let (side, size) = (image.width as usize, GLINT_SIZE as usize);
+    if side == 0 || image.height as usize != side || image.rgba.len() != side * side * 4 {
+        return None;
+    }
+    if side == size {
+        return Some(image);
+    }
+    let span = |at: usize| {
+        let from = at * side / size;
+        from..((at + 1) * side / size).max(from + 1)
+    };
+    let mut rgba = vec![0u8; size * size * 4];
+    for (at, texel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (xs, ys) = (span(at % size), span(at / size));
+        let count = (xs.len() * ys.len()) as u64;
+        for (c, out) in texel.iter_mut().enumerate() {
+            let sum: u64 = ys
+                .clone()
+                .flat_map(|y| xs.clone().map(move |x| (y * side + x) * 4 + c))
+                .map(|i| u64::from(image.rgba[i]))
+                .sum();
+            *out = ((sum + count / 2) / count) as u8;
+        }
+    }
+    Some(Image {
+        width: GLINT_SIZE,
+        height: GLINT_SIZE,
+        rgba,
+    })
+}
+
 pub const MOB_ORIGINS: [(u32, u32); MOB_TEXTURE_COUNT] = pack();
 
 impl VersionJar {
+    /// The 1.8.9 glint as a [`GLINT_SIZE`] square, also from a pack that has another size.
     pub fn glint_texture(&mut self) -> Option<Image> {
         let image = self
             .read(GLINT_TEXTURE)
             .and_then(|bytes| decode_png(&bytes))
             .ok()?;
-        let fits = image.width == GLINT_SIZE
-            && image.height == GLINT_SIZE
-            && image.rgba.len() == (GLINT_SIZE * GLINT_SIZE * 4) as usize;
-        fits.then_some(image)
+        glint_square(image)
     }
 
     /// The 1.21.11 enchantment glint as a [`GLINT_SIZE`] square: the jar's 128 x 128 picture with
@@ -359,6 +391,30 @@ fn crop_sized(image: Image, path: &str, width: u32, height: u32) -> Option<Image
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_glint_picture_of_any_square_size_becomes_the_clients() {
+        let picture = |side: u32| Image {
+            width: side,
+            height: side,
+            rgba: (0..side * side)
+                .flat_map(|i| [(i % side % 2 * 200) as u8, 0, 0, 255])
+                .collect(),
+        };
+        for side in [16, 64, 128, 256] {
+            let square = glint_square(picture(side)).unwrap();
+            assert_eq!((square.width, square.height), (GLINT_SIZE, GLINT_SIZE));
+            assert_eq!(square.rgba.len(), (GLINT_SIZE * GLINT_SIZE * 4) as usize);
+        }
+        assert_eq!(
+            glint_square(picture(128)).unwrap().rgba[..4],
+            [100, 0, 0, 255]
+        );
+        assert_eq!(glint_square(picture(64)).unwrap(), picture(64));
+        let mut strip = picture(64);
+        strip.height = 128;
+        assert!(glint_square(strip).is_none());
+    }
 
     #[test]
     fn packed_textures_do_not_overlap_and_fit_the_area() {

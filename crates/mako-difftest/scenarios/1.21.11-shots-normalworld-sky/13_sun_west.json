@@ -1,0 +1,75 @@
+{
+ "name": "13_sun_west",
+ "start": {
+  "x": 600.5,
+  "y": 40,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    599,
+    39,
+    -1
+   ],
+   "to": [
+    601,
+    39,
+    1
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "settle": 200,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival",
+    "effect give @a minecraft:resistance 1000 5 true",
+    "clear @a",
+    "weather clear",
+    "time set 12900"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode creative"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "west"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 30.0,
+   "screenshot": "west_down30"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "east"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "level"
+  }
+ ],
+ "selected": 0,
+ "loose": true,
+ "harness_normal_world": true,
+ "harness_view_distance": 16
+}

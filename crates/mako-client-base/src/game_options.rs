@@ -431,6 +431,7 @@ pub struct GameOptions {
     pub force_unicode_font: bool,
     pub record_packets: bool,
     pub own_name_tag: bool,
+    pub hat_replaces_helmet: bool,
     pub chat_visibility: ChatVisibility,
     pub chat_colors: bool,
     pub chat_links: bool,
@@ -449,6 +450,8 @@ pub struct GameOptions {
     pub last_server: String,
     /// Options only the 1.21.11 client has, under their vanilla keys.
     pub modern: crate::v774_settings::ModernOptions,
+    /// The 1.21.11 client's `soundDevice`, empty for the system's default.
+    pub sound_device: String,
     extra: Vec<(String, String)>,
 }
 
@@ -490,6 +493,7 @@ impl Default for GameOptions {
             force_unicode_font: false,
             record_packets: false,
             own_name_tag: true,
+            hat_replaces_helmet: true,
             chat_visibility: ChatVisibility::Shown,
             chat_colors: true,
             chat_links: true,
@@ -506,6 +510,7 @@ impl Default for GameOptions {
             keys: KeyBinds::default(),
             last_server: String::new(),
             modern: crate::v774_settings::ModernOptions::default(),
+            sound_device: String::new(),
             extra: Vec::new(),
         }
     }
@@ -1095,6 +1100,8 @@ impl GameOptions {
                     self.sensitivity = v;
                 }
             }
+            // Written with quotes (`1.21.11-audio-device`).
+            "soundDevice" => self.sound_device = value.trim().trim_matches('"').to_string(),
             "guiScale" => {
                 if let Some(v) = value.trim().parse::<u8>().ok().filter(|v| *v < GUI_SCALES) {
                     self.gui_scale = v;
@@ -1231,6 +1238,11 @@ impl GameOptions {
                     self.own_name_tag = v;
                 }
             }
+            "makoHatOverHelmet" => {
+                if let Some(v) = parse_bool(value) {
+                    self.hat_replaces_helmet = v;
+                }
+            }
             "chatVisibility" => {
                 if let Some(v) = value
                     .trim()
@@ -1348,6 +1360,9 @@ impl GameOptions {
             self.inactivity_fps.as_str().to_string(),
         );
         line("guiScale", self.gui_scale.to_string());
+        if !self.sound_device.is_empty() {
+            line("soundDevice", format!("\"{}\"", self.sound_device));
+        }
         line("fullscreen", self.fullscreen.to_string());
         line("fullscreenMode", self.fullscreen_mode.as_str().to_string());
         if let Some(mode) = &self.fullscreen_resolution {
@@ -1375,6 +1390,7 @@ impl GameOptions {
         line("forceUnicodeFont", self.force_unicode_font.to_string());
         line("makoRecordPackets", self.record_packets.to_string());
         line("makoOwnNameTag", self.own_name_tag.to_string());
+        line("makoHatOverHelmet", self.hat_replaces_helmet.to_string());
         line("chatVisibility", (self.chat_visibility as u8).to_string());
         line("chatColors", self.chat_colors.to_string());
         line("chatLinks", self.chat_links.to_string());
@@ -1463,6 +1479,18 @@ mod tests {
     use winit::keyboard::KeyCode;
 
     use super::*;
+
+    /// The lines the real client writes (`1.21.11-audio-device`): the name in quotes.
+    #[test]
+    fn the_sound_device_is_read_and_written_like_the_real_client() {
+        let mut options = GameOptions::default();
+        assert!(!options.to_text().contains("soundDevice"));
+        options.apply_lines("soundDevice:\"No Output\"");
+        assert_eq!(options.sound_device, "No Output");
+        assert!(options.to_text().contains("soundDevice:\"No Output\"\n"));
+        options.apply_lines("soundDevice:\"\"");
+        assert_eq!(options.sound_device, "");
+    }
     use crate::keybinds::Bind;
 
     #[test]
@@ -1834,6 +1862,14 @@ mod tests {
     }
 
     #[test]
+    fn hats_replace_helmets_unless_an_old_file_or_the_player_says_otherwise() {
+        assert!(GameOptions::default().hat_replaces_helmet);
+        assert!(GameOptions::parse("fov:70\nmakoOwnNameTag:false\n").hat_replaces_helmet);
+        assert!(!GameOptions::parse("makoHatOverHelmet:false\n").hat_replaces_helmet);
+        assert!(GameOptions::parse("makoHatOverHelmet:maybe\n").hat_replaces_helmet);
+    }
+
+    #[test]
     fn new_keys_round_trip_with_vanilla_formats() {
         let options = GameOptions {
             fancy_graphics: false,
@@ -1848,6 +1884,7 @@ mod tests {
             force_unicode_font: true,
             record_packets: true,
             own_name_tag: false,
+            hat_replaces_helmet: false,
             chat_visibility: ChatVisibility::CommandsOnly,
             chat_colors: false,
             chat_links: false,
@@ -1873,6 +1910,7 @@ mod tests {
         assert!(text.contains("lang:cs_CZ\n"));
         assert!(text.contains("forceUnicodeFont:true\n"));
         assert!(text.contains("makoOwnNameTag:false\n"));
+        assert!(text.contains("makoHatOverHelmet:false\n"));
         assert!(text.contains("makoRecordPackets:true\n"));
         assert!(text.contains("chatVisibility:1\n"));
         assert!(text.contains("chatColors:false\n"));

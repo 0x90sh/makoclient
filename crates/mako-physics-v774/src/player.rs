@@ -212,6 +212,8 @@ pub struct Player {
     pub pose: Pose,
     pub sprinting: bool,
     pub crouching: bool,
+    /// Spectator mode: always flying, through every block and fluid.
+    pub spectator: bool,
     pub swimming: bool,
     pub fall_flying: bool,
     /// A worn glider (elytra) that still has durability, from the equipment.
@@ -238,7 +240,8 @@ pub struct Player {
     /// The velocity the last move used (after this tick's acceleration, before friction and
     /// gravity): what the splash and swim sounds measure.
     pub move_velocity: [f64; 3],
-    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads.
+    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads
+    /// (the order that fits the recorded traces, `view_bob_1211`).
     pub start_motion: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
@@ -314,6 +317,7 @@ impl Player {
             descending: false,
             flight_toggled: false,
             flight_landed: false,
+            spectator: false,
             fly_timer: 0,
             fly_jump_down: false,
             spin_attack: false,
@@ -518,8 +522,6 @@ impl Player {
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
     }
 
     /// A tick on a vehicle that already moved this tick. The rider sends its keys when they
@@ -572,8 +574,8 @@ impl Player {
             pitch: self.pitch,
             flags: movement_flags(self.on_ground, self.horizontal_collision),
         };
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
+        // The rider's turns do not count as sent: the first walking tick after getting off
+        // reports them again (`1.21.11-ride-finish` `donkey_bare`).
         self.sent.on_ground = self.on_ground;
         self.sent.horizontal_collision = self.horizontal_collision;
         RideOutput {
@@ -615,10 +617,27 @@ impl Player {
         pushers: &[Pusher],
         spin_targets: &[SpinTarget],
     ) -> TickOutput {
+        if self.spectator {
+            self.abilities.flying = true;
+            self.tick_in(input, &Void(world), pushers, spin_targets)
+        } else {
+            self.tick_in(input, world, pushers, spin_targets)
+        }
+    }
+
+    fn tick_in(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        pushers: &[Pusher],
+        spin_targets: &[SpinTarget],
+    ) -> TickOutput {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
         self.descending = input.shift;
-        self.update_flight_toggle(input);
+        if !self.spectator {
+            self.update_flight_toggle(input);
+        }
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
         let wire_bits = input.to_wire_bits();
@@ -860,6 +879,14 @@ impl Player {
         );
         self.eyes_in_water = f64::from(y as f32 + fluid_height(world, x, y, z)) > eye_y
             && !world.fluid_state(x, y, z).is_empty();
+    }
+
+    fn feet_in_scaffolding(&self, world: &impl CollisionWorld) -> bool {
+        let [x, y, z] = self.position.map(floor_double);
+        matches!(
+            world.block_physics(x, y, z).kind,
+            BlockKind::Scaffolding { .. }
+        )
     }
 
     fn feet_climbable(&self, world: &impl CollisionWorld) -> bool {
@@ -1280,7 +1307,8 @@ impl Player {
             self.velocity[0] = self.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
             self.velocity[2] = self.velocity[2].clamp(-CLIMB_SPEED, CLIMB_SPEED);
             self.velocity[1] = self.velocity[1].max(-CLIMB_SPEED);
-            if input.shift && self.velocity[1] < 0.0 {
+            // Sneaking holds on to a ladder, but climbs down scaffolding (`scaffold_sneak_down`).
+            if input.shift && self.velocity[1] < 0.0 && !self.feet_in_scaffolding(world) {
                 self.velocity[1] = 0.0;
             }
         }
@@ -1745,11 +1773,12 @@ impl Player {
         let (mut dx, dy, mut dz) = (self.velocity[0], self.velocity[1], self.velocity[2]);
         self.move_velocity = self.velocity;
         let start = self.aabb();
-        let view = PowderView {
+        let view = WalkerView {
             inner: world,
             feet_y: self.position[1],
             falling: self.fall_distance > 2.5,
             walker: self.wears_leather_boots && !self.descending,
+            descending: self.descending,
         };
         let world = &view;
         if check_sneak_edge {
@@ -2188,39 +2217,63 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
     [x2, y1, z2]
 }
 
-/// The world as seen by one walker for powder snow: the block has no collision, except that a
-/// falling body (fall distance above 2.5) lands on its top 0.9 and a walker in leather boots
-/// stands on a full block when its feet are above that block and it is not sneaking
-/// (`powder_fall_far`, `powder_walk_boots`).
-struct PowderView<'a, W: CollisionWorld> {
+/// The world a spectator moves in: loaded where the real one is, and empty.
+struct Void<'a, W: CollisionWorld>(&'a W);
+
+impl<W: CollisionWorld> CollisionWorld for Void<'_, W> {
+    fn block_physics(&self, _: i32, _: i32, _: i32) -> crate::collision::BlockPhysics {
+        crate::collision::BlockPhysics::AIR
+    }
+
+    fn block_boxes(&self, _: i32, _: i32, _: i32, _: &mut Vec<Aabb>) {}
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.0.is_loaded(chunk_x, chunk_z)
+    }
+}
+
+/// The world as seen by one walker, for the blocks whose collision depends on who meets them.
+///
+/// Powder snow has none, except that a falling body (fall distance above 2.5) lands on its top
+/// 0.9 and a walker in leather boots stands on a full block when its feet are above that block and
+/// it is not sneaking (`powder_fall_far`, `powder_walk_boots`). Scaffolding holds up whoever is
+/// above it and not sneaking, and an overhanging piece also has a floor (`scaffold_overhang`).
+struct WalkerView<'a, W: CollisionWorld> {
     inner: &'a W,
     feet_y: f64,
     falling: bool,
     walker: bool,
+    descending: bool,
 }
 
-impl<W: CollisionWorld> CollisionWorld for PowderView<'_, W> {
+impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> crate::collision::BlockPhysics {
         self.inner.block_physics(x, y, z)
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.inner.block_physics(x, y, z).kind != BlockKind::PowderSnow {
-            self.inner.block_boxes(x, y, z, out);
-            return;
-        }
         let (bx, by, bz) = (f64::from(x), f64::from(y), f64::from(z));
+        let above = |height: f64| self.feet_y > by + height - f64::from(1.0e-5f32);
+        let slab = |from: f64, to: f64| Aabb::new(bx, by + from, bz, bx + 1.0, by + to, bz + 1.0);
+        match self.inner.block_physics(x, y, z).kind {
+            BlockKind::PowderSnow => {}
+            BlockKind::Scaffolding { floor } => {
+                if above(1.0) && !self.descending {
+                    out.push(slab(0.875, 1.0));
+                } else if floor && above(0.0) {
+                    out.push(slab(0.0, 0.125));
+                }
+                return;
+            }
+            _ => {
+                self.inner.block_boxes(x, y, z, out);
+                return;
+            }
+        }
         if self.falling {
-            out.push(Aabb::new(
-                bx,
-                by,
-                bz,
-                bx + 1.0,
-                by + f64::from(0.9f32),
-                bz + 1.0,
-            ));
-        } else if self.walker && self.feet_y > by + 1.0 - f64::from(1.0e-5f32) {
-            out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0));
+            out.push(slab(0.0, f64::from(0.9f32)));
+        } else if self.walker && above(1.0) {
+            out.push(slab(0.0, 1.0));
         }
     }
 

@@ -84,7 +84,10 @@ pub enum Behaviour {
         target: [f64; 3],
     },
     /// Falling dust (1.21.11): the move, then 0.003 more speed down, at most 0.14 a tick.
-    FallingDust,
+    /// Turns by `spin` radians every tick while it is in the air.
+    FallingDust {
+        spin: f32,
+    },
     /// The 1.21.11 town aura (composter, mycelium, dolphin, egg crack): the move, then 0.99 on
     /// every axis, no gravity (measured).
     Town,
@@ -380,7 +383,7 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.pos = std::array::from_fn(|i| p.pos[i] + (target[i] - p.pos[i]) / left);
             !dead
         }
-        Behaviour::FallingDust => {
+        Behaviour::FallingDust { spin } => {
             let dead = aged_out(p);
             animate(
                 p,
@@ -389,7 +392,13 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
                     frames: 8,
                 },
             );
+            p.prev_roll = p.roll;
+            p.roll += spin;
             move_by(p, world, boxes);
+            if p.on_ground {
+                p.roll = 0.0;
+                p.prev_roll = 0.0;
+            }
             p.vel[1] = (p.vel[1] - 0.003).max(-0.14);
             !dead
         }

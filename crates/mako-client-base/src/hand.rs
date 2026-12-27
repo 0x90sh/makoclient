@@ -26,6 +26,9 @@ fn same_item(a: &Option<Carried>, b: &Option<Carried>) -> bool {
             a.slot == b.slot
                 && a.worn.item == b.worn.item
                 && (max_damage(a.worn.item) > 0 || a.worn.damage == b.worn.damage)
+                && a.worn.enchanted == b.worn.enchanted
+                && a.worn.dye == b.worn.dye
+                && a.worn.banner == b.worn.banner
                 && a.worn.skull_owner == b.worn.skull_owner
         }
         _ => false,
@@ -329,6 +332,20 @@ mod tests {
             state.shown().and_then(|worn| worn.skull_owner.as_deref()),
             Some(&mako_world::SkullOwner::Name("second".into()))
         );
+    }
+
+    #[test]
+    fn enchanting_the_held_item_dips_the_hand_and_shows_the_glint() {
+        let mut state = HandState::default();
+        let mut sword = carried(0, 276);
+        run(&mut state, 6, sword.clone());
+        sword.as_mut().unwrap().worn.enchanted = true;
+        state.tick(sword.clone());
+        assert!((state.current - 0.6).abs() < 1e-5);
+        assert!(state.shown().is_some_and(|worn| !worn.enchanted));
+        run(&mut state, 6, sword);
+        assert!(state.shown().is_some_and(|worn| worn.enchanted));
+        assert!(state.lowered(0.0).abs() < 1e-5);
     }
 
     #[test]

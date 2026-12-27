@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
 use crate::daylight::{Dimension, Environment, brightness, horizon_glow};
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
 
@@ -109,12 +110,12 @@ pub fn drift(ticks: f64) -> f64 {
     ticks * DRIFT_PER_TICK
 }
 
-pub fn cell_size(fancy: bool) -> f32 {
-    if fancy { CELL } else { FAST_CELL }
+pub fn cell_size(wide: bool) -> f32 {
+    if wide { CELL } else { FAST_CELL }
 }
 
-pub fn z_shift(fancy: bool) -> f64 {
-    if fancy {
+pub fn z_shift(wide: bool) -> f64 {
+    if wide {
         f64::from(CELL * Z_SHIFT_CELLS)
     } else {
         0.0
@@ -185,11 +186,11 @@ pub fn build_mesh(
     mask: &CloudMask,
     center: (i64, i64),
     radius: i32,
+    cell: f32,
     fancy: bool,
     out: &mut Vec<CloudVertex>,
 ) {
     out.clear();
-    let cell = cell_size(fancy);
     let filled = |i: i32, j: i32| mask.get(center.0 + i64::from(i), center.1 + i64::from(j));
     let top = if fancy { THICKNESS } else { 0.0 };
     let span = -radius..radius + 1;
@@ -266,7 +267,15 @@ struct CloudUniform {
 struct MeshKey {
     center: (i64, i64),
     radius: i32,
+    wide: bool,
     fancy: bool,
+}
+
+struct Pipelines {
+    depth: wgpu::RenderPipeline,
+    color: wgpu::RenderPipeline,
+    culled_depth: wgpu::RenderPipeline,
+    culled_color: wgpu::RenderPipeline,
 }
 
 pub struct CloudRenderer {
@@ -279,10 +288,7 @@ pub struct CloudRenderer {
     built: Option<MeshKey>,
     vertex_count: u32,
     mask: Option<CloudMask>,
-    depth_pipeline: wgpu::RenderPipeline,
-    color_pipeline: wgpu::RenderPipeline,
-    culled_depth_pipeline: wgpu::RenderPipeline,
-    culled_color_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     active: bool,
     fancy: bool,
     cull: bool,
@@ -324,59 +330,67 @@ impl CloudRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
-        let targets = |mask| {
-            [Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: mask,
-            })]
-        };
-        let visible = targets(wgpu::ColorWrites::ALL);
-        let hidden = targets(wgpu::ColorWrites::empty());
-        let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(!with_color),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
-                    compilation_options: Default::default(),
-                    targets: if with_color { &visible } else { &hidden },
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
+                let targets = |mask| {
+                    [Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: mask,
+                    })]
+                };
+                let visible = targets(wgpu::ColorWrites::ALL);
+                let hidden = targets(wgpu::ColorWrites::empty());
+                let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode: cull,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(!with_color),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
+                            compilation_options: Default::default(),
+                            targets: if with_color { &visible } else { &hidden },
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                Pipelines {
+                    depth: make("cloud depth", false, None),
+                    color: make("clouds", true, None),
+                    culled_depth: make("cloud depth culled", false, Some(wgpu::Face::Back)),
+                    culled_color: make("clouds culled", true, Some(wgpu::Face::Back)),
+                }
             })
         };
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            depth_pipeline: make("cloud depth", false, None),
-            color_pipeline: make("clouds", true, None),
-            culled_depth_pipeline: make("cloud depth culled", false, Some(wgpu::Face::Back)),
-            culled_color_pipeline: make("clouds culled", true, Some(wgpu::Face::Back)),
+            pipelines,
             vertices: Self::buffer(device, INITIAL_VERTICES),
             capacity: INITIAL_VERTICES,
             group,
@@ -432,22 +446,33 @@ impl CloudRenderer {
             self.active = false;
             return;
         };
-        let cell = cell_size(settings.fancy);
+        // On 1.21.11 the flat clouds lie in the same cells as the fancy ones (real client's
+        // frames of both, oracle run 51201437297); 1.8.9 has a finer grid for them.
+        let wide = settings.fancy || self.layer.is_some();
+        let cell = cell_size(wide);
         // The 1.21.11 layer reads its texture the other way round, as measured on the real
         // client's frames: `ticks * 0.03` east of the eye and 3.96 south of it.
         let way = if self.layer.is_some() { -1.0 } else { 1.0 };
         let drift = way * drift(ticks);
-        let shift = way * z_shift(settings.fancy);
+        let shift = way * z_shift(wide);
         let key = MeshKey {
             center: (
                 center_cell(f64::from(eye.x), drift, cell),
                 center_cell(f64::from(eye.z), shift, cell),
             ),
             radius: cell_radius(self.layer.map_or(env.far, |layer| layer.reach), cell),
+            wide,
             fancy: settings.fancy,
         };
         if self.built != Some(key) {
-            build_mesh(mask, key.center, key.radius, key.fancy, &mut self.scratch);
+            build_mesh(
+                mask,
+                key.center,
+                key.radius,
+                cell,
+                key.fancy,
+                &mut self.scratch,
+            );
             if self.scratch.len() > self.capacity {
                 self.capacity = self.scratch.len().next_power_of_two();
                 self.vertices = Self::buffer(&self.device, self.capacity);
@@ -496,9 +521,9 @@ impl CloudRenderer {
                 .slice(..u64::from(self.vertex_count) * VERTEX_SIZE),
         );
         let (depth, color) = if self.cull {
-            (&self.culled_depth_pipeline, &self.culled_color_pipeline)
+            (&self.pipelines.culled_depth, &self.pipelines.culled_color)
         } else {
-            (&self.depth_pipeline, &self.color_pipeline)
+            (&self.pipelines.depth, &self.pipelines.color)
         };
         if self.fancy {
             pass.set_pipeline(depth);
@@ -529,7 +554,7 @@ mod tests {
 
     fn mesh(mask: &CloudMask, center: (i64, i64), radius: i32, fancy: bool) -> Vec<CloudVertex> {
         let mut out = Vec::new();
-        build_mesh(mask, center, radius, fancy, &mut out);
+        build_mesh(mask, center, radius, cell_size(fancy), fancy, &mut out);
         out
     }
 

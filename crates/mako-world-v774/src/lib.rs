@@ -1,5 +1,6 @@
 pub mod block_sounds;
 mod block_sounds_data;
+pub mod bundle;
 pub mod component_hash;
 pub mod display;
 pub mod entities;
@@ -16,6 +17,7 @@ pub mod merchant_ui;
 pub mod motion;
 pub mod position;
 pub mod registry;
+mod section_decode;
 pub mod sizes;
 pub mod tool;
 pub mod ui_state;
@@ -30,6 +32,8 @@ use mako_protocol::v774::play::clientbound::{
     BlockEntityData, BlockUpdate, SectionBlocksUpdate, UpdateLight,
 };
 use rustc_hash::FxHashMap;
+
+use section_decode::section_from_container;
 
 pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo, PlayerList};
 pub use inventory::{
@@ -180,17 +184,6 @@ impl Section {
             *slot = index;
         }
         Self::Palette { palette, indices }
-    }
-
-    fn from_protocol(section: &ChunkSection) -> Option<Self> {
-        if let Palette::Single(id) = section.blocks.palette {
-            return Some(Self::Uniform(BlockState::try_from(id).ok()?));
-        }
-        let mut states = Box::new([AIR; SECTION_BLOCKS]);
-        for (i, state) in states.iter_mut().enumerate() {
-            *state = BlockState::try_from(section.blocks.get(i)?).ok()?;
-        }
-        Some(Self::from_states(&states))
     }
 
     pub fn get(&self, x: usize, y: usize, z: usize) -> BlockState {
@@ -601,7 +594,7 @@ impl World {
             .map_err(|e| WorldError::Sections(e.to_string()))?;
         let sections = proto_sections
             .iter()
-            .map(Section::from_protocol)
+            .map(|section| section_from_container(&section.blocks))
             .collect::<Option<Vec<_>>>()
             .ok_or(WorldError::BadState)?;
         let biomes = proto_sections
@@ -1093,7 +1086,7 @@ mod tests {
 
     /// The storage a section must use for these cells: the same variant and
     /// palette contents `from_states` picks, whatever order writes came in.
-    fn assert_canonical(section: &Section, cells: &[BlockState; SECTION_BLOCKS]) {
+    pub(crate) fn assert_canonical(section: &Section, cells: &[BlockState; SECTION_BLOCKS]) {
         for (i, &want) in cells.iter().enumerate() {
             assert_eq!(section.get(i & 15, i >> 8, (i >> 4) & 15), want, "cell {i}");
         }

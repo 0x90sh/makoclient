@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use glam::DVec3;
-use mako_assets::MinecraftDir;
-use mako_audio::{Audio, Category, Listener, PlayRequest, Volumes};
+use mako_assets::{AssetStore, MinecraftDir};
+use mako_audio::{Audio, Category, Listener, PlayRequest, SoundFiles, Volumes};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound, SoundEntity, StopSound};
 use mako_protocol::v774::play::clientbound::Explosion;
@@ -31,6 +31,8 @@ const IMPACT_PITCH: f32 = 0.5;
 
 pub struct Sounds {
     audio: Audio,
+    /// The options' output device, which a rebuilt engine gets again.
+    device: String,
     events: SoundEventRegistry,
     rng: u64,
     volumes: Arc<Volumes>,
@@ -38,7 +40,57 @@ pub struct Sounds {
     // request volume instead.
     voice: f32,
     ui: f32,
+    /// The sounds with words heard since the captions last took them.
+    heard: Mutex<Vec<Heard>>,
 }
+
+/// A sound Show Subtitles has words for: their language key and where it was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heard {
+    pub key: String,
+    pub at: [f64; 3],
+    /// How close the player has to be for the line to show.
+    pub range: f32,
+}
+
+/// The game's sounds with the resource packs on top, read as the real 1.21.11 client does (run
+/// 51201637184, `1.21.11-pack-sound`): a pack may bring namespaces of its own, and an entry whose
+/// file is missing is never picked.
+pub struct PackSounds(pub AssetStore);
+
+impl PackSounds {
+    /// `minecraft/sounds/NAMESPACE:FILE` is a file of another namespace.
+    fn path(path: &str) -> std::borrow::Cow<'_, str> {
+        match path
+            .strip_prefix("minecraft/sounds/")
+            .and_then(|file| file.split_once(':'))
+        {
+            Some((namespace, file)) => format!("{namespace}/sounds/{file}").into(),
+            None => path.into(),
+        }
+    }
+}
+
+impl SoundFiles for PackSounds {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        SoundFiles::read(&self.0, &Self::path(path))
+    }
+
+    fn read_layers(&self, path: &str) -> Vec<Vec<u8>> {
+        SoundFiles::read_layers(&self.0, path)
+    }
+
+    fn namespaces(&self) -> Vec<String> {
+        self.0.pack_namespaces("sounds.json")
+    }
+
+    fn has(&self, path: &str) -> bool {
+        self.0.contains(&Self::path(path))
+    }
+}
+
+/// Heard sounds kept while nothing takes them.
+const MAX_HEARD: usize = 64;
 
 impl Sounds {
     pub fn start() -> Self {
@@ -70,11 +122,13 @@ impl Sounds {
         };
         Self {
             audio,
+            device: String::new(),
             events,
             rng: 0x9E37_79B9_7F4A_7C15,
             volumes,
             voice: 1.0,
             ui: 1.0,
+            heard: Mutex::default(),
         }
     }
 
@@ -87,7 +141,7 @@ impl Sounds {
             .asset_index_for_version(VERSION_ID)
             .and_then(|index| dir.asset_store(&index))
         {
-            Ok(store) => Audio::start(store.with_packs(packs), volumes.clone()),
+            Ok(store) => Audio::start(PackSounds(store.with_packs(packs)), volumes.clone()),
             Err(error) => {
                 log::warn!("1.21.11 sound is off: {error:#}");
                 Audio::silent(volumes.clone())
@@ -99,7 +153,14 @@ impl Sounds {
     /// the volumes.
     pub fn reload(&mut self, packs: Vec<mako_assets::ResourcePack>) {
         match MinecraftDir::locate() {
-            Ok(dir) => self.audio = Self::engine(&dir, packs, &self.volumes),
+            Ok(dir) => {
+                self.audio = Self::engine(&dir, packs, &self.volumes);
+                self.audio.set_device(
+                    Some(&self.device)
+                        .filter(|name| !name.is_empty())
+                        .map(String::as_str),
+                );
+            }
             Err(error) => log::warn!("1.21.11 sound stays as it was: {error:#}"),
         }
     }
@@ -111,6 +172,14 @@ impl Sounds {
             if let Some(category) = category {
                 self.volumes.set(category, options.modern.get(setting));
             }
+        }
+        if self.device != options.sound_device {
+            self.device.clone_from(&options.sound_device);
+            self.audio.set_device(
+                Some(&self.device)
+                    .filter(|name| !name.is_empty())
+                    .map(String::as_str),
+            );
         }
         self.voice = options.modern.get(Setting::VolumeVoice);
         self.ui = options.modern.get(Setting::VolumeUi);
@@ -141,8 +210,39 @@ impl Sounds {
         }
     }
 
-    fn play(&self, request: PlayRequest) {
+    pub(crate) fn play(&self, request: PlayRequest) {
+        self.hear(&request);
         self.audio.play_request(request);
+    }
+
+    /// Notes the words of a sound, whatever the volume sliders say.
+    fn hear(&self, request: &PlayRequest) {
+        let Some(at) = request.at else {
+            return;
+        };
+        let Some(caption) = self.audio.caption(&request.event) else {
+            return;
+        };
+        let range = request
+            .range
+            .unwrap_or(caption.attenuation * request.volume.max(1.0));
+        if let Ok(mut heard) = self.heard.lock()
+            && heard.len() < MAX_HEARD
+        {
+            heard.push(Heard {
+                key: caption.key.clone(),
+                at,
+                range,
+            });
+        }
+    }
+
+    /// The sounds with words heard since the last call.
+    pub fn take_heard(&self) -> Vec<Heard> {
+        self.heard
+            .lock()
+            .map(|mut heard| std::mem::take(&mut *heard))
+            .unwrap_or_default()
     }
 
     fn request(
