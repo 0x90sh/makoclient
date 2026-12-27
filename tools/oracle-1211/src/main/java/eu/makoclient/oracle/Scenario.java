@@ -42,6 +42,12 @@ final class Scenario {
 	/** Leaves a chat screen open that something else than a step opened. */
 	@SerializedName("keep_chat")
 	boolean keepChat;
+	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
+	@SerializedName("entity_range")
+	boolean entityRange;
+	/** Saves the options at every screenshot and writes the lines of options.txt into its state. */
+	@SerializedName("options_file")
+	boolean optionsFile;
 	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
 	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */

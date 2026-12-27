@@ -5933,6 +5933,12 @@ impl Game {
                     self.options.skin_parts_byte(),
                 )
             }));
+            let draw_range = crate::v774_draw_range::DrawRange::new(
+                self.render_distance,
+                self.options.modern.get(Setting::EntityDistance),
+            );
+            self.entities
+                .set_view_options(self.options.entity_shadows, draw_range);
             self.entities.set_own_hand(Some(entities::OwnHand {
                 id: self.local.entity_id(),
                 feet: self.local.feet(),
@@ -6234,6 +6240,7 @@ impl Game {
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
                     dt,
+                    draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
                 self.displays.fill(&displays, gfx.renderer.entities_mut());

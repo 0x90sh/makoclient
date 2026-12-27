@@ -19,6 +19,7 @@ pub mod visibility;
 mod worn_head;
 
 use crate::v774_displays::Placement;
+use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -1463,6 +1464,8 @@ pub struct EntitiesV774Client {
     part_mats: PartMats,
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
+    shadows_off: bool,
+    draw_range: DrawRange,
     lighting: LightingState,
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
@@ -2289,6 +2292,40 @@ impl EntitiesV774Client {
         }
     }
 
+    /// The Entity Shadows option and what the Entity Distance option gives.
+    pub fn set_view_options(&mut self, shadows: bool, draw_range: DrawRange) {
+        self.shadows_off = !shadows;
+        self.draw_range = draw_range;
+    }
+
+    /// How far away the real client still draws this entity.
+    fn draw_reach(&self, world: &World, entity: &mako_world_v774::Entity, name: &str) -> f64 {
+        let scale = f64::from(self.attribute_scale(entity));
+        let mean = if mako_physics_v774::pose::is_posed_player(name) {
+            let size = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+            f64::from(size.width * 2.0 + size.height) / 3.0
+        } else if name == "minecraft:painting" {
+            let (width, height) = self.hanging.painting_size(world, entity);
+            (f64::from(width + height) + 1.0 / 16.0) / 3.0
+        } else {
+            let size = entity_size(name).map_or(0.0, |s| s.width * 2.0 + s.height);
+            let slime = match (name, entity.metadata.get(&16)) {
+                ("minecraft:slime" | "minecraft:magma_cube", Some(EntityDataValue::Int(slime))) => {
+                    (*slime).clamp(1, 127) as f32
+                }
+                ("minecraft:pufferfish", _) => match entity.metadata.get(&17) {
+                    Some(EntityDataValue::Int(2)) => 1.0,
+                    Some(EntityDataValue::Int(1)) => 0.7,
+                    _ => 0.5,
+                },
+                _ if baby_metadata(name, entity) => mako_world_v774::sizes::baby_hitbox_scale(name),
+                _ => 1.0,
+            };
+            f64::from(size * slime) / 3.0
+        };
+        self.draw_range.of(name, mean * scale)
+    }
+
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
     pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
         self.lighting = LightingState(lighting);
@@ -2348,6 +2385,7 @@ impl EntitiesV774Client {
         let camera = scene.camera;
         mesh.clear();
         self.pictures = self.pictures.wrapping_add(1);
+        mesh.hide_shadows(self.shadows_off);
         self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
@@ -2386,6 +2424,8 @@ impl EntitiesV774Client {
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
+        let view = origin + eye.as_dvec3();
+        let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
@@ -2393,6 +2433,12 @@ impl EntitiesV774Client {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
+            let reach = self.draw_reach(world, entity, name);
+            if DVec3::from_array(entity.position).distance_squared(view) >= reach * reach
+                && display::kind_of(name).is_none()
+            {
+                continue;
+            }
             if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
                 if entity.is_invisible() {
                     continue;
@@ -2705,7 +2751,8 @@ impl EntitiesV774Client {
         );
         let absolute = at.position;
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
-        let reach = (64.0 * base.view_range.clamp(0.0, 64.0)).min(max_distance);
+        let reach = (64.0 * self.draw_range.factor() as f32 * base.view_range.clamp(0.0, 64.0))
+            .min(max_distance);
         if position.distance_squared(camera.eye_offset()) > reach * reach
             || !crate::v774_displays::in_view(&base, position, frustum)
         {
