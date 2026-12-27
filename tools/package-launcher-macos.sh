@@ -42,6 +42,8 @@ app="$work/dmg/Mako Client.app"
 rm -rf "$work"
 mkdir -p "$out" "$app/Contents/MacOS" "$app/Contents/Resources"
 
+# Each slice uses the target's default CPU (apple-m1, penryn), and nothing strips the binaries: crash backtraces
+# need the symbol names (docs/build-speed.md).
 for target in $targets; do
   cargo build --release --target "$target" -p mako-client -p mako-launcher-slint
 done
