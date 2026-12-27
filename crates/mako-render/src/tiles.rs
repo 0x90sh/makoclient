@@ -11,7 +11,7 @@ use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::frustum::Frustum;
 use crate::queue_gate::GatedQueue;
-use crate::tile_mesh::TileVertex;
+use crate::tile_mesh::{StaticMesh, TileVertex};
 
 const VERTEX_SIZE: u64 = std::mem::size_of::<TileVertex>() as u64;
 const QUAD_SIZE: u64 = 4 * VERTEX_SIZE;
@@ -157,7 +157,7 @@ impl Stream {
 
 /// Neighbouring quads of the static mesh, culled and uploaded together.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Cluster {
+pub(crate) struct Cluster {
     first: u32,
     quads: u32,
     min: Vec3,
@@ -175,7 +175,7 @@ fn hash_quad(hash: u64, quad: &[TileVertex; 4]) -> u64 {
         })
 }
 
-fn clusters(vertices: &[TileVertex]) -> Vec<Cluster> {
+pub(crate) fn clusters(vertices: &[TileVertex]) -> Vec<Cluster> {
     let mut out: Vec<Cluster> = Vec::new();
     for (index, quad) in vertices.as_chunks::<4>().0.iter().enumerate() {
         let corners = quad.map(|vertex| Vec3::from_array(vertex.position));
@@ -237,8 +237,13 @@ struct Statics {
 }
 
 impl Statics {
-    fn upload(&mut self, device: &wgpu::Device, queue: &GatedQueue, vertices: &[TileVertex]) {
-        let clusters = clusters(vertices);
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        vertices: &[TileVertex],
+        clusters: Vec<Cluster>,
+    ) {
         let kept = self
             .stream
             .reserve(device, "tile entities", vertices.len() / 4);
@@ -541,8 +546,31 @@ impl TileRenderer {
         (opaque, beams): (&[TileVertex], &[TileVertex]),
         origin: IVec3,
     ) {
+        self.replace_static(device, queue, (opaque, clusters(opaque)), beams, origin);
+    }
+
+    /// `upload_static` for a whole mesh. One from a `TileMesher` brings its clusters along, so
+    /// that only the changed ones cost time here.
+    pub fn upload_mesh(&mut self, device: &wgpu::Device, queue: &GatedQueue, mesh: &StaticMesh) {
+        let known = if mesh.clusters.is_empty() {
+            clusters(&mesh.opaque)
+        } else {
+            mesh.clusters.clone()
+        };
+        let opaque = (mesh.opaque.as_slice(), known);
+        self.replace_static(device, queue, opaque, &mesh.beams, mesh.origin);
+    }
+
+    fn replace_static(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        (opaque, clusters): (&[TileVertex], Vec<Cluster>),
+        beams: &[TileVertex],
+        origin: IVec3,
+    ) {
         self.origin = origin;
-        self.statics.upload(device, queue, opaque);
+        self.statics.upload(device, queue, opaque, clusters);
         self.beams.upload(device, queue, "beacon beams", beams);
         self.indices
             .reserve(device, self.statics.stream.quads.max(self.beams.quads));
