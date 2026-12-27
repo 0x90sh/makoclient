@@ -34,7 +34,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils x11-apps xdotool imagemagick libgl1 libglx-mesa0 libgl1-mesa-dri
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils x11-apps x11-utils xdotool imagemagick libgl1 libglx-mesa0 libgl1-mesa-dri
       - uses: actions/cache@v6
         with:
           path: |
@@ -118,7 +118,7 @@ jobs:
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1 xdotool x11-apps imagemagick
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1 xdotool x11-apps x11-utils imagemagick
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p mako-client --features mako-client/dev
@@ -138,7 +138,7 @@ jobs:
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1 xdotool x11-apps imagemagick
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1 xdotool x11-apps x11-utils imagemagick
       - uses: actions/download-artifact@v8
         with:
           name: mako-client-release
