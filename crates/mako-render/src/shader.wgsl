@@ -19,6 +19,8 @@ struct Statics {
 struct Fog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
+    hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 @group(0) @binding(5) var<uniform> fog: Fog;
@@ -35,8 +37,31 @@ fn fog_factor(distance: f32) -> f32 {
     );
 }
 
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog.edge` holds the second one; 1.8.9 leaves it at zero.
+// It measures both at the corners of a face, like the real client: `rel` then carries how thick they
+// are there, and the way from the eye on 1.8.9.
+fn fog_at(rel: vec3<f32>) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    return clamp(max(rel.x, rel.y), 0.0, 1.0);
+}
+
+fn corner_fog(rel: vec3<f32>) -> vec3<f32> {
+    if fog.edge.z < 0.5 {
+        return rel;
+    }
+    let across = max(length(rel.xz), abs(rel.y));
+    return vec3<f32>(
+        (length(rel) - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w),
+        (across - fog.edge.x) / (fog.edge.y - fog.edge.x),
+        0.0,
+    );
+}
+
 fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>) -> vec3<f32> {
-    return mix(rgb, fog.color_end.rgb, fog_factor(length(rel)));
+    return mix(rgb, fog.color_end.rgb, fog_at(rel));
 }
 
 fn palette_tint(base: u32, index: u32) -> vec3<f32> {
@@ -227,7 +252,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let section = origins[in.section];
     let world = vec3<f32>(section.xyz - frame.origin.xyz) + local;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
-    out.rel = world - frame.eye.xyz;
+    out.rel = corner_fog(world - frame.eye.xyz);
     out.uv0 = mix(r0.xy, r0.zw, cuv);
     out.uv1 = mix(r1.xy, r1.zw, cuv);
     // Boss bar darkening: the terrain's light is multiplied by (0.85, 0.73, 0.73) at full strength,

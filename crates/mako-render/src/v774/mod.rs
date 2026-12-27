@@ -5,6 +5,7 @@ pub mod dev_pose;
 pub mod end_crystal;
 pub mod entities;
 pub mod flames;
+pub mod fog;
 pub mod glide;
 pub mod hand;
 pub mod hanging;

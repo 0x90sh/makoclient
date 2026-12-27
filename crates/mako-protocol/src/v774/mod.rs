@@ -8,6 +8,7 @@ pub mod command_sign;
 pub mod configuration;
 pub mod containers;
 pub mod debug;
+pub mod dimension_air;
 pub mod entities;
 pub mod hud;
 pub mod known_data;

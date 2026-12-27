@@ -1481,7 +1481,7 @@ impl Renderer {
             self.world.set_ambient_light(light.ambient);
         }
         self.world
-            .set_nether_faces(state.modern_water_fog && state.dimension == Dimension::Nether);
+            .set_nether_faces(state.sight.is_some() && state.dimension == Dimension::Nether);
         self.world.set_night_vision(state.night_vision);
         Self::apply_sun(
             &mut self.world,
@@ -2251,6 +2251,7 @@ impl Renderer {
             (camera.eye_offset(), origin.as_vec3()),
             environment.weather,
             sun,
+            &fog,
             self.sky_state.dimension == Dimension::Overworld,
         );
         if self.entity_shadows {
@@ -2415,9 +2416,9 @@ impl Renderer {
         let timer = &self.gpu_timer;
         timer.start(&mut encoder);
         let clear = wgpu::Color {
-            r: f64::from(environment.fog[0]),
-            g: f64::from(environment.fog[1]),
-            b: f64::from(environment.fog[2]),
+            r: f64::from(environment.backdrop[0]),
+            g: f64::from(environment.backdrop[1]),
+            b: f64::from(environment.backdrop[2]),
             a: 1.0,
         };
         let gpu_culled = self.world.culls_on_gpu();
