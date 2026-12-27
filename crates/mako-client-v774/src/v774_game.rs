@@ -8201,6 +8201,15 @@ impl Game {
         for input in frame.inputs {
             match input {
                 GameInput::Hotbar(slot) => self.action(Action::Hotbar(slot), true),
+                GameInput::Wheel(amount) if self.pause.is_open() => {
+                    let amount = crate::v774_controls::scroll_amount(
+                        amount as f32,
+                        self.options.modern.get(Setting::ScrollSensitivity),
+                        self.options.modern.on(Setting::DiscreteScroll),
+                    );
+                    let (size, _) = self.gui_geometry();
+                    self.pause.scroll(amount, size);
+                }
                 GameInput::Wheel(amount) => {
                     let amount = MouseScrollDelta::LineDelta(0.0, amount as f32);
                     self.scroll_hotbar(crate::wheel::wheel_notches(amount));
@@ -8219,6 +8228,11 @@ impl Game {
                 let (size, _) = self.gui_geometry();
                 self.server_screens.scroll(notches, size);
             }
+        }
+        if frame.close_screens {
+            self.server_screens.close();
+            self.pause.close();
+            self.pack_screen = None;
         }
         if frame.close_inventory && self.inventory_open {
             // Without the packet: the harness server answers it with its own inventory.
