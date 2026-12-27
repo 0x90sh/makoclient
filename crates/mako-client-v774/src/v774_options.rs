@@ -301,9 +301,9 @@ const SOUNDS: &[Row] = &[
 ];
 
 /// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Simulation Distance, Entity Shadows, Entity Distance, Cloud Distance, Texture Filtering,
-/// Anisotropic Filtering, Improved Transparency, Autosave Indicator and Chunk Fade Time are
-/// left out until the renderer has them; the saved values stay in options.txt.
+/// Simulation Distance, Entity Shadows, Cloud Distance, Texture Filtering, Anisotropic Filtering,
+/// Improved Transparency, Autosave Indicator and Chunk Fade Time are left out until the renderer
+/// has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -315,8 +315,8 @@ const VIDEO: &[Row] = &[
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
-    pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
-    Row::Left(o(Opt::AutoQuality)),
+    pair(m(Setting::EntityDistance), m(Setting::CutoutLeaves)),
+    pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
     pair(m(Setting::AttackIndicator), m(Setting::Vignette)),
 ];
@@ -2987,6 +2987,7 @@ mod tests {
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
+            m(Setting::EntityDistance),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
             m(Setting::AttackIndicator),

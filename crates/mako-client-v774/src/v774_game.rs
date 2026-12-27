@@ -5808,6 +5808,7 @@ impl Game {
                 dt,
                 local_id: self.local.entity_id(),
                 render_distance: self.render_distance,
+                distance_scale: self.options.modern.get(Setting::EntityDistance),
                 water: Some(blocks),
             };
             let eye = self.camera.eye();
@@ -6001,6 +6002,7 @@ impl Game {
                     log::warn!("cannot upload a tab list face at {x},{y}");
                 }
             }
+            let distance_scale = self.options.modern.get(Setting::EntityDistance);
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();
             } else {
@@ -6013,6 +6015,11 @@ impl Game {
                     lang: self.chat.lang(),
                     style: self.tag_style,
                     scale_attribute: self.local.scale_attribute_id(),
+                    reach: if distance_scale < 1.0 {
+                        entities::entity_reach(self.render_distance, distance_scale).into()
+                    } else {
+                        f64::INFINITY
+                    },
                     lighting: gfx.renderer.world().lighting(),
                 };
                 self.server_hud
@@ -6034,6 +6041,7 @@ impl Game {
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
                     dt,
+                    distance_scale,
                     light: &|sky, block| lighting.light(sky, block),
                 };
                 self.displays.fill(&displays, gfx.renderer.entities_mut());
