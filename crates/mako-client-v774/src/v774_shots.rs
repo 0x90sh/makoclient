@@ -4573,6 +4573,12 @@ impl Shots {
             }
             // The death screen never shows with an immediate respawn.
             ("gamerule", "minecraft:immediate_respawn") => {}
+            ("gamerule", "reduced_debug_info") => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id,
+                    status: if word(2) == "true" { 22 } else { 23 },
+                }));
+            }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
