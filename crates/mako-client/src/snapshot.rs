@@ -1106,7 +1106,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     };
     let page = match name {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
-        "peakstone-catalog" => Some(ModPage::Peakstone),
+        "peakstone-catalog" | "peakstone-empty" | "peakstone-loading" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
         | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-search" | "mods-profiles" => {
             Some(ModPage::Mods)
@@ -1351,6 +1351,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         }
         if name == "peakstone-catalog" {
             peakstone_scene_menu(&mut menu);
+        }
+        if name == "peakstone-empty" {
+            menu.peakstone_view().reach = Some(mako_peakstone::mods::Reach::Fresh);
         }
         menu.pin_sidebar(name == "mods-sidebar");
         menu.set_crosshair_editor(name == "crosshair-editor");

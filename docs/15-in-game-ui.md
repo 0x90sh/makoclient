@@ -190,6 +190,7 @@ Screenshots (1280x720, GUI scale 3, `mako-client --screenshot out.png --scene <n
 | `mods-general-sakura` | Settings tab in Sakura |
 | `mods-sidebar` | mod menu with the sidebar pinned open |
 | `mods-search` | the menu search with results |
+| `peakstone-catalog`, `peakstone-empty`, `peakstone-loading` | the Peakstone page with mods, with none and while the catalog loads |
 | `options-found` | an option screen with the option a search led to lit up |
 | `mods-menu-icons`, `mods-menu-icons-<n>` | mod cards from the top, and scrolled `n` screens down, to see every mod's icon |
 | `settings-<category>` | Settings tab on one category, for example `settings-video` or `settings-sound` |
