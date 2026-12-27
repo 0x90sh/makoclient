@@ -284,6 +284,8 @@ pub fn blend_around(
     let (wx, wy, wz) = (weights(0), weights(1), weights(2));
     let mut sum = [0.0f64; 3];
     let mut total = 0.0f64;
+    // Nearly always all of the cells are of one biome.
+    let mut last: Option<(Option<mako_world_v774::BiomeId>, [f32; 3])> = None;
     for (i, wx) in wx.iter().enumerate() {
         for (j, wy) in wy.iter().enumerate() {
             for (k, wz) in wz.iter().enumerate() {
@@ -299,11 +301,17 @@ pub fn blend_around(
                     world.dimension.min_y,
                     world.dimension.min_y + world.dimension.height as i32 - 1,
                 );
-                let visual = world
-                    .biome(bx, by, bz)
-                    .and_then(|id| world.registries.name(BIOME_REGISTRY_NAME, id as i32))
-                    .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
-                let colour = value(visual);
+                let biome = world.biome(bx, by, bz);
+                let colour = match last {
+                    Some((known, colour)) if known == biome => colour,
+                    _ => {
+                        let visual = biome
+                            .and_then(|id| world.registries.name(BIOME_REGISTRY_NAME, id as i32))
+                            .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
+                        value(visual)
+                    }
+                };
+                last = Some((biome, colour));
                 for (acc, channel) in sum.iter_mut().zip(colour) {
                     *acc += w * f64::from(channel);
                 }
