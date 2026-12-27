@@ -5458,8 +5458,8 @@ impl Game {
         // A replayed dimension change has no registry data of its own.
         #[cfg(feature = "dev")]
         if self.shots.is_some() {
-            self.dimension_light = DimensionLight::named(&self.dimension_name);
             self.dimension_air = DimensionAir::vanilla(&self.dimension_name);
+            self.dimension_light = DimensionLight::named(&self.dimension_name);
         }
         let skybox = self.dimension_air.skybox;
         let in_end = self.world_on_screen() && skybox == Skybox::End;
