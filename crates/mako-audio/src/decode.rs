@@ -2,6 +2,8 @@ use std::io::Cursor;
 
 use lewton::inside_ogg::OggStreamReader;
 
+use crate::vorbis_headers;
+
 pub const MAX_SAMPLE_VALUES: usize = 1 << 24;
 const MIN_RATE: u32 = 4_000;
 const MAX_RATE: u32 = 192_000;
@@ -38,6 +40,7 @@ fn check_format(channels: u8, rate: u32) -> Result<(), DecodeError> {
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Sample, DecodeError> {
+    vorbis_headers::check(bytes)?;
     let mut reader = OggStreamReader::new(Cursor::new(bytes))?;
     let channels = reader.ident_hdr.audio_channels;
     let rate = reader.ident_hdr.audio_sample_rate;
@@ -147,6 +150,7 @@ pub struct OggStream {
 
 impl OggStream {
     pub fn open(bytes: Vec<u8>) -> Result<Self, DecodeError> {
+        vorbis_headers::check(&bytes)?;
         let reader = OggStreamReader::new(Cursor::new(bytes))?;
         let channels = reader.ident_hdr.audio_channels;
         let rate = reader.ident_hdr.audio_sample_rate;
@@ -265,5 +269,74 @@ mod tests {
         assert!(decode(&[]).is_err());
         assert!(decode(&MONO[..60]).is_err());
         assert!(OggStream::open(vec![1, 2, 3]).is_err());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod hostile {
+    use super::*;
+
+    #[test]
+    fn damaged_files_never_panic() {
+        const ROUNDS: usize = 400;
+        /// The three headers, whose fields matter most.
+        const HEAD: usize = 4500;
+        let files: [&[u8]; 2] = [
+            include_bytes!("../tests/fixtures/sine-mono.ogg"),
+            include_bytes!("../tests/fixtures/sine-stereo.ogg"),
+        ];
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        for round in 0..ROUNDS {
+            let mut bytes = files[round % 2].to_vec();
+            let head = HEAD.min(bytes.len());
+            for _ in 0..=next(3) {
+                let anywhere = next(4) == 0;
+                let at = next(if anywhere { bytes.len() } else { head });
+                match next(3) {
+                    0 => bytes[at] ^= 1 << next(8),
+                    1 => bytes[at] = next(256) as u8,
+                    _ => bytes[at] = 0xff,
+                }
+            }
+            mend_checksums(&mut bytes);
+            let _ = decode(&bytes);
+        }
+    }
+
+    /// Writes the page checksums again: a page with a wrong one is refused before its headers are
+    /// read.
+    fn mend_checksums(bytes: &mut [u8]) {
+        let mut at = 0;
+        while bytes.get(at..at + 4) == Some(b"OggS") && at + 27 <= bytes.len() {
+            let segments = usize::from(bytes[at + 26]);
+            let Some(table) = bytes.get(at + 27..at + 27 + segments) else {
+                return;
+            };
+            let end = at + 27 + segments + table.iter().map(|&s| usize::from(s)).sum::<usize>();
+            if end > bytes.len() {
+                return;
+            }
+            bytes[at + 22..at + 26].fill(0);
+            let mut crc = 0u32;
+            for &byte in &bytes[at..end] {
+                crc ^= u32::from(byte) << 24;
+                for _ in 0..8 {
+                    crc = if crc & 0x8000_0000 == 0 {
+                        crc << 1
+                    } else {
+                        (crc << 1) ^ 0x04c1_1db7
+                    };
+                }
+            }
+            bytes[at + 22..at + 26].copy_from_slice(&crc.to_le_bytes());
+            at = end;
+        }
     }
 }

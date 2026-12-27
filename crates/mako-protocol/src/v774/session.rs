@@ -50,6 +50,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// slow server or a resource pack question is fine). This bound only ends a join nobody waits for.
 const CONFIGURATION_DEADLINE: Duration = Duration::from_secs(30 * 60);
 const MAX_LOGIN_PACKETS: usize = 16;
+/// How far from zero the lowest block of a dimension may lie. Far more than the game allows, and
+/// little enough that adding the height never overflows.
+const MAX_WORLD_DEPTH: i32 = 1 << 20;
 const MAX_CONFIGURATION_PACKETS: usize = 2048;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
@@ -327,6 +330,30 @@ pub struct ConfiguredSession {
     io: SessionIo,
 }
 
+/// The lowest block and the height of a dimension type.
+fn height_range(data: &Nbt) -> Option<(i32, u32)> {
+    let min_y = match data.get("min_y")? {
+        Nbt::Int(y) => *y,
+        _ => return None,
+    };
+    let height = match data.get("height")? {
+        Nbt::Int(h) => *h,
+        _ => return None,
+    };
+    if min_y.rem_euclid(16) != 0
+        || !(-MAX_WORLD_DEPTH..=MAX_WORLD_DEPTH).contains(&min_y)
+        || height <= 0
+        || height % 16 != 0
+    {
+        return None;
+    }
+    let sections = usize::try_from(height / 16).ok()?;
+    if sections > super::chunk::MAX_SECTIONS {
+        return None;
+    }
+    Some((min_y, height as u32))
+}
+
 impl ConfiguredSession {
     pub fn registry(&self, id: &str) -> Option<&Registry> {
         self.registries.iter().find(|r| r.id == id)
@@ -345,23 +372,7 @@ impl ConfiguredSession {
             .registry("minecraft:dimension_type")?
             .entries
             .get(usize::try_from(dimension_type).ok()?)?;
-        let data = entry.data.as_ref()?;
-        let min_y = match data.get("min_y")? {
-            super::nbt::Nbt::Int(y) => *y,
-            _ => return None,
-        };
-        let height = match data.get("height")? {
-            super::nbt::Nbt::Int(h) => *h,
-            _ => return None,
-        };
-        if min_y.rem_euclid(16) != 0 || height <= 0 || height % 16 != 0 {
-            return None;
-        }
-        let sections = usize::try_from(height / 16).ok()?;
-        if sections > super::chunk::MAX_SECTIONS {
-            return None;
-        }
-        Some((min_y, height as u32))
+        height_range(entry.data.as_ref()?)
     }
 
     /// Whether the dimension type is ultra warm (lava flows faster and farther, as in the Nether):
@@ -1299,6 +1310,22 @@ mod tests {
     use crate::crypto;
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_dimension_whose_top_would_overflow_is_refused() {
+        let range = |min_y, height| {
+            height_range(&Nbt::Compound(vec![
+                ("min_y".into(), Nbt::Int(min_y)),
+                ("height".into(), Nbt::Int(height)),
+            ]))
+        };
+        assert_eq!(range(-64, 384), Some((-64, 384)));
+        assert_eq!(range(-2032, 4064), Some((-2032, 4064)));
+        assert_eq!(range(i32::MAX - 15, 256), None);
+        assert_eq!(range(i32::MIN, 256), None);
+        assert_eq!(range(0, 0), None);
+    }
+
 
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
