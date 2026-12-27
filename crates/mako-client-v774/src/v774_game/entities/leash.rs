@@ -1,6 +1,6 @@
 //! Leads: the rope from a leashed mob or boat to its holder, and the knot on a fence. Where the
 //! rope is tied comes from what the real client hands its renderer (`1.21.11-shots-leads`, model
-//! recorder, oracle runs 52103631793 and 52105508326).
+//! recorder, oracle runs 52103631793, 52105508326 and 52108115668).
 
 use glam::{DVec3, Vec3};
 use mako_physics_v774::Pose;
@@ -32,7 +32,7 @@ const VILLAGER_FORWARD: f32 = 0.2;
 const HAND_ASIDE: f32 = 0.22;
 const HAND_FORWARD: f32 = 0.07;
 const CROUCHING_HAND_FORWARD: f32 = -0.2;
-/// Up and forward along the body of a swimmer and of a glider.
+/// Up and forward along the body of a swimmer, and of a glider or a player in a spin attack.
 const SWIMMING_HAND: [f32; 2] = [0.2, -0.15];
 const GLIDING_HAND: [f32; 2] = [-0.11, 0.85];
 /// Right, up and forward of the eye when the player looks out of it; the same at any field of view.
@@ -231,7 +231,7 @@ fn player_hand(
             let [up, forward] = pitched(motion.pitch, SWIMMING_HAND[0], SWIMMING_HAND[1]);
             [aside, up, forward]
         }
-        Pose::FallFlying if motion.gliding.is_some() => {
+        Pose::FallFlying | Pose::SpinAttack => {
             let look = motion.body_yaw + motion.head_yaw;
             let (sin, cos) = mako_render::v774::glide::roll(look, motion.velocity).sin_cos();
             let [up, forward] = GLIDING_HAND;
@@ -289,6 +289,10 @@ impl EntitiesV774Client {
             Some(motion) => (DVec3::from_array(motion.position), motion.body_yaw),
             None => (DVec3::from_array(entity.position), entity.yaw),
         };
+        let yaw = Some(name)
+            .filter(|name| is_boat(name))
+            .and_then(|_| self.motions.sample_yaw(id))
+            .unwrap_or(yaw);
         let body = body(name, entity, self.attribute_scale(entity));
         let light = light(scene, feet, body.eye, burning(name, entity));
         Some((
@@ -465,5 +469,220 @@ impl EntitiesV774Client {
             false,
         );
         mesh.set_light_tint(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::SpawnEntity;
+    use mako_protocol::v774::metadata::{EntityDataEntry, clientbound::SetEntityData};
+    use mako_world_v774::EntityStore;
+
+    fn entity(entries: Vec<(u8, EntityDataValue)>) -> Entity {
+        let mut store = EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        store.apply_metadata(&SetEntityData {
+            entity_id: 1,
+            entries: entries
+                .into_iter()
+                .map(|(index, value)| EntityDataEntry { index, value })
+                .collect(),
+        });
+        store.get(1).unwrap().clone()
+    }
+
+    fn body_of(name: &str, baby: bool, sitting: bool, scale: f32) -> (String, Body) {
+        let name = format!("minecraft:{name}");
+        let mut entries = Vec::new();
+        if baby {
+            let index = baby_metadata_index(&name).unwrap();
+            entries.push((index, EntityDataValue::Boolean(true)));
+        }
+        if sitting {
+            entries.push((CAMEL_POSE_TICK, EntityDataValue::Long(-1)));
+        }
+        let body = body(&name, &entity(entries), scale);
+        (name, body)
+    }
+
+    fn assert_close(what: &str, ours: DVec3, real: [f64; 3]) {
+        let off = (ours - DVec3::from_array(real)).length();
+        assert!(off < 2e-3, "{what}: {ours} against {real:?}");
+    }
+
+    /// Up and forward of the feet: grown, baby (`m1_types`, `m3_baby`), 1.6 times as big
+    /// (`m4_scaled`) and sitting (`n1_more`).
+    #[test]
+    fn ropes_are_tied_where_the_real_client_ties_them() {
+        for (name, baby, sitting, scale, up, forward) in [
+            ("cow", false, false, 1.0, 1.3, 0.36),
+            ("cow", true, false, 1.0, 0.665, 0.18),
+            ("cow", false, false, 1.6, 2.08, 0.576),
+            ("chicken", false, false, 1.0, 0.644, 0.16),
+            ("chicken", true, false, 1.0, 0.2975, 0.08),
+            ("fox", false, false, 1.0, 0.22, 0.24),
+            ("fox", true, false, 1.0, 0.16363, 0.12),
+            ("wolf", false, false, 1.0, 0.408, 0.24),
+            ("wolf", true, false, 1.0, 0.204, 0.12),
+            ("pig", false, false, 1.0, 0.459, 0.36),
+            ("bee", false, false, 1.0, 0.15, 0.14),
+            ("allay", false, false, 1.0, 0.216, 0.035),
+            ("parrot", false, false, 1.0, 0.27, 0.2),
+            ("copper_golem", false, false, 1.0, 0.60938, 0.0),
+            ("iron_golem", false, false, 1.0, 2.00813, 0.56),
+            ("snow_golem", false, false, 1.6, 2.04, 0.448),
+            ("llama", true, false, 1.0, 0.66619, 0.225),
+            ("strider", false, false, 1.0, 0.867, 0.36),
+            ("creaking", false, false, 1.0, 2.3, 0.36),
+            ("turtle", true, false, 1.0, 0.102, 0.144),
+            ("camel", false, false, 1.0, 1.8, 0.952),
+            ("camel", true, false, 1.0, 0.81, 0.4284),
+            ("camel", false, false, 1.6, 3.225, 1.52313),
+            ("camel", false, true, 1.0, 0.57, 0.952),
+            ("camel", true, true, 1.0, 0.2565, 0.4284),
+            ("camel", false, true, 1.6, 1.137, 1.5231),
+            ("happy_ghast", false, false, 1.0, 0.0, 0.0),
+            ("oak_boat", false, false, 1.0, 0.495, 0.88),
+            ("bamboo_chest_raft", false, false, 1.0, 0.495, 0.88),
+        ] {
+            let (name, body) = body_of(name, baby, sitting, scale);
+            let [ours_up, ours_forward] = tie_point(&name, body);
+            assert!(
+                (ours_up - up).abs() < 1e-3 && (ours_forward - forward).abs() < 1e-3,
+                "{name} baby {baby} sitting {sitting} x{scale}: {ours_up}, {ours_forward}"
+            );
+        }
+        // `m2_turned`: a boat that faces 130 degrees.
+        let (name, body) = body_of("oak_boat", false, false, 1.0);
+        let [up, forward] = tie_point(&name, body);
+        let turned = turned(130.0, [0.0, up, forward]);
+        assert_close("turned boat", turned, [-0.674161, 0.495, -0.565603]);
+    }
+
+    /// `m7_ghast2`, `m8_ghast_scaled` and `m9_big`: the corners at the front left.
+    #[test]
+    fn four_ropes_hold_the_corners_of_a_boat_and_a_horse() {
+        let front_left = |name: &str, scale: f32| {
+            let (name, body) = body_of(name, false, false, scale);
+            let corners = tied_corners(&name).or(holding_corners(&name)).unwrap();
+            corner(0.0, body, corners, 2)
+        };
+        for (name, scale, real) in [
+            ("oak_boat", 1.0, [0.52525, 0.495, 0.88]),
+            ("horse", 1.0, [0.32119, 1.392, 0.78203]),
+            ("zombie_horse", 1.0, [0.25137, 1.168, 0.62842]),
+            ("donkey", 1.4, [0.35191, 1.533, 0.87979]),
+            ("camel", 1.0, [0.425, 1.9475, 0.85]),
+            ("sniffer", 1.0, [0.722, 2.0125, 1.178]),
+            ("happy_ghast", 1.0, [1.875, 0.125, 1.625]),
+            ("happy_ghast", 0.5, [0.9375, 0.0625, 0.8125]),
+            ("ghast", 1.0, [2.0, 0.0, 2.0]),
+        ] {
+            assert_close(name, front_left(name, scale), real);
+        }
+        assert!(tied_corners("minecraft:cow").is_none());
+        assert!(holding_corners("minecraft:giant").is_none());
+    }
+
+    fn motion(body_yaw: f32, pitch: f32) -> EntityPose {
+        let mut store = EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut motions = mako_world_v774::Motions::default();
+        motions.track_rules(&store, |_| {
+            mako_world_v774::motion_rules("minecraft:player")
+        });
+        EntityPose {
+            body_yaw,
+            pitch,
+            ..motions.sample(1).unwrap()
+        }
+    }
+
+    /// `o1_own`, `o2_own_left`, `o7_own_big`, `o8_own_swim`, `o9_own_glide` and `o11_own_spin`,
+    /// from the feet.
+    #[test]
+    fn a_player_holds_the_rope_in_the_lowered_hand() {
+        let hand = |pose: Pose, scale: f32, motion: &EntityPose, crouching, left| {
+            let size = pose.scaled_dimensions(scale);
+            let body = Body {
+                width: size.width,
+                height: size.height,
+                eye: size.eye_height,
+                age: 1.0,
+                sitting: false,
+            };
+            player_hand(pose, body, motion, crouching, left)
+        };
+        let still = motion(30.0, 10.0);
+        let ours = hand(Pose::Standing, 1.0, &still, false, false);
+        assert_close("standing", ours, [-0.22552, 0.8, -0.04937]);
+        let ours = hand(Pose::Crouching, 1.0, &still, true, false);
+        assert_close("crouching", ours, [-0.09052, 0.5, -0.28319]);
+        let ours = hand(Pose::Standing, 1.0, &still, false, true);
+        assert_close("left", ours, [0.15552, 0.8, 0.17061]);
+        let ours = hand(Pose::Standing, 1.6, &motion(0.0, 10.0), false, false);
+        assert_close("big", ours, [-0.22, 1.88, 0.07]);
+        let ours = hand(Pose::Swimming, 1.0, &motion(0.0, 15.0), false, false);
+        assert_close("swimming", ours, [-0.22, 0.232, -0.0931]);
+        let glide = EntityPose {
+            gliding: Some(20.0),
+            ..motion(0.0, 0.0)
+        };
+        let ours = hand(Pose::FallFlying, 1.0, &glide, false, false);
+        assert_close("gliding", ours, [-0.22, -0.11, 0.85]);
+        let ours = hand(Pose::SpinAttack, 1.0, &motion(0.0, 15.0), false, false);
+        assert_close("spinning", ours, [-0.22, -0.3262, 0.7926]);
+    }
+
+    /// `o1_own`: out of the eyes, at a pitch of 45 and at -50 with a yaw of -40.
+    #[test]
+    fn the_own_hand_turns_with_the_view() {
+        for (yaw, pitch, real) in [
+            (0.0, 0.0, [-0.39, 1.02, 0.3]),
+            (0.0, 45.0, [-0.39, 0.98364, -0.21215]),
+            (-40.0, -50.0, [0.12058, 1.46413, 0.75051]),
+            (170.0, 85.0, [0.48335, 1.26886, 0.49514]),
+        ] {
+            let [up, forward] = pitched(pitch, VIEW_HAND.y, VIEW_HAND.z);
+            let ours = turned(yaw, [-VIEW_HAND.x, 1.62 + up, forward]);
+            assert_close("view", ours, real);
+        }
+    }
+
+    #[test]
+    fn the_cell_holds_the_beam_the_knot_and_white() {
+        let beam = vec![1; (BEAM_CELL_SIZE[0] * BEAM_CELL_SIZE[1] * 4) as usize];
+        let knot = vec![2; (KNOT_TEX_SIZE[0] * KNOT_TEX_SIZE[1] * 4) as usize];
+        let cell = leash_cell(Some(&beam), Some(&knot));
+        let at = |x: u32, y: u32| cell[((y * LEASH_CELL_SIZE[0] + x) * 4) as usize];
+        assert_eq!([at(0, 0), at(31, 127), at(32, 0), at(63, 90)], [1, 1, 0, 0]);
+        assert_eq!([at(64, 0), at(95, 31), at(64, 32)], [2, 2, 0]);
+        assert_eq!(
+            [at(64, 64), at(WHITE_AT[0] as u32, WHITE_AT[1] as u32)],
+            [255, 255]
+        );
+        assert_eq!(leash_cell(None, None).len(), cell.len());
     }
 }
