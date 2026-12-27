@@ -21,8 +21,9 @@ The output is `.local/release/<version>/MakoClient-<version>-macos-<arch>.dmg` w
 ## CI and releases
 
 The `macos` job in `ci.yml` runs clippy and the tests on an Apple silicon runner. `release-macos.yml` builds the disk
-image when a release is published, or by hand (`gh workflow run release-macos.yml --ref <branch>`, with `-f tag=v…`
-to attach it to a release).
+image and runs only by hand (`gh workflow run release-macos.yml --ref <branch>`, with `-f tag=v…` to attach it to a
+release). It does not run when a release is published, so no untested disk image reaches players; that trigger comes
+back once someone has tested the app on a real Mac.
 
 ## Signing and notarisation
 

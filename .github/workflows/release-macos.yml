@@ -3,9 +3,9 @@ name: macOS release
 # Universal (Apple silicon and Intel) "Mako Client.app" in a .dmg, built on GitHub's macOS runners, free for public
 # repositories. Without Apple secrets it is signed ad-hoc only. It has no self-update: the update keys are for
 # Windows and Linux, so players install new versions by hand.
+# Manual only: nothing untested may attach itself to a public release. The `release: published` trigger comes back
+# once someone has tested the app on a real Mac.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: macos-release-${{ inputs.tag || github.event.release.tag_name || github.run_id }}
+  group: macos-release-${{ inputs.tag || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -29,12 +29,12 @@ jobs:
     # MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_TEAM_ID, MACOS_NOTARY_PASSWORD (app-specific password).
     environment: macos-release
     env:
-      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      TAG: ${{ inputs.tag }}
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
