@@ -72,6 +72,33 @@ pub fn windows_edition(product: u32) -> &'static str {
     }
 }
 
+/// A version number that can be compared: the Windows version (`patch` is the build), the Linux kernel release
+/// or the macOS product version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SystemVersion {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+pub fn system_version() -> Option<SystemVersion> {
+    os::system_version()
+}
+
+/// Reads `7.3.8-300.fc45.x86_64`, `15.1.1` or `26.0`: parts that are missing count as 0.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn parse_version(text: &str) -> Option<SystemVersion> {
+    let mut parts = text.trim().splitn(3, '.').map(|part| {
+        let end = part.find(|c: char| !c.is_ascii_digit());
+        part[..end.unwrap_or(part.len())].parse().ok()
+    });
+    Some(SystemVersion {
+        major: parts.next()??,
+        minor: parts.next().flatten().unwrap_or(0),
+        patch: parts.next().flatten().unwrap_or(0),
+    })
+}
+
 /// The CPU time the calling thread has used.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(unsafe_code)]
@@ -106,6 +133,29 @@ mod tests {
         let total = total_memory().unwrap_or(0);
         assert!(used > 0);
         assert!(total > used);
+    }
+
+    #[test]
+    fn versions_are_read_from_kernel_releases_and_product_versions() {
+        let version = |major, minor, patch| {
+            Some(SystemVersion {
+                major,
+                minor,
+                patch,
+            })
+        };
+        assert_eq!(parse_version("7.3.8-300.fc45.x86_64\n"), version(7, 3, 8));
+        assert_eq!(parse_version("6.17-rc2"), version(6, 17, 0));
+        assert_eq!(parse_version("15.1.1"), version(15, 1, 1));
+        assert_eq!(parse_version("26"), version(26, 0, 0));
+        assert_eq!(parse_version("unknown"), None);
+        assert!(version(15, 0, 0) > version(14, 6, 1));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn this_system_has_a_version() {
+        assert!(system_version().is_some_and(|version| version.major > 0));
     }
 
     #[test]

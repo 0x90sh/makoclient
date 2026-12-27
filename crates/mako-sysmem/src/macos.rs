@@ -44,6 +44,26 @@ fn sysctl_number(name: &CStr) -> Option<u64> {
     (result == 0 && matches!(size, 4 | 8)).then_some(value)
 }
 
+pub fn system_version() -> Option<crate::SystemVersion> {
+    let mut text = [0u8; 64];
+    let mut size = text.len();
+    // SAFETY: the name ends with a nul byte, `size` holds the exact size of `text`, and the call
+    // writes at most that many bytes.
+    let result = unsafe {
+        libc::sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            text.as_mut_ptr().cast(),
+            &raw mut size,
+            null_mut(),
+            0,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    crate::parse_version(CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?)
+}
+
 pub fn lower_current_thread() -> io::Result<()> {
     Ok(())
 }

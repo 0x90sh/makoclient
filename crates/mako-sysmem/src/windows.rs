@@ -82,6 +82,14 @@ pub fn version() -> Option<crate::WindowsVersion> {
     })
 }
 
+pub fn system_version() -> Option<crate::SystemVersion> {
+    version().map(|windows| crate::SystemVersion {
+        major: windows.major,
+        minor: windows.minor,
+        patch: windows.build,
+    })
+}
+
 pub fn lower_current_thread() -> std::io::Result<()> {
     // SAFETY: the pseudo handle from GetCurrentThread is always valid for the calling thread,
     // and SetThreadPriority only changes that thread's scheduling priority.
