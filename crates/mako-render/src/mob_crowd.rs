@@ -7,7 +7,7 @@ use rayon::prelude::*;
 
 use crate::ARMOUR_SLOTS;
 use crate::entities::{Armour, EntityMesh, HeadItem, HeldItem};
-use crate::mob_model::MobInstance;
+use crate::mob_model::{MobInstance, Posed};
 
 /// Below this many mobs the calling thread builds them itself.
 const PARALLEL_FROM: usize = 64;
@@ -65,29 +65,30 @@ impl MobDraw<'_> {
 
     fn draw_parts(&self, mesh: &mut EntityMesh) {
         let p = &self.mob;
+        let posed = Posed::new(p);
         if self.body {
-            mesh.mob(p);
+            mesh.mob_body(p, &posed);
         }
         if let Some(held) = &self.held {
-            mesh.mob_held(p, held);
+            mesh.held_by(p, &posed, held);
         }
         if let Some(rose) = &self.rose {
-            mesh.mob_rose(p, rose);
+            mesh.rose_of(p, &posed, rose);
         }
         if let Some(mushroom) = &self.mushrooms {
-            mesh.mob_mushrooms(p, mushroom);
+            mesh.mushrooms_on(p, &posed, mushroom);
         }
         if let Some(armour) = &self.armour {
-            mesh.mob_armour(p, armour);
+            mesh.armour_on(p, &posed, armour);
         }
         if let Some(crown) = &self.crown {
-            mesh.mob_crown(p, crown);
+            mesh.crown_on(p, &posed, crown);
         }
         if let Some(beam) = self.beam {
             mesh.guardian_beam(beam.from, beam.to, beam.progress, beam.time);
         }
         if let Some(block) = &self.carried {
-            mesh.mob_carried(p, block);
+            mesh.carried_by(p, &posed, block);
         }
     }
 }
