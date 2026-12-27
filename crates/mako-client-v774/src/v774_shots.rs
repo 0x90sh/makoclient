@@ -4442,8 +4442,9 @@ impl Shots {
                     }));
                 }
                 let mut meta = Vec::new();
-                if let Some(at) = line.find("CustomName:") {
-                    let value = &line[at + 11..];
+                // A text given as a string or as `{text:"...",color:"..."}`.
+                let text_at = |key: &str| {
+                    let value = &line[line.find(key)? + key.len()..];
                     let parsed = if let Some(string) = value.strip_prefix('"') {
                         Some(Value::String(string.split('"').next().unwrap_or("").into()))
                     } else if value.starts_with('{') {
@@ -4466,14 +4467,24 @@ impl Shots {
                     } else {
                         None
                     };
-                    if let Some(parsed) = parsed {
-                        meta.push(EntityDataEntry {
-                            index: 2,
-                            value: EntityDataValue::OptionalComponent(Some(Box::new(component(
-                                &parsed,
-                            )))),
-                        });
-                    }
+                    parsed.map(|parsed| Box::new(component(&parsed)))
+                };
+                if let Some(name) = text_at("CustomName:") {
+                    meta.push(EntityDataEntry {
+                        index: 2,
+                        value: EntityDataValue::OptionalComponent(Some(name)),
+                    });
+                }
+                if mannequin {
+                    let below = if line.contains("hide_description:1b") {
+                        Some(None)
+                    } else {
+                        text_at("description:").map(Some)
+                    };
+                    meta.extend(below.map(|below| EntityDataEntry {
+                        index: 19,
+                        value: EntityDataValue::OptionalComponent(below),
+                    }));
                 }
                 // profile:{texture:"..",model:"slim",cape:"..",elytra:".."} of a mannequin.
                 if mannequin && let Some(at) = line.find("profile:{") {
