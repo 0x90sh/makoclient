@@ -3,6 +3,7 @@
 
 The NSIS installer is compiled when makensis is installed (the test is skipped otherwise); it is not run.
 """
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -121,6 +123,22 @@ class Packaging(unittest.TestCase):
         self.assertEqual(script.count('taskkill'), 2)
         self.assertIn('!ifndef DEV\n  ${If} $UpdateMode = 1\n    nsExec::Exec \'taskkill', script)
         self.assertIn('!ifndef DEV\n  nsExec::Exec \'taskkill', script)
+
+    def test_only_signing_sees_the_signing_key(self):
+        spec = importlib.util.spec_from_file_location('package_launcher_slint', TOOL)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        artifact = self.fake('setup.exe', b'MZ')
+        self.fake('setup.exe.sig', b'signature')
+        variables = {'TAURI_SIGNING_PRIVATE_KEY': 'made-up', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD': 'made-up'}
+        with mock.patch.dict(os.environ, variables), mock.patch.object(tool.subprocess, 'run') as started:
+            tool.run(['cargo', 'build'], cwd=ROOT)
+            build = started.call_args.kwargs['env']
+            tool.sign(artifact, VERSION)
+            sign = started.call_args.kwargs['env']
+        self.assertFalse([name for name in build if name.startswith('TAURI_SIGNING')])
+        self.assertEqual(build.get('PATH'), os.environ.get('PATH'))
+        self.assertEqual({name: sign[name] for name in variables}, variables)
 
     def test_nsis_script_keeps_the_handover_contract(self):
         script = (ROOT / 'crates/mako-launcher-slint/packaging/windows/installer.nsi').read_text()
