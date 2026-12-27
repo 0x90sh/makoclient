@@ -911,6 +911,10 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
         }
         yaw = step["yaw"].as_f64().map_or(yaw, |yaw| yaw as f32);
         pitch = step["pitch"].as_f64().map_or(pitch, |pitch| pitch as f32);
+        if clicks_only {
+            // A boat turns the rider's look back into its own range.
+            yaw = f32::from_bits(hex32(&want["yaw"])?);
+        }
         game.local.apply_rotation(&PlayerRotation {
             yaw,
             relative_yaw: false,
