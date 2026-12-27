@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
+use crate::v774_spectator_view::Watched;
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
@@ -646,8 +647,8 @@ pub struct LocalPlayer {
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
-    /// The eye height of the entity the camera sits in instead of the player.
-    watched_eye: Option<f32>,
+    /// The entity the camera sits in instead of the player.
+    view: Option<Watched>,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// What the own hand did to a block with a tool, until the game plays it.
@@ -1624,7 +1625,7 @@ impl LocalPlayer {
             eat_crumbs: Vec::new(),
             tick_count: 0,
             loading: false,
-            watched_eye: None,
+            view: None,
             placed: Cell::new(None),
             tool_use: None,
             placed_plan: RefCell::new(Vec::new()),
@@ -2794,12 +2795,7 @@ impl LocalPlayer {
         if !self.positioned {
             return None;
         }
-        let eye = [
-            self.player.position[0],
-            self.player.position[1] + f64::from(self.player.eye_height()),
-            self.player.position[2],
-        ];
-        let direction = view_vector(self.player.yaw, self.player.pitch);
+        let (eye, direction) = self.aim();
         raycast_pick_block_in(
             world,
             eye,
@@ -2913,12 +2909,20 @@ impl LocalPlayer {
             .is_some_and(|entity| is_living(entity.id))
     }
 
-    fn eye_array(&self) -> [f64; 3] {
-        [
-            self.player.position[0],
-            self.player.position[1] + f64::from(self.player.eye_height()),
-            self.player.position[2],
-        ]
+    /// Where a click aims from and to: the player's eyes and look, or those of the entity the
+    /// camera sits in (`aim_*` in `scenarios/1.21.11-network/camera_aim.json`).
+    fn aim(&self) -> ([f64; 3], [f64; 3]) {
+        let (feet, eye, yaw, pitch) = match &self.view {
+            Some(view) => (view.feet, view.eye, view.yaw, view.pitch),
+            None => (
+                self.player.position,
+                self.player.eye_height(),
+                self.player.yaw,
+                self.player.pitch,
+            ),
+        };
+        let [x, y, z] = feet;
+        ([x, y + f64::from(eye), z], view_vector(yaw, pitch))
     }
 
     /// Whether there is a crosshair to draw. A spectator only has one over something whose
@@ -2957,7 +2961,7 @@ impl LocalPlayer {
         block: Option<&BlockHit>,
         targets: impl IntoIterator<Item = PickTarget>,
     ) -> Option<EntityHit> {
-        let eye = self.eye_array();
+        let (eye, direction) = self.aim();
         let block_distance = block.map(|hit| {
             let dx = hit.hit[0] - eye[0];
             let dy = hit.hit[1] - eye[1];
@@ -2965,12 +2969,15 @@ impl LocalPlayer {
             (dx * dx + dy * dy + dz * dz).sqrt()
         });
         let own = self.entity_id;
+        let through = self.view.as_ref().and_then(Watched::entity);
         pick_entity(
             eye,
-            view_vector(self.player.yaw, self.player.pitch),
+            direction,
             self.player.attributes.entity_interaction_range,
             block_distance,
-            targets.into_iter().filter(|target| target.id != own),
+            targets
+                .into_iter()
+                .filter(|target| target.id != own && Some(target.id) != through),
         )
     }
 
@@ -3424,7 +3431,7 @@ impl LocalPlayer {
             self.crosshair_entity(block, pick_targets(view.world, self.scale_attribute_id()))?;
         let entity = view.world.entities.get(hit.id)?;
         let [x, y, z] = entity.position;
-        let eye = self.eye_array();
+        let (eye, look) = self.aim();
         let length = match block {
             Some(block) => {
                 let d = [
@@ -3440,7 +3447,6 @@ impl LocalPlayer {
                 .block_interaction_range
                 .max(self.player.attributes.entity_interaction_range),
         };
-        let look = view_vector(self.player.yaw, self.player.pitch);
         let point = entity_hit_point(eye, look, length, &hit.bounds);
         let location = [
             (point[0] - x) as f32,
@@ -3704,19 +3710,13 @@ impl LocalPlayer {
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
-        if let Some(eye) = self.watched_eye {
-            self.expire_effects();
-            self.previous = self.player.position;
-            out.extend(self.player.tick_watching(input, eye).map(Outgoing::Input));
-            out.push(Outgoing::TickEnd(ClientTickEnd));
-            return;
-        }
         self.play_tick(input, world, moving, out);
     }
 
-    /// The camera sits in an entity with this eye height; `None` puts it back into the player.
-    pub fn set_watched_eye(&mut self, eye: Option<f32>) {
-        self.watched_eye = eye;
+    /// The entity the camera sits in; `None` puts it back into the player.
+    pub fn set_watched(&mut self, view: Option<Watched>) {
+        self.player.watched_eye = view.as_ref().map(|view| view.eye);
+        self.view = view;
     }
 
     /// The eased height of the camera above the feet of what it sits in.
