@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use glam::{Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image};
 
 use crate::blur::{BackgroundBlur, BlurLook, BlurPipelines};
@@ -176,6 +176,9 @@ pub struct Renderer {
     entities_v774_renderer: crate::v774::EntitiesV774,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
+    outline_block: IVec3,
+    outline_contrast: bool,
+    outline_shape: crate::v774::outline_edges::OutlineShape,
     sky: SkyRenderer,
     water_overlay: WaterOverlay,
     screen_overlay: ScreenOverlay,
@@ -1125,6 +1128,9 @@ impl Renderer {
             entities_v774_renderer,
             outline,
             outline_target: Vec::new(),
+            outline_block: IVec3::ZERO,
+            outline_contrast: false,
+            outline_shape: Default::default(),
             sky,
             water_overlay,
             screen_overlay,
@@ -1895,6 +1901,19 @@ impl Renderer {
         self.outline_target.extend_from_slice(boxes);
     }
 
+    /// Outlines the 1.21.11 block at `block`: the edges of all its boxes (in block units) together.
+    /// `high_contrast` is the option High Contrast Block Outline.
+    pub fn set_outline_shape(
+        &mut self,
+        block: [i32; 3],
+        boxes: &[[[f32; 3]; 2]],
+        high_contrast: bool,
+    ) {
+        self.outline_contrast = high_contrast;
+        self.outline_block = IVec3::from_array(block);
+        self.outline_shape.set(boxes);
+    }
+
     pub fn set_outline_style(&mut self, style: OutlineStyle) {
         self.outline.set_style(style);
     }
@@ -2390,6 +2409,13 @@ impl Renderer {
                 &self.face_crack_list,
             );
         }
+        let place = (self.outline_block - self.frame_uniforms.render_origin()).as_vec3();
+        self.outline.set_segments(
+            &self.queue,
+            (place, camera.eye_offset()),
+            self.outline_shape.lines(),
+            self.outline_contrast,
+        );
         self.outline.prepare(
             &mut self.frame_uniforms,
             &view_proj,

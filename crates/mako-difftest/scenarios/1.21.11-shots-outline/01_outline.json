@@ -1,0 +1,433 @@
+{
+ "name": "ol_1",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_stairs[facing=north]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    2
+   ],
+   "to": [
+    -3,
+    5,
+    2
+   ],
+   "state": "minecraft:oak_fence_gate[facing=east,open=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:cobblestone_wall"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -1
+   ],
+   "to": [
+    -3,
+    4,
+    -1
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -1
+   ],
+   "to": [
+    -3,
+    5,
+    -1
+   ],
+   "state": "minecraft:oak_trapdoor[open=true,facing=north]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -3
+   ],
+   "to": [
+    -1,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    -3
+   ],
+   "to": [
+    -1,
+    5,
+    -3
+   ],
+   "state": "minecraft:oak_slab[type=top]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -3
+   ],
+   "to": [
+    0,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -3
+   ],
+   "to": [
+    0,
+    5,
+    -3
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    -3
+   ],
+   "to": [
+    2,
+    5,
+    -3
+   ],
+   "state": "minecraft:lantern"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    4,
+    -2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    -2
+   ],
+   "to": [
+    3,
+    5,
+    -2
+   ],
+   "state": "minecraft:iron_chain[axis=y]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    0
+   ],
+   "to": [
+    3,
+    5,
+    0
+   ],
+   "state": "minecraft:anvil[facing=north]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    2
+   ],
+   "to": [
+    3,
+    5,
+    2
+   ],
+   "state": "minecraft:brewing_stand"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    3
+   ],
+   "state": "minecraft:hopper"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 7.03,
+   "screenshot": "oak_stairs"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 18.43,
+   "pitch": 3.98,
+   "screenshot": "oak_fence"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 56.31,
+   "pitch": 3.49,
+   "screenshot": "oak_fence_gate"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 2.29,
+   "screenshot": "cobblestone_wall"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 108.43,
+   "pitch": 3.98,
+   "screenshot": "oak_trapdoor"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 161.57,
+   "pitch": -2.35,
+   "screenshot": "oak_slab"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": 4.19,
+   "screenshot": "torch"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -146.31,
+   "pitch": 3.49,
+   "screenshot": "lantern"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -123.69,
+   "pitch": 3.49,
+   "screenshot": "iron_chain"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 4.19,
+   "screenshot": "anvil"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -56.31,
+   "pitch": 3.49,
+   "screenshot": "brewing_stand"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -33.69,
+   "pitch": 3.49,
+   "screenshot": "hopper"
+  }
+ ]
+}

@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
-use crate::v774_spectator_view::Watched;
 use crate::v774_sight::SightState;
+use crate::v774_spectator_view::Watched;
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::{has_collision, push_block_boxes};

@@ -1,0 +1,433 @@
+{
+ "name": "ol_2",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:cauldron"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    3
+   ],
+   "state": "minecraft:lectern[facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    2
+   ],
+   "to": [
+    -3,
+    5,
+    2
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:red_bed[part=head,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -1
+   ],
+   "to": [
+    -3,
+    4,
+    -1
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -1
+   ],
+   "to": [
+    -3,
+    5,
+    -1
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -3
+   ],
+   "to": [
+    -1,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    -3
+   ],
+   "to": [
+    -1,
+    5,
+    -3
+   ],
+   "state": "minecraft:red_carpet"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -3
+   ],
+   "to": [
+    0,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -3
+   ],
+   "to": [
+    0,
+    5,
+    -3
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    -3
+   ],
+   "to": [
+    2,
+    5,
+    -3
+   ],
+   "state": "minecraft:sea_pickle[pickles=3,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    4,
+    -2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    -2
+   ],
+   "to": [
+    3,
+    5,
+    -2
+   ],
+   "state": "minecraft:candle[candles=4]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    3,
+    5,
+    0
+   ],
+   "to": [
+    3,
+    5,
+    0
+   ],
+   "state": "minecraft:big_dripleaf[facing=north]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    3,
+    5,
+    2
+   ],
+   "to": [
+    3,
+    5,
+    2
+   ],
+   "state": "minecraft:sweet_berry_bush[age=1]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 4.19,
+   "screenshot": "cauldron"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 18.43,
+   "pitch": 3.98,
+   "screenshot": "lectern"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 56.31,
+   "pitch": 3.49,
+   "screenshot": "bell"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 4.19,
+   "screenshot": "red_bed"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 108.43,
+   "pitch": 3.98,
+   "screenshot": "chest"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 161.57,
+   "pitch": 10.57,
+   "screenshot": "red_carpet"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": 8.9,
+   "screenshot": "snow"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -146.31,
+   "pitch": 6.64,
+   "screenshot": "sea_pickle"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -123.69,
+   "pitch": 7.43,
+   "screenshot": "candle"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -6.28,
+   "screenshot": "big_dripleaf"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -56.31,
+   "pitch": 3.49,
+   "screenshot": "sweet_berry_bush"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -33.69,
+   "pitch": 3.49,
+   "screenshot": "scaffolding"
+  }
+ ]
+}

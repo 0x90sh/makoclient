@@ -35,8 +35,8 @@ use mako_render::screen_overlay::{
 };
 use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
-use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
+use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
@@ -5409,7 +5409,12 @@ impl Game {
             let partial = f64::from(self.particle_clock / PARTICLE_TICK);
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
-            gfx.renderer.set_outline_boxes(&outline);
+            let (outlined, shape) = &outline;
+            gfx.renderer.set_outline_shape(
+                *outlined,
+                shape,
+                self.options.modern.on(Setting::HighContrastBlockOutline),
+            );
             let changed = self.cracks.update(
                 dig,
                 self.view_cam.eye().as_vec3(),
@@ -8257,14 +8262,15 @@ impl Game {
         }
     }
 
-    /// The selection outline on the block under the crosshair.
-    fn block_outline(&self, target: Option<[i32; 3]>) -> Vec<(Vec3, Vec3)> {
-        target.map_or_else(Vec::new, |block| {
-            let [x, y, z] = block;
-            let state = self.world.block(x, y, z);
-            let shape = v774_overlay::shape_boxes(&self.assets.registry, state, block);
-            v774_overlay::outline(block, &shape)
-        })
+    /// The block under the crosshair and the boxes of its selection outline.
+    fn block_outline(&self, target: Option<[i32; 3]>) -> ([i32; 3], Vec<[[f32; 3]; 2]>) {
+        let Some(block) = target else {
+            return ([0; 3], Vec::new());
+        };
+        let [x, y, z] = block;
+        let state = self.world.block(x, y, z);
+        let shape = v774_overlay::shape_boxes(&self.assets.registry, state, block);
+        (block, shape)
     }
 
     /// The oracle screenshot harness drives this game (dev builds only).

@@ -29,6 +29,7 @@ impl Renderer {
             gui_entities,
             hand_entities,
             outline_target,
+            outline_shape,
             water_overlay,
             screen_overlay,
             clouds,
@@ -69,6 +70,8 @@ impl Renderer {
             entity_renderer: _,
             entities_v774_renderer: _,
             outline: _,
+            outline_block: _,
+            outline_contrast: _,
             sky: _,
             sky_preview: _,
             weather_renderer: _,
@@ -125,6 +128,7 @@ impl Renderer {
         gui_entities.clear();
         hand_entities.clear();
         outline_target.clear();
+        outline_shape.set(&[]);
         water_overlay.set_view(None);
         screen_overlay.set_view(OverlayView::default());
         clouds.set_layer(None);
