@@ -1,8 +1,9 @@
 //! A fishing bobber between two server updates.
 //!
-//! Every number is measured on the real 1.21.11 client (`bobber_1211`, oracle runs 51205283107 and
+//! Every number is measured on the real 1.21.11 client (`shots_1211`, oracle runs 51205283107 and
 //! 52107270373). In water the real one also gets a random push each tick, which is left out: the
-//! height follows the mean of 360 recorded ticks, and the server names a new place every five.
+//! height follows the mean of 360 recorded ticks. How the real one slides to a stop on a floor is
+//! not known; ours stops where its way meets it. The server names a new place every five ticks.
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
@@ -23,6 +24,9 @@ const WATER_DRAG: f64 = 0.9;
 const FLOAT_KEEP: f64 = 0.89;
 const FLOAT_PULL: f64 = 0.124;
 const MAX_STEP: f64 = 10.0;
+/// Ticks a bobber takes to where the server says it is, a third of the way in each (`c_wall`, ticks
+/// 18 to 20: 1.003e-4 blocks each, exactly).
+const PULLS: u8 = 3;
 /// Entity data: the id of the entity it hooked, plus one.
 const HOOKED_INDEX: u8 = 8;
 
@@ -39,6 +43,10 @@ pub struct Bobber {
     pos: [f64; 3],
     prev: [f64; 3],
     velocity: [f64; 3],
+    /// What is left to do of the way to the place the server named: this much in each of `pulls`
+    /// ticks, on top of the bobber's own motion.
+    pull: [f64; 3],
+    pulls: u8,
     floats: bool,
     owner: i32,
     seen: ([f64; 3], u32, u32),
@@ -54,6 +62,8 @@ impl Bobber {
             pos: entity.position,
             prev: entity.position,
             velocity: entity.velocity,
+            pull: [0.0; 3],
+            pulls: 0,
             floats: false,
             owner: entity.data,
             seen: seen(entity),
@@ -79,15 +89,21 @@ impl Bobber {
             && entity.position != place
             && entity.position.iter().all(|v| v.is_finite())
         {
-            self.pos = entity.position;
+            self.pulls = PULLS;
+            self.pull = [0, 1, 2].map(|i| (entity.position[i] - self.pos[i]) / f64::from(PULLS));
         }
         self.prev = self.pos;
         if hooked(entity).is_some() {
             self.velocity = [0.0; 3];
             return;
         }
-        let surface = surface(world, self.pos);
-        match surface {
+        if self.pulls > 0 {
+            self.pulls -= 1;
+            for (p, pull) in self.pos.iter_mut().zip(self.pull) {
+                *p += pull;
+            }
+        }
+        match surface(world, self.pos) {
             Some(_) if !self.floats => {
                 self.floats = true;
                 self.velocity = self.velocity.map(|v| v * SPLASH);
@@ -104,12 +120,20 @@ impl Bobber {
         let step = self.velocity.map(|v| v.clamp(-MAX_STEP, MAX_STEP));
         let [x, y, z] = self.pos;
         let moved = collide_with(&Aabb::from_feet(x, y, z, SIZE, SIZE), step, world, scratch);
-        for axis in 0..3 {
-            self.pos[axis] += moved[axis];
-            if moved[axis] != step[axis] {
-                self.velocity[axis] = 0.0;
-            }
-            self.velocity[axis] *= DRAG;
+        if step[1] < 0.0 && moved[1] != step[1] {
+            // It lies where its way met the floor.
+            let share = moved[1] / step[1];
+            self.pos = [x + moved[0] * share, y + moved[1], z + moved[2] * share];
+            self.velocity = [0.0; 3];
+            return;
+        }
+        for (axis, p) in self.pos.iter_mut().enumerate() {
+            *p += moved[axis];
+            self.velocity[axis] = if moved[axis] == step[axis] {
+                self.velocity[axis] * DRAG
+            } else {
+                0.0
+            };
         }
     }
 

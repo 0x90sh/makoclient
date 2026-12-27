@@ -381,14 +381,15 @@ fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
             }
             let [x, y, z] = bobber.position();
             let cell = |y: f64| [x, y, z].map(|v| v.floor() as i32);
-            *landed |= arena.at(cell(y)).is_some() || y < 4.3 || z > 8.8;
+            *landed |= arena.at(cell(y)).is_some() || y < 4.3;
             gaps[usize::from(*landed)].push(off);
         }
     }
     Ok(gaps)
 }
 
-/// The real bobber gets a random push each tick in water, so there ours only stays near it.
+/// The real bobber gets a random push each tick in water, so there and on a floor ours only stays
+/// near it.
 #[test]
 fn a_bobber_flies_like_the_real_one_and_floats_near_it() -> Result {
     for name in ["b_floor", "c_wall", "d_water"] {
@@ -397,6 +398,7 @@ fn a_bobber_flies_like_the_real_one_and_floats_near_it() -> Result {
         assert!(air.iter().all(|gap| *gap < PLACE), "{name}: {air:?}");
         let near = landed.iter().filter(|gap| **gap < 0.06).count();
         assert!(near * 10 >= landed.len() * 8, "{name}: {landed:?}");
+        println!("{name}: {} of {} near", near, landed.len());
     }
     Ok(())
 }
