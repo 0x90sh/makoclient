@@ -8,7 +8,9 @@ use glam::{DVec3, Vec3};
 use mako_assets::{
     AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
 };
-use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
+use mako_physics_v774::{
+    BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, WorldCollider,
+};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
 use mako_protocol::v774::entities::serverbound::{
@@ -4143,9 +4145,9 @@ impl Game {
                     }
                 }
             }
-            // Status 0 on anything but a tipped arrow and 4 on anything but evoker fangs mean
-            // other things; 3 on a living entity is its death.
-            (0, Some("arrow")) | (4, Some("evoker_fangs")) => {
+            // Status 0 on anything but a tipped arrow means other things, 3 on a living entity is its
+            // death, and evoker fangs throw their sparks when they shut, not at their status 4.
+            (0, Some("arrow")) => {
                 v774_entity_events::draw(&mut self.effects, status, &body);
             }
             (0 | 3 | 4, _) => {}
@@ -4242,6 +4244,25 @@ impl Game {
         if let Some(texture) = self.item_particle_texture(item_id) {
             self.effects.eat_crumbs(eye, yaw, pitch, 5, texture);
         }
+    }
+
+    /// Where the rocket is that boosts the glider `id`, and the glider's motion.
+    fn boosting_rocket(&self, id: i32) -> Option<([f64; 3], [f64; 3])> {
+        const ROCKET: &str = "minecraft:firework_rocket";
+        let item = |stack: &Slot| self.world.item_name(stack.item_id);
+        if id == self.local.entity_id() {
+            let main = item(held_stack(&self.world.inventory, &self.local));
+            let left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            let left = (main == Some(ROCKET)) == left_handed;
+            let at =
+                crate::v774_shot_trails::boosting_rocket(self.local.feet(), self.local.yaw(), left);
+            return Some((at, self.local.velocity()));
+        }
+        let glider = self.world.entities.get(id)?;
+        let main = glider.equipment.get(&0).and_then(item);
+        let left = (main == Some(ROCKET)) == entities::left_handed(glider);
+        let at = crate::v774_shot_trails::boosting_rocket(glider.position, glider.yaw, left);
+        Some((at, glider.velocity))
     }
 
     /// The totem of undying burst around the entity.
@@ -7577,9 +7598,10 @@ impl Game {
                 .registries
                 .entity_type_name(entity.kind)
                 .is_some_and(|name| name.ends_with("firework_rocket"))
-                && entities::boosts(entity)
+                && let Some(glider) = entities::boosted_by(entity)
+                && let Some((at, motion)) = self.boosting_rocket(glider)
             {
-                self.effects.rocket_trail(entity.position, entity.velocity);
+                self.effects.rocket_trail(at, motion);
             }
             if entity.effects.is_empty() {
                 continue;
@@ -7678,7 +7700,9 @@ impl Game {
         }
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
-            self.effects.tick(light);
+            self.effects.tick_in(light, |x, y, z| {
+                CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
+            });
             self.level_events.tick(&self.sounds);
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {

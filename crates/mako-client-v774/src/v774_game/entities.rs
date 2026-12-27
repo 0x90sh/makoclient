@@ -53,7 +53,7 @@ use hanging::{Hanging, Kind};
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
-pub use shot_objects::{boosts, shot_object_cells};
+pub use shot_objects::{boosted_by, shot_object_cells};
 
 pub const SKIN_RING_SLOTS: usize = 32;
 const EXTRA_SKIN_CELLS_LOW: usize = 12;
@@ -1456,6 +1456,14 @@ impl Default for LightingState {
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+/// Whether a player or mannequin has its main hand on the left.
+pub fn left_handed(entity: &mako_world_v774::Entity) -> bool {
+    matches!(
+        entity.metadata.get(&AVATAR_MAIN_HAND),
+        Some(EntityDataValue::HumanoidArm(0))
+    )
+}
+
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.

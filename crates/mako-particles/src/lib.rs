@@ -284,20 +284,32 @@ impl ParticleSystem {
     }
 
     pub fn tick(&mut self, world: &World) {
-        self.run(world, None);
+        self.run(world, None, None);
     }
 
-    pub fn tick_with_light(&mut self, world: &World, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
-        self.run(world, Some(&light));
+    /// A tick in a world this crate does not know: `light` and `water` say what is in a cell.
+    pub fn tick_with(
+        &mut self,
+        world: &World,
+        light: impl Fn(i32, i32, i32) -> [u8; 2],
+        water: impl Fn(i32, i32, i32) -> bool,
+    ) {
+        self.run(world, Some(&light), Some(&water));
     }
 
-    fn run(&mut self, world: &World, light: Option<&dyn Fn(i32, i32, i32) -> [u8; 2]>) {
+    fn run(
+        &mut self,
+        world: &World,
+        light: Option<&dyn Fn(i32, i32, i32) -> [u8; 2]>,
+        water: Option<&dyn Fn(i32, i32, i32) -> bool>,
+    ) {
         profiling::scope!("particles tick");
         self.tick_emitters();
         self.tick_pending();
         let mut i = 0;
         while i < self.items.len() {
-            let alive = step(&mut self.items[i], world, &mut self.boxes, &mut self.rng);
+            let item = &mut self.items[i];
+            let alive = step_in(item, world, water, &mut self.boxes, &mut self.rng);
             if let Some(request) = self.items[i].spawn.take() {
                 self.requests.push(request);
             }
@@ -398,8 +410,18 @@ fn footprint_alpha(p: &Particle, partial: f64) -> f32 {
 }
 
 pub fn step(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: &mut Rng) -> bool {
+    step_in(p, world, None, boxes, rng)
+}
+
+fn step_in(
+    p: &mut Particle,
+    world: &World,
+    water: Option<&dyn Fn(i32, i32, i32) -> bool>,
+    boxes: &mut Vec<Aabb>,
+    rng: &mut Rng,
+) -> bool {
     p.prev = p.pos;
-    let alive = spec::tick(p, world, boxes, rng);
+    let alive = spec::tick(p, world, water, boxes, rng);
     if alive {
         refresh_light(p, world);
     }

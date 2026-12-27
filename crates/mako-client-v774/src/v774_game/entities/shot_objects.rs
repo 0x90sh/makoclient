@@ -32,6 +32,8 @@ const ANGLED_INDEX: u8 = 10;
 /// the eye. The recordings show one at 3.55 blocks and none at 3.45.
 const HIDDEN_TICKS: f32 = 2.0;
 const HIDDEN_REACH: f32 = 3.5;
+/// The tick of a bite that throws the sparks: tick 18 of `fangs`, where the bite began in tick 11.
+const BITE_SPARKS: u32 = 8;
 /// Ticks between two bursts of an item spawner's stars.
 const SPAWNER_BURST: u32 = 5;
 /// The most trails kept for a game that does not take them.
@@ -165,12 +167,12 @@ fn shot_trail(shot: &Shot, was_wet: bool, start: ([f64; 3], [f64; 3]), ticks: u3
     }
 }
 
-/// Whether a rocket pushes a gliding player.
-pub fn boosts(entity: &Entity) -> bool {
-    matches!(
-        entity.metadata.get(&BOOSTED_INDEX),
-        Some(EntityDataValue::OptionalUnsignedInt(Some(_)))
-    )
+/// The glider a rocket pushes.
+pub fn boosted_by(entity: &Entity) -> Option<i32> {
+    match entity.metadata.get(&BOOSTED_INDEX) {
+        Some(EntityDataValue::OptionalUnsignedInt(glider)) => *glider,
+        _ => None,
+    }
 }
 
 fn flag(entity: &Entity, index: u8) -> bool {
@@ -260,27 +262,30 @@ impl ShotObjects {
                     continue;
                 };
                 tracked.ticks = tracked.ticks.saturating_add(1);
-                let trail = match &mut tracked.object {
-                    Object::Shot(shot) => {
-                        let was_wet = shot.is_wet();
-                        let spit = (shot.position(), shot.velocity());
-                        shot.tick(entity, blocks, &mut self.scratch);
-                        // What boosts a player leaves its sparks at the player.
-                        (!boosts(entity)).then(|| shot_trail(shot, was_wet, spit, tracked.ticks))
-                    }
-                    Object::Fangs { bite } => {
-                        *bite = bite.map(|ticks| ticks.saturating_add(1));
-                        None
-                    }
-                    Object::ItemSpawner => {
-                        tracked
+                let trail =
+                    match &mut tracked.object {
+                        Object::Shot(shot) => {
+                            let was_wet = shot.is_wet();
+                            let spit = (shot.position(), shot.velocity());
+                            shot.tick(entity, blocks, &mut self.scratch);
+                            // What boosts a player leaves its sparks at the player.
+                            boosted_by(entity)
+                                .is_none()
+                                .then(|| shot_trail(shot, was_wet, spit, tracked.ticks))
+                        }
+                        Object::Fangs { bite } => {
+                            *bite = bite.map(|ticks| ticks.saturating_add(1));
+                            (*bite == Some(BITE_SPARKS)).then_some(Trail::Bite {
+                                at: entity.position,
+                            })
+                        }
+                        Object::ItemSpawner => tracked
                             .ticks
                             .is_multiple_of(SPAWNER_BURST)
                             .then_some(Trail::ItemSpawner {
                                 at: entity.position,
-                            })
-                    }
-                };
+                            }),
+                    };
                 if self.trails.len() < MAX_TRAILS {
                     self.trails.extend(trail);
                 }
@@ -423,7 +428,7 @@ impl EntitiesV774Client {
                     own.push(SPIT, brightness, 1.0, mesh);
                 }
                 ShotKind::Rocket => {
-                    if !boosts(entity) {
+                    if boosted_by(entity).is_none() {
                         let angled = flag(entity, ANGLED_INDEX);
                         let pose = thrown_pose(position, camera, 1.0, angled);
                         self.draw_shot_item(scene.world, entity, name, pose, brightness, mesh);
