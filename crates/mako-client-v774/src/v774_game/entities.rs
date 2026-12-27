@@ -2162,7 +2162,9 @@ impl EntitiesV774Client {
                         mesh.push_armour_glint(quads, glint_slot());
                     }
                 }
-                let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer());
+                // An asset that no pack has shows nothing, no trim either.
+                let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
+                    .filter(|_| !layers.is_empty());
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
                     let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
                     model.armour_quads(mats, piece, grow, &mut self.armour_quads);
@@ -3727,7 +3729,9 @@ impl EntitiesV774Client {
                         mesh.push_armour_glint(quads, glint_slot());
                     }
                 }
-                let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer());
+                // An asset that no pack has shows nothing, no trim either.
+                let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
+                    .filter(|_| !layers.is_empty());
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
                     let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
                     model.armour_quads(mats, piece, grow, &mut self.armour_quads);
