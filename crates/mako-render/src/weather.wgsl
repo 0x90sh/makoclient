@@ -83,9 +83,14 @@ fn vs_streak(v: StreakIn) -> StreakOut {
 
 @fragment
 fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
-    let rain = textureSample(rain_texture, streak_sampler, v.uv);
-    let snow = textureSample(snow_texture, streak_sampler, v.uv);
-    let texel = select(rain, snow, (v.flags & 1u) == 1u);
+    // One fetch per pixel. The textures have a single mip level, so the explicit level changes
+    // nothing and allows the branch.
+    var texel: vec4<f32>;
+    if (v.flags & 1u) == 1u {
+        texel = textureSampleLevel(snow_texture, streak_sampler, v.uv, 0.0);
+    } else {
+        texel = textureSampleLevel(rain_texture, streak_sampler, v.uv, 0.0);
+    }
     let sky = f32((v.flags >> 8u) & 255u) / 15.0;
     let block = f32((v.flags >> 16u) & 255u) / 15.0;
     let light = max(sky * weather.params.z, block);
