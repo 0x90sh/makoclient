@@ -127,6 +127,20 @@ pub(crate) fn supports(
     Some(faces & (1 << (support as u32 + face)) != 0)
 }
 
+fn suffocating_table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| parse(include_str!("../data/suffocating.txt")))
+}
+
+/// Whether the real client pushes a body out of `state` (its own answer for every block state).
+pub(crate) fn suffocates(registry: &BlockRegistry, state: BlockState) -> bool {
+    registry.short_name(state).is_some_and(|name| {
+        value(suffocating_table(), name, |key| {
+            registry.property(state, key)
+        }) == Some(1)
+    })
+}
+
 /// The shape of a state of `registry`.
 pub fn of_state(registry: &BlockRegistry, state: BlockState) -> Option<Outline> {
     let name = registry.short_name(state)?;

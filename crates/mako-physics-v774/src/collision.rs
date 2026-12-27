@@ -579,6 +579,7 @@ struct BlockStatePhysics {
     physics: BlockPhysics,
     outline: Option<Outline>,
     fluid: FluidState,
+    suffocates: bool,
 }
 
 /// The water in `state`.
@@ -620,6 +621,7 @@ impl BlockPhysicsTable {
                     physics: classify_block(registry, state),
                     outline: outline::of_state(registry, state),
                     fluid: classify_fluid(registry, state),
+                    suffocates: outline::suffocates(registry, state),
                 }
             })
             .collect();
@@ -640,6 +642,13 @@ impl BlockPhysicsTable {
         match self.states.get(state as usize) {
             Some(&cached) => cached.fluid,
             None => classify_fluid(registry, state),
+        }
+    }
+
+    pub fn suffocates(&self, registry: &BlockRegistry, state: BlockState) -> bool {
+        match self.states.get(state as usize) {
+            Some(&cached) => cached.suffocates,
+            None => outline::suffocates(registry, state),
         }
     }
 
@@ -810,6 +819,22 @@ pub trait CollisionWorld {
         self.block_boxes(x, y, z, out);
     }
 
+    /// Whether a body stuck in this block is pushed out of it. Worlds that know the block
+    /// override this.
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        matches!(
+            self.block_physics(x, y, z).kind,
+            BlockKind::Solid
+                | BlockKind::Slime
+                | BlockKind::Ice
+                | BlockKind::PackedIce
+                | BlockKind::BlueIce
+                | BlockKind::SoulSand
+                | BlockKind::SoulSoil
+                | BlockKind::Farmland
+        )
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
     /// The water in the block. Worlds that know the `level` of flowing water override this;
@@ -901,6 +926,15 @@ impl CollisionWorld for WorldCollider<'_> {
         outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.world
+            .block(x, y, z)
+            .is_some_and(|state| match self.table {
+                Some(table) => table.suffocates(self.registry, state),
+                None => outline::suffocates(self.registry, state),
+            })
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.column(chunk_x, chunk_z).is_some()
     }
@@ -966,6 +1000,10 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         self.world.pick_boxes(x, y, z, out);
+    }
+
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.world.suffocates(x, y, z)
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {

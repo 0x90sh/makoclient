@@ -10,7 +10,7 @@ use mako_protocol::v774::play::serverbound::{MoveVehicle, SteerBoat};
 use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept};
 use crate::math::{ceil_double, cos, floor_double, sin, wrap_degrees_f32};
-use crate::player::Input;
+use crate::player::{Input, fluid_height_of};
 use crate::projectile::{FLOW_PUSH, water_touch};
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
@@ -42,7 +42,7 @@ const PADDLE_TURN_PUSH: f32 = 0.005;
 const SPLASH_LIFT: f64 = 0.101;
 /// A move shorter than this (squared) after collision is dropped when something blocked it.
 const MIN_MOVE_SQ: f64 = 1.0e-7;
-const WATER_TOP: f32 = 8.0 / 9.0;
+const SMALLEST_BLOCK: f64 = 1.0e-5;
 /// How many cells up a boat that splashes into a water column looks for the surface.
 const WATER_SEARCH_LIMIT: i32 = 256;
 
@@ -561,7 +561,11 @@ impl Boat {
         }
         // Any change counts as blocked, even a move shorter than the collision epsilon that a
         // nearby box rounded to zero (pinned at the wall in `ride_boat_turn`).
-        let (blocked_x, blocked_y, blocked_z) = (res.dx != dx, res.dy != dy, res.dz != dz);
+        let (blocked_x, blocked_y, blocked_z) = (
+            (res.dx - dx).abs() >= SMALLEST_BLOCK,
+            res.dy != dy,
+            (res.dz - dz).abs() >= SMALLEST_BLOCK,
+        );
         self.horizontal_collision = blocked_x || blocked_z;
         self.on_ground = blocked_y && dy < 0.0;
         let support = self.support(world, (res.dx, res.dz));
@@ -579,12 +583,15 @@ impl Boat {
         if blocked_z {
             self.velocity[2] *= 0.0;
         }
-        // Walking on slime drags, the harder the less it bounces (`boat_slime`).
+        // Sliding on slime drags, the harder the less it bounces, and twice a tick: like the
+        // blocks it touches, a boat takes the block under it two times (`boat_slime_cross`).
         let rise = self.velocity[1].abs();
         if self.on_ground && rise < 0.1 && self.on_slime(world, support) {
             let drag = 0.4 + rise * 0.2;
-            self.velocity[0] *= drag;
-            self.velocity[2] *= drag;
+            for _ in 0..2 {
+                self.velocity[0] *= drag;
+                self.velocity[2] *= drag;
+            }
         }
         let factor = f64::from(self.speed_factor(world, support));
         self.velocity[0] *= factor;
@@ -722,8 +729,7 @@ fn water_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> Option<f
     if !world.has_water(x, y, z) {
         return None;
     }
-    let covered = world.has_water(x, y + 1, z);
-    Some(if covered { 1.0 } else { WATER_TOP })
+    Some(fluid_height_of(world, false, x, y, z))
 }
 
 /// Turns the rider with the boat and keeps the look within 105 degrees of its heading.
