@@ -4,6 +4,8 @@ struct Frame {
     extra: vec4<f32>,
     origin: vec4<i32>,
     eye: vec4<f32>,
+    /// The clock of the section fades and how long one takes, both in its steps.
+    fade: vec4<f32>,
 };
 
 struct Statics {
@@ -60,6 +62,11 @@ fn corner_fog(rel: vec3<f32>) -> vec3<f32> {
     );
 }
 
+/// A section that has just come into view turns from the fog's colour into its own.
+fn faded(rgb: vec3<f32>, shown: f32) -> vec3<f32> {
+    return mix(fog.color_end.rgb, rgb, shown);
+}
+
 fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>) -> vec3<f32> {
     return mix(rgb, fog.color_end.rgb, fog_at(rel));
 }
@@ -87,6 +94,7 @@ struct VertexOutput {
     @location(4) @interpolate(flat) overlay: f32,
     @location(5) rel: vec3<f32>,
     @location(6) @interpolate(flat) one_sided: f32,
+    @location(7) @interpolate(flat) shown: f32,
 };
 
 fn corner_uv(face: u32, corner: u32) -> vec2<f32> {
@@ -282,7 +290,15 @@ fn terrain_vertex(in: VertexInput) -> VertexOutput {
     let boss = bitcast<f32>(frame.origin.w);
     out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face) * entity_shade)
         * mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.73, 0.73), boss);
-    out.tint = palette_tint(bitcast<u32>(section.w), tint_index);
+    // The palette's place, and over it when a new section came into view (0: long ago).
+    let lane = bitcast<u32>(section.w);
+    let stamp = lane >> 24u;
+    out.tint = palette_tint(lane & 0xFFFFFFu, tint_index);
+    out.shown = 1.0;
+    if stamp > 0u {
+        let age = (frame.fade.x - f32(stamp - 1u) + 255.0) % 255.0;
+        out.shown = clamp(age / frame.fade.y, 0.0, 1.0);
+    }
     out.overlay = select(0.0, 1.0, overlay_tile != 0u);
     // Model quads are one-sided like the vanilla block models: the back is culled.
     out.one_sided = select(0.0, 1.0, face == 7u);
@@ -311,7 +327,7 @@ fn surface(uv0: vec2<f32>, uv1: vec2<f32>, tint: vec3<f32>, overlay: f32, shade:
 @fragment
 fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
     let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
-    return vec4<f32>(apply_fog(c.rgb, in.rel), 1.0);
+    return vec4<f32>(apply_fog(faded(c.rgb, in.shown), in.rel), 1.0);
 }
 
 @fragment
@@ -323,11 +339,11 @@ fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(
     if c.a < 0.1 {
         discard;
     }
-    return vec4<f32>(apply_fog(c.rgb, in.rel), 1.0);
+    return vec4<f32>(apply_fog(faded(c.rgb, in.shown), in.rel), 1.0);
 }
 
 @fragment
 fn fs_translucent(in: VertexOutput) -> @location(0) vec4<f32> {
     let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
-    return vec4<f32>(apply_fog(c.rgb, in.rel), c.a);
+    return vec4<f32>(apply_fog(faded(c.rgb, in.shown), in.rel), c.a);
 }

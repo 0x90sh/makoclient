@@ -5389,6 +5389,11 @@ impl Game {
             gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_water_view(water_view);
             gfx.renderer.advance_block_animations(f64::from(dt), true);
+            gfx.renderer.world_mut().advance_fades(
+                self.options.modern.get(Setting::ChunkFade),
+                eye.as_vec3(),
+                raw_dt.min(1.0),
+            );
             Self::update_weather(
                 gfx,
                 &mut self.weather,
