@@ -296,8 +296,12 @@ pub struct NetSession {
 
 impl NetSession {
     pub fn connect(target: &Target) -> Result<Self> {
-        let connection =
-            open(target).with_context(|| format!("cannot join {}:{}", target.host, target.port))?;
+        let connection = open(target).with_context(|| {
+            crate::connect_error::ConnectionEnded(format!(
+                "cannot join {}:{}",
+                target.host, target.port
+            ))
+        })?;
         if let Some(settings) = &target.client_settings {
             connection.set_client_settings(settings.clone())?;
         }
