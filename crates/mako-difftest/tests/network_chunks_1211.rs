@@ -149,7 +149,10 @@ fn answers_of_ours(events: &[Value]) -> Vec<f32> {
             // The chunk answer, the start of a configuration.
             _ => event["id"] == CHUNK_BATCH_RECEIVED || event["id"] == 0x0f,
         };
-        while answered {
+        if !answered {
+            continue;
+        }
+        loop {
             let (id, body) = read_packet(&mut stream);
             if state == "play" && id == CHUNK_BATCH_RECEIVED {
                 answers.push(f32::from_be_bytes(body.try_into().unwrap()));
