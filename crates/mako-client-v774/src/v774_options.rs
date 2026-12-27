@@ -217,6 +217,15 @@ enum Item {
     Difficulty,
 }
 
+impl Item {
+    /// Rotate with Minecarts needs a world with the experiment Minecart Improvements, whose carts
+    /// we do not have; without it the real button is grey (`1.21.11-screens-tips`, `access`).
+    fn usable(self) -> bool {
+        !matches!(self, Self::Off(..) | Self::Narrator)
+            && self != Self::Opt(Opt::M(Setting::RotateWithMinecart))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
     Pair(Item, Item),
@@ -1750,6 +1759,9 @@ impl OptionsScreen {
             return Outcome::None;
         };
         if let Hit::Item(item, _) = hit {
+            if !item.usable() {
+                return Outcome::None;
+            }
             self.pressed = Some(item);
         }
         match hit {
@@ -2173,7 +2185,7 @@ impl OptionsScreen {
                         tr(&self.lang, "options.audioDevice", "Device"),
                         name,
                     );
-                    draw_button(ui, rect, out, false, false, TEXT);
+                    draw_button(ui, rect, out, true, hover, TEXT);
                 }
                 Item::Opt(opt) => {
                     write_label(opt, options, &self.lang, &mut self.texts);
@@ -2193,7 +2205,10 @@ impl OptionsScreen {
                             }
                             draw_label(ui, rect, label, lit, true, TEXT);
                         }
-                        None => draw_button(ui, rect, label, true, hover, TEXT),
+                        None => {
+                            let usable = item.usable();
+                            draw_button(ui, rect, label, usable, usable && hover, TEXT);
+                        }
                     }
                 }
             }
@@ -3063,6 +3078,22 @@ mod tests {
                 assert!(working.contains(&item), "{item:?} has no effect yet");
             }
         }
+    }
+
+    #[test]
+    fn rotate_with_minecarts_is_grey_without_the_experiment() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Accessibility);
+        screen.scroll = screen.max_scroll(SIZE.1);
+        let item = m(Setting::RotateWithMinecart);
+        let rect = rect_of(&screen, item);
+        let at = (rect.x + 5.0, rect.y + 5.0);
+        assert!(matches!(
+            screen.press(MouseButton::Left, at, SIZE, &mut options),
+            Outcome::None
+        ));
+        assert!(!options.modern.on(Setting::RotateWithMinecart));
+        assert_eq!(screen.pressed, None);
     }
 
     #[test]
