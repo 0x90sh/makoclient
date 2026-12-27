@@ -49,6 +49,8 @@ impl Renderer {
             particle_batch,
             crack_list,
             face_crack_list,
+            outline_block,
+            outline_contrast,
             outline_shape,
             glow_outline: _,
             starfield: _,
@@ -147,6 +149,8 @@ impl Renderer {
         particle_batch.clear();
         crack_list.clear();
         face_crack_list.clear();
+        *outline_block = Default::default();
+        *outline_contrast = false;
         *outline_shape = Default::default();
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
