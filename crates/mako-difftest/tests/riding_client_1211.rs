@@ -388,14 +388,12 @@ fn events<'a>(scenario: &'a Value, key: &str) -> VecDeque<&'a Value> {
 }
 
 /// Scenarios that are compared only up to a tick, each a known difference.
-const KNOWN: [(&str, usize); 9] = [
+const KNOWN: [(&str, usize); 8] = [
     // Boat against a pig or a boat in water: heights about 1e-9 apart.
     ("boat_into_pig", 98),
     ("boat_into_boat", 98),
     // A boat in flowing water drifts 0.01 blocks differently across the flow.
     ("boat_flow", 14),
-    // The real client also reports a horizontal collision while on honey.
-    ("boat_honey", 64),
     // A boat bouncing on slime ends 0.02 blocks apart.
     ("boat_slime", 67),
     // A flying happy ghast's position differs from the tenth decimal on.

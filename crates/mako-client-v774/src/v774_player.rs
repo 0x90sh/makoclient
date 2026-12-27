@@ -4543,6 +4543,11 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
         }
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        // A block that would hold the player cannot be placed into them.
+        !self.has_cell(x, y, z) && self.world.suffocates(x, y, z)
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         !self.hold_chunk && self.world.is_loaded(chunk_x, chunk_z)
     }

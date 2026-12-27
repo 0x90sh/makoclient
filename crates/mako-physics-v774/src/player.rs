@@ -128,6 +128,10 @@ pub struct Pusher {
 const PUSH_STRENGTH: f64 = 0.05f32 as f64;
 /// The default of the Sprint Window option.
 const SPRINT_WINDOW: u8 = 7;
+/// How far from the middle of the body, in body widths, it looks for blocks it is stuck in.
+/// At `scale` 0.5 to 2 the reach grows with the body (`1.21.11-push-out-scale`).
+const PUSH_OUT_REACH: f64 = 0.35;
+const PUSH_OUT_SPEED: f64 = 0.1;
 const PUSH_MIN_OFFSET: f64 = 0.01;
 
 pub fn movement_flags(on_ground: bool, horizontal_collision: bool) -> u8 {
@@ -278,6 +282,8 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
+    /// Where the player was before the server moved them since the last tick.
+    moved_from: Option<[f64; 3]>,
     /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
     /// and the server's value replaces it. Only the server drains it: every decrease in the
     /// recordings came with a packet.
@@ -355,6 +361,7 @@ impl Player {
             in_cobweb: false,
             in_powder_snow: false,
             powder_last_tick: false,
+            moved_from: None,
             ticks_frozen: 0,
             powder_touched: false,
             on_climbable: false,
@@ -490,6 +497,7 @@ impl Player {
     }
 
     pub fn apply_sync_position(&mut self, sync: &SyncPosition) {
+        self.moved_from.get_or_insert(self.position);
         let rel = sync.relative;
         let new_x = if rel & REL_X != 0 {
             self.position[0] + sync.position[0]
@@ -579,6 +587,7 @@ impl Player {
         if kept_dry {
             self.in_water = false;
         }
+        self.push_out_of_blocks(world);
         let (mut forward, mut strafe) = impulses(input);
         if forward != 0.0 || strafe != 0.0 {
             let length = sqrt_float(strafe * strafe + forward * forward);
@@ -691,6 +700,14 @@ impl Player {
         let prev_pose = self.pose;
         self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
+        // A web or powder snow slows the first move after it, wherever the server put the player
+        // meanwhile (`1.21.11-push-out` `types`).
+        if let Some(place) = self.moved_from.take() {
+            let here = std::mem::replace(&mut self.position, place);
+            self.in_cobweb = self.touching_cobweb(world);
+            self.in_powder_snow = self.feet_in_powder_snow(world);
+            self.position = here;
+        }
         self.push_by_water(world);
         let lava_push = if self.ultrawarm {
             LAVA_PUSH_ULTRAWARM
@@ -699,6 +716,7 @@ impl Player {
         };
         self.push_by_fluid(world, true, lava_push);
         self.start_motion = self.velocity;
+        self.push_out_of_blocks(world);
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
             self.fall_distance *= 0.5;
@@ -1082,6 +1100,47 @@ impl Player {
     /// each water block the box touches, weaker in shallow water, averaged. It acts at the
     /// start of each tick and, for a player who came into the water during the move, once more
     /// where the move ended.
+    /// A body stuck in blocks is pushed out sideways at 0.1 blocks a tick. Four points around
+    /// the feet look for it, one after the other; each that is in a block column no body fits in
+    /// takes the nearest side without one, and a later point overrides an earlier one on the same
+    /// axis (fitted to the 410 places of `1.21.11-push-out`).
+    fn push_out_of_blocks(&mut self, world: &impl CollisionWorld) {
+        if self.spectator {
+            return;
+        }
+        let bounds = self.aabb();
+        let reach = (bounds.max_x - bounds.min_x) * PUSH_OUT_REACH;
+        let cells = floor_double(bounds.min_y + 1.0e-7)..=floor_double(bounds.max_y - 1.0e-7);
+        let stuck = |x: i32, z: i32| cells.clone().any(|y| world.suffocates(x, y, z));
+        for (side_x, side_z) in [(-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let x = self.position[0] + side_x * reach;
+            let z = self.position[2] + side_z * reach;
+            let (cell_x, cell_z) = (floor_double(x), floor_double(z));
+            if !stuck(cell_x, cell_z) {
+                continue;
+            }
+            let (in_x, in_z) = (x - f64::from(cell_x), z - f64::from(cell_z));
+            let mut nearest = f64::MAX;
+            let mut out = None;
+            for (dx, dz, distance) in [
+                (-1, 0, in_x),
+                (1, 0, 1.0 - in_x),
+                (0, -1, in_z),
+                (0, 1, 1.0 - in_z),
+            ] {
+                if distance < nearest && !stuck(cell_x + dx, cell_z + dz) {
+                    nearest = distance;
+                    out = Some((dx, dz));
+                }
+            }
+            match out {
+                Some((0, dz)) => self.velocity[2] = PUSH_OUT_SPEED * f64::from(dz),
+                Some((dx, _)) => self.velocity[0] = PUSH_OUT_SPEED * f64::from(dx),
+                None => {}
+            }
+        }
+    }
+
     fn push_by_water(&mut self, world: &impl CollisionWorld) {
         self.water_height = self.push_by_fluid(world, false, WATER_PUSH);
     }
@@ -2349,6 +2408,10 @@ impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         self.inner.pick_boxes(x, y, z, out);
+    }
+
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.inner.suffocates(x, y, z)
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
