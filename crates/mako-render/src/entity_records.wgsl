@@ -133,3 +133,47 @@ fn vs_box(@builtin(vertex_index) index: u32, b: BoxIn) -> RecordOut {
     let textured = select(0.0, 1.0, (flags & TEXTURED) != 0u);
     return record(pos, on_sheet, vec4<f32>(lit, b.color.a), vec2<f32>(textured, b.size_hurt.w));
 }
+
+// A corner of an item model, `ModelVertex` in held_models.rs.
+struct ModelVertex {
+    @location(0) pos: vec3<f32>,
+    // A place in the item atlas.
+    @location(1) uv: vec2<f32>,
+    @location(2) normal: vec3<f32>,
+    @location(3) tint: u32,
+};
+
+// One place a model is drawn in, `ModelInstance`.
+struct ModelIn {
+    @location(4) x_axis: vec3<f32>,
+    @location(5) y_axis: vec3<f32>,
+    @location(6) z_axis: vec3<f32>,
+    @location(7) at: vec3<f32>,
+    // The light of the place, or the colour of a glint, then the hurt or flash tint.
+    @location(8) lamp_hurt: vec4<f32>,
+    // What leads from the atlas to the sheet, then to the place the glint follows.
+    @location(9) to_sheet_shift: vec4<f32>,
+    @location(10) tints: vec4<u32>,
+    // The fifth tint, then whether this is the glint.
+    @location(11) tint_glint: vec2<u32>,
+};
+
+const GLINT_TILE: f32 = 64.0;
+
+@vertex
+fn vs_model(v: ModelVertex, m: ModelIn) -> RecordOut {
+    let pos = m.x_axis * v.pos.x + m.y_axis * v.pos.y + m.z_axis * v.pos.z + m.at;
+    let on_sheet = (v.uv + m.to_sheet_shift.xy) / SHEET_SIZE;
+    if m.tint_glint.y != 0u {
+        let texel = v.uv + m.to_sheet_shift.zw;
+        return record(pos, texel / GLINT_TILE, vec4<f32>(m.lamp_hurt.rgb, 1.0), on_sheet);
+    }
+    var tint = vec4<f32>(1.0);
+    if v.tint < 5u {
+        var tints = array<u32, 5>(m.tints.x, m.tints.y, m.tints.z, m.tints.w, m.tint_glint.x);
+        tint = unpack4x8unorm(tints[v.tint]);
+    }
+    let normal = m.x_axis * v.normal.x + m.y_axis * v.normal.y + m.z_axis * v.normal.z;
+    let lit = min(tint.rgb * face_light(normal), vec3<f32>(1.0)) * m.lamp_hurt.rgb;
+    return record(pos, on_sheet, vec4<f32>(lit, tint.a), vec2<f32>(1.0, m.lamp_hurt.w));
+}

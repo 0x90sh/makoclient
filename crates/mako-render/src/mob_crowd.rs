@@ -140,6 +140,9 @@ impl MobCrowd {
                             }
                         });
                 });
+                for part in parts {
+                    part.finish_part();
+                }
                 return;
             }
         }
@@ -402,6 +405,51 @@ mod tests {
                 assert!(plain.batches.iter().filter(|b| !b.is_empty()).count() >= 5);
             }
             assert_eq!(builder.pool.get().is_some_and(Option::is_some), threads > 1);
+        }
+    }
+
+    /// The quads of a layer in a fixed order: models are drawn grouped, not as they came.
+    fn sorted_quads(mesh: &EntityMesh, layer: usize) -> Vec<Vec<u8>> {
+        let bytes = layer_bytes(mesh, layer);
+        let quad = 4 * std::mem::size_of::<crate::entities::EntityVertex>();
+        let mut quads: Vec<_> = bytes.chunks(quad).map(<[u8]>::to_vec).collect();
+        quads.sort_unstable();
+        quads
+    }
+
+    #[test]
+    fn items_drawn_from_records_match_the_plain_quads() {
+        let model = model();
+        let held = HeldItem {
+            model: &model,
+            enchanted: false,
+            uv_shift: [16.0, 32.0],
+            skull_skin: None,
+            // Colours of whole bytes, as the client's are.
+            tints: [[0.2, 0.4, 0.8, 1.0]; 5],
+        };
+        let mobs = crowd(held);
+        for threads in [1, 4] {
+            let mut plain = EntityMesh::reference(true);
+            let mut fast = EntityMesh::with_box_instances();
+            let mut builder = MobCrowd::with_threads(threads);
+            for frame in 0..3 {
+                for mesh in [&mut plain, &mut fast] {
+                    mesh.clear();
+                    mesh.set_glint_tint([0.2, 0.4, 0.6]);
+                    players(mesh, &held);
+                }
+                for mob in &mobs {
+                    mob.draw(&mut plain);
+                }
+                builder.draw(&mut fast, &mobs);
+                assert_eq!(fast.held_records() > 0, frame > 0);
+                assert_eq!(plain.quad_count(), fast.quad_count());
+                for layer in 0..plain.batches.len() {
+                    let [want, got] = [&plain, &fast].map(|mesh| sorted_quads(mesh, layer));
+                    assert!(want == got, "layer {layer} in frame {frame}");
+                }
+            }
         }
     }
 
