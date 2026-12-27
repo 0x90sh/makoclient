@@ -6315,12 +6315,6 @@ impl Game {
                 .and_then(|creative| {
                     creative.player_model((width as f32 / scale, height as f32 / scale))
                 });
-            #[allow(unused_mut)]
-            let mut preview_uuid = own_uuid;
-            #[cfg(feature = "dev")]
-            if self.shots.is_some() {
-                preview_uuid = 0;
-            }
             let menu_dolls =
                 !self.inventory_open && self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             let place = if preview_shown {
@@ -6361,11 +6355,11 @@ impl Game {
             } else {
                 None
             };
-            // The real client's inventory shows the skin of its session uuid (0 in the
-            // oracle: slim Alex), not of the offline uuid the server knows it by.
+            // The real client's inventory shows the skin of its session uuid, not of the
+            // offline uuid the server knows it by.
             let preview_input = PreviewInput {
                 place,
-                uuid: preview_uuid,
+                uuid: own_uuid,
                 selected: self.local.selected_slot(),
                 hidden: crate::v774_hand::own_skin_hidden(
                     self.local.has_effect("minecraft:invisibility"),
