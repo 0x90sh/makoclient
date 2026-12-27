@@ -13,7 +13,7 @@ First filled in on 2026-12-10 from main at #229.
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 94 % |
-| 2. Combat | 86 % | 91 % |
+| 2. Combat | 86 % | 88 % |
 | 3. World and blocks | 73 % | 63 % |
 | 4. Entities | 97 % | 58 % |
 | 5. Inventory and items | 82 % | 68 % |
@@ -52,7 +52,7 @@ Update the score when a row changes.
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Pick target under crosshair (entity interaction range attribute, creative +2, blocks in front), at the place the client has walked a moving entity to | ✅ | trace (`reach_*`; `1.21.11-pvp-moving`, run 52111157533) | |
+| Pick target under crosshair (entity interaction range attribute, creative +2, blocks in front), at the place the client has walked a moving entity to; marker armor stands, spectating players, the own mount and its riders are looked through | 🟡 | trace (`reach_*`; `1.21.11-pvp-moving`, run 52111157533; `1.21.11-targets`, 49 scenarios, runs 52143203477, 52144323367 and 52144882838) | Not yet: the parts of the ender dragon, and paintings larger than one block. |
 | Attack packet and arm swing in vanilla order, miss swing, hold does not repeat. Keys act inside the tick in the real order (hotbar, swap hands, drop, attack, use, pick), several clicks in one tick, ten ticks without attack or digging after a miss, a dig that ends when an entity steps in front, starts again when the tool changes and stops while an item is used. A screen of the server leaves a dig or a meal running until it closes, one opened by a key ends them; a spectator starts no dig | ✅ | trace (`cd_*`; `1.21.11-pvp`, `-pvp-keys`, `-pvp-more`, `-pvp-answers`, `-pvp-screens`, 119 scenarios packet by packet in `pvp_1211`, some with 60 to 150 ms latency, runs 52109046667, 52112276413, 52114792458, 52132901880, 52134122654, 52134905043) | |
 | **1.9+** Attack cooldown: charge, reset on attack, miss and held item change; attack indicator under the crosshair or next to the hotbar (`attackIndicator` option, full sprite on a living target); sweep damage, particle and sound come from the server; a new count or durability of the same item keeps the charge | ✅ | trace (`cd_*`; `1.21.11-pvp`) | |
 | Mobs and objects as targets with real hitbox sizes, including baby and `scale` sizes the sizes of slimes, magma cubes, phantoms and pufferfish and the width and height of interaction entities | ✅ | trace (`reach_mob_*`, `1.21.11-entity-use`; `1.21.11-pvp-pushers`, run 52115788207; `1.21.11-pvp-interaction`, run 52137465712) | |
