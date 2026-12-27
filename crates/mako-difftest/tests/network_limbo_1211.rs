@@ -19,9 +19,11 @@ use mako_client_v774::v774_world_change::opens_new_world;
 use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, InteractionPacket, MovePacket};
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::chat_sign::LastSeenTracker;
 use mako_protocol::v774::entities::clientbound::{
     RemoveEntities, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateMobEffect,
 };
+use mako_protocol::v774::hud::serverbound::ChatAck;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     Login, PlayerAbilities, Respawn, SetExperience, SetHealth, SyncPosition,
@@ -67,6 +69,8 @@ struct Client {
     chunks: Chunks,
     dimension: Option<String>,
     out: Vec<Outgoing>,
+    seen: LastSeenTracker,
+    acks: Vec<(i64, String)>,
 }
 
 /// The Respawn the fixture server makes of an event; sent together with chunks it is too long for
@@ -141,6 +145,8 @@ impl Client {
             chunks: Chunks::default(),
             dimension: None,
             out: Vec::new(),
+            seen: LastSeenTracker::new(),
+            acks: Vec::new(),
         }
     }
 
@@ -316,7 +322,18 @@ impl Client {
             },
             // The camera goes to nobody and back to the player: the player goes on as before.
             "camera" => {}
-            "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" | "player_chat" => {}
+            "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" => {}
+            "player_chat" => {
+                if let Some(signature) = event.get("signature") {
+                    let signature = u8::try_from(int(signature)).unwrap();
+                    self.seen.add_pending([signature; 256], true);
+                    if let Some(ack) = self.seen.take_ack() {
+                        let mut body = Vec::new();
+                        ack.encode_body(&mut body).unwrap();
+                        self.acks.push((i64::from(ChatAck::ID), hex(&body)));
+                    }
+                }
+            }
             // The player's own entity is not among the others: nothing moves.
             "move_entity" | "rotate_entity" => assert_eq!(int(&event["id"]), OWN_ID),
             other => panic!("event {other}"),
@@ -425,10 +442,11 @@ fn replay(
                 .and_then(|(track, place)| track.check(ticks, place));
             client.tick();
             left_at = Some(client.local.position());
+            let moved = client.out.drain(..).map(|p| wire(&p));
             let sent: Vec<_> = client
-                .out
+                .acks
                 .drain(..)
-                .map(|p| wire(&p))
+                .chain(moved)
                 .filter(|(id, _)| *id != PONG)
                 .collect();
             let message = strays.or_else(|| {
