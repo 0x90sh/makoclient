@@ -1315,6 +1315,18 @@ mod tests {
     use super::*;
 
     /// The clock, the speed option and the translation of the real client's glint matrix.
+    /// Nothing of an entity shines through the fog at the edge of the view.
+    #[test]
+    fn every_part_of_an_entity_fades_in_both_fogs() {
+        let shader = include_str!("entities.wgsl");
+        let single: Vec<&str> = shader
+            .split("\nfn ")
+            .filter(|body| body.starts_with("fs_") && body.contains("fog_factor("))
+            .map(|body| body.split('(').next().unwrap())
+            .collect();
+        assert_eq!(single, [""; 0]);
+    }
+
     #[test]
     fn the_nether_lights_tops_and_undersides_alike() {
         for (normal, overworld, nether) in [
