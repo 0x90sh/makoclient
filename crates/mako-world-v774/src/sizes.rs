@@ -2,20 +2,34 @@
 //!
 //! Widths and heights come from PrismarineJS minecraft-data `pc/1.21.11/entities.json`
 //! (MIT License, see THIRD_PARTY_NOTICES.md). `pickable` says whether the crosshair can
-//! target the entity; items, orbs, most projectiles, displays and markers cannot.
+//! target the entity; items, orbs, most projectiles, displays and markers cannot. `pushes` says
+//! whether it pushes the player when their boxes overlap: mobs, players and boats do.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntitySize {
     pub width: f32,
     pub height: f32,
     pub pickable: bool,
+    pub pushes: bool,
 }
 
-const fn size(width: f32, height: f32, pickable: bool) -> EntitySize {
+/// A mob or boat (`solid`), or something the player walks and clicks through.
+const fn size(width: f32, height: f32, solid: bool) -> EntitySize {
     EntitySize {
         width,
         height,
-        pickable,
+        pickable: solid,
+        pushes: solid,
+    }
+}
+
+/// Something the crosshair targets but the player walks through.
+const fn target(width: f32, height: f32) -> EntitySize {
+    EntitySize {
+        width,
+        height,
+        pickable: true,
+        pushes: false,
     }
 }
 
@@ -26,7 +40,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("allay", size(0.35, 0.6, true)),
     ("area_effect_cloud", size(6.0, 0.5, false)),
     ("armadillo", size(0.7, 0.65, true)),
-    ("armor_stand", size(0.5, 1.975, true)),
+    ("armor_stand", target(0.5, 1.975)),
     ("arrow", size(0.5, 0.5, false)),
     ("axolotl", size(0.75, 0.42, true)),
     ("bamboo_chest_raft", size(1.375, 0.5625, true)),
@@ -39,17 +53,17 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("block_display", size(0.0, 0.0, false)),
     ("bogged", size(0.6, 1.99, true)),
     ("breeze", size(0.6, 1.77, true)),
-    ("breeze_wind_charge", size(0.3125, 0.3125, true)),
+    ("breeze_wind_charge", target(0.3125, 0.3125)),
     ("camel", size(1.7, 2.375, true)),
     ("camel_husk", size(1.7, 2.375, true)),
     ("cat", size(0.6, 0.7, true)),
     ("cave_spider", size(0.7, 0.5, true)),
     ("cherry_boat", size(1.375, 0.5625, true)),
     ("cherry_chest_boat", size(1.375, 0.5625, true)),
-    ("chest_minecart", size(0.98, 0.7, true)),
+    ("chest_minecart", target(0.98, 0.7)),
     ("chicken", size(0.4, 0.7, true)),
     ("cod", size(0.5, 0.3, true)),
-    ("command_block_minecart", size(0.98, 0.7, true)),
+    ("command_block_minecart", target(0.98, 0.7)),
     ("copper_golem", size(0.49, 0.98, true)),
     ("cow", size(0.9, 1.4, true)),
     ("creaking", size(0.9, 2.7, true)),
@@ -62,7 +76,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("drowned", size(0.6, 1.95, true)),
     ("egg", size(0.25, 0.25, false)),
     ("elder_guardian", size(1.9975, 1.9975, true)),
-    ("end_crystal", size(2.0, 2.0, true)),
+    ("end_crystal", target(2.0, 2.0)),
     ("ender_dragon", size(16.0, 8.0, true)),
     ("ender_pearl", size(0.25, 0.25, false)),
     ("enderman", size(0.6, 2.9, true)),
@@ -72,22 +86,22 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("experience_bottle", size(0.25, 0.25, false)),
     ("experience_orb", size(0.5, 0.5, false)),
     ("eye_of_ender", size(0.25, 0.25, false)),
-    ("falling_block", size(0.98, 0.98, true)),
-    ("fireball", size(1.0, 1.0, true)),
+    ("falling_block", target(0.98, 0.98)),
+    ("fireball", target(1.0, 1.0)),
     ("firework_rocket", size(0.25, 0.25, false)),
     ("fishing_bobber", size(0.25, 0.25, false)),
     ("fox", size(0.6, 0.7, true)),
     ("frog", size(0.5, 0.5, true)),
-    ("furnace_minecart", size(0.98, 0.7, true)),
+    ("furnace_minecart", target(0.98, 0.7)),
     ("ghast", size(4.0, 4.0, true)),
     ("giant", size(3.6, 12.0, true)),
-    ("glow_item_frame", size(0.5, 0.5, true)),
+    ("glow_item_frame", target(0.5, 0.5)),
     ("glow_squid", size(0.8, 0.8, true)),
     ("goat", size(0.9, 1.3, true)),
     ("guardian", size(0.85, 0.85, true)),
     ("happy_ghast", size(4.0, 4.0, true)),
     ("hoglin", size(1.3964844, 1.4, true)),
-    ("hopper_minecart", size(0.98, 0.7, true)),
+    ("hopper_minecart", target(0.98, 0.7)),
     ("horse", size(1.3964844, 1.6, true)),
     ("husk", size(0.6, 1.95, true)),
     ("illusioner", size(0.6, 1.95, true)),
@@ -95,10 +109,10 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("iron_golem", size(1.4, 2.7, true)),
     ("item", size(0.25, 0.25, false)),
     ("item_display", size(0.0, 0.0, false)),
-    ("item_frame", size(0.5, 0.5, true)),
+    ("item_frame", target(0.5, 0.5)),
     ("jungle_boat", size(1.375, 0.5625, true)),
     ("jungle_chest_boat", size(1.375, 0.5625, true)),
-    ("leash_knot", size(0.375, 0.5, true)),
+    ("leash_knot", target(0.375, 0.5)),
     ("lightning_bolt", size(0.0, 0.0, false)),
     ("lingering_potion", size(0.25, 0.25, false)),
     ("llama", size(0.9, 1.87, true)),
@@ -108,7 +122,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("mangrove_chest_boat", size(1.375, 0.5625, true)),
     ("mannequin", size(0.6, 1.8, true)),
     ("marker", size(0.0, 0.0, false)),
-    ("minecart", size(0.98, 0.7, true)),
+    ("minecart", target(0.98, 0.7)),
     ("mooshroom", size(0.9, 1.4, true)),
     ("mule", size(1.3964844, 1.6, true)),
     ("nautilus", size(0.875, 0.95, true)),
@@ -116,7 +130,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("oak_chest_boat", size(1.375, 0.5625, true)),
     ("ocelot", size(0.6, 0.7, true)),
     ("ominous_item_spawner", size(0.25, 0.25, false)),
-    ("painting", size(0.5, 0.5, true)),
+    ("painting", target(0.5, 0.5)),
     ("pale_oak_boat", size(1.375, 0.5625, true)),
     ("pale_oak_chest_boat", size(1.375, 0.5625, true)),
     ("panda", size(1.3, 1.25, true)),
@@ -135,7 +149,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("salmon", size(0.7, 0.4, true)),
     ("sheep", size(0.9, 1.3, true)),
     ("shulker", size(1.0, 1.0, true)),
-    ("shulker_bullet", size(0.3125, 0.3125, true)),
+    ("shulker_bullet", target(0.3125, 0.3125)),
     ("silverfish", size(0.4, 0.3, true)),
     ("skeleton", size(0.6, 1.99, true)),
     ("skeleton_horse", size(1.3964844, 1.6, true)),
@@ -144,7 +158,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("sniffer", size(1.9, 1.75, true)),
     ("snow_golem", size(0.7, 1.9, true)),
     ("snowball", size(0.25, 0.25, false)),
-    ("spawner_minecart", size(0.98, 0.7, true)),
+    ("spawner_minecart", target(0.98, 0.7)),
     ("spectral_arrow", size(0.5, 0.5, false)),
     ("spider", size(1.4, 0.9, true)),
     ("splash_potion", size(0.25, 0.25, false)),
@@ -155,8 +169,8 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("strider", size(0.9, 1.7, true)),
     ("tadpole", size(0.4, 0.3, true)),
     ("text_display", size(0.0, 0.0, false)),
-    ("tnt", size(0.98, 0.98, true)),
-    ("tnt_minecart", size(0.98, 0.7, true)),
+    ("tnt", target(0.98, 0.98)),
+    ("tnt_minecart", target(0.98, 0.7)),
     ("trader_llama", size(0.9, 1.87, true)),
     ("trident", size(0.5, 0.5, false)),
     ("tropical_fish", size(0.5, 0.4, true)),
@@ -166,7 +180,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("vindicator", size(0.6, 1.95, true)),
     ("wandering_trader", size(0.6, 1.95, true)),
     ("warden", size(0.9, 2.9, true)),
-    ("wind_charge", size(0.3125, 0.3125, true)),
+    ("wind_charge", target(0.3125, 0.3125)),
     ("witch", size(0.6, 1.95, true)),
     ("wither", size(0.9, 3.5, true)),
     ("wither_skeleton", size(0.7, 2.4, true)),
@@ -266,27 +280,9 @@ pub fn baby_metadata_index(name: &str) -> Option<u8> {
     .then_some(16)
 }
 
-/// Whether an entity of this type pushes the player when their boxes
-/// overlap: mobs, players and boats. Items, orbs, projectiles, hanging entities,
-/// armour stands and minecarts do not (armour stands checked in the
-/// `1.21.11-push` recordings, minecarts in `push_cart`).
+/// Whether an entity of this type pushes the player when their boxes overlap.
 pub fn pushes_player(name: &str) -> bool {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    if matches!(
-        short,
-        "armor_stand"
-            | "end_crystal"
-            | "fireball"
-            | "glow_item_frame"
-            | "interaction"
-            | "item_frame"
-            | "leash_knot"
-            | "painting"
-            | "shulker_bullet"
-    ) {
-        return false;
-    }
-    !short.ends_with("minecart") && entity_size(short).is_some_and(|size| size.pickable)
+    entity_size(name).is_some_and(|size| size.pushes)
 }
 
 /// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
@@ -451,6 +447,10 @@ mod tests {
             "arrow",
             "painting",
             "minecart",
+            "tnt",
+            "falling_block",
+            "wind_charge",
+            "breeze_wind_charge",
         ] {
             assert!(!pushes_player(name), "{name}");
         }
