@@ -50,10 +50,8 @@ impl DimensionAir {
 
     /// The air of the dimension type a player is sent to; `types` are the ones of the server.
     pub fn of(types: Option<&Registry>, spawn: &SpawnInfo) -> Self {
-        types
-            .zip(usize::try_from(spawn.dimension_type).ok())
-            .and_then(|(types, index)| types.entries.get(index))
-            .map_or_else(Self::default, Self::of_type)
+        let _ = (types, Self::of_type);
+        Self::vanilla(&spawn.dimension)
     }
 
     /// A server leaves the data out for the types of the vanilla pack, which both sides know.
