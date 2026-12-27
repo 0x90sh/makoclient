@@ -1429,6 +1429,21 @@ fn attribute_lines(
             ));
         }
     }
+    if let Some(DataComponent::Enchantments(list)) = component(slot, COMPONENT_ENCHANTMENTS) {
+        for (id, level) in list {
+            for added in lookups.enchantment_attributes(*id) {
+                let groups = added.slots.iter().filter_map(|name| {
+                    let name = name.as_str();
+                    ATTRIBUTE_SLOTS.iter().position(|group| *group == name)
+                });
+                entries.extend(groups.map(|group| {
+                    let amount = f64::from(added.amount(*level));
+                    let attribute = added.attribute.clone();
+                    (attribute, amount, added.operation, group, false)
+                }));
+            }
+        }
+    }
     for (group, group_name) in ATTRIBUTE_SLOTS.iter().enumerate() {
         let mut lines = Vec::new();
         for (attribute, amount, operation, entry_group, base) in &entries {
