@@ -48,8 +48,8 @@ pub use motion::{
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
-    EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
-    SoundEventRegistry, placed_block_name,
+    EntityTypeRegistry, ItemEntry, ItemRegistry, JukeboxSong, RegistryError, RegistryLookups,
+    ReportNames, SoundEventRegistry, placed_block_name,
 };
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{

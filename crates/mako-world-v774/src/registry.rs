@@ -1157,6 +1157,11 @@ impl RegistryLookups {
         self.orders.insert(registry.to_string(), order);
     }
 
+    /// The one song the dev shot harness plays; the small integrated server sends none.
+    pub fn set_song(&mut self, song: JukeboxSong) {
+        self.songs = vec![song];
+    }
+
     /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
     /// uses it to give a hosted world the tags the small integrated server does not send.
     pub fn set_tag(&mut self, registry: &str, tag: &str, ids: &[i32]) {
