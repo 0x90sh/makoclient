@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::time::{Duration, Instant};
@@ -45,6 +46,14 @@ impl Connectivity {
 
     pub fn is_closed(self) -> bool {
         self == Self::CLOSED
+    }
+
+    /// One bit per pair of faces that do not connect, in the order of [`plane`].
+    fn closed_pairs(self) -> u16 {
+        let open = (0..5).fold(0u16, |out, a| {
+            out | (u16::from(self.0[a]) >> (a + 1)) << plane(a, a + 1)
+        });
+        !open & ((1 << PAIRS) - 1)
     }
 
     fn link(&mut self, faces: u8) {
@@ -117,16 +126,195 @@ impl Connectivity {
     }
 }
 
-const STEP: [[i32; 3]; 6] = [
-    [0, 1, 0],
-    [0, -1, 0],
-    [0, 0, -1],
-    [0, 0, 1],
-    [1, 0, 0],
-    [-1, 0, 0],
-];
-const START_ENTRY: u8 = 6;
-const QUEUED: u8 = 1 << 7;
+const UP: usize = 0;
+const DOWN: usize = 1;
+const NORTH: usize = 2;
+const SOUTH: usize = 3;
+const EAST: usize = 4;
+const WEST: usize = 5;
+const PAIRS: usize = 15;
+
+/// Where the bits for "faces `a` and `b` connect" are kept, for two different faces.
+const fn plane(a: usize, b: usize) -> usize {
+    let (low, high) = if a < b { (a, b) } else { (b, a) };
+    low * (11 - low) / 2 + high - low - 1
+}
+
+/// The bits of word `word` at `bit` and above.
+fn bits_from(bit: usize, word: usize) -> u64 {
+    match (bit / 64).cmp(&word) {
+        Ordering::Less => u64::MAX,
+        Ordering::Equal => u64::MAX << (bit % 64),
+        Ordering::Greater => 0,
+    }
+}
+
+/// Floods outwards from the start section in one pass. Paths never turn back towards the start,
+/// so a section is entered only from its neighbours on the start's side, and rows taken in order
+/// of their distance need one visit each. A row along x is a set of bits: steps along y and z are
+/// ANDs with the connectivity planes, and a run along x is the carry of an addition.
+#[derive(Default)]
+struct Sweep {
+    planes: Vec<u64>,
+    words: usize,
+    start: [usize; 3],
+    /// Per z, the exits of the level done last towards the next one.
+    up: Vec<u64>,
+    down: Vec<u64>,
+    /// The exits of the row done last towards the next one.
+    north: Vec<u64>,
+    south: Vec<u64>,
+    y_in: Vec<u64>,
+    z_in: Vec<u64>,
+    east_in: Vec<u64>,
+    west_in: Vec<u64>,
+}
+
+impl Sweep {
+    fn reset(&mut self, dims: [usize; 3], words: usize, start: [usize; 3]) {
+        self.words = words;
+        self.start = start;
+        self.planes.clear();
+        self.planes
+            .resize(dims[1] * dims[2] * PAIRS * words, u64::MAX);
+        for level in [&mut self.up, &mut self.down] {
+            level.resize(dims[2] * words, 0);
+        }
+        for row in [
+            &mut self.north,
+            &mut self.south,
+            &mut self.y_in,
+            &mut self.z_in,
+            &mut self.east_in,
+            &mut self.west_in,
+        ] {
+            row.resize(words, 0);
+        }
+    }
+
+    fn close(&mut self, row: usize, x: usize, conn: Connectivity) {
+        let base = row * PAIRS * self.words + x / 64;
+        let keep = !(1u64 << (x % 64));
+        let mut closed = conn.closed_pairs();
+        while closed != 0 {
+            let pair = closed.trailing_zeros() as usize;
+            self.planes[base + pair * self.words] &= keep;
+            closed &= closed - 1;
+        }
+    }
+
+    fn run(&mut self, seen: &mut [u64], dims: [usize; 3]) {
+        let y = self.start[1];
+        self.level(seen, y, dims[2], None);
+        for y in y + 1..dims[1] {
+            self.level(seen, y, dims[2], Some(DOWN));
+        }
+        for y in (0..y).rev() {
+            self.level(seen, y, dims[2], Some(UP));
+        }
+    }
+
+    fn level(&mut self, seen: &mut [u64], y: usize, rows: usize, from_y: Option<usize>) {
+        let z = self.start[2];
+        self.row(seen, y * rows + z, z, from_y, None);
+        for z in z + 1..rows {
+            self.row(seen, y * rows + z, z, from_y, Some(NORTH));
+        }
+        for z in (0..z).rev() {
+            self.row(seen, y * rows + z, z, from_y, Some(SOUTH));
+        }
+    }
+
+    /// `from_y` and `from_z` are the faces through which this row is entered, `None` on the
+    /// start's own level or row.
+    fn row(
+        &mut self,
+        seen: &mut [u64],
+        row: usize,
+        z: usize,
+        from_y: Option<usize>,
+        from_z: Option<usize>,
+    ) {
+        let words = self.words;
+        let column = z * words;
+        for w in 0..words {
+            self.y_in[w] = match from_y {
+                None => 0,
+                Some(DOWN) => self.up[column + w],
+                Some(_) => self.down[column + w],
+            };
+            self.z_in[w] = match from_z {
+                None => 0,
+                Some(NORTH) => self.south[w],
+                Some(_) => self.north[w],
+            };
+        }
+        let x = self.start[0];
+        let holds_start = from_y.is_none() && from_z.is_none();
+        let start = |w: usize| {
+            if holds_start && w == x / 64 {
+                1u64 << (x % 64)
+            } else {
+                0
+            }
+        };
+        let planes = &self.planes[row * PAIRS * words..(row + 1) * PAIRS * words];
+        let open = |from: usize, to: usize, w: usize| planes[plane(from, to) * words + w];
+        let across = |to: usize, w: usize| {
+            let mut out = start(w);
+            if let Some(from) = from_y {
+                out |= self.y_in[w] & open(from, to, w);
+            }
+            if let Some(from) = from_z {
+                out |= self.z_in[w] & open(from, to, w);
+            }
+            out
+        };
+        let mut carry = 0u64;
+        for w in 0..words {
+            let enter = across(EAST, w) & bits_from(x, w);
+            let pass = open(WEST, EAST, w) & bits_from(x + 1, w);
+            let either = enter | pass;
+            let (sum, over) = either.overflowing_add(enter);
+            let (sum, more) = sum.overflowing_add(carry);
+            self.east_in[w] = sum ^ either ^ enter;
+            carry = u64::from(over | more);
+        }
+        let mut carry = 0u64;
+        for w in (0..words).rev() {
+            let mut pass = open(EAST, WEST, w) & !bits_from(x, w);
+            let mut leave = (across(WEST, w) & !bits_from(x + 1, w)) | (pass & (carry << 63));
+            for shift in [1, 2, 4, 8, 16, 32] {
+                leave |= pass & (leave >> shift);
+                pass &= pass >> shift;
+            }
+            self.west_in[w] = (leave >> 1) | (carry << 63);
+            carry = leave & 1;
+        }
+        let exits = |to: usize, w: usize| {
+            across(to, w)
+                | (self.east_in[w] & open(WEST, to, w))
+                | (self.west_in[w] & open(EAST, to, w))
+        };
+        for w in 0..words {
+            seen[row * words + w] =
+                start(w) | self.y_in[w] | self.z_in[w] | self.east_in[w] | self.west_in[w];
+            if from_y != Some(UP) {
+                self.up[column + w] = exits(UP, w);
+            }
+            if from_y != Some(DOWN) {
+                self.down[column + w] = exits(DOWN, w);
+            }
+            if from_z != Some(NORTH) {
+                self.north[w] = exits(NORTH, w);
+            }
+            if from_z != Some(SOUTH) {
+                self.south[w] = exits(SOUTH, w);
+            }
+        }
+    }
+}
+
 const REACH_RADIUS: i32 = 40;
 
 pub fn section_of(eye: Vec3) -> SectionPos {
@@ -143,9 +331,7 @@ pub struct Occlusion {
     bounds: Option<([i32; 3], [i32; 3])>,
     version: u64,
     cache: Reach,
-    queue: Vec<u32>,
-    dense: Vec<Connectivity>,
-    done: Vec<u8>,
+    sweep: Sweep,
     refresh: Duration,
     flooded_at: Option<Instant>,
     recomputes: u32,
@@ -156,13 +342,15 @@ pub struct Occlusion {
 pub struct Reach {
     origin: [i32; 3],
     dims: [usize; 3],
-    entries: Vec<u8>,
+    /// One bit per section, in rows along x of `words` words.
+    seen: Vec<u64>,
+    words: usize,
     start: Option<SectionPos>,
     version: u64,
 }
 
 impl Reach {
-    fn index(&self, p: SectionPos) -> Option<usize> {
+    fn cell(&self, p: SectionPos) -> Option<(usize, usize)> {
         let rel = [
             p.x - self.origin[0],
             p.y - self.origin[1],
@@ -175,15 +363,22 @@ impl Reach {
         {
             return None;
         }
-        Some((rel[1] as usize * self.dims[2] + rel[2] as usize) * self.dims[0] + rel[0] as usize)
+        Some((
+            rel[1] as usize * self.dims[2] + rel[2] as usize,
+            rel[0] as usize,
+        ))
+    }
+
+    fn reached(&self, (row, x): (usize, usize)) -> bool {
+        self.seen[row * self.words + x / 64] >> (x % 64) & 1 != 0
     }
 
     pub fn cells(&self) -> usize {
-        self.entries.len()
+        self.dims.iter().product()
     }
 
     pub fn contains(&self, p: SectionPos) -> bool {
-        self.index(p).is_some_and(|i| self.entries[i] != 0)
+        self.cell(p).is_some_and(|cell| self.reached(cell))
     }
 }
 
@@ -250,8 +445,8 @@ impl Occlusion {
         self.cache.start.is_some()
             && self
                 .cache
-                .index(p)
-                .is_some_and(|i| self.cache.entries[i] == 0)
+                .cell(p)
+                .is_some_and(|cell| !self.cache.reached(cell))
     }
 
     pub fn recomputes(&self) -> u32 {
@@ -289,76 +484,19 @@ impl Occlusion {
         let reach = &mut self.cache;
         reach.origin = origin;
         reach.dims = dims;
-        let cells = reach.dims[0] * reach.dims[1] * reach.dims[2];
-        reach.entries.clear();
-        reach.entries.resize(cells, 0);
+        reach.words = dims[0].div_ceil(64);
+        reach.seen.clear();
+        reach.seen.resize(dims[1] * dims[2] * reach.words, 0);
         reach.start = Some(start);
         reach.version = self.version;
-        self.dense.clear();
-        self.dense.resize(cells, Connectivity::OPEN);
-        for (p, conn) in &self.graph {
-            if let Some(i) = reach.index(*p) {
-                self.dense[i] = *conn;
+        let at = std::array::from_fn(|a| (around[a] - origin[a]) as usize);
+        self.sweep.reset(dims, reach.words, at);
+        for (&p, &conn) in &self.graph {
+            if let Some((row, x)) = reach.cell(p) {
+                self.sweep.close(row, x, conn);
             }
         }
-        self.done.clear();
-        self.done.resize(cells, 0);
-        self.queue.clear();
-        let start_index = reach.index(start)?;
-        reach.entries[start_index] = 1 << START_ENTRY;
-        self.done[start_index] = QUEUED;
-        self.queue.push(start_index as u32);
-        let [dx, dy, dz] = reach.dims;
-        let origin = reach.origin;
-        while let Some(index) = self.queue.pop() {
-            let index = index as usize;
-            let pending = reach.entries[index] & !self.done[index];
-            self.done[index] = (self.done[index] | pending) & !QUEUED;
-            let x = index % dx;
-            let z = index / dx % dz;
-            let y = index / (dx * dz);
-            debug_assert!(y < dy);
-            let rel = [
-                x as i32 + origin[0] - start.x,
-                y as i32 + origin[1] - start.y,
-                z as i32 + origin[2] - start.z,
-            ];
-            let exits = if pending & (1 << START_ENTRY) != 0 {
-                0x3F
-            } else {
-                let conn = self.dense[index];
-                (0..6)
-                    .filter(|entry| pending >> entry & 1 != 0)
-                    .fold(0u8, |out, entry| out | conn.0[entry])
-            };
-            for (face, step) in STEP.iter().enumerate() {
-                if exits >> face & 1 == 0 {
-                    continue;
-                }
-                if (0..3).any(|a| rel[a] * step[a] < 0) {
-                    continue;
-                }
-                let q = [x as i32 + step[0], y as i32 + step[1], z as i32 + step[2]];
-                if q[0] < 0
-                    || q[1] < 0
-                    || q[2] < 0
-                    || q[0] as usize >= dx
-                    || q[1] as usize >= dy
-                    || q[2] as usize >= dz
-                {
-                    continue;
-                }
-                let qi = (q[1] as usize * dz + q[2] as usize) * dx + q[0] as usize;
-                let bit = 1u8 << (face ^ 1);
-                if reach.entries[qi] & bit == 0 {
-                    reach.entries[qi] |= bit;
-                    if self.done[qi] & QUEUED == 0 {
-                        self.done[qi] |= QUEUED;
-                        self.queue.push(qi as u32);
-                    }
-                }
-            }
-        }
+        self.sweep.run(&mut reach.seen, dims);
         Some(&self.cache)
     }
 }
@@ -576,6 +714,116 @@ mod tests {
                 reached_set(&mut walled(), from)
             );
         }
+    }
+
+    /// Follows single paths, one face to the next.
+    fn flood_by_paths(o: &Occlusion, start: SectionPos) -> Vec<SectionPos> {
+        let step = [
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, -1],
+            [0, 0, 1],
+            [1, 0, 0],
+            [-1, 0, 0],
+        ];
+        let conn = |p: SectionPos| o.graph.get(&p).copied().unwrap_or(Connectivity::OPEN);
+        let mut entered: HashMap<SectionPos, u8> = HashMap::from([(start, 0x3F)]);
+        let mut queue: Vec<(SectionPos, Option<usize>)> = vec![(start, None)];
+        while let Some((p, from)) = queue.pop() {
+            for (face, step) in step.iter().enumerate() {
+                let back = (p.x - start.x) * step[0] < 0
+                    || (p.y - start.y) * step[1] < 0
+                    || (p.z - start.z) * step[2] < 0;
+                if back || from.is_some_and(|from| !conn(p).connects(from, face)) {
+                    continue;
+                }
+                let q = pos(p.x + step[0], p.y + step[1], p.z + step[2]);
+                let into = face ^ 1;
+                let faces = entered.entry(q).or_insert(0);
+                if o.cache.cell(q).is_some() && *faces >> into & 1 == 0 {
+                    *faces |= 1 << into;
+                    queue.push((q, Some(into)));
+                }
+            }
+        }
+        entered
+            .into_iter()
+            .filter(|(p, faces)| *faces != 0 && o.cache.cell(*p).is_some())
+            .map(|(p, _)| p)
+            .collect()
+    }
+
+    #[test]
+    fn the_sweep_reaches_exactly_what_single_paths_reach() {
+        let mut state = 0x9E37_79B9_u32;
+        let mut random = |below: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state % below
+        };
+        for round in 0..24 {
+            let mut o = Occlusion::default();
+            let wide = if round % 2 == 0 { 9 } else { 70 };
+            o.set_view_chunks(Some(80));
+            for x in -wide..=wide {
+                for z in -5..=5 {
+                    for y in 0..5 {
+                        let conn = match random(4) {
+                            0 => Connectivity::OPEN,
+                            1 => Connectivity::CLOSED,
+                            _ => {
+                                let mut conn = Connectivity::CLOSED;
+                                conn.link(random(64) as u8);
+                                conn.link(random(64) as u8);
+                                conn
+                            }
+                        };
+                        o.record(pos(x, y, z), conn);
+                    }
+                }
+            }
+            let start = pos(
+                random(2 * wide as u32 + 1) as i32 - wide,
+                random(5) as i32,
+                random(11) as i32 - 5,
+            );
+            o.record(start, Connectivity::OPEN);
+            assert!(o.flood(eye_in(start)).is_some());
+            let expected = flood_by_paths(&o, start);
+            let missing = expected.iter().find(|p| !o.cache.contains(**p));
+            assert_eq!(missing, None, "round {round} from {start:?}");
+            let [dx, dy, dz] = o.cache.dims;
+            let [ox, oy, oz] = o.cache.origin;
+            let mut reached = 0;
+            for y in 0..dy as i32 {
+                for z in 0..dz as i32 {
+                    for x in 0..dx as i32 {
+                        reached += usize::from(o.cache.contains(pos(ox + x, oy + y, oz + z)));
+                    }
+                }
+            }
+            assert_eq!(reached, expected.len(), "round {round} from {start:?}");
+        }
+    }
+
+    #[test]
+    fn every_pair_of_faces_has_its_own_plane() {
+        let mut used = [false; PAIRS];
+        for a in 0..6 {
+            for b in a + 1..6 {
+                assert_eq!(plane(a, b), plane(b, a));
+                assert!(!std::mem::replace(&mut used[plane(a, b)], true));
+                let mut conn = Connectivity::CLOSED;
+                conn.link(1 << a | 1 << b);
+                assert_eq!(
+                    conn.closed_pairs(),
+                    ((1 << PAIRS) - 1) & !(1 << plane(a, b))
+                );
+            }
+        }
+        assert_eq!(used, [true; PAIRS]);
+        assert_eq!(Connectivity::OPEN.closed_pairs(), 0);
     }
 
     const MAX_CELLS: usize = (2 * REACH_RADIUS as usize + 1).pow(3);
