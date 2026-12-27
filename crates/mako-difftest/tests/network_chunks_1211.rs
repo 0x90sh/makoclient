@@ -1,14 +1,17 @@
 //! What the 1.21.11 client answers to chunk batches, against the real client. Recorded by
-//! Oracle traces runs 52113181929 (`limbo.json`), 52113185383 (`more.json`) and 52114080323
-//! (`last.json`) from `scenarios/1.21.11-network`.
+//! Oracle traces runs 52113181929 (`limbo.json`), 52113185383 (`more.json`), 52114080323
+//! (`last.json`) and 52133057656 (`state.json`) from `scenarios/1.21.11-network`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod network_fixture;
 
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use mako_protocol::v774::chunk_rate::ChunkRate;
+use mako_protocol::v774::{self, ConnectOptions};
 use network_fixture::{connections, unhex};
 use serde_json::Value;
 
@@ -94,4 +97,90 @@ fn slow_batches_bring_the_answer_down_like_the_real_one() {
             );
         }
     }
+}
+
+fn read_packet(stream: &mut TcpStream) -> (i64, Vec<u8>) {
+    let mut length = 0;
+    for shift in (0..35).step_by(7) {
+        let mut byte = [0];
+        stream.read_exact(&mut byte).unwrap();
+        length |= usize::from(byte[0] & 0x7f) << shift;
+        if byte[0] & 0x80 == 0 {
+            break;
+        }
+    }
+    let mut data = vec![0; length];
+    stream.read_exact(&mut data).unwrap();
+    (i64::from(data[0]), data[1..].to_vec())
+}
+
+/// Plays the server's side of a recorded connection to our session, without the packets too long
+/// for the log, and gives the chunk answers. A recorded chunk batch becomes an empty one of the
+/// same size.
+fn answers_of_ours(events: &[Value]) -> Vec<f32> {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let client = std::thread::spawn(move || {
+        let options = ConnectOptions::default();
+        let session = v774::connect("127.0.0.1", port, "MakoOracle", 0, None, &options).unwrap();
+        let mut play = session.play().unwrap();
+        while play.next_event(&options).is_ok() {}
+    });
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut answers = Vec::new();
+    for event in events {
+        if event["dir"] == "out" {
+            if event["kind"] == "chunk" {
+                let size = event["chunks"].as_array().unwrap().len() as u8;
+                stream.write_all(&[1, 0x0c, 2, 0x0b, size]).unwrap();
+            } else if let Some(frames) = event["frames"].as_str() {
+                stream.write_all(&unhex(frames)).unwrap();
+            }
+            continue;
+        }
+        let state = event["state"].as_str().unwrap();
+        let answered = match state {
+            "login" => true,
+            // Known Packs, the end of the configuration.
+            "config" => event["id"] == 0x07 || event["id"] == 0x03,
+            // The chunk answer, the start of a configuration.
+            _ => event["id"] == CHUNK_BATCH_RECEIVED || event["id"] == 0x0f,
+        };
+        while answered {
+            let (id, body) = read_packet(&mut stream);
+            if state == "play" && id == CHUNK_BATCH_RECEIVED {
+                answers.push(f32::from_be_bytes(body.try_into().unwrap()));
+            }
+            if event["id"] == id {
+                break;
+            }
+        }
+    }
+    drop(stream);
+    client.join().unwrap();
+    answers
+}
+
+/// The client that is configured again asks like a new one: 5.25 after the first quick batch.
+#[test]
+fn a_new_configuration_starts_the_rate_again() {
+    for scenario in ["reconfigure", "reconfigure_new_packs"] {
+        let events = events("limbo", scenario);
+        let real = answers(&events);
+        assert_eq!(real, [5.25, 5.25], "{scenario}");
+        assert_eq!(answers_of_ours(&events), real, "{scenario}");
+    }
+}
+
+/// A second Login without a configuration goes on with the rate of the first.
+#[test]
+fn a_second_login_keeps_the_rate() {
+    let events = events("state", "rejoin_chunks");
+    let real = answers(&events);
+    assert_eq!(real.len(), 4);
+    assert!(real.is_sorted());
+    assert_eq!(answers_of_ours(&events), real);
 }
