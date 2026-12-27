@@ -1,7 +1,7 @@
 //! The player on servers that do unusual things to it: no chunks, teleports in the void, speeds
 //! of 0, rides on dropped items, Teleport Entity for the player itself, respawns without a
 //! position. Recorded with the real client against `tools/net-fixture-server.py` (Oracle traces
-//! runs 52113181929, 52113185383, 52114080323, 52115459359, 52133057656 and 52133703124, scenes in
+//! runs 52113181929, 52113185383, 52114080323, 52115459359, 52133057656, 52133703124 and 52134355769, scenes in
 //! `scenarios/1.21.11-network`).
 //!
 //! Each packet of the recorded server is given to our player where the recording has it, one tick
@@ -556,6 +556,7 @@ fn a_dropped_item_bounces_rests_and_slides_under_its_rider_like_the_real_one() {
     ] {
         check_places("bounce", scenario);
     }
+    check_places("limits", "slide_threshold");
 }
 
 #[test]

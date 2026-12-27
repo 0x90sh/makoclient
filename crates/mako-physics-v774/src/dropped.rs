@@ -14,7 +14,7 @@ const SIDE_DRAG: f32 = 0.98;
 const GROUND_DRAG: f32 = 0.6;
 const SIZE: f32 = 0.25;
 /// On the ground an item slower than this sideways (squared) rests: it moves in every fourth tick
-/// only.
+/// only. 0.003158 blocks a tick rest, 0.003163 do not (`slide_threshold`).
 const RESTS_BELOW: f64 = 1.0e-5;
 const REST_TICKS: i64 = 4;
 /// A move shorter than this (squared) is none: a slide of 0.00035 blocks a tick shows, the
