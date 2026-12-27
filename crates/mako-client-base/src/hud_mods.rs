@@ -1526,13 +1526,13 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
             (None, Some((key, english))) => frame.lang.get(key).unwrap_or(english),
             (None, None) => continue,
         };
-        let width = p.text(x, y, name, p.ink);
-        p.text(
-            x + width,
-            y,
-            level(frame.lang, line.amplifier).as_str(),
-            p.ink,
-        );
+        // One text, not two next to each other: without the pixel font a text is not as wide as `text` says.
+        let level = level(frame.lang, line.amplifier);
+        if level.as_str().is_empty() {
+            p.text(x, y, name, p.ink);
+        } else {
+            p.text(x, y, &format!("{name}{}", level.as_str()), p.ink);
+        }
         p.text(x, y + 10.0, duration_stack(line.ticks).as_str(), DIM);
         y += 22.0;
     }
@@ -2027,6 +2027,7 @@ pub fn draw_all_around(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_render::Kept;
 
     fn frame<'a>(
         font: &'a BitmapFont,
@@ -2158,6 +2159,44 @@ mod tests {
                 .0
                 > 19.0
         );
+    }
+
+    #[test]
+    fn a_potion_and_its_level_are_one_text() {
+        let font = BitmapFont::from_atlas(&[]);
+        let items = ItemIcons::default();
+        let inventory = Inventory::default();
+        let lang = Translations::default();
+        let mut config = ModConfig::default();
+        let id = mako_mods::POTION_STATUS;
+        assert!(config.set_value(id, "icons", mako_mods::SettingValue::Bool(false)));
+        let live = frame(&font, &items, &inventory, &lang, true);
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        let (mut drawn, mut expected) = (Kept::default(), Kept::default());
+        for _ in 0..2 {
+            ui.keep(&mut drawn, (), |ui| {
+                let mut painter = Painter {
+                    ui: Some(ui),
+                    font: &font,
+                    items: &items,
+                    origin: (0.0, 0.0),
+                    extent: (0.0, 0.0),
+                    glass: false,
+                    ink: WHITE,
+                    label: WHITE,
+                    edge: None,
+                };
+                content(id, &config, &live, &mut painter);
+            });
+            ui.keep(&mut expected, (), |ui| {
+                font.draw(ui, 0.0, 0.0, "Speed II", rgb(WHITE));
+                font.draw(ui, 0.0, 10.0, "1:30", rgb(DIM));
+                font.draw(ui, 0.0, 22.0, "Fire Resistance", rgb(WHITE));
+                font.draw(ui, 0.0, 32.0, "3:00", rgb(DIM));
+            });
+        }
+        assert_eq!(format!("{drawn:?}"), format!("{expected:?}"));
     }
 
     #[test]
