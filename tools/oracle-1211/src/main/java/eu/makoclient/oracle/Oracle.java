@@ -1461,6 +1461,7 @@ public final class Oracle {
 				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
 			for (String hex : event.clientCrack) {
+				ClientboundBlockDestructionPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
 			for (String hex : event.clientParticles) {
 				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());

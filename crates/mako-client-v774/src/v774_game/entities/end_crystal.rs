@@ -36,6 +36,12 @@ pub fn beam_texture() -> &'static str {
     BEAM_TEXTURE
 }
 
+/// How many ticks a crystal was turning before it appeared. The real client picks a random point for
+/// each one, so two that appear together do not bob in step.
+pub fn start(uuid: u128) -> f32 {
+    (uuid % 3600) as f32
+}
+
 fn show_bottom(entity: &Entity) -> bool {
     !matches!(
         entity.metadata.get(&SHOW_BOTTOM),
