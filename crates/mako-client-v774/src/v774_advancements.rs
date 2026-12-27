@@ -371,7 +371,7 @@ impl Advancements {
         Outcome {
             send: vec![ScreenSend::Tab(AdvancementTab::Close)],
             closed: true,
-            suggest: None,
+            ..Outcome::default()
         }
     }
 

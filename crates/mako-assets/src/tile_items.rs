@@ -207,7 +207,7 @@ fn chest_parts(texture: &'static str) -> Vec<Part> {
 fn skull_parts(texture: &'static str, hat: bool) -> Vec<Part> {
     let mut parts = vec![Part {
         texture,
-        origin: [4.0, 0.0, 4.0],
+        origin: [4.0, 4.0, 4.0],
         size: [8.0, 8.0, 8.0],
         offset: [0.0, 0.0],
         grow: 0.0,
@@ -218,7 +218,7 @@ fn skull_parts(texture: &'static str, hat: bool) -> Vec<Part> {
     if hat {
         parts.push(Part {
             texture,
-            origin: [4.0, 0.0, 4.0],
+            origin: [4.0, 4.0, 4.0],
             size: [8.0, 8.0, 8.0],
             offset: [32.0, 0.0],
             grow: 0.25,
@@ -261,9 +261,6 @@ fn merged_display(models: &[Value]) -> Value {
     display
         .entry("thirdperson")
         .or_insert_with(|| json!({"rotation": [10, -45, 170], "translation": [0, 1.5, -2.75], "scale": [0.375, 0.375, 0.375]}));
-    display.entry("firstperson").or_insert_with(
-        || json!({"rotation": [0, -135, 25], "translation": [0, 4, 2], "scale": [0.4, 0.4, 0.4]}),
-    );
     Value::Object(display)
 }
 
@@ -325,7 +322,6 @@ impl VersionJar {
         if name.starts_with("skull_") && display.get("gui").is_some() {
             let scale = SKULL_GUI_SCALE;
             display["gui"]["scale"] = json!([scale, scale, scale]);
-            display["gui"]["translation"] = json!([0.0, -4.0 * scale, 0.0]);
         }
         display
     }
@@ -427,6 +423,12 @@ mod tests {
     }
 
     #[test]
+    fn a_chest_without_its_own_first_person_pose_is_held_like_a_block() {
+        let (_, held) = bake(&chest_parts("tile_chest"), &merged_display(&[]), &icons()).unwrap();
+        assert_eq!(held.first_person, ItemDisplay::default());
+    }
+
+    #[test]
     fn banner_flag_is_tinted_and_bar_is_not() {
         let (_, held) = bake(&banner_parts(), &merged_display(&[]), &icons()).unwrap();
         assert_eq!(held.quads.iter().filter(|q| q.tint != 255).count(), 6);
@@ -445,6 +447,21 @@ mod tests {
         let front = corners().map(|c| c[2]).fold(f32::INFINITY, f32::min);
         assert!((front - 5.0 / 12.0).abs() < 1e-4, "{front}");
         assert!(matches!(model, ItemModel::Block(_)));
+    }
+
+    #[test]
+    fn a_skull_fills_the_item_cube() {
+        let (_, held) = bake(
+            &skull_parts("tile_skeleton", false),
+            &merged_display(&[]),
+            &icons(),
+        )
+        .unwrap();
+        for axis in 0..3 {
+            let values = || held.quads.iter().flat_map(|q| q.corners.map(|c| c[axis]));
+            assert_eq!(values().fold(f32::INFINITY, f32::min), 0.0);
+            assert_eq!(values().fold(f32::NEG_INFINITY, f32::max), 1.0);
+        }
     }
 
     #[test]

@@ -1,0 +1,115 @@
+{
+ "name": "l2_night",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    18
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    1,
+    4,
+    11
+   ],
+   "to": [
+    1,
+    5,
+    11
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "spectator": true,
+ "light_boxes": [
+  [
+   -6,
+   3,
+   2,
+   8,
+   8,
+   14
+  ]
+ ],
+ "cleanup": [
+  "time set noon",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:pig 4.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-3,5,5]}",
+    "summon minecraft:chicken -1.5 4.0 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;1,5,11]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 35,
+   "screenshot": "b"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 10,
+   "screenshot": "c"
+  }
+ ]
+}

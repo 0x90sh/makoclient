@@ -1093,9 +1093,14 @@ impl Effects {
         }
     }
 
-    fn tick_emitters(&mut self) {
+    /// The emitters of explosions (`explosions`) run after the particles have aged, so a new puff
+    /// is of age 0 like the real one; all others before.
+    fn tick_emitters(&mut self, explosions: bool) {
         let mut emitters = std::mem::take(&mut self.emitters);
         for emitter in &mut emitters {
+            if matches!(emitter.kind, EmitterKind::Explosion { .. }) != explosions {
+                continue;
+            }
             match emitter.kind {
                 EmitterKind::Tracking {
                     base,
@@ -1194,17 +1199,32 @@ impl Effects {
         self.emitters = emitters;
     }
 
+    /// Turns the vibrations on their way to an entity to its eyes; `at` finds its feet.
+    pub fn aim_signals(&mut self, at: impl FnMut(i32) -> Option<[f64; 3]>) {
+        self.system.aim_signals(at);
+    }
+
     /// Advances every particle one game tick. `light` gives the sky and block
     /// light at a block position.
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
+        self.tick_in(light, |_, _, _| false);
+    }
+
+    /// A tick with the light and the water of the world: bubbles last only in water.
+    pub fn tick_in(
+        &mut self,
+        light: impl Fn(i32, i32, i32) -> [u8; 2],
+        water: impl Fn(i32, i32, i32) -> bool,
+    ) {
         self.debris = 0;
         self.curses.retain_mut(|age| {
             *age += 1;
             *age <= crate::v774_elder::TICKS
         });
         self.tick_stars();
-        self.tick_emitters();
-        self.system.tick_with_light(&self.world, light);
+        self.tick_emitters(false);
+        self.system.tick_with(&self.world, light, water);
+        self.tick_emitters(true);
         self.system.take_requests(&mut self.requests);
         while let Some(request) = self.requests.pop() {
             if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
@@ -1273,9 +1293,14 @@ fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Part
         CRIT | CRIT_MAGIC => {
             particle.behaviour = Behaviour::Crit121;
             particle.collides = false;
+            // The first time the real client has one it is a tick old: moved, slowed and yellower
+            // (every recorded track of the three kinds of crit).
+            mako_particles::step(&mut particle, &World::new(), &mut Vec::new(), rng);
         }
         SMOKE => {
             particle.scale *= 0.75;
+            // Greys from 0 to 76 of 255 in even spread, over an End portal (run 52104232642).
+            particle.colour = [(rng.unit() * 0.3) as f32; 3];
             particle.vel = born_slowly(vel, rng);
         }
         SMOKE_LARGE => {
@@ -1418,6 +1443,19 @@ mod tests {
 
     fn lit(_: i32, _: i32, _: i32) -> [u8; 2] {
         [12, 3]
+    }
+
+    #[test]
+    fn smoke_is_black_to_dark_grey() {
+        let mut rng = Rng::new(7);
+        let shades: Vec<f32> = (0..500)
+            .filter_map(|_| {
+                let smoke = make(SMOKE, [0.0; 3], [0.0; 3], None, &mut rng)?;
+                Some(modern(SMOKE, smoke, [0.0; 3], &mut rng).colour[0])
+            })
+            .collect();
+        assert!(shades.iter().all(|shade| (0.0..0.3).contains(shade)));
+        assert!(shades.iter().any(|&shade| shade > 0.28));
     }
 
     /// Prints what our particles of each hit and smoke type do, to set beside the real

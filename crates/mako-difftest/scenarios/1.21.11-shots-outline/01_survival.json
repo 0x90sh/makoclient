@@ -1,0 +1,14 @@
+{
+ "name": "01_survival",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 8], "state": "minecraft:white_concrete"},
+  {"from": [-2, 4, 4], "to": [2, 6, 4], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 10, "commands": ["summon minecraft:pig 0.5 5 3.2 {NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[90f,0f]}"]},
+  {"tick": 30, "commands": ["kill @e[type=minecraft:pig]"]}
+ ],
+ "cleanup": ["gamemode survival @p", "kill @e[type=!minecraft:player]", "clear @p", "fill -6 4 -6 6 8 8 minecraft:air"],
+ "steps": [{"ticks": 8, "keys": "", "screenshot": "wall"}, {"ticks": 16, "keys": "", "screenshot": "pig"}, {"ticks": 20, "keys": "", "screenshot": "after"}]
+}

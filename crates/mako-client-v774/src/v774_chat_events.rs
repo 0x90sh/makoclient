@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use mako_protocol::v774::nbt::Nbt;
 
-use crate::v774_chat::{FlatSpan, flatten, walk_hover};
+use crate::v774_chat::{FlatSpan, flatten, spend_text, walk_hover};
 
 const GRAY: u32 = 0xaaaaaa;
 const DARK_PURPLE: u32 = 0xaa00aa;
 const MAX_LORE_LINES: usize = 64;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ClickEvent {
     OpenUrl(String),
     RunCommand(String),
@@ -23,9 +23,18 @@ pub enum ClickEvent {
     CopyToClipboard(String),
     /// The client's own messages only (a saved screenshot); never read from a server.
     OpenFile(std::path::PathBuf),
+    /// Tells the server that this was clicked, with what the server put there.
+    Custom {
+        id: String,
+        payload: Option<Nbt>,
+    },
+    /// A dialog, or the name of one of the server's.
+    ShowDialog(Nbt),
     /// Written books only: jump to this page (1 is the first).
     ChangePage(i32),
 }
+
+impl Eq for ClickEvent {}
 
 /// A tooltip, already translated and split into lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +43,15 @@ pub struct HoverEvent {
     /// An item: its tooltip is built from this when drawn, `lines` standing in for an
     /// item the client does not know.
     pub item: Option<HoverItem>,
+}
+
+impl HoverEvent {
+    fn text_bytes(&self) -> usize {
+        let line = |line: &Vec<FlatSpan>| {
+            size_of_val(line) + line.iter().map(|s| s.text.len()).sum::<usize>()
+        };
+        self.lines.iter().map(line).sum()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +87,13 @@ fn string_field(tag: &Nbt, names: &[&str]) -> Option<String> {
     field(tag, names)?.as_str().map(str::to_owned)
 }
 
+fn full_id(id: &str) -> String {
+    match id.contains(':') {
+        true => id.to_owned(),
+        false => format!("minecraft:{id}"),
+    }
+}
+
 fn click_event(tag: &Nbt) -> Option<ClickEvent> {
     let event = field(tag, &["click_event", "clickEvent"])?;
     let action = event.get("action")?.as_str()?;
@@ -87,6 +112,11 @@ fn click_event(tag: &Nbt) -> Option<ClickEvent> {
             _ => None,
         }
         .map(ClickEvent::ChangePage),
+        "custom" => Some(ClickEvent::Custom {
+            id: full_id(event.get("id")?.as_str()?),
+            payload: event.get("payload").cloned(),
+        }),
+        "show_dialog" => event.get("dialog").cloned().map(ClickEvent::ShowDialog),
         _ => None,
     }
 }
@@ -274,7 +304,11 @@ pub fn parse_events(
     let base = inherited.as_deref();
     Some(Arc::new(SpanEvents {
         click: click.or_else(|| base.and_then(|events| events.click.clone())),
-        hover: hover.or_else(|| base.and_then(|events| events.hover.clone())),
+        hover: hover.or_else(|| {
+            base.and_then(|events| events.hover.as_ref())
+                .filter(|hover| spend_text(hover.text_bytes()))
+                .cloned()
+        }),
         insertion: insertion.or_else(|| base.and_then(|events| events.insertion.clone())),
     }))
 }
@@ -341,7 +375,7 @@ mod tests {
                 | ClickEvent::RunCommand(v)
                 | ClickEvent::SuggestCommand(v)
                 | ClickEvent::CopyToClipboard(v) => v.as_str(),
-                ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => unreachable!(),
+                _ => unreachable!(),
             };
             let component = compound(vec![
                 ("text", text("x")),
@@ -356,7 +390,7 @@ mod tests {
 
     #[test]
     fn unsupported_click_actions_and_missing_fields_are_dropped() {
-        for action in ["show_dialog", "custom", "bogus"] {
+        for action in ["show_dialog", "bogus"] {
             let component = compound(vec![
                 ("text", text("x")),
                 (

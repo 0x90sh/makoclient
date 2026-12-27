@@ -1,0 +1,197 @@
+{
+ "name": "03_key",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:apple",
+   "count": 5
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:apple",
+   "count": 3
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:apple",
+   "count": 5,
+   "custom_name": "Snack"
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "harness_tick_clock": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "hand": true,
+ "steps": [
+  {
+   "ticks": 59,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t059"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "hotbar_keys": [
+    2
+   ],
+   "screenshot": "t060"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t061"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t062"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t063"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t064"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t065"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t066"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t067"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t088"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t089"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t090"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t091"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t092"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t093"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t094"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t095"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t096"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t097"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t098"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t099"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t100"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t101"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t102"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t103"
+  },
+  {
+   "ticks": 41,
+   "keys": ""
+  }
+ ]
+}

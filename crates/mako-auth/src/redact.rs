@@ -19,8 +19,9 @@ fn redact_pairs(text: &str) -> String {
     let mut copied = 0;
     let mut i = 0;
     while i < bytes.len() {
-        let after_word = i > 0 && is_word(bytes[i - 1]);
-        match secret_value(bytes, i).filter(|_| !after_word) {
+        // `refreshToken` and `minecraft_token` are tokens too; `unicode=1` is no code.
+        let whole = i == 0 || !is_word(bytes[i - 1]) || starts_with_ci(bytes, i, "token");
+        match secret_value(bytes, i).filter(|_| whole) {
             Some((start, end)) => {
                 out.push_str(&text[copied..start]);
                 out.push_str(REDACTED);
@@ -214,6 +215,14 @@ mod tests {
                 r#"{"name":"Steve","accessToken":"[redacted]"}"#,
             ),
             ("token=abc def", "token=[redacted] def"),
+            (
+                r#"{"refreshToken":"M.C5_BAY.0.U.-abc"}"#,
+                r#"{"refreshToken":"[redacted]"}"#,
+            ),
+            (
+                "minecraft_token=abc xstsToken: def",
+                "minecraft_token=[redacted] xstsToken: [redacted]",
+            ),
             (
                 "Authorization: Bearer abc.def\nnext",
                 "Authorization: [redacted]\nnext",

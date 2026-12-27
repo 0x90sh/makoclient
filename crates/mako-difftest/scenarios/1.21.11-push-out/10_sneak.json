@@ -1,0 +1,50 @@
+{
+ "name": "sneak",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": -3.5, "y": 4.0, "z": -3.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [20, 3, 20], "state": "minecraft:stone"},
+  {"from": [0, 4, 0], "to": [0, 5, 0], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 4, "commands": ["tp @p -0.3500 4 -0.3100"]},
+  {"tick": 7, "commands": ["tp @p -0.3500 4 0.2975"]},
+  {"tick": 10, "commands": ["tp @p -0.3500 4 0.9050"]},
+  {"tick": 13, "commands": ["tp @p -0.1375 4 -0.3100"]},
+  {"tick": 16, "commands": ["tp @p -0.1375 4 0.2975"]},
+  {"tick": 19, "commands": ["tp @p -0.1375 4 0.9050"]},
+  {"tick": 22, "commands": ["tp @p 0.0750 4 -0.3100"]},
+  {"tick": 25, "commands": ["tp @p 0.0750 4 0.2975"]},
+  {"tick": 28, "commands": ["tp @p 0.0750 4 0.9050"]},
+  {"tick": 31, "commands": ["tp @p 0.2875 4 -0.3100"]},
+  {"tick": 34, "commands": ["tp @p 0.2875 4 0.2975"]},
+  {"tick": 37, "commands": ["tp @p 0.2875 4 0.9050"]},
+  {"tick": 40, "commands": ["tp @p 0.5000 4 -0.3100"]},
+  {"tick": 43, "commands": ["tp @p 0.5000 4 0.2975"]},
+  {"tick": 46, "commands": ["tp @p 0.5000 4 0.9050"]},
+  {"tick": 49, "commands": ["tp @p 0.7125 4 -0.3100"]},
+  {"tick": 52, "commands": ["tp @p 0.7125 4 0.2975"]},
+  {"tick": 55, "commands": ["tp @p 0.7125 4 0.9050"]},
+  {"tick": 58, "commands": ["tp @p 0.9250 4 -0.3100"]},
+  {"tick": 61, "commands": ["tp @p 0.9250 4 0.2975"]},
+  {"tick": 64, "commands": ["tp @p 0.9250 4 0.9050"]},
+  {"tick": 67, "commands": ["tp @p 1.1375 4 -0.3100"]},
+  {"tick": 70, "commands": ["tp @p 1.1375 4 0.2975"]},
+  {"tick": 73, "commands": ["tp @p 1.1375 4 0.9050"]},
+  {"tick": 76, "commands": ["tp @p 1.3500 4 -0.3100"]},
+  {"tick": 79, "commands": ["tp @p 1.3500 4 0.2975"]},
+  {"tick": 82, "commands": ["tp @p 1.3500 4 0.9050"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 4, "keys": ""},
+  {"ticks": 81, "keys": "N"},
+  {"ticks": 4, "keys": ""}
+ ]
+}

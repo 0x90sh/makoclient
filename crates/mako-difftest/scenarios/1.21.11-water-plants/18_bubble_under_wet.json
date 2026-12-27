@@ -1,0 +1,143 @@
+{
+ "name": "bubble_under_wet",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   0,
+   6,
+   0
+  ],
+  [
+   0,
+   7,
+   0
+  ]
+ ],
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    12,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    6,
+    5
+   ],
+   "state": "minecraft:bubble_column[drag=false]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    -5
+   ],
+   "to": [
+    5,
+    7,
+    5
+   ],
+   "state": "minecraft:light[level=0,waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

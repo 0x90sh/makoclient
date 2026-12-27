@@ -18,6 +18,7 @@ use crate::gpu_timing::Readback;
 use crate::mesher::{FACE_SLOTS, SectionMesh, TerrainSettings};
 use crate::occlusion::Occlusion;
 use crate::queue_gate::GatedQueue;
+use crate::v774::see_through::SeeThrough;
 use crate::vertex::PackedVertex;
 use crate::visibility::{facing_mask, for_each_run, layout_mask};
 
@@ -26,6 +27,10 @@ pub const MAX_SECTION_SLOTS: usize = 1 << 18;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
 const PALETTE_ENTRIES: u32 = 1 << 23;
+/// Sections whose middle is this near appear at once.
+const FADE_NEAR: f32 = 27.0;
+/// Steps of the fade clock in a second. The longest fade is two seconds, half the clock's round.
+const FADE_STEPS: f64 = 64.0;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
 pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
@@ -175,6 +180,7 @@ struct FrameUniform {
     extra: [f32; 4],
     origin: [i32; 4],
     eye: [f32; 4],
+    fade: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -208,6 +214,19 @@ pub struct WorldStats {
 struct Page {
     buffer: wgpu::Buffer,
     free: FreeList,
+}
+
+fn section_min(pos: SectionPos) -> Vec3 {
+    Vec3::new(
+        (pos.x * 16) as f32,
+        (pos.y * 16) as f32,
+        (pos.z * 16) as f32,
+    )
+}
+
+/// The moment `clock` as a section carries it: 1 to 255, round again after four seconds.
+fn fade_stamp(clock: f64) -> u8 {
+    1 + ((clock * FADE_STEPS).floor() % 255.0) as u8
 }
 
 #[derive(Clone, Copy)]
@@ -248,12 +267,15 @@ impl GpuSection {
         (lo, hi)
     }
 
+    fn center(&self) -> Vec3 {
+        self.min + Vec3::splat(SECTION_EXTENT * 0.5)
+    }
+
     fn visible(&self, slot: u32, eye: Vec3) -> Visible {
         let max = self.min + Vec3::splat(SECTION_EXTENT);
-        let center = self.min + Vec3::splat(SECTION_EXTENT * 0.5);
         let (lo, hi) = self.tight_box();
         Visible {
-            dist: (center - eye).length_squared(),
+            dist: (self.center() - eye).length_squared(),
             slot,
             page: self.page,
             faces: facing_mask(eye, lo, hi),
@@ -272,6 +294,9 @@ pub struct WorldRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
     pipelines: Deferred<[wgpu::RenderPipeline; 3]>,
+    /// The same passes for a 1.21.11 atlas, built when one is set.
+    pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 3]>>,
+    color_format: wgpu::TextureFormat,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
     frame_buffer: wgpu::Buffer,
@@ -290,6 +315,13 @@ pub struct WorldRenderer {
     slots: Vec<Option<GpuSection>>,
     free_slots: Vec<u32>,
     lookup: HashMap<SectionPos, u32>,
+    /// How long a new section takes to come out of the fog, in seconds; 0 shows it at once.
+    fade_seconds: f32,
+    /// Seconds since the renderer began, for the fades.
+    fade_clock: f64,
+    /// The sections that are coming out of the fog, and since when.
+    fading: HashMap<SectionPos, f64>,
+    fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region>,
     resident_vertices: u64,
     visible: Vec<Visible>,
@@ -299,12 +331,13 @@ pub struct WorldRenderer {
     eye_in_solid: bool,
     render_distance: Option<u32>,
     sun_brightness: f32,
-    /// The 1.21.11 lightmap's sky light level scales for red/green and blue (0.0: the 1.8.9 formula).
-    sky_rg: f32,
-    sky_b: f32,
+    /// The sky light's colour in the 1.21.11 light map; `None` is the 1.8.9 light map.
+    sky_light: Option<[f32; 3]>,
     /// How much of the 1.21.11 boss bar world darkening is applied, 0 to 1 (always 0 for 1.8.9).
     boss_darken: f32,
     gamma: f32,
+    /// What 1.21.11's Darkness takes from the light and from the brightness option.
+    darkness: [f32; 2],
     ambient_light: f32,
     torch_flicker: f32,
     night_vision: f32,
@@ -334,6 +367,7 @@ pub struct WorldRenderer {
     culling_now: bool,
     translucent: Vec<u32>,
     translucent_at: Vec<u32>,
+    see_through: SeeThrough,
 }
 
 fn section_origin(pos: SectionPos, tint_base: u32) -> [u32; 4] {
@@ -370,9 +404,10 @@ fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
         .unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let mut out = [fallback; MAX_TILES];
     let mut missing = Vec::new();
-    let (first_extra, extras) = crate::block_models::installed().map_or((0, &[][..]), |set| {
-        (set.first_extra_tile(), set.extra_textures())
-    });
+    let (first_extra, extras) = crate::block_models::installed_by_now()
+        .map_or((0, &[][..]), |set| {
+            (set.first_extra_tile(), set.extra_textures())
+        });
     let named = tables
         .texture_names()
         .iter()
@@ -399,6 +434,24 @@ fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
         );
     }
     out
+}
+
+/// The tile table as the 1.21.11 terrain shader reads it: the outer texel edges of each tile, and
+/// in the last entry the side of the atlas and the smallest copy there is, as powers of two.
+fn texel_table(
+    mut tiles: [[f32; 4]; MAX_TILES],
+    atlas: &Image,
+    levels: usize,
+) -> [[f32; 4]; MAX_TILES] {
+    let (width, height) = (atlas.width as f32, atlas.height as f32);
+    for [u0, v0, u1, v1] in &mut tiles {
+        *u0 = (*u0 * width - 0.5).round();
+        *v0 = (*v0 * height - 0.5).round();
+        *u1 = (*u1 * width + 0.5).round();
+        *v1 = (*v1 * height + 0.5).round();
+    }
+    tiles[MAX_TILES - 1] = [atlas.width.ilog2() as f32, levels as f32, 0.0, 0.0];
+    tiles
 }
 
 fn write_tile(
@@ -434,10 +487,25 @@ fn write_tile(
 fn atlas_view_and_sampler(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    image: &Image,
+    atlas: &BlockAtlas,
     levels: u8,
 ) -> (wgpu::Texture, wgpu::TextureView, wgpu::Sampler) {
-    let chain = mip_chain(image, levels);
+    let image = &atlas.image;
+    let made;
+    let chain: Vec<&Image> = match &atlas.mips {
+        Some(mips) => std::iter::once(image)
+            .chain(mips.iter().take(usize::from(levels)))
+            .collect(),
+        None => {
+            made = mip_chain(image, levels);
+            made.iter().collect()
+        }
+    };
+    let filter = if atlas.mips.is_some() {
+        wgpu::FilterMode::Linear
+    } else {
+        wgpu::FilterMode::Nearest
+    };
     let mip_level_count = chain.len() as u32;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("block atlas"),
@@ -479,8 +547,8 @@ fn atlas_view_and_sampler(
         label: Some("block atlas"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Nearest,
-        min_filter: wgpu::FilterMode::Nearest,
+        mag_filter: filter,
+        min_filter: filter,
         mipmap_filter: if mip_level_count > 1 {
             wgpu::MipmapFilterMode::Linear
         } else {
@@ -545,6 +613,107 @@ fn world_bind_group(
     })
 }
 
+/// The opaque, cutout and translucent pass of a terrain shader; `entries` names its vertex function
+/// and their fragment functions.
+fn terrain_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    color_format: wgpu::TextureFormat,
+    source: std::borrow::Cow<'static, str>,
+    [vertex, opaque, cutout, translucent]: [&'static str; 4],
+    cutout_cull: Option<wgpu::Face>,
+    see_through_depth: bool,
+) -> Deferred<[wgpu::RenderPipeline; 3]> {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("world"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let device = device.clone();
+    Deferred::after_first_frame(move || {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("terrain"),
+            source: wgpu::ShaderSource::Wgsl(source),
+        });
+        let make = |label, fragment, cull, blend, depth_write| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vertex),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: VERTEX_SIZE,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Uint32x3],
+                        }),
+                        Some(SECTION_ID_LAYOUT),
+                    ],
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: cull,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let back = Some(wgpu::Face::Back);
+        [
+            make("opaque", opaque, back, None, true),
+            make("cutout", cutout, cutout_cull, None, true),
+            make(
+                "translucent",
+                translucent,
+                back,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+                see_through_depth,
+            ),
+        ]
+    })
+}
+
+fn v774_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    color_format: wgpu::TextureFormat,
+) -> Deferred<[wgpu::RenderPipeline; 3]> {
+    terrain_pipelines(
+        device,
+        layout,
+        color_format,
+        crate::v774::TERRAIN_SHADER.into(),
+        [
+            "vs_v774",
+            "fs_v774_opaque",
+            "fs_v774_cutout",
+            "fs_v774_translucent",
+        ],
+        Some(wgpu::Face::Back),
+        true,
+    )
+}
+
 impl WorldRenderer {
     pub fn new(
         device: &wgpu::Device,
@@ -572,7 +741,7 @@ impl WorldRenderer {
         );
         let terrain = TerrainSettings::default();
         let (atlas_texture, atlas_view, sampler) =
-            atlas_view_and_sampler(device, queue, &atlas.image, terrain.mipmap_levels);
+            atlas_view_and_sampler(device, queue, atlas, terrain.mipmap_levels);
 
         let fog_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fog"),
@@ -580,7 +749,12 @@ impl WorldRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let statics = StaticsUniform {
-            tiles: tile_table(atlas, terrain.fancy),
+            tiles: match &atlas.mips {
+                Some(mips) => {
+                    texel_table(tile_table(atlas, terrain.fancy), &atlas.image, mips.len())
+                }
+                None => tile_table(atlas, terrain.fancy),
+            },
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("statics"),
@@ -695,77 +869,25 @@ impl WorldRenderer {
                 &palette_buffer,
             ],
         );
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("world"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipelines = {
-            let device = device.clone();
-            Deferred::after_first_frame(move || {
-                let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-                let make = |label, fragment, cull, blend, depth_write| {
-                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some(label),
-                        layout: Some(&pipeline_layout),
-                        vertex: wgpu::VertexState {
-                            module: &shader,
-                            entry_point: Some("vs_main"),
-                            compilation_options: Default::default(),
-                            buffers: &[
-                                Some(wgpu::VertexBufferLayout {
-                                    array_stride: VERTEX_SIZE,
-                                    step_mode: wgpu::VertexStepMode::Vertex,
-                                    attributes: &wgpu::vertex_attr_array![0 => Uint32x3],
-                                }),
-                                Some(SECTION_ID_LAYOUT),
-                            ],
-                        },
-                        primitive: wgpu::PrimitiveState {
-                            cull_mode: cull,
-                            ..Default::default()
-                        },
-                        depth_stencil: Some(wgpu::DepthStencilState {
-                            format: DEPTH_FORMAT,
-                            depth_write_enabled: Some(depth_write),
-                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                            stencil: Default::default(),
-                            bias: Default::default(),
-                        }),
-                        multisample: Default::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: &shader,
-                            entry_point: Some(fragment),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: color_format,
-                                blend,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        multiview_mask: None,
-                        cache: None,
-                    })
-                };
-                let back = Some(wgpu::Face::Back);
-                [
-                    make("opaque", "fs_opaque", back, None, true),
-                    make("cutout", "fs_cutout", None, None, true),
-                    make(
-                        "translucent",
-                        "fs_translucent",
-                        back,
-                        Some(wgpu::BlendState::ALPHA_BLENDING),
-                        false,
-                    ),
-                ]
-            })
-        };
+        let pipelines = terrain_pipelines(
+            device,
+            &layout,
+            color_format,
+            include_str!("shader.wgsl").into(),
+            ["vs_main", "fs_opaque", "fs_cutout", "fs_translucent"],
+            None,
+            false,
+        );
 
         Self {
             device: device.clone(),
             queue: queue.clone(),
             pipelines,
+            pipelines_v774: atlas
+                .mips
+                .is_some()
+                .then(|| v774_pipelines(device, &layout, color_format)),
+            color_format,
             bind_group,
             layout,
             frame_buffer,
@@ -784,6 +906,10 @@ impl WorldRenderer {
             slots: Vec::new(),
             free_slots: Vec::new(),
             lookup: HashMap::new(),
+            fade_seconds: 0.0,
+            fade_clock: 0.0,
+            fading: HashMap::new(),
+            fade_eye: Vec3::ZERO,
             regions: HashMap::new(),
             resident_vertices: 0,
             visible: Vec::new(),
@@ -793,10 +919,10 @@ impl WorldRenderer {
             eye_in_solid: false,
             render_distance: None,
             sun_brightness: 1.0,
-            sky_rg: 0.0,
-            sky_b: 0.0,
+            sky_light: None,
             boss_darken: 0.0,
             gamma: 0.0,
+            darkness: [0.0; 2],
             ambient_light: 0.0,
             torch_flicker: 0.0,
             night_vision: 0.0,
@@ -826,18 +952,51 @@ impl WorldRenderer {
             culling_now: false,
             translucent: Vec::new(),
             translucent_at: Vec::new(),
+            see_through: SeeThrough::default(),
         }
+    }
+
+    /// The pipeline of a pass, for the version whose atlas is set.
+    fn pipeline(&self, kind: usize) -> &wgpu::RenderPipeline {
+        match &self.pipelines_v774 {
+            Some(pipelines) if self.atlas.mips.is_some() => &pipelines[kind],
+            _ => &self.pipelines[kind],
+        }
+    }
+
+    /// Whether see-through terrain hides what is drawn after it: in 1.21.11 clouds, rain and
+    /// particles behind stained glass, ice or water are not seen.
+    pub fn see_through_hides(&self) -> bool {
+        self.atlas.mips.is_some()
     }
 
     pub fn atlas_view(&self) -> &wgpu::TextureView {
         &self.atlas_view
     }
 
+    #[cfg(test)]
+    pub fn boss_darken(&self) -> f32 {
+        self.boss_darken
+    }
+
+    /// Whether the tiles are those of [`Self::set_tile_table`].
+    pub fn has_tile_table(&self) -> bool {
+        self.tile_override.is_some()
+    }
+
     pub fn light_params(&self) -> [f32; 4] {
         [
-            self.sun_brightness,
-            self.gamma,
-            self.ambient_light,
+            self.sky_light
+                .map_or(self.sun_brightness, |[_, green, blue]| {
+                    // Two channels of 12 bits in one lane, up to 2; red goes into `light_extra`.
+                    (blue * 2047.5).round() * 4096.0 + (green * 2047.5).round()
+                }),
+            self.brightness_option(),
+            if self.dimming() > 0.0 {
+                -self.dimming()
+            } else {
+                self.ambient_light
+            },
             self.torch_flicker,
         ]
     }
@@ -851,7 +1010,7 @@ impl WorldRenderer {
             },
             self.brightening(),
             self.torch_flicker,
-            self.sky_rg,
+            self.sky_light.map_or(0.0, |[red, ..]| 1.0 + red),
         ]
     }
 
@@ -878,6 +1037,20 @@ impl WorldRenderer {
                 update.size,
                 update.rgba,
             );
+            if !update.mips.is_empty() {
+                for (level, rgba) in (1..levels).zip(update.mips) {
+                    write_tile(
+                        queue,
+                        texture,
+                        level,
+                        update.x >> level,
+                        update.y >> level,
+                        update.size >> level,
+                        rgba,
+                    );
+                }
+                return;
+            }
             mips.for_each_level(update.rgba, update.size, levels, |level, size, rgba| {
                 write_tile(
                     queue,
@@ -927,6 +1100,10 @@ impl WorldRenderer {
                     }
                 };
                 self.lookup.insert(pos, slot);
+                let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
+                if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
+                    self.fading.insert(pos, self.fade_clock);
+                }
                 let region = self.regions.entry(region_of(pos)).or_insert(Region {
                     slots: Vec::new(),
                     min_y: pos.y,
@@ -951,21 +1128,27 @@ impl WorldRenderer {
             self.drop_resident(pos);
             return;
         };
-        self.queue.write_buffer(
-            &self.pages[page].buffer,
-            u64::from(offset) * VERTEX_SIZE,
-            bytemuck::cast_slice(&mesh.vertices),
-        );
-        let min = Vec3::new(
-            (pos.x * 16) as f32,
-            (pos.y * 16) as f32,
-            (pos.z * 16) as f32,
-        );
-        self.queue.write_buffer(
-            &self.origin_buffer,
-            u64::from(slot) * 16,
-            bytemuck::bytes_of(&section_origin(pos, tint_base)),
-        );
+        let min = section_min(pos);
+        let mut plain = mesh.vertices.as_slice();
+        if mesh.sorted {
+            let see_through;
+            (plain, see_through) = plain.split_at((mesh.counts[0] + mesh.counts[1]) as usize);
+            let faces = self.see_through.insert(slot, min, see_through);
+            self.queue.write_buffer(
+                &self.pages[page].buffer,
+                (u64::from(offset) + plain.len() as u64) * VERTEX_SIZE,
+                bytemuck::cast_slice(&faces),
+            );
+        }
+        if !plain.is_empty() {
+            self.queue.write_buffer(
+                &self.pages[page].buffer,
+                u64::from(offset) * VERTEX_SIZE,
+                bytemuck::cast_slice(plain),
+            );
+        }
+        let stamp = self.fading.get(&pos).map_or(0, |&from| fade_stamp(from));
+        self.write_origin(pos, slot, tint_base, stamp);
         self.queue.write_buffer(
             &self.palette_buffer,
             u64::from(tint_base) * 4,
@@ -986,8 +1169,58 @@ impl WorldRenderer {
         self.track_section(slot);
     }
 
+    fn write_origin(&self, pos: SectionPos, slot: u32, tint_base: u32, stamp: u8) {
+        self.queue.write_buffer(
+            &self.origin_buffer,
+            u64::from(slot) * 16,
+            bytemuck::bytes_of(&section_origin(pos, tint_base | u32::from(stamp) << 24)),
+        );
+    }
+
+    /// How long a new section fades in, and how many do now.
+    #[cfg(test)]
+    pub(crate) fn fades(&self) -> (f32, usize) {
+        (self.fade_seconds, self.fading.len())
+    }
+
+    /// Forgets every fade: from now on sections show at once.
+    pub fn reset_fades(&mut self) {
+        self.fade_seconds = 0.0;
+        self.fading.clear();
+    }
+
+    /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
+    /// fade from the stamp; a finished one loses it before the clock comes round.
+    pub fn advance_fades(&mut self, seconds: f32, eye: Vec3, dt: f32) {
+        self.fade_seconds = seconds;
+        self.fade_eye = eye;
+        self.fade_clock += f64::from(dt.max(0.0));
+        let mut fading = std::mem::take(&mut self.fading);
+        fading.retain(|pos, from| {
+            let Some(&slot) = self.lookup.get(pos) else {
+                return false;
+            };
+            let Some(section) = &self.slots[slot as usize] else {
+                return false;
+            };
+            let going = self.fade_clock - *from < f64::from(seconds);
+            if !going {
+                self.write_origin(*pos, slot, section.palette.0, 0);
+            }
+            going
+        });
+        self.fading = fading;
+    }
+
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
         self.atlas = atlas.clone();
+        if atlas.mips.is_some() && self.pipelines_v774.is_none() {
+            self.pipelines_v774 = Some(v774_pipelines(
+                &self.device,
+                &self.layout,
+                self.color_format,
+            ));
+        }
         self.rebuild_atlas();
         self.update_tiles();
     }
@@ -1037,21 +1270,20 @@ impl WorldRenderer {
         self.boss_darken = amount.clamp(0.0, 1.0);
     }
 
-    pub fn set_sky_scale(&mut self, red_green: f32, blue: f32) {
-        self.sky_rg = red_green.clamp(0.0, 1.0);
-        self.sky_b = blue.clamp(0.0, 1.0);
+    pub fn set_sky_light(&mut self, color: Option<[f32; 3]>) {
+        self.sky_light = color.map(|c| c.map(|v| v.clamp(0.0, 2.0)));
     }
 
     pub fn lighting(&self) -> crate::daylight::Lighting {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
             gamma: self.gamma,
+            dimming: [self.dimming(), self.darkness[1]],
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
             night_vision: self.brightening(),
-            sky_rg: self.sky_rg,
-            sky_b: self.sky_b,
+            sky_light: self.sky_light,
         }
     }
 
@@ -1087,6 +1319,24 @@ impl WorldRenderer {
         self.gamma = gamma.clamp(0.0, 1.0);
     }
 
+    /// `light` comes off the light in a dimension without ambient light, `option` off the
+    /// brightness option.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.darkness = [light.max(0.0), option.max(0.0)];
+    }
+
+    fn dimming(&self) -> f32 {
+        if self.ambient_light > 0.0 {
+            0.0
+        } else {
+            self.darkness[0]
+        }
+    }
+
+    fn brightness_option(&self) -> f32 {
+        (self.gamma - self.darkness[1]).max(0.0)
+    }
+
     pub fn set_ambient_light(&mut self, ambient: f32) {
         self.ambient_light = ambient.clamp(0.0, 1.0);
     }
@@ -1109,7 +1359,9 @@ impl WorldRenderer {
         if settings.mipmap_levels != old.mipmap_levels {
             self.rebuild_atlas();
         }
-        if settings.fancy != old.fancy {
+        if settings.fancy != old.fancy
+            || (self.atlas.mips.is_some() && settings.mipmap_levels != old.mipmap_levels)
+        {
             self.update_tiles();
         }
     }
@@ -1118,7 +1370,7 @@ impl WorldRenderer {
         let (texture, view, sampler) = atlas_view_and_sampler(
             &self.device,
             &self.queue,
-            &self.atlas.image,
+            &self.atlas,
             self.terrain.mipmap_levels,
         );
         self.bind_group = world_bind_group(
@@ -1153,10 +1405,104 @@ impl WorldRenderer {
         self.update_tiles();
     }
 
-    /// Drops the override without rebuilding the tiles, for a caller that
-    /// sets a new block atlas right after (that rebuilds them once).
-    pub fn forget_tile_table(&mut self) {
-        self.tile_override = None;
+    /// Takes back the light of a game's world and its tiles, see `Renderer::leave_game`.
+    pub fn leave_game(&mut self) {
+        let Self {
+            tile_override,
+            eye_in_solid,
+            sun_brightness,
+            sky_light,
+            boss_darken,
+            darkness,
+            ambient_light,
+            torch_flicker,
+            night_vision,
+            fullbright,
+            end_light,
+            nether_faces,
+            relative,
+            animator: _,
+            device: _,
+            queue: _,
+            pipelines: _,
+            bind_group: _,
+            layout: _,
+            frame_buffer: _,
+            fog_buffer: _,
+            statics_buffer: _,
+            origin_buffer: _,
+            palette_buffer: _,
+            index_buffer: _,
+            section_ids: _,
+            atlas: _,
+            terrain: _,
+            pages: _,
+            spare_page: _,
+            palettes: _,
+            slots: _,
+            free_slots: _,
+            lookup: _,
+            regions: _,
+            resident_vertices: _,
+            visible: _,
+            by_page: _,
+            occlusion: _,
+            occlusion_enabled: _,
+            render_distance: _,
+            gamma: _,
+            atlas_texture: _,
+            atlas_view: _,
+            tile_mips: _,
+            page_vertices: _,
+            multi_draw: _,
+            indirect_buffer: _,
+            page_counts: _,
+            indirect: _,
+            draw_groups: _,
+            stats: _,
+            generation: _,
+            prepared: _,
+            view: _,
+            ranked_forward: _,
+            view_turns: _,
+            cull: _,
+            gpu_culling: _,
+            integrated: _,
+            culling_now: _,
+            translucent: _,
+            translucent_at: _,
+            pipelines_v774: _,
+            color_format: _,
+            fade_seconds: _,
+            fade_clock: _,
+            fading: _,
+            fade_eye: _,
+            see_through: _,
+        } = self;
+        *tile_override = None;
+        *eye_in_solid = false;
+        *sun_brightness = 1.0;
+        *sky_light = None;
+        *boss_darken = 0.0;
+        *darkness = [0.0; 2];
+        *ambient_light = 0.0;
+        *torch_flicker = 0.0;
+        *night_vision = 0.0;
+        *fullbright = 0.0;
+        *end_light = false;
+        *nether_faces = false;
+        *relative = None;
+        self.reset_fades();
+        self.set_animations(Animator::new(Vec::new()));
+    }
+
+    pub fn atlas(&self) -> &BlockAtlas {
+        &self.atlas
+    }
+
+    /// Fills the tile table again, once the block models and with them their textures are known.
+    pub fn refresh_tiles(&mut self) {
+        self.update_tiles();
     }
 
     fn update_tiles(&mut self) {
@@ -1169,6 +1515,14 @@ impl WorldRenderer {
                 out
             }
             None => tile_table(&self.atlas, self.terrain.fancy),
+        };
+        let tiles = match &self.atlas.mips {
+            Some(mips) => texel_table(
+                tiles,
+                &self.atlas.image,
+                mips.len().min(usize::from(self.terrain.mipmap_levels)),
+            ),
+            None => tiles,
         };
         let statics = StaticsUniform { tiles };
         self.queue
@@ -1319,7 +1673,7 @@ impl WorldRenderer {
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.section_ids.slice(..));
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            pass.set_pipeline(self.pipeline(kind));
             for (page, command, count, room) in cull.draws(kind, phase) {
                 pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
                 pass.multi_draw_indexed_indirect_count(
@@ -1337,6 +1691,7 @@ impl WorldRenderer {
         let Some(slot) = self.lookup.remove(&pos) else {
             return;
         };
+        self.fading.remove(&pos);
         self.release_allocation(slot);
         self.slots[slot as usize] = None;
         self.free_slots.push(slot);
@@ -1362,6 +1717,7 @@ impl WorldRenderer {
             }
             if s.counts[2] > 0 {
                 self.untrack_translucent(slot);
+                self.see_through.remove(slot);
             }
         }
     }
@@ -1422,19 +1778,20 @@ impl WorldRenderer {
         });
         let uniform = FrameUniform {
             view_proj: relative.view_proj.to_cols_array_2d(),
-            light: [
-                self.sun_brightness,
-                self.gamma,
-                self.ambient_light,
-                self.torch_flicker,
-            ],
+            light: self.light_params(),
             extra: self.light_extra(),
             // The fourth lane carries the boss darkening as float bits; the terrain shader reads it.
             origin: relative
                 .origin
                 .extend(self.boss_darken.to_bits() as i32)
                 .to_array(),
-            eye: relative.eye.extend(self.sky_b).to_array(),
+            eye: relative.eye.extend(0.0).to_array(),
+            fade: [
+                ((self.fade_clock * FADE_STEPS) % 255.0) as f32,
+                self.fade_seconds.max(0.01) * FADE_STEPS as f32,
+                0.0,
+                0.0,
+            ],
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
         let frustum = Frustum::from_view_proj(&relative.view_proj);
@@ -1460,8 +1817,19 @@ impl WorldRenderer {
                 self.occlusion_enabled,
             );
         }
+        self.see_through.take(|slot, faces| {
+            if let Some(s) = self.slots.get(slot as usize).and_then(Option::as_ref) {
+                let start = s.offset + s.counts[0] + s.counts[1];
+                self.queue.write_buffer(
+                    &self.pages[s.page as usize].buffer,
+                    u64::from(start) * VERTEX_SIZE,
+                    bytemuck::cast_slice(faces),
+                );
+            }
+        });
         let key = (*view_proj, eye, self.generation);
         if self.prepared == Some(key) {
+            self.see_through.go_on();
             if self.culling_now {
                 self.gpu_stats();
             }
@@ -1504,6 +1872,8 @@ impl WorldRenderer {
                 self.prepared = None;
             }
             self.visible.sort_unstable_by_key(|v| v.dist.to_bits());
+            self.see_through
+                .follow(eye, self.visible.iter().map(|v| v.slot));
             self.gpu_stats();
             return;
         }
@@ -1550,6 +1920,8 @@ impl WorldRenderer {
             self.prepared = None;
         }
         self.visible.sort_unstable_by_key(|v| v.dist.to_bits());
+        self.see_through
+            .follow(eye, self.visible.iter().map(|v| v.slot));
         self.sort_by_page();
 
         let (draw_calls, draw_api_calls, quads) = if self.multi_draw {
@@ -1785,7 +2157,7 @@ impl WorldRenderer {
                 return;
             };
             for kind in kinds {
-                pass.set_pipeline(&self.pipelines[kind]);
+                pass.set_pipeline(self.pipeline(kind));
                 for group in &self.draw_groups[kind] {
                     if group.count == 0 {
                         continue;
@@ -1797,7 +2169,7 @@ impl WorldRenderer {
             return;
         }
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            pass.set_pipeline(self.pipeline(kind));
             let mut page = u32::MAX;
             let mut draw = |v: &Visible| {
                 let Some(s) = &self.slots[v.slot as usize] else {
@@ -1934,6 +2306,61 @@ mod tests {
     }
 
     #[test]
+    fn a_fade_stamp_is_never_zero_and_goes_round_after_the_longest_fade() {
+        assert_eq!(fade_stamp(0.0), 1);
+        assert_eq!(fade_stamp(1.0), 65);
+        assert_eq!(fade_stamp(255.0 / FADE_STEPS), 1);
+        assert!((0..100_000).all(|i| fade_stamp(f64::from(i) * 0.0137) > 0));
+        let two_seconds = (2.0 * FADE_STEPS) as u32;
+        assert!(two_seconds < 255);
+        const { assert!(PALETTE_ENTRIES <= 1 << 24) };
+    }
+
+    #[test]
+    fn sections_do_not_fade_after_a_reset() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1);
+        r.clear();
+        r.reset_fades();
+        assert_eq!(r.fading.len(), 0);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 0);
+    }
+
+    #[test]
+    fn a_section_that_comes_back_fades_from_its_new_start() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        r.remove_section(far);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1);
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        assert_eq!(r.fading.len(), 1);
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        assert_eq!(r.fading.len(), 0);
+    }
+
+    /// Without `faded` the Chunk Fade Time option would do nothing to that pass.
+    #[test]
+    fn every_terrain_pass_fades() {
+        for source in [
+            include_str!("shader.wgsl"),
+            include_str!("v774/terrain.wgsl"),
+        ] {
+            for pass in source.split("@fragment").skip(1) {
+                let body = pass.split("\n}").next().unwrap_or_default();
+                assert!(body.contains("faded("), "{body}");
+            }
+        }
+    }
+
+    #[test]
     fn far_section_origins_stay_exact_integers() {
         let section = SectionPos {
             x: 433344 / 16,
@@ -1986,6 +2413,7 @@ mod tests {
                 connectivity: Connectivity::OPEN,
                 tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
                 bounds: crate::mesher::SECTION_BOUNDS,
+                sorted: false,
             },
         );
         assert_eq!(r.section_count(), 1);
@@ -2009,6 +2437,7 @@ mod tests {
             connectivity: Connectivity::OPEN,
             tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
             bounds: crate::mesher::SECTION_BOUNDS,
+            sorted: false,
         }
     }
 
@@ -2076,6 +2505,33 @@ mod tests {
         r.update_section(pos(1), quad());
         assert_eq!(r.translucent, Vec::<u32>::new());
         assert_eq!(listed(&r).map(|l| l.len()), Some(2));
+    }
+
+    #[test]
+    fn a_camera_that_stands_still_after_a_jump_leaves_no_section_unsorted() {
+        let mut r = renderer();
+        r.set_occlusion_culling(false);
+        let mut glass = quad();
+        glass.counts = [0, 0, 8];
+        glass.face_counts = [[0; 7], [0; 7], [8, 0, 0, 0, 0, 0, 0]];
+        glass.vertices = vec![glass.vertices[0]; 8];
+        glass.sorted = true;
+        for x in 0..8 {
+            for z in 0..5 {
+                r.update_section(SectionPos { x, y: 0, z }, glass.clone());
+            }
+        }
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let eye = Vec3::new(64.0, 8.0, -60.0);
+        let view = Mat4::perspective_rh(1.6, 16.0 / 9.0, 0.05, 2000.0)
+            * Mat4::look_to_rh(eye, Vec3::Z, Vec3::Y);
+        r.prepare(&mut uniforms, &view, eye);
+        assert_eq!(r.stats().visible_sections, 40);
+        assert!(r.see_through.waits());
+        for _ in 0..2 {
+            r.prepare(&mut uniforms, &view, eye);
+        }
+        assert!(!r.see_through.waits());
     }
 
     #[test]

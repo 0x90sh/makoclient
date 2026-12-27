@@ -202,7 +202,9 @@ pub struct Look {
     pub relax: f32,
     /// How far an allay holds its item out, 0 to 1; 1 for a copper golem with an item.
     pub holds: f32,
-    /// The mob has a mushroom / charged / sheared style flag of its own.
+    /// The share of its health a wolf has lost, 0 to 1.
+    pub wounds: f32,
+    /// The mob has a mushroom / charged / sheared style flag of its own; a wolf's armour is dyed.
     pub flag: bool,
     /// Goat horns present: bit 0 the first horn, bit 1 the second (entity data 18 and 19).
     pub horns: u8,
@@ -241,6 +243,7 @@ impl Default for Look {
             lie_tail: 0.0,
             relax: 0.0,
             holds: 0.0,
+            wounds: 0.0,
             flag: false,
             horns: 3,
         }
@@ -279,11 +282,23 @@ impl Layer {
         self
     }
 
-    /// Whether this is something the mob wears (armour, a saddle, a carpet, a harness), which does
-    /// not turn red when the mob is hurt (`1.21.11-shots-newmobs/hurt_*`).
+    /// Whether this is something the mob wears (armour, a saddle, a carpet), which stays when the
+    /// mob is invisible (`1.21.11-shots-invisible`).
     pub fn is_worn(&self) -> bool {
         self.path
             .starts_with("assets/minecraft/textures/entity/equipment/")
+    }
+
+    /// Whether a see-through body hides what is behind it of this layer. The plain saddles are drawn
+    /// before such a body and show through it (`1.21.11-shots-invisible/25_team_a`, `26_team_b`).
+    pub fn is_hidden_by_see_through(&self) -> bool {
+        const PLAIN_SADDLES: [&str; 4] = [
+            "/pig_saddle/",
+            "/strider_saddle/",
+            "/camel_saddle/",
+            "/camel_husk_saddle/",
+        ];
+        self.is_worn() && !PLAIN_SADDLES.iter().any(|kind| self.path.contains(kind))
     }
 
     pub const fn tinted(mut self, tint: [f32; 3]) -> Self {
@@ -1203,6 +1218,11 @@ const WOLF_ANGRY: [&str; 9] = [
     tex!("wolf/wolf_woods_angry.png"),
 ];
 
+/// Wolf armour is the wolf again, a fifth of a pixel bigger: laid over the real pictures, 0.2 is off
+/// by 2.3 of 255 a pixel, 0.1 and 0.3 by 4.8 and 6.9 (`1.21.11-shots-wolf-armour`, oracle run
+/// 52144153204).
+const WOLF_ARMOUR_GROWS: f32 = 0.2;
+
 fn wolf_layers(look: &Look, out: &mut Layers) {
     let i = usize::from(look.variant).min(8);
     let path = if look.angry {
@@ -1219,6 +1239,14 @@ fn wolf_layers(look: &Look, out: &mut Layers) {
                 .on(BASE, 0.0)
                 .tinted(dye(look.collar)),
         );
+    }
+    if look.body_item > 0 {
+        let armour = |path| Layer::base(path, [64, 32]).on(BASE, WOLF_ARMOUR_GROWS);
+        out.push(armour(tex!("equipment/wolf_body/armadillo_scute.png")));
+        if look.flag {
+            let dyed = armour(tex!("equipment/wolf_body/armadillo_scute_overlay.png"));
+            out.push(dyed.tinted(rgb_tint(look.body_rgb)));
+        }
     }
 }
 

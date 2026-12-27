@@ -1,0 +1,194 @@
+{
+ "name": "be_shulkers",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:white_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    4,
+    3
+   ],
+   "state": "minecraft:red_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    3
+   ],
+   "to": [
+    1,
+    4,
+    3
+   ],
+   "state": "minecraft:shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:black_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -3
+   ],
+   "to": [
+    -4,
+    4,
+    -3
+   ],
+   "state": "minecraft:lime_shulker_box[facing=south]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -3
+   ],
+   "to": [
+    -2,
+    4,
+    -3
+   ],
+   "state": "minecraft:white_shulker_box[facing=east]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -3
+   ],
+   "to": [
+    0,
+    5,
+    -3
+   ],
+   "state": "minecraft:white_shulker_box[facing=down]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    4,
+    -3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    4,
+    -3
+   ],
+   "state": "minecraft:chest[facing=south]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "f1": true,
+   "screenshot": "front",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 50.0,
+   "pitch": 25.0,
+   "screenshot": "left"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -50.0,
+   "pitch": 25.0,
+   "screenshot": "right"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 20.0,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 130.0,
+   "pitch": 20.0,
+   "screenshot": "back_left"
+  }
+ ]
+}

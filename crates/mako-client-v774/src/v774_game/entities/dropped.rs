@@ -2,8 +2,10 @@
 //! block, bobbing and spinning slowly. Each distinct item is baked once with
 //! the held-item baker and kept in one cell of a small ring of texture cells.
 
+use std::sync::Arc;
+
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldSprite, Image, ItemDisplay};
+use mako_assets::{HELD_ATLAS, HeldSprite, HeldTexture, Image, ItemDisplay};
 use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
@@ -15,7 +17,7 @@ use rustc_hash::FxHashMap;
 
 use super::projectiles::thrown_item;
 use super::{glint_slot, held_item_slot};
-use crate::v774_hand::hand_model;
+use crate::v774_hand::{hand_model, push_item, split_colour};
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
@@ -175,6 +177,8 @@ pub struct DroppedItems {
     frame: u64,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
+    /// Where the textures `quads` show lie in their atlas.
+    textures: Arc<[HeldTexture]>,
     /// Scratch for the `state:<id>` key of a block display.
     key: String,
 }
@@ -206,15 +210,15 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| world.item_name(stack.item_id))
+                    .and_then(|stack| super::item_look(world, stack))
                     .filter(|name| {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
                     let name = if hand == super::worn_head::HEAD {
-                        name
+                        &name
                     } else {
-                        hand_model(name)
+                        hand_model(&name)
                     };
                     self.ensure(name, bake);
                 }
@@ -227,6 +231,14 @@ impl DroppedItems {
                 && let Some(name) = world.item_name(stack.item_id).filter(|_| !stack.is_empty())
             {
                 self.ensure(name, bake);
+            }
+            if let Some(state) = super::carried_block(kind, entity) {
+                let key = self.state_key(state);
+                self.ensure(&key, bake);
+                self.key = key;
+            }
+            if kind == super::fishing::BOBBER {
+                self.ensure(super::fishing::CAST_ROD, bake);
             }
             if let Some(model) = super::vehicles::content(kind, entity) {
                 self.ensure(&model, bake);
@@ -241,27 +253,27 @@ impl DroppedItems {
                 None => {}
             }
             let item = if kind == ITEM_ENTITY {
-                stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
+                stack_of(entity).and_then(|stack| super::item_look(world, stack))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
-                thrown_item(world, entity, kind)
+                thrown_item(world, entity, kind).map(Into::into)
             } else if matches!(
                 super::hanging::kind_of(kind),
                 Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
             ) {
-                super::hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
+                super::hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
             } else {
-                None
+                super::shot_objects::item(world, entity, kind).map(Into::into)
             };
             if let Some(name) = item {
-                self.ensure(name, bake);
+                self.ensure(&name, bake);
             }
             match display::kind_of(kind) {
                 Some(display::Kind::Item) => {
                     if let Some((stack, _)) = display::item(entity)
-                        && let Some(name) = world.item_name(stack.item_id)
+                        && let Some(name) = super::item_look(world, stack)
                     {
-                        self.ensure(name, bake);
-                        self.ensure(hand_model(name), bake);
+                        self.ensure(&name, bake);
+                        self.ensure(hand_model(&name), bake);
                     }
                 }
                 Some(display::Kind::Block) => {
@@ -370,14 +382,16 @@ impl DroppedItems {
     ) {
         // A glint drawn next must not cover the item before this one.
         self.quads.clear();
-        let Some(Some(sprite)) = self.baked.get(name) else {
+        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
             return;
         };
         let matrix = pose * context_matrix(sprite, context);
         self.draw_sprite(name, matrix, brightness, mesh);
     }
 
+    /// Gives an item a texture cell. All colours of an item share one.
     pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
+        let (name, _) = split_colour(name);
         if let Some(&slot) = self.resident.get(name) {
             let index = usize::from(slot - item_ring_start());
             if let Some((_, used)) = &mut self.ring[index] {
@@ -413,6 +427,11 @@ impl DroppedItems {
         self.uploads.push((slot, sprite.atlas.clone()));
     }
 
+    /// Whether an item has a texture cell.
+    pub fn has(&self, name: &str) -> bool {
+        self.resident.contains_key(name)
+    }
+
     /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
     /// puts that texture one pixel in from the cell's corner).
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
@@ -437,6 +456,7 @@ impl DroppedItems {
         glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
@@ -444,7 +464,8 @@ impl DroppedItems {
         let matrix = held_matrix(sprite, arm, left);
         self.quads.clear();
         push_quads(sprite, matrix, &mut self.quads);
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        self.textures = Arc::clone(&sprite.textures);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         if glint {
             self.draw_glint(mesh);
         }
@@ -542,6 +563,7 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
@@ -559,7 +581,7 @@ impl DroppedItems {
             Mat3::IDENTITY,
             &mut self.quads,
         );
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
     /// Draws an item's model with `matrix` (a thrown snowball, egg or ender
@@ -572,17 +594,19 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
         };
         push_quads(sprite, matrix, &mut self.quads);
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        self.textures = Arc::clone(&sprite.textures);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
     /// The enchantment glint over what was drawn last.
     pub fn draw_glint(&self, mesh: &mut EntityMeshV774) {
-        mesh.push_item_glint(&self.quads, [HELD_ATLAS; 2], glint_slot());
+        mesh.push_item_glint(&self.quads, &self.textures, glint_slot());
     }
 
     /// Draws one item entity at `position` (camera-relative feet). Items
@@ -596,6 +620,7 @@ impl DroppedItems {
             brightness,
         } = *look;
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
@@ -603,6 +628,7 @@ impl DroppedItems {
         let phase = phase_of(uuid);
         let n = copies(count);
         let shifts = copy_offsets(n);
+        self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
             held_quads(
@@ -613,7 +639,7 @@ impl DroppedItems {
                 &mut self.quads,
             );
         }
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 }
 
@@ -696,6 +722,7 @@ mod tests {
 
     fn sprite(block: bool) -> HeldSprite {
         HeldSprite {
+            textures: Default::default(),
             model: HeldModel {
                 quads: vec![HeldQuad {
                     corners: [
@@ -717,6 +744,7 @@ mod tests {
             special: None,
             first_person_left: None,
             contexts: Box::default(),
+            stack_colour: 0xff_ffff,
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -745,6 +773,23 @@ mod tests {
         assert!(!items.quads.is_empty());
         let corners: Vec<Vec3> = items.quads.iter().flat_map(|q| q.corners).collect();
         corners.iter().sum::<Vec3>() / corners.len() as f32
+    }
+
+    #[test]
+    fn twenty_colours_of_one_item_share_its_cell_and_are_all_drawn() {
+        let mut items = DroppedItems::default();
+        let mut mesh = EntityMeshV774::default();
+        let looks: Vec<_> = (0..20)
+            .map(|n| format!("minecraft:potion|tint:{n:06x}"))
+            .collect();
+        for look in &looks {
+            items.ensure(look, &mut |_| Some(sprite(false)));
+        }
+        for look in &looks {
+            items.draw_sprite(look, Mat4::IDENTITY, 1.0, &mut mesh);
+        }
+        assert_eq!(mesh.quad_count(), looks.len());
+        assert_eq!(items.drain_uploads().count(), 1);
     }
 
     #[test]
