@@ -29,6 +29,8 @@
 	<string>11.0</string>
 	<key>LSSupportsGameMode</key>
 	<true/>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Mako Client opens files you choose here and updates itself if you keep it here.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

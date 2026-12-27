@@ -25,6 +25,15 @@ image and runs only by hand (`gh workflow run release-macos.yml --ref <branch>`,
 release). It does not run when a release is published, so no untested disk image reaches players; that trigger comes
 back once someone has tested the app on a real Mac.
 
+## Self-update
+
+The app updates itself only when it was built with the macOS update key: the secret `MAKO_MACOS_UPDATE_KEY` (a Tauri
+signing key without a password, in the environment `macos-release`) and its public half in
+`tools/macos-update.key.pub`. Both are created by the owner; neither exists yet. With them the workflow also attaches
+`MakoClient-<version>-macos-universal.app.tar.gz`, its `.sig` and `latest-macos.json` (uploaded last), and the
+launcher reads that manifest from the newest GitHub release and replaces the whole app. Without them only the disk
+image is built, and players install new versions by hand. A release that has no macOS files yet counts as no update.
+
 ## Signing and notarisation
 
 Without secrets the app is signed ad-hoc. That is enough to run on Apple silicon, but macOS blocks a copy downloaded
@@ -47,6 +56,7 @@ The certificate alone signs with Developer ID; all five also notarise and staple
 
 ## Not done
 
-- No self-update and no update feed: the launcher has no signing key for macOS.
+- No macOS update key pair yet, so no build updates itself.
 - To check on real Macs (Apple silicon and Intel): first start after a browser download, install with `install.sh`,
-  Microsoft sign-in and the keychain, starting the game from the launcher, sound, LAN discovery, the icon.
+  Microsoft sign-in and the keychain, starting the game from the launcher, sound, LAN discovery, the icon, and an
+  update from one signed version to the next.

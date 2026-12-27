@@ -7,6 +7,8 @@
 # Signing is ad-hoc unless MACOS_SIGN_IDENTITY names a "Developer ID Application" identity in a keychain.
 # With that identity and MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_TEAM_ID and MACOS_NOTARY_PASSWORD (an app-specific
 # password) the app and the .dmg are also notarised and stapled.
+# A universal build with MAKO_UPDATE_PUBKEY and MAKO_UPDATE_ENDPOINT set (both compiled into the launcher) also
+# writes MakoClient-<version>-macos-universal.app.tar.gz, the self-update payload. release-macos.yml signs it.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -109,6 +111,29 @@ if [ "$notarise" = 1 ]; then
   xcrun stapler staple "$app"
 fi
 
+# The self-update payload, taken after stapling. The launcher accepts only plain files and folders, so no ditto or
+# tar: they add links and "._" files.
+payload=""
+if [ "$arch" = universal ] && [ -n "${MAKO_UPDATE_PUBKEY:-}" ] && [ -n "${MAKO_UPDATE_ENDPOINT:-}" ]; then
+  payload="MakoClient-$version-macos-universal.app.tar.gz"
+  rm -f "$out/$payload" "$out/$payload.sig"
+  python3 - "$app" "$out/$payload" <<'PY'
+import os, sys, tarfile
+
+def plain(info):
+    if not (info.isfile() or info.isdir()):
+        raise SystemExit(f'{info.name} is not a plain file or folder.')
+    info.uid = info.gid = 0
+    info.uname = info.gname = ''
+    return info
+
+with tarfile.open(sys.argv[2], 'w:gz', format=tarfile.USTAR_FORMAT) as archive:
+    archive.add(sys.argv[1], arcname=os.path.basename(sys.argv[1]), filter=plain)
+PY
+else
+  echo "No self-update payload: it needs a universal build with MAKO_UPDATE_PUBKEY and MAKO_UPDATE_ENDPOINT."
+fi
+
 ln -s /Applications "$work/dmg/Applications"
 name="MakoClient-$version-macos-$arch.dmg"
 rm -f "$out/$name"
@@ -127,7 +152,7 @@ if [ "$notarise" = 1 ]; then
   notarise_file "$out/$name"
   xcrun stapler staple "$out/$name"
 fi
-(cd "$out" && shasum -a 256 "$name" > SHA256SUMS-macos)
+(cd "$out" && shasum -a 256 "$name" ${payload:+"$payload"} > SHA256SUMS-macos)
 
 echo "Disk image: $out/$name"
 if [ "$identity" = - ]; then

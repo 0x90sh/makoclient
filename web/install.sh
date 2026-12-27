@@ -8,8 +8,8 @@
 # Remove: rm -rf ~/.local/share/mako-client ~/.local/bin/mako-launcher
 # ~/.local/share/applications/eu.makomc.launcher.desktop
 # On macOS (not tested on a Mac yet) it downloads the newest universal disk image instead, checks its SHA-256 and
-# copies Mako Client.app to /Applications, or to ~/Applications if that is not writable. The Mac app does not
-# update itself: run this again. Remove: delete Mako Client.app.
+# copies Mako Client.app to /Applications, or to ~/Applications if that is not writable. A build made with the
+# macOS update key updates itself; for any other build run this again. Remove: delete Mako Client.app.
 set -eu
 
 repo="makoclient/makoclient"
@@ -89,7 +89,7 @@ if [ "$os" = macos ]; then
   rm -rf "${target:?}/$app"
   mv "$target/$app.new" "$target/$app"
   say ""
-  say "Mako Client is installed. Open it from $target. To update, run this installer again."
+  say "Mako Client is installed. Open it from $target. If the app does not offer updates itself, run this installer again."
   exit 0
 fi
 

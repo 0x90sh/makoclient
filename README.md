@@ -46,7 +46,7 @@ curl -fsSL https://makoclient.com/install.sh | sh
 
 It downloads the newest AppImage from Releases, checks its SHA-256 and adds Mako Launcher to your app menu. Only download Mako from makoclient.com or this repository.
 
-macOS 11 and newer (Apple silicon and Intel) is new and has not been tested on a Mac yet. When a release has a `macos-universal.dmg`, open it and drag Mako Client to Applications, or run the same command as on Linux. The app is not notarised by Apple unless a release says so: if you downloaded the disk image with a browser and macOS blocks the app, choose **Open Anyway** under System Settings → Privacy & Security. It does not update itself. Details: [docs/macos.md](docs/macos.md).
+macOS 11 and newer (Apple silicon and Intel) is new and has not been tested on a Mac yet. When a release has a `macos-universal.dmg`, open it and drag Mako Client to Applications, or run the same command as on Linux. The app is not notarised by Apple unless a release says so: if you downloaded the disk image with a browser and macOS blocks the app, choose **Open Anyway** under System Settings → Privacy & Security. It updates itself only if the release was built with the macOS update key; otherwise install new versions the same way. Details: [docs/macos.md](docs/macos.md).
 
 ## What is in this repository
 
