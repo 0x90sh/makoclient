@@ -5087,5 +5087,7 @@
    "yaw": -45.0,
    "pitch": 0.0
   }
- ]
+ ],
+ "fall": true,
+ "harness_tick_clock": true
 }
