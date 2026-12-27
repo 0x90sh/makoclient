@@ -1,0 +1,137 @@
+{
+ "name": "o4_own_window",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "window": [
+  700,
+  700
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:pig 2.5 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"p\"]}"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "data modify entity @e[tag=p,limit=1] leash.UUID set from entity @p UUID"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 0,
+   "screenshot": "y0p0"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "y0p45"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -50
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 85
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -40,
+   "pitch": 0,
+   "screenshot": "ym40p0"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -40,
+   "pitch": 45,
+   "screenshot": "ym40p45"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -40,
+   "pitch": -50
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -40,
+   "pitch": 85
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 60,
+   "pitch": 0,
+   "screenshot": "y60p0"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 60,
+   "pitch": 45,
+   "screenshot": "y60p45"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 60,
+   "pitch": -50
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,68 @@
+{
+ "name": "m7_ghast1",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 14,
+  "z": -17.5,
+  "yaw": 0,
+  "pitch": 38
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -22
+   ],
+   "to": [
+    22,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:happy_ghast 0.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;7,7,7,1]}",
+    "summon minecraft:glow_squid 6.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:squid 8.5814 4.0 3.4414 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:nautilus 5.0963 4.0 4.3567 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:pig 4.8 4.0 7.9478 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:zombie_nautilus 1.5419 4.0 6.4088 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:turtle -0.9934 4.0 8.9693 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:goat -2.5 4.0 5.6962 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:sheep -6.088 4.0 6.028 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:villager -5.1382 4.0 2.5521 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:wandering_trader -8.1 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:zombie -5.1382 4.0 -1.5521 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:cow -6.088 4.0 -5.028 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:mooshroom -2.5 4.0 -4.6962 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:snow_golem -0.9934 4.0 -7.9693 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:bamboo_chest_raft 1.5419 4.0 -5.4088 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:oak_boat 4.8 4.0 -6.9478 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:strider 5.0963 4.0 -3.3567 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:llama 8.5814 4.0 -2.4414 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
