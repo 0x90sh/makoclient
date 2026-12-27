@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
+use mako_assets::{
+    BlockAtlas, Blockstate, Dir, ModelJsonCache, Variant, bake_variants_cached, blockstate_path,
+};
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
 
@@ -190,6 +192,7 @@ impl ModelSetV774 {
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
             clear_pixels: HashMap::new(),
+            json: ModelJsonCache::default(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -511,6 +514,9 @@ struct Builder {
     entity_models: HashMap<String, u32>,
     /// Whether a block texture (animation strips included) has fully clear pixels.
     clear_pixels: HashMap<String, bool>,
+    /// The model files read so far. Most models share their parents, and every state of a block
+    /// is baked from the same few files.
+    json: ModelJsonCache,
 }
 
 impl Builder {
@@ -826,7 +832,7 @@ impl Builder {
             return *found;
         }
         let resolved: Vec<&Variant> = key.variants.iter().collect();
-        let baked = bake_variants(read, &resolved);
+        let baked = bake_variants_cached(read, &resolved, &mut self.json);
         let built = baked.map(|baked_model| {
             let start = set.quads.len() as u32;
             for quad in &baked_model.quads {
