@@ -427,10 +427,22 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
     }
 }
 
-/// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through what the real client shows on a block item: 0.988 up, 0.643 left, 0.396 right.
-fn side_shade(normal: Vec3) -> f32 {
-    (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.0, 1.0)
+/// The brightest white the real client shows in a slot: 252 of 255.
+const SLOT_WHITE: f32 = 252.0 / 255.0;
+
+/// How bright a face is in a slot: a base and two lamps. Measured on 154 faces of white cubes in 36
+/// turns, for both values of a model's `gui_light` (`1.21.11-item-shade`, oracle run 52183692552).
+fn slot_shade(normal: Vec3, front_light: bool) -> f32 {
+    let lamps = if front_light {
+        [[-0.2184, 0.1662, 0.9616], [-0.2203, 0.9711, 0.0918]]
+    } else {
+        [[-0.9331, 0.2597, -0.2487], [-0.1081, 0.9766, 0.1862]]
+    };
+    let lit = |lamp: Vec3| {
+        let facing: f32 = lamp.iter().zip(normal).map(|(a, b)| a * b).sum();
+        0.6 * facing.max(0.0)
+    };
+    SLOT_WHITE * (0.4 + lit(lamps[0]) + lit(lamps[1])).min(1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -641,11 +653,7 @@ fn draw_elements(
                 _ => [0.0, -1.0, 0.0],
             };
             let outward = normal_to_view(outward);
-            let shade = if model.front_light {
-                1.0
-            } else {
-                side_shade(outward)
-            };
+            let shade = slot_shade(outward, model.front_light);
             // Screen: x right, y down, z toward the viewer.
             let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
@@ -1683,6 +1691,18 @@ mod tests {
         assert_eq!((icon.width, icon.height), (ICON_SIZE, ICON_SIZE));
         assert_eq!(at(&icon, 0, 0), [200, 0, 0, 255]);
         assert_eq!(at(&icon, 63, 63), [200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn faces_in_a_slot_are_as_bright_as_the_real_ones() {
+        let shown = |normal: Vec3, front| (slot_shade(normal, front) * 255.0).round() as i32;
+        // The top, the left and the right side of a block, and a face seen straight on.
+        let block = |[x, y, z]: Vec3| rotate_x(rotate_y([x, y, z], 225.0), 30.0);
+        assert!((shown(block([0.0, 1.0, 0.0]), false) - 252).abs() <= 1);
+        assert!((shown(block([1.0, 0.0, 0.0]), false) - 164).abs() <= 1);
+        assert!((shown(block([0.0, 0.0, -1.0]), false) - 101).abs() <= 1);
+        assert!((shown([0.0, 0.0, 1.0], false) - 130).abs() <= 2);
+        assert_eq!(shown([0.0, 0.0, 1.0], true), 252);
     }
 
     #[test]

@@ -9,38 +9,37 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use mako_assets::{Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id};
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_world_v774::RegistryLookups;
+use mako_world_v774::{ItemRegistry, RegistryLookups};
 
-use crate::v774_hand::{ELYTRA_DAMAGE, StackLook, coloured};
-use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
+use crate::v774_hand::{StackLook, coloured};
+use crate::v774_item_use::loaded_crossbow_model;
 
 const CROSSBOW: &str = "minecraft:crossbow";
-const ELYTRA: &str = "minecraft:elytra";
 const COMPONENT_REGISTRY: &str = "minecraft:data_component_type";
 
-/// The definitions of the resource packs in use.
-static DEFINITIONS: RwLock<Option<Arc<ItemDefinitions>>> = RwLock::new(None);
+/// The definitions of the resource packs in use, with what the game's items are like.
+static DEFINITIONS: RwLock<Option<Known>> = RwLock::new(None);
 
-pub fn use_definitions(definitions: &Arc<ItemDefinitions>) {
-    let definitions = (!definitions.is_empty()).then(|| Arc::clone(definitions));
-    *DEFINITIONS.write().unwrap_or_else(PoisonError::into_inner) = definitions;
-}
+type Known = (Arc<ItemDefinitions>, Arc<ItemRegistry>);
 
-fn definitions() -> Option<Arc<ItemDefinitions>> {
-    DEFINITIONS
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+pub fn use_definitions(definitions: &Arc<ItemDefinitions>, items: &Arc<ItemRegistry>) {
+    let known = (!definitions.is_empty()).then(|| (Arc::clone(definitions), Arc::clone(items)));
+    *DEFINITIONS.write().unwrap_or_else(PoisonError::into_inner) = known;
 }
 
 /// The look of a stack, or the name of another item of the game whose look it takes. `None` for a
 /// stack that looks like the item it is.
 pub fn look(stack: &Slot, lookups: &RegistryLookups, place: Place) -> Option<String> {
-    look_in(definitions().as_deref(), stack, lookups, place)
+    let known = DEFINITIONS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let known = known.as_ref().map(|(all, items)| (&**all, &**items));
+    look_in(known, stack, lookups, place)
 }
 
 fn look_in(
-    definitions: Option<&ItemDefinitions>,
+    known: Option<(&ItemDefinitions, &ItemRegistry)>,
     stack: &Slot,
     lookups: &RegistryLookups,
     place: Place,
@@ -49,7 +48,7 @@ fn look_in(
         DataComponent::ItemModel(name) => Some(name.as_str()),
         _ => None,
     });
-    if asked.is_none() && definitions.is_none() {
+    if asked.is_none() && known.is_none() {
         return None;
     }
     let own = lookups.item_name(stack.item_id);
@@ -61,7 +60,7 @@ fn look_in(
         },
         None => Cow::Borrowed(own?),
     };
-    if let Some(definitions) = definitions {
+    if let Some((definitions, items)) = known {
         let mut facts = Facts::at(place);
         facts.named = asked.is_some_and(|_| own != Some(&*name));
         let item_name = |id: i32| lookups.item_name(id);
@@ -70,7 +69,9 @@ fn look_in(
             Some("minecraft:crossbow_firework") => "rocket",
             Some(_) => "arrow",
         };
-        facts.broken = is_broken(own, stack);
+        let item = own.and_then(|own| items.item(items.index(own)?));
+        facts.damage[1] = item.map_or(0, |item| item.max_damage);
+        facts.count = [stack.count, item.map_or(64, |item| item.max_stack_size)];
         facts.trim = StackLook::of("", stack, lookups).trim;
         let components: Vec<&str> = stack
             .added
@@ -78,6 +79,15 @@ fn look_in(
             .filter_map(|component| lookups.name(COMPONENT_REGISTRY, component.id()))
             .collect();
         facts.components = &components;
+        let removed: Vec<&str> = stack
+            .removed
+            .iter()
+            .filter_map(|id| lookups.name(COMPONENT_REGISTRY, *id))
+            .collect();
+        let by_default = |name: &str| {
+            !removed.contains(&name) && item.is_some_and(|item| item.components.contains_key(name))
+        };
+        facts.by_default = &by_default;
         for component in &stack.added {
             match component {
                 DataComponent::CustomModelData(data) => {
@@ -86,12 +96,18 @@ fn look_in(
                     facts.strings = &data.strings;
                     facts.colors = &data.colors;
                 }
+                DataComponent::Damage(damage) => facts.damage[0] = *damage,
+                DataComponent::MaxDamage(most) => facts.damage[1] = *most,
+                DataComponent::MaxStackSize(most) => facts.count[1] = *most,
                 DataComponent::DyedColor(colour) => facts.dye = Some(*colour as u32 & 0xff_ffff),
                 DataComponent::PotionContents(contents) => {
                     facts.potion = Some(crate::v774_tooltip::potion_color(contents, lookups));
                 }
                 _ => {}
             }
+        }
+        if stack.added.contains(&DataComponent::Unbreakable) {
+            facts.damage[1] = 0;
         }
         match definitions.look(&name, &facts) {
             Some(Look::Models(look)) => return Some(look),
@@ -106,18 +122,6 @@ fn look_in(
         return missing();
     }
     Some(coloured(&name, stack, lookups).into_owned())
-}
-
-/// Whether the item is on its last point. How many a damaged item has is only known for wings and
-/// where the server says it.
-fn is_broken(item: Option<&str>, stack: &Slot) -> Option<bool> {
-    let damaged = |component: &DataComponent| matches!(component, DataComponent::Damage(1..));
-    let limited = |component: &DataComponent| matches!(component, DataComponent::MaxDamage(_));
-    let points = (item == Some(ELYTRA)).then_some(ELYTRA_DAMAGE);
-    if stack.added.iter().any(damaged) && points.is_none() && !stack.added.iter().any(limited) {
-        return None;
-    }
-    Some(on_last_point(stack, points))
 }
 
 #[cfg(test)]
@@ -214,7 +218,12 @@ mod tests {
                 let stack = stack(item, added);
                 let name = lookups.item_name(item).unwrap();
                 assert_eq!(coloured(name, &stack, &lookups), alone);
-                let look = look_in(Some(&definitions), &stack, &lookups, place);
+                let look = look_in(
+                    Some((&definitions, &ItemRegistry::empty())),
+                    &stack,
+                    &lookups,
+                    place,
+                );
                 assert_eq!(look.as_deref(), copied, "{alone} {place:?}");
             }
         }

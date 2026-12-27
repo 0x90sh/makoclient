@@ -310,7 +310,7 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
 pub struct Assets {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
-    items: ItemRegistry,
+    items: Arc<ItemRegistry>,
     models: ModelSetV774,
     atlas: BlockAtlas,
     /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
@@ -369,7 +369,7 @@ impl Assets {
     /// screen drew its own pictures into the icon cells, and the options may have changed.
     fn begin_game(&mut self, locale: &str, fancy: bool, load: impl FnOnce(&str) -> Lang) {
         self.icons.forget_cells();
-        crate::v774_item_looks::use_definitions(&self.item_definitions);
+        crate::v774_item_looks::use_definitions(&self.item_definitions, &self.items);
         self.tiles = self.models.tile_table(&self.atlas, fancy);
         if self.locale != locale {
             self.language = load(locale);
@@ -1982,7 +1982,7 @@ fn load_parts<'scope>(
         .with_glint(Arc::clone(&glint_sprites));
     mark("1.21.11 assets: sky, weather and overlays read");
     let (registry, physics, models) = joined(blocks)?;
-    let items = joined(items)?;
+    let items = Arc::new(joined(items)?);
     let (atlas, animations) = joined(textures)?;
     let tiles = models.tile_table(&atlas, true);
     let (sprites, locator, containers) = joined(gui);
@@ -7976,7 +7976,7 @@ impl Game {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         self.assets = assets;
-        crate::v774_item_looks::use_definitions(&self.assets.item_definitions);
+        crate::v774_item_looks::use_definitions(&self.assets.item_definitions, &self.assets.items);
         self.hand.forget_items();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
@@ -11607,7 +11607,7 @@ mod second_game_tests {
         let assets = Assets {
             physics: BlockPhysicsTable::new(&registry),
             registry,
-            items: ItemRegistry::empty(),
+            items: Arc::new(ItemRegistry::empty()),
             tiles: models.tile_table(&atlas, true),
             models,
             atlas,

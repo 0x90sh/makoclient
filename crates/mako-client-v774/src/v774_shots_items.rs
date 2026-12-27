@@ -1,6 +1,6 @@
-//! The components of a scenario's items that choose a model: `item_model` and `custom_model_data`,
-//! as a command (`minecraft:stick[item_model="a:b"]`) or an entity's data
-//! (`"minecraft:item_model":"a:b"`) writes them.
+//! The components of a scenario's items that choose a model: `item_model`, `custom_model_data` and
+//! how many points an item has, as a command (`minecraft:stick[item_model="a:b"]`) or an entity's
+//! data (`"minecraft:item_model":"a:b"`) writes them.
 
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{CustomModelData, DataComponent};
@@ -74,7 +74,17 @@ pub fn model_components(text: &str) -> Vec<DataComponent> {
                 colors: list("colors").iter().filter_map(whole).collect(),
             }))
         });
-    model.into_iter().chain(data).collect()
+    let most = value_of(text, "max_damage")
+        .and_then(|rest| {
+            rest.split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse()
+                .ok()
+        })
+        .map(DataComponent::MaxDamage);
+    let whole = value_of(text, "unbreakable").map(|_| DataComponent::Unbreakable);
+    let points = most.into_iter().chain(whole);
+    model.into_iter().chain(data).chain(points).collect()
 }
 
 #[cfg(test)]
@@ -97,5 +107,9 @@ mod tests {
         assert_eq!(model_components(command), wanted);
         assert_eq!(model_components(entity), wanted);
         assert!(model_components("[dyed_color=5]").is_empty());
+        assert_eq!(
+            model_components("[damage=5,max_damage=10,unbreakable={}]"),
+            [DataComponent::MaxDamage(10), DataComponent::Unbreakable]
+        );
     }
 }

@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::item_definitions::{
-    MISSING_MODEL, full_id, is_model_texture, look_parts, missing_texture,
+    MISSING_MODEL, full_id, is_model_texture, look_parts, missing_texture, special_item,
 };
 use crate::{
     Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
@@ -1096,7 +1096,9 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     let item = if dyed_wolf { "wolf_armor" } else { item };
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
-    if let Some(sprite) = bake_special_head(read, &definition) {
+    let model = definition.get("model");
+    let special = model.and_then(|model| own_special(model, item, 0));
+    if let Some(sprite) = special.and_then(|node| bake_special_head(read, node)) {
         return Some(sprite);
     }
     let dyed = crate::dyed_case(&definition).filter(|_| dyed_wolf);
@@ -1375,16 +1377,38 @@ fn bake_held_trident(
     })
 }
 
+/// The special model in an item definition that draws the item itself. A resource pack may have put
+/// models of its own around it.
+fn own_special<'a>(node: &'a Value, item: &str, depth: u8) -> Option<&'a Value> {
+    if depth > MAX_DEFINITION_DEPTH {
+        return None;
+    }
+    let kind = node.get("type").and_then(Value::as_str);
+    if kind.map(without_namespace) == Some("special") {
+        let drawn = special_item(node.get("model")?)?;
+        return (without_namespace(&drawn) == item).then_some(node);
+    }
+    let inner = |node: &'a Value| own_special(node, item, depth + 1);
+    let single = ["fallback", "on_false", "on_true"];
+    let listed = ["cases", "entries", "models"];
+    let listed = listed.iter().filter_map(|key| node.get(key)?.as_array());
+    single
+        .iter()
+        .filter_map(|key| node.get(key))
+        .chain(
+            listed
+                .flatten()
+                .map(|entry| entry.get("model").unwrap_or(entry)),
+        )
+        .find_map(inner)
+}
+
 /// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
 /// transforms of its `base` model (`item/template_skull`, `item/dragon_head`) and the kind.
 fn bake_special_head(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    definition: &Value,
+    node: &Value,
 ) -> Option<HeldSprite> {
-    let node = definition.get("model")?;
-    if node.get("type")?.as_str()? != "minecraft:special" {
-        return None;
-    }
     let drawn = node.get("model")?;
     let kind = match without_namespace(drawn.get("type")?.as_str()?) {
         "player_head" => "player_head".to_string(),

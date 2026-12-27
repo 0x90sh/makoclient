@@ -139,7 +139,7 @@ pub fn state_model<'a>(
 }
 
 /// `max_damage` of the item, from the game's items report.
-pub const ELYTRA_DAMAGE: i32 = 432;
+const ELYTRA_DAMAGE: i32 = 432;
 
 /// What sets the picture of a stack apart from others of its model: the material of its trim, which
 /// only armour shows (the item definitions of the game), and a

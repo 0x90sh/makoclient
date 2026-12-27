@@ -4427,7 +4427,8 @@ impl Shots {
                 let mut stack = if item == "minecraft:air" {
                     Slot::empty()
                 } else {
-                    Self::item_slot(items, item, 1).context("unknown item")?
+                    let count = word(7).parse().unwrap_or(1);
+                    Self::item_slot(items, item, count).context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
                 stack.added.extend(state_components(items, components));

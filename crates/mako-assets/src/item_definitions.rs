@@ -43,7 +43,9 @@ pub fn missing_texture() -> Image {
 /// Whether the game puts a texture on the sheets that item models draw from.
 pub fn is_model_texture(id: &str) -> bool {
     let path = id.split_once(':').map_or(id, |(_, path)| path);
-    path.starts_with("item/") || path.starts_with("block/")
+    ["item/", "block/", "trims/items/"]
+        .iter()
+        .any(|folder| path.starts_with(folder))
 }
 
 /// Where an item is drawn (`display_context`).
@@ -79,7 +81,7 @@ impl Place {
 }
 
 /// What a definition can ask of a stack.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Facts<'a> {
     pub place: Place,
     /// The server named the definition, so it applies whatever it asks.
@@ -93,12 +95,16 @@ pub struct Facts<'a> {
     pub potion: Option<u32>,
     /// `none`, `arrow` or `rocket`: what a crossbow is loaded with.
     pub charge: &'a str,
-    /// Whether the item is on its last point; `None` when nobody knows how many it has.
-    pub broken: Option<bool>,
+    /// The damage of the stack and the most its item takes: 0 for an item without points.
+    pub damage: [i32; 2],
+    /// The items in the stack and the most that fit in one.
+    pub count: [i32; 2],
     /// The material of an armour trim.
     pub trim: Option<&'a str>,
-    /// The components the stack has beyond its item's own.
+    /// The components the server gave the stack.
     pub components: &'a [&'a str],
+    /// Whether the stack has a component from its item.
+    pub by_default: &'a dyn Fn(&str) -> bool,
 }
 
 impl Facts<'_> {
@@ -113,20 +119,22 @@ impl Facts<'_> {
             dye: None,
             potion: None,
             charge: "none",
-            broken: None,
+            damage: [0, 0],
+            count: [1, 64],
             trim: None,
             components: &[],
+            by_default: &|_| false,
         }
     }
 
-    /// Whether the stack has a component; `None` where its item may have it without the server
-    /// saying so.
-    fn has(&self, component: &str, ignore_default: bool) -> Option<bool> {
-        if self.components.contains(&component) {
-            return Some(true);
-        }
-        let by_default = !ignore_default && DEFAULT_COMPONENTS.contains(&plain(component));
-        (!by_default).then_some(false)
+    fn has(&self, component: &str, ignore_default: bool) -> bool {
+        self.components.contains(&component) || !ignore_default && (self.by_default)(component)
+    }
+
+    /// On its last point.
+    fn broken(&self) -> bool {
+        let [damage, most] = self.damage;
+        most > 0 && damage >= most - 1
     }
 }
 
@@ -159,69 +167,36 @@ enum Question {
         ignore_default: bool,
     },
     Broken,
+    Damaged,
 }
 
-/// The components some item of the game has from the start (its items report).
-const DEFAULT_COMPONENTS: [&str; 58] = [
-    "attack_range",
-    "attribute_modifiers",
-    "banner_patterns",
-    "bees",
-    "block_state",
-    "blocks_attacks",
-    "break_sound",
-    "bucket_entity_data",
-    "bundle_contents",
-    "charged_projectiles",
-    "chicken/variant",
-    "consumable",
-    "container",
-    "damage",
-    "damage_resistant",
-    "damage_type",
-    "death_protection",
-    "debug_stick_state",
-    "enchantable",
-    "enchantment_glint_override",
-    "enchantments",
-    "entity_data",
-    "equippable",
-    "fireworks",
-    "food",
-    "glider",
-    "instrument",
-    "item_model",
-    "item_name",
-    "jukebox_playable",
-    "kinetic_weapon",
-    "lore",
-    "map_color",
-    "map_decorations",
-    "max_damage",
-    "max_stack_size",
-    "minimum_attack_charge",
-    "ominous_bottle_amplifier",
-    "piercing_weapon",
-    "pot_decorations",
-    "potion_contents",
-    "potion_duration_scale",
-    "provides_banner_patterns",
-    "provides_trim_material",
-    "rarity",
-    "recipes",
-    "repair_cost",
-    "repairable",
-    "stored_enchantments",
-    "suspicious_stew_effects",
-    "swing_animation",
-    "tool",
-    "tooltip_display",
-    "use_cooldown",
-    "use_effects",
-    "use_remainder",
-    "weapon",
-    "writable_book_content",
-];
+#[derive(Debug, Clone, PartialEq)]
+enum Measure {
+    Data(usize),
+    /// Of the most there can be, or as a number of its own.
+    Damage {
+        share: bool,
+    },
+    Count {
+        share: bool,
+    },
+}
+
+impl Measure {
+    fn of(&self, facts: &Facts) -> f32 {
+        let (share, [value, most]) = match *self {
+            Self::Data(index) => return facts.floats.get(index).copied().unwrap_or(0.0),
+            Self::Damage { share } => (share, facts.damage),
+            Self::Count { share } => (share, facts.count),
+        };
+        let value = value.clamp(0, most.max(0)) as f32;
+        match share {
+            true if most > 0 => value / most as f32,
+            true => 0.0,
+            false => value,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
@@ -244,7 +219,8 @@ enum Node {
         fallback: Box<Node>,
     },
     Range {
-        index: Option<usize>,
+        /// `None` for a property this client does not know.
+        by: Option<Measure>,
         scale: f32,
         /// By threshold, the lowest first.
         entries: Vec<(f32, Node)>,
@@ -329,7 +305,7 @@ impl Found<'_> {
 }
 
 /// The game's item that is drawn by a special model.
-fn special_item(model: &Value) -> Option<String> {
+pub(crate) fn special_item(model: &Value) -> Option<String> {
     let field = |name: &str| Some(plain(model.get(name)?.as_str()?));
     let texture = || field("texture");
     let item = match plain(model.get("type")?.as_str()?) {
@@ -430,7 +406,6 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
     }
     let mut inner = |value: &Value| node(value, depth + 1, left);
     let property = value.get("property").and_then(Value::as_str).map(plain);
-    let on_data = property == Some("custom_model_data");
     Some(match plain(value.get("type")?.as_str()?) {
         "model" => Node::Model {
             id: full_id(value.get("model")?.as_str()?)?,
@@ -456,6 +431,7 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
             by: match property? {
                 "custom_model_data" => Some(Question::Data(index(value)?)),
                 "broken" => Some(Question::Broken),
+                "damaged" => Some(Question::Damaged),
                 "has_component" => Some(Question::Has {
                     component: full_id(value.get("component")?.as_str()?)?,
                     ignore_default: value.get("ignore_default") == Some(&Value::Bool(true)),
@@ -493,7 +469,13 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
             }
         }
         "range_dispatch" => {
-            property?;
+            let share = value.get("normalize") != Some(&Value::Bool(false));
+            let by = match property? {
+                "custom_model_data" => Some(Measure::Data(index(value)?)),
+                "damage" => Some(Measure::Damage { share }),
+                "count" => Some(Measure::Count { share }),
+                _ => None,
+            };
             let mut entries = Vec::new();
             for entry in value.get("entries")?.as_array()? {
                 let threshold = entry.get("threshold")?.as_f64()? as f32;
@@ -501,7 +483,7 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
             }
             entries.sort_by(|a, b| a.0.total_cmp(&b.0));
             Node::Range {
-                index: if on_data { Some(index(value)?) } else { None },
+                by,
                 scale: value.get("scale").map_or(Some(1.0), Value::as_f64)? as f32,
                 entries,
                 fallback: Box::new(value.get("fallback").map_or(Some(Node::Missing), inner)?),
@@ -561,15 +543,15 @@ impl Node {
                 }
             }
             Self::Flag { by, yes, no } => {
-                let answer = match by {
-                    Some(Question::Data(index)) => Some(facts.flags.get(*index) == Some(&true)),
-                    Some(Question::Broken) => facts.broken,
-                    Some(Question::Has {
+                let answer = by.as_ref().map(|by| match by {
+                    Question::Data(index) => facts.flags.get(*index) == Some(&true),
+                    Question::Broken => facts.broken(),
+                    Question::Damaged => facts.damage[1] > 0 && facts.damage[0] > 0,
+                    Question::Has {
                         component,
                         ignore_default,
-                    }) => facts.has(component, *ignore_default),
-                    None => None,
-                };
+                    } => facts.has(component, *ignore_default),
+                });
                 let by_data = matches!(by, Some(Question::Data(_)));
                 match answer {
                     Some(true) => yes.find(facts, chosen || by_data, found),
@@ -600,22 +582,22 @@ impl Node {
                     .find(facts, chosen || by_data, found);
             }
             Self::Range {
-                index,
+                by,
                 scale,
                 entries,
                 fallback,
             } => {
-                if index.is_none() && !chosen {
+                if by.is_none() && !chosen {
                     found.unknown = true;
                     return;
                 }
-                let value = index
-                    .and_then(|index| facts.floats.get(index).copied())
-                    .unwrap_or(0.0)
-                    * scale;
+                let value = by.as_ref().map_or(0.0, |by| by.of(facts)) * scale;
                 let below = entries.partition_point(|(threshold, _)| *threshold <= value);
                 match below.checked_sub(1).and_then(|at| entries.get(at)) {
-                    Some((_, model)) => model.find(facts, true, found),
+                    Some((_, model)) => {
+                        let by_data = matches!(by, Some(Measure::Data(_)));
+                        model.find(facts, chosen || by_data, found);
+                    }
                     None => fallback.find(facts, chosen, found),
                 }
             }
@@ -902,18 +884,25 @@ mod tests {
         };
         assert_eq!(models(&has("dyed_color"), &dyed), "look:shop:yes");
         assert_eq!(models(&has("minecraft:dyed_color"), &at), "look:shop:no");
-        // An apple has `food` although no server says so.
-        assert_eq!(has("food").look(&at), Look::Unknown);
+        let apple = Facts {
+            by_default: &|name| name == "minecraft:food",
+            ..at
+        };
+        assert_eq!(models(&has("food"), &apple), "look:shop:yes");
         let beyond = r#""property":"has_component","component":"food","ignore_default":true"#;
-        assert_eq!(models(&ask(beyond), &at), "look:shop:no");
-        let broken = ask(r#""property":"broken""#);
-        assert_eq!(broken.look(&at), Look::Unknown);
-        for (state, name) in [(true, "yes"), (false, "no")] {
-            let facts = Facts {
-                broken: Some(state),
-                ..at
-            };
-            assert_eq!(models(&broken, &facts), format!("look:shop:{name}"));
+        assert_eq!(models(&ask(beyond), &apple), "look:shop:no");
+        for (damage, broken, damaged) in [
+            ([0, 432], "no", "no"),
+            ([1, 432], "no", "yes"),
+            ([430, 432], "no", "yes"),
+            ([431, 432], "yes", "yes"),
+            ([5, 0], "no", "no"),
+        ] {
+            let facts = Facts { damage, ..at };
+            for (property, name) in [("broken", broken), ("damaged", damaged)] {
+                let definition = ask(&format!(r#""property":"{property}""#));
+                assert_eq!(models(&definition, &facts), format!("look:shop:{name}"));
+            }
         }
         let select = |property: &str, when: &str| {
             definition(&format!(
@@ -935,6 +924,36 @@ mod tests {
         ] {
             let facts = Facts { trim, ..at };
             assert_eq!(models(&trimmed, &facts), format!("look:shop:{name}"));
+        }
+    }
+
+    #[test]
+    fn damage_and_count_are_measured_as_a_share_or_as_a_number() {
+        let range = |property: &str, more: &str, at: f32| {
+            definition(&format!(
+                r#"{{"type":"range_dispatch","property":"{property}"{more},"entries":[{{"threshold":{at},"model":{}}}],"fallback":{}}}"#,
+                model("yes"),
+                model("no"),
+            ))
+        };
+        let number = r#","normalize":false"#;
+        for (property, more, at, value, name) in [
+            ("damage", "", 0.5, [50, 100], "yes"),
+            ("damage", "", 0.5, [49, 100], "no"),
+            ("damage", number, 7.0, [7, 100], "yes"),
+            ("damage", number, 7.0, [6, 100], "no"),
+            ("damage", "", 0.1, [5, 0], "no"),
+            ("count", "", 0.5, [32, 64], "yes"),
+            ("count", "", 0.5, [31, 64], "no"),
+            ("count", number, 65.0, [99, 64], "no"),
+        ] {
+            let mut facts = Facts::at(Place::Gui);
+            match property {
+                "damage" => facts.damage = value,
+                _ => facts.count = value,
+            }
+            let look = models(&range(property, more, at), &facts);
+            assert_eq!(look, format!("look:shop:{name}"), "{property} {value:?}");
         }
     }
 
