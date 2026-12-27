@@ -485,7 +485,9 @@ fn layer_pattern_name(
 ) -> Option<String> {
     use mako_protocol::v774::slot::RegistryHolder;
     let name = match &layer.pattern {
-        RegistryHolder::Registry(id) => world.registries.name("minecraft:banner_pattern", *id)?,
+        RegistryHolder::Registry(id) => {
+            world.registries.picture("minecraft:banner_pattern", *id)?
+        }
         RegistryHolder::Direct(data) => data.asset_id.as_str(),
     };
     Some(name.strip_prefix("minecraft:").unwrap_or(name).to_string())
@@ -686,14 +688,14 @@ fn refresh_smithing_stand(
                 let pattern = match &trim.pattern {
                     RegistryHolder::Registry(id) => world
                         .registries
-                        .name("minecraft:trim_pattern", *id)?
+                        .picture("minecraft:trim_pattern", *id)?
                         .to_string(),
                     RegistryHolder::Direct(data) => data.asset_id.clone(),
                 };
                 let material = match &trim.material {
                     RegistryHolder::Registry(id) => world
                         .registries
-                        .name("minecraft:trim_material", *id)?
+                        .picture("minecraft:trim_material", *id)?
                         .to_string(),
                     RegistryHolder::Direct(data) => data.asset_base.clone(),
                 };
@@ -860,7 +862,7 @@ fn refresh_loom_flags(
         }
     };
     for (cell, id) in containers.loom_visible().enumerate() {
-        let Some(name) = world.registries.name("minecraft:banner_pattern", id) else {
+        let Some(name) = world.registries.picture("minecraft:banner_pattern", id) else {
             continue;
         };
         let name = name.strip_prefix("minecraft:").unwrap_or(name);

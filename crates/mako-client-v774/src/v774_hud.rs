@@ -358,7 +358,7 @@ fn banner_slot_icon(
         key.push('|');
         for (index, layer) in layers.iter().enumerate() {
             let pattern = match &layer.pattern {
-                RegistryHolder::Registry(id) => lookups.name("minecraft:banner_pattern", *id),
+                RegistryHolder::Registry(id) => lookups.picture("minecraft:banner_pattern", *id),
                 RegistryHolder::Direct(data) => Some(data.asset_id.as_str()),
             }?;
             if index > 0 {

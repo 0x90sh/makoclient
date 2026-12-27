@@ -52,7 +52,7 @@ pub use motion::{
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
     EntityTypeRegistry, ItemEntry, ItemRegistry, JukeboxSong, RegistryError, RegistryLookups,
-    ReportNames, SoundEventRegistry, placed_block_name,
+    ReportNames, SoundEventRegistry, is_resource_id, placed_block_name,
 };
 pub use rider::rider_body_yaw;
 pub use tool::{BlockSet, Tool, ToolRule};

@@ -40,12 +40,12 @@ pub fn trim_of<'a>(
         _ => None,
     })?;
     let pattern = match &trim.pattern {
-        RegistryHolder::Registry(id) => registries.name("minecraft:trim_pattern", *id)?,
+        RegistryHolder::Registry(id) => registries.picture("minecraft:trim_pattern", *id)?,
         RegistryHolder::Direct(data) => &data.asset_id,
     };
     let (mut palette, mut darker) = match &trim.material {
         RegistryHolder::Registry(id) => {
-            let name = registries.name("minecraft:trim_material", *id)?;
+            let name = registries.picture("minecraft:trim_material", *id)?;
             (name.strip_prefix("minecraft:").unwrap_or(name), false)
         }
         RegistryHolder::Direct(data) => (data.asset_base.as_str(), false),

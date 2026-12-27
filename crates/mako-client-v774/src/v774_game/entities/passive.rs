@@ -505,6 +505,11 @@ fn wounds(world: &World, entity: &Entity) -> f32 {
     }
 }
 
+/// The end of a picture's or variant's name, without its folders and namespace.
+fn last_part(name: &str) -> &str {
+    name.rsplit(['/', ':']).next().unwrap_or(name)
+}
+
 /// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
 /// entity data of each type, read from the real client's synced data (checklist row).
 pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
@@ -520,7 +525,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         _ => 0,
     };
     let flag = |index: u8| matches!(meta(index), Some(V::Boolean(true)));
-    let registry_name = |registry: &str, index: u8| -> Option<&str> {
+    // The picture the variant names: `minecraft:entity/cat/tabby`, or the short name of the variant
+    // where the server does not describe it.
+    let picture = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
             Some(
                 V::CatVariant(id)
@@ -531,7 +538,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             ) => *id,
             _ => return None,
         };
-        world.registries.name(registry, id)
+        world.registries.picture(registry, id)
     };
     let mut look = Look::default();
     if let Some((_, wood)) = mako_render::v774::vehicle_model(name) {
@@ -567,8 +574,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         "cat" => {
             // A cat whose variant was never sent has the default one: black (measured).
             look.variant = 1;
-            if let Some(name) = registry_name("minecraft:cat_variant", 19) {
-                let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            if let Some(name) = picture("minecraft:cat_variant", 19) {
+                let short = last_part(name);
                 look.variant = CAT_NAMES.iter().position(|n| *n == short).unwrap_or(0) as u8;
             }
             let flags = byte(17);
@@ -624,8 +631,11 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "turtle" => look.flag = flag(17),
         "wolf" => {
-            if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
-                let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            if let Some(name) = picture("minecraft:wolf_variant", 22) {
+                let short = match last_part(name) {
+                    "wolf" => "pale",
+                    file => file.strip_prefix("wolf_").unwrap_or(file),
+                };
                 look.variant = WOLF_NAMES.iter().position(|n| *n == short).unwrap_or(3) as u8;
             } else {
                 look.variant = 3;
@@ -641,9 +651,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "frog" => {
             // Measured: the variant ids are 0 cold, 1 temperate (default), 2 warm.
-            look.variant = match registry_name("minecraft:frog_variant", 17) {
-                Some(n) if n.ends_with("cold") => 0,
-                Some(n) if n.ends_with("warm") => 2,
+            look.variant = match picture("minecraft:frog_variant", 17) {
+                Some(n) if last_part(n).starts_with("cold") => 0,
+                Some(n) if last_part(n).starts_with("warm") => 2,
                 Some(_) => 1,
                 None => match meta(17) {
                     Some(V::FrogVariant(0)) => 0,
@@ -674,9 +684,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "pig" => {
             // Measured: 18 holds the pig variant id (0 cold, 1 temperate, 2 warm).
-            look.variant = match registry_name("minecraft:pig_variant", 18) {
-                Some(n) if n.ends_with("cold") => 0,
-                Some(n) if n.ends_with("warm") => 2,
+            look.variant = match picture("minecraft:pig_variant", 18) {
+                Some(n) if last_part(n).starts_with("cold") => 0,
+                Some(n) if last_part(n).starts_with("warm") => 2,
                 Some(_) => 1,
                 None => match meta(18) {
                     Some(V::PigVariant(0)) => 0,
@@ -687,8 +697,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "zombie_nautilus" => {
             // Measured: 1 is `warm`, the one with corals.
-            look.variant = match registry_name("minecraft:zombie_nautilus_variant", 20) {
-                Some(n) => u8::from(n.ends_with("warm")),
+            look.variant = match picture("minecraft:zombie_nautilus_variant", 20) {
+                Some(n) => u8::from(n.ends_with("warm") || n.ends_with("coral")),
                 None => u8::from(matches!(meta(20), Some(V::ZombieNautilusVariant(1)))),
             };
         }

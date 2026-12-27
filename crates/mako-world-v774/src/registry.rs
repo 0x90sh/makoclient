@@ -1041,6 +1041,22 @@ struct RegistryOrder {
     by_name: FxHashMap<Box<str>, u32>,
 }
 
+/// Whether `id` is a resource id as the game allows it (`name` or `namespace:path`), so that a
+/// file can be looked up by it. The ids come from servers.
+pub fn is_resource_id(id: &str) -> bool {
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    let plain = |part: &str, slash: bool| {
+        !part.is_empty()
+            && part.bytes().all(|b| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || b"_-.".contains(&b)
+                    || (slash && b == b'/')
+            })
+    };
+    plain(namespace, false) && plain(path, true) && !id.contains("..")
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RegistryLookups {
     songs: Vec<JukeboxSong>,
@@ -1056,7 +1072,25 @@ pub struct RegistryLookups {
     dimension_types: Vec<Attributes>,
     /// By dialog registry id; `None` where the server sent no data.
     dialogs: Vec<Option<Nbt>>,
+    /// What the server said about the entries of the registries in [`PICTURED`].
+    pictured: FxHashMap<String, Box<[Option<Nbt>]>>,
 }
+
+/// Registries whose entries say which picture they have. A server's data pack may name an entry
+/// one way and its picture another.
+const PICTURED: [&str; 11] = [
+    "minecraft:banner_pattern",
+    "minecraft:cat_variant",
+    "minecraft:chicken_variant",
+    "minecraft:cow_variant",
+    "minecraft:frog_variant",
+    "minecraft:painting_variant",
+    "minecraft:pig_variant",
+    "minecraft:trim_material",
+    "minecraft:trim_pattern",
+    "minecraft:wolf_variant",
+    "minecraft:zombie_nautilus_variant",
+];
 
 pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
@@ -1249,6 +1283,27 @@ impl RegistryLookups {
         self.dimension_types.get(usize::try_from(id).ok()?)
     }
 
+    /// What the server said about an entry of one of the registries with pictures.
+    pub fn entry(&self, registry: &str, id: i32) -> Option<&Nbt> {
+        let entries = self.pictured.get(registry)?;
+        entries.get(usize::try_from(id).ok()?)?.as_ref()
+    }
+
+    /// The picture of a registry entry: the texture it names, or its own name where the server
+    /// said nothing about it. A wolf's is the wild one.
+    pub fn picture(&self, registry: &str, id: i32) -> Option<&str> {
+        let named = self.entry(registry, id).and_then(|entry| {
+            entry
+                .get("asset_id")
+                .or_else(|| entry.get("asset_name"))
+                .or_else(|| entry.get("assets")?.get("wild"))?
+                .as_str()
+        });
+        named
+            .or_else(|| self.name(registry, id))
+            .filter(|picture| is_resource_id(picture))
+    }
+
     /// The dialog with registry id `id`, as the server sent it.
     pub fn dialog(&self, id: i32) -> Option<&Nbt> {
         self.dialogs.get(usize::try_from(id).ok()?)?.as_ref()
@@ -1281,6 +1336,7 @@ impl RegistryLookups {
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
         let mut dialogs = Vec::new();
+        let mut pictured = FxHashMap::default();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1321,6 +1377,10 @@ impl RegistryLookups {
                             .unwrap_or_default()
                     })
                     .collect();
+            }
+            if PICTURED.contains(&registry.id.as_str()) {
+                let entries = registry.entries.iter().map(|entry| entry.data.clone());
+                pictured.insert(registry.id.clone(), entries.collect());
             }
             if registry.id == REGISTRY_DIALOG {
                 dialogs = registry
@@ -1380,6 +1440,7 @@ impl RegistryLookups {
             biomes,
             dimension_types,
             dialogs,
+            pictured,
         })
     }
 
