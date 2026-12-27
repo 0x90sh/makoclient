@@ -7,7 +7,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mako_client_v774::v774_player::{LocalPlayer, Outgoing};
+use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_physics_v774::{Input, InteractionPacket, Interactor, Player, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::AcknowledgeBlockChange;
@@ -187,9 +187,9 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
         });
         let collider = WorldCollider::new(&world, &blocks);
         if step["keys"] != "L" {
-            local.release_attack(&mut out);
+            local.release_attack();
         } else if first && step["still_held"] != true {
-            local.press_attack(&collider, std::iter::empty(), &mut out);
+            local.press(Key::Attack);
         }
         local.advance(TICK, Input::default(), &collider, &mut out);
         local.commit_predicted_placements(&mut world);

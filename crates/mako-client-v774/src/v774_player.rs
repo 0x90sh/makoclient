@@ -11,9 +11,9 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
-    Pusher, Rear, SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes,
-    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
+    Pusher, Rear, SpinTarget, UseAction, UseContext, Viewer, WithEntityBoxes, WorldCollider,
+    attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click, entity_hit_point,
+    held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
     placement_supported, raycast_pick_block_in, rider_keys, seat_offset, slab_merge_target,
     snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
 };
@@ -22,7 +22,7 @@ use mako_protocol::v774::entities::clientbound::{
     EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
-use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
+use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, PlayerAction};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -31,8 +31,9 @@ use mako_protocol::v774::play::clientbound::{
     SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
-    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle,
+    PickItemFromBlock, PickItemFromEntity, PlayerAbilities, PlayerInput, PlayerLoaded, Pong,
+    SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -49,6 +50,11 @@ use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
+
+mod keys;
+
+pub use keys::Key;
+use keys::{Aim, Clicks, same_item};
 
 const TICK_US: u32 = 50_000;
 #[cfg(test)]
@@ -80,16 +86,21 @@ const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
 /// Living entity flags; bit 0 is "hand active" (an item in use).
 const METADATA_LIVING_FLAGS: u8 = 8;
+const MISS_DELAY_TICKS: u8 = 10;
 const ATTACK_READY_MIN_PERIOD: f32 = 5.0;
 /// Id of the movement speed modifier vanilla adds while sprinting.
 const SPRINTING_MODIFIER: &str = "minecraft:sprinting";
 const LIVING_FLAG_HAND_ACTIVE: u8 = 0x01;
+const LIVING_FLAG_OFF_HAND: u8 = 0x02;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 /// Shared entity flags bit 7: gliding with an elytra.
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
+const END_CRYSTAL: &str = "minecraft:end_crystal";
+/// The Entity Event that ends the own meal or drink.
+const ENTITY_EVENT_USE_FINISHED: i8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
@@ -167,6 +178,8 @@ pub enum Outgoing {
     ConfirmTeleport(ConfirmTeleport),
     Pong(Pong),
     PlayerLoaded(PlayerLoaded),
+    PickBlock(PickItemFromBlock),
+    PickEntity(PickItemFromEntity),
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
 }
 
@@ -193,6 +206,8 @@ impl Outgoing {
             Self::ConfirmTeleport(packet) => sender.send(packet),
             Self::Pong(packet) => sender.send(packet),
             Self::PlayerLoaded(packet) => sender.send(packet),
+            Self::PickBlock(packet) => sender.send(packet),
+            Self::PickEntity(packet) => sender.send(packet),
             Self::Difficulty(packet) => sender.send(packet),
         }
     }
@@ -573,18 +588,28 @@ pub struct LocalPlayer {
     interaction_scratch: Vec<InteractionPacket>,
     /// Scratch for crosshair raycasts; `crosshair_hit` only has `&self` in frame paths.
     raycast_scratch: RefCell<Vec<Aabb>>,
+    clicks: Clicks,
     attack_held: bool,
     suppress_dig_continue: bool,
+    /// Ticks after a miss in which a held attack key does nothing.
+    miss_delay: u8,
     item_user: ItemUser,
     use_down: bool,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
-    /// The hotbar slot the server last heard about, and the one the next tick tells it: the real
-    /// client sends a change one tick after the key (`1.21.11-held-key`).
+    /// The hotbar slot the server last heard about. A tick starts by telling it a new one, so a
+    /// number key, handled inside a tick, is told one tick later (`1.21.11-held-key`).
     sent_slot: i16,
-    due_slot: i16,
-    /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
+    /// The stack that started the last dig.
+    dig_tool: Slot,
+    /// The item in the main hand when the last tick ended.
+    last_held: i32,
+    /// What the client's own drops and uses left in slots of the player menu, until the owner of
+    /// the world puts it there.
+    spent: Vec<(usize, Slot)>,
+    /// The item a running use started with.
+    using_id: i32,
     offhand: Slot,
     offhand_use: HeldUse,
     /// The off hand holds the item in use.
@@ -1569,14 +1594,19 @@ impl LocalPlayer {
             interactor: Interactor::new(),
             interaction_scratch: Vec::new(),
             raycast_scratch: RefCell::new(Vec::new()),
+            clicks: Clicks::default(),
             attack_held: false,
             suppress_dig_continue: false,
+            miss_delay: 0,
             item_user: ItemUser::new(),
             use_down: false,
             held_use: HeldUse::default(),
             sent_slot: 0,
-            due_slot: 0,
             held: Slot::empty(),
+            dig_tool: Slot::empty(),
+            last_held: Slot::empty().item_id,
+            spent: Vec::new(),
+            using_id: Slot::empty().item_id,
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
             using_offhand: false,
@@ -1653,6 +1683,7 @@ impl LocalPlayer {
     /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
     /// `to_nether`, `death`): no input, no movement, no position reminder.
     pub fn begin_loading(&mut self) {
+        self.clicks = Clicks::default();
         self.loading = true;
     }
 
@@ -1756,6 +1787,16 @@ impl LocalPlayer {
     #[doc(hidden)]
     pub fn using_item(&self) -> bool {
         self.item_user.is_using()
+    }
+
+    #[doc(hidden)]
+    pub fn item_user(&self) -> &ItemUser {
+        &self.item_user
+    }
+
+    #[doc(hidden)]
+    pub fn interactor(&self) -> &Interactor {
+        &self.interactor
     }
 
     #[cfg(test)]
@@ -2047,6 +2088,7 @@ impl LocalPlayer {
         let dead = packet.health <= 0.0;
         if dead && !self.dead {
             // Death interrupts digging silently.
+            self.clicks = Clicks::default();
             self.attack_held = false;
             self.suppress_dig_continue = false;
             self.interactor.clear_digging();
@@ -2402,7 +2444,6 @@ impl LocalPlayer {
 
     pub fn apply_held_slot(&mut self, slot: i32) {
         self.interactor.server_slot(slot);
-        self.due_slot = self.interactor.selected_slot();
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
@@ -2457,9 +2498,26 @@ impl LocalPlayer {
                 };
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             }
+            PlayEvent::EntityEvent(packet)
+                if packet.entity_id == self.entity_id
+                    && packet.status == ENTITY_EVENT_USE_FINISHED =>
+            {
+                self.finish_use();
+                return false;
+            }
             _ => return false,
         }
         true
+    }
+
+    /// The server says the item in use is used up: one leaves the stack at once and a held key
+    /// starts the next one in the same tick (`use_hold`). A bowl or bottle that would be left
+    /// comes with the server's slot.
+    fn finish_use(&mut self) {
+        if self.item_user.is_using() {
+            self.item_user.stop();
+            self.spend(self.using_offhand);
+        }
     }
 
     fn apply_attributes(&mut self, packet: &UpdateAttributes) {
@@ -2538,9 +2596,18 @@ impl LocalPlayer {
                 (METADATA_LIVING_FLAGS, EntityDataValue::Byte(flags)) => {
                     // The server ends a meal or drink by clearing the flag.
                     let active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
-                    let effects = self.active_use().effects;
-                    self.item_user.server_flag(active, effects);
-                    self.player.use_effects = effects;
+                    if active && !self.item_user.is_using() {
+                        self.using_offhand = (*flags as u8) & LIVING_FLAG_OFF_HAND != 0;
+                        self.using_id = if self.using_offhand {
+                            self.offhand.item_id
+                        } else {
+                            self.held.item_id
+                        };
+                    }
+                    let held = self.active_use();
+                    self.item_user
+                        .server_flag(active, held.effects, held.block_delay);
+                    self.player.use_effects = held.effects;
                     self.player.spin_attack = (*flags as u8) & LIVING_FLAG_SPIN_ATTACK != 0;
                 }
                 _ => {}
@@ -2639,26 +2706,19 @@ impl LocalPlayer {
         )
     }
 
-    /// Restarts the attack charge when the main-hand stack changed since the last tick, as
-    /// vanilla does after its charge counter goes up. Clones only on a change.
+    /// Restarts the attack charge when the main hand holds another item than in the last tick, as
+    /// vanilla does after its charge counter goes up. A smaller stack or a worn sword goes on
+    /// charging (`drop`, `sprint_hit_hold`).
     fn track_held_item(&mut self, world: &impl CollisionWorld) {
+        self.refresh_hands(world);
+        if self.held.item_id != self.last_held {
+            self.last_held = self.held.item_id;
+            self.interactor.reset_attack();
+        }
         let Some(view) = world.dig_world() else {
             return;
         };
-        let current = player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
-            .and_then(|menu| view.world.inventory.player_slots.get(menu));
         let empty = Slot::empty();
-        let current = current.unwrap_or(&empty);
-        if *current != self.held {
-            // Vanilla stops a use silently when the item itself changes; a
-            // smaller stack (a bite) or new components keep it going.
-            if current.item_id != self.held.item_id {
-                self.item_user.stop();
-            }
-            self.held = current.clone();
-            self.held_use = self.dig_data.held_use(current, &view.world.registries);
-            self.interactor.reset_attack();
-        }
         let chest = view
             .world
             .inventory
@@ -2687,14 +2747,6 @@ impl LocalPlayer {
             || leather(HEAD_MENU_SLOT, "helmet")
             || leather(CHEST_MENU_SLOT, "chestplate")
             || leather(LEGS_MENU_SLOT, "leggings");
-        let offhand = view.world.inventory.offhand_item();
-        if *offhand != self.offhand {
-            if self.using_offhand && offhand.item_id != self.offhand.item_id {
-                self.item_user.stop();
-            }
-            self.offhand = offhand.clone();
-            self.offhand_use = self.dig_data.held_use(offhand, &view.world.registries);
-        }
     }
 
     fn active_use(&self) -> HeldUse {
@@ -2812,54 +2864,44 @@ impl LocalPlayer {
         out.extend(packets.into_iter().map(Outgoing::Interact));
     }
 
-    /// A click of the attack key. `targets` are the entities the crosshair may pick.
-    pub fn press_attack(
-        &mut self,
-        world: &impl CollisionWorld,
-        targets: impl IntoIterator<Item = PickTarget>,
-        out: &mut Vec<Outgoing>,
-    ) {
-        // Attack clicks are swallowed while an item is in use, like vanilla.
-        if self.dead || self.item_user.is_using() {
-            return;
-        }
+    /// A click of the attack key.
+    fn attack(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         // A spectator attacks an entity (the server then puts the camera in it) without a
         // swing, and nothing else: no dig, no swing at a block or at air (measured).
         if self.game_mode == GAME_MODE_SPECTATOR {
-            if self.positioned {
-                let hit = self.crosshair_hit(world);
-                if let Some(entity) = self.crosshair_entity(hit.as_ref(), targets) {
-                    out.push(Outgoing::Interact(InteractionPacket::Attack(Interact {
-                        target: entity.id,
-                        kind: InteractKind::Attack,
-                        sneaking: self.player.crouching,
-                    })));
-                }
+            if let Some(entity) = aim.entity {
+                out.push(Outgoing::Interact(InteractionPacket::Attack(Interact {
+                    target: entity.id,
+                    kind: InteractKind::Attack,
+                    sneaking: self.player.crouching,
+                })));
             }
             return;
         }
-        self.attack_held = true;
-        if !self.positioned {
+        if self.miss_delay > 0 {
             return;
         }
-        let hit = self.crosshair_hit(world);
-        let entity = self.crosshair_entity(hit.as_ref(), targets);
+        let Aim { block, entity } = aim;
         let speed = if entity.is_some() {
             0.0
         } else {
-            self.dig_speed(world, hit.as_ref())
+            self.dig_speed(world, block.as_ref())
         };
         let strength = self.interactor.attack_strength(0.5);
+        if entity.is_none() && block.is_none() && !self.player.abilities.instabuild {
+            self.miss_delay = MISS_DELAY_TICKS;
+        }
         self.suppress_dig_continue = entity.is_none()
-            && hit.is_some()
+            && block.is_some()
             && if self.player.abilities.instabuild {
                 self.creative_can_break(world)
             } else {
                 speed >= 1.0
             };
+        self.check_dig_tool();
         self.interactor.press_attack(
             entity,
-            hit.as_ref(),
+            block.as_ref(),
             self.player.crouching,
             self.player.abilities.instabuild,
             speed,
@@ -2875,13 +2917,63 @@ impl LocalPlayer {
             self.player.slow_after_hit();
         }
         let at = out.len();
-        out.extend(self.interaction_scratch.drain(..).map(Outgoing::Interact));
-        // A block dig starts before the new slot is told, an attack on an entity after.
+        self.send_dig(out);
+        // Only an attack on an entity tells the server a slot chosen in the same tick.
         if entity.is_some() {
             self.send_selected_before(at, out);
-        } else if let Some(packet) = self.owed_slot() {
-            out.insert(at, Outgoing::Interact(InteractionPacket::HeldSlot(packet)));
         }
+    }
+
+    /// The attack key after the clicks of the tick: held it digs on, let go it stops.
+    fn keep_attacking(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
+        let stopped = std::mem::take(&mut self.suppress_dig_continue);
+        if !self.attack_held {
+            self.miss_delay = 0;
+            let packets = self.interactor.release_attack();
+            if !packets.is_empty() {
+                self.interactor.reset_attack();
+            }
+            self.interact(packets, out);
+            return;
+        }
+        // A click that breaks its target does not continue through the now-broken block on the
+        // same tick (`creative_stone_chain` and `held_instant_slime_chain` oracle traces).
+        if stopped || self.miss_delay > 0 || self.item_user.is_using() {
+            return;
+        }
+        if aim.entity.is_some() {
+            if let Some(packet) = self.interactor.interrupt() {
+                self.interactor.reset_attack();
+                out.push(Outgoing::Interact(packet));
+            }
+            return;
+        }
+        let hit = aim.block;
+        if hit.is_some() {
+            self.send_selected_before(out.len(), out);
+        }
+        let speed = self.dig_speed(world, hit.as_ref());
+        self.check_dig_tool();
+        self.interactor.continue_attack(
+            hit.as_ref(),
+            self.player.abilities.instabuild,
+            speed,
+            &mut self.interaction_scratch,
+        );
+        self.send_dig(out);
+    }
+
+    fn check_dig_tool(&mut self) {
+        let other = !same_item(&self.held, &self.dig_tool);
+        self.interactor.set_other_tool(other);
+    }
+
+    fn send_dig(&mut self, out: &mut Vec<Outgoing>) {
+        let starts = |packet: &InteractionPacket| matches!(packet, InteractionPacket::Action(action) if action.status == 0);
+        if self.interaction_scratch.iter().any(starts) && !same_item(&self.held, &self.dig_tool) {
+            self.dig_tool = self.held.clone();
+        }
+        out.extend(self.interaction_scratch.drain(..).map(Outgoing::Interact));
     }
 
     /// The attack charge the attack indicator shows.
@@ -2932,7 +3024,7 @@ impl LocalPlayer {
             return true;
         }
         let block = self.crosshair_hit(collider);
-        let targets = pick_targets(world, self.scale_attribute_id());
+        let targets = self.pick_targets(world);
         match self.crosshair_entity(block.as_ref(), targets) {
             Some(entity) => world
                 .entities
@@ -2947,6 +3039,19 @@ impl LocalPlayer {
                     })
                 }),
         }
+    }
+
+    /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
+    /// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
+    pub fn pick_targets<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+        let scale_attribute = self.scale_attribute_id();
+        world.entities.iter().filter_map(move |entity| {
+            let name = world.registries.entity_type_name(entity.kind)?;
+            PickTarget::from_entity(name, entity, scale_attribute)
+        })
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
@@ -2982,36 +3087,6 @@ impl LocalPlayer {
 
     pub fn set_uuid(&mut self, uuid: u128) {
         self.uuid = uuid;
-    }
-
-    pub fn release_attack(&mut self, out: &mut Vec<Outgoing>) {
-        if self.dead {
-            return;
-        }
-        self.attack_held = false;
-        self.suppress_dig_continue = false;
-        let packets = self.interactor.release_attack();
-        self.interact(packets, out);
-    }
-
-    /// A press of the use key. The click is handled now; holding the key
-    /// retries every 4 ticks and releasing it ends a use ([`Self::release_use`]).
-    pub fn press_use(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
-        if self.dead {
-            return;
-        }
-        self.use_down = true;
-        if self.positioned && self.item_user.click() == UseKey::Use {
-            let at = out.len();
-            self.use_item(world, out);
-            if out.len() > at {
-                self.send_selected_before(at, out);
-            }
-        }
-    }
-
-    pub fn release_use(&mut self) {
-        self.use_down = false;
     }
 
     /// What right-clicking `hit` does for one hand, before that hand's item use.
@@ -3058,6 +3133,12 @@ impl LocalPlayer {
         } else {
             None
         };
+        // A crystal that cannot stand there ends the click.
+        if item_name == Some(END_CRYSTAL)
+            && (clicked.is_none() || !reacts && !self.crystal_fits(&view, hit.pos))
+        {
+            return HitUseResult::Fail;
+        }
         let takes = match clicked {
             Some(Click::Swing) => Some(HitUseResult::Swing),
             // The arm swings when the server says so (`apply_event`).
@@ -3218,7 +3299,7 @@ impl LocalPlayer {
         let fits = boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
                 && !boxes.iter().any(|block| {
-                    pick_targets(view.world, self.scale_attribute_id()).any(|target| {
+                    self.pick_targets(view.world).any(|target| {
                         target.id != self.entity_id && target.bounds.intersects(block)
                     })
                 }));
@@ -3266,11 +3347,10 @@ impl LocalPlayer {
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
-    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
+    fn use_item(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
-        let hit = self.crosshair_hit(world);
-        let (yaw, pitch) = (self.player.yaw, self.player.pitch);
-        if let Some(target) = self.entity_to_use(world, hit.as_ref()) {
+        let hit = aim.block;
+        if let Some(target) = self.entity_to_use(world, aim) {
             self.use_on_entity(world, target, out);
             return;
         }
@@ -3284,12 +3364,7 @@ impl LocalPlayer {
             }
             return;
         }
-        let context = UseContext {
-            food_level: self.player.food_level,
-            instabuild: self.player.abilities.instabuild || self.player.abilities.invulnerable,
-            has_ammo: self.has_arrows(world),
-            wet: self.is_wet(),
-        };
+        let context = self.use_context(world);
         // Sneaking bypasses a block action only while either hand holds an item:
         // `sneak_door_empty` still opens the door, while `sneak_door_offhand_stone`
         // passes the empty main hand and places the offhand stone instead.
@@ -3311,12 +3386,17 @@ impl LocalPlayer {
                 match self.hit_use_result(world, hit, stack, bypass_actions) {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
+                        let crystal = self.is_crystal(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                        if crystal {
+                            self.spend(offhand);
+                        }
                         if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
                             self.tool_use = Some(used);
                         }
                         if let Some((state, at)) = self.placed.take() {
                             self.hand_motion.used(offhand);
+                            self.spend(offhand);
                             // The real client puts the block in its world right away, so
                             // a sneaking bridger stands on it the same tick. Only plain full
                             // cubes are predicted: a block whose shape depends on the placement
@@ -3363,68 +3443,114 @@ impl LocalPlayer {
                     }
                 }
             }
-            if stack.is_empty() {
-                continue;
+            if self.use_in_air(world, offhand, hit.is_some(), out) {
+                return;
             }
-            out.push(Outgoing::Interact(
-                self.interactor.use_item_in(hand, yaw, pitch),
-            ));
-            if world.dig_world().is_some_and(|view| {
-                self.dig_data
-                    .item_name(stack.item_id, &view.world.registries)
-                    .is_some_and(v774_item_use::is_thrown)
-            }) {
-                self.hand_motion.used(offhand);
-            }
-            // The real client swings in the same tick right after Use Item when a throw
-            // succeeds (`1.21.11-projectiles` traces: `use`, `swing` for a snowball, egg, ender
-            // pearl, splash and lingering potion and bottle o' enchanting; a bow or trident
-            // sends no swing).
-            if world.dig_world().is_some_and(|view| {
-                self.dig_data
-                    .item_name(stack.item_id, &view.world.registries)
-                    .is_some_and(v774_item_use::swings_when_thrown)
-            }) {
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            }
-            // A full bucket pours at the block under the crosshair: swing and done.
-            if hit.is_some()
-                && world.dig_world().is_some_and(|view| {
-                    self.dig_data
-                        .item_name(stack.item_id, &view.world.registries)
-                        .is_some_and(v774_item_use::pours_fluid)
+        }
+    }
+
+    fn is_crystal(&self, world: &impl CollisionWorld, stack: &Slot) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.dig_data
+                .item_name(stack.item_id, &view.world.registries)
+                == Some(END_CRYSTAL)
+        })
+    }
+
+    /// An end crystal needs air above the clicked block and nobody in the two blocks there
+    /// (Minecraft Wiki, End Crystal; `crystal`, `crystal_fit`).
+    fn crystal_fits(&self, view: &WorldCollider<'_>, [x, y, z]: [i32; 3]) -> bool {
+        let space = Aabb::new(
+            f64::from(x),
+            f64::from(y + 1),
+            f64::from(z),
+            f64::from(x + 1),
+            f64::from(y + 3),
+            f64::from(z + 1),
+        );
+        view.world
+            .block(x, y + 1, z)
+            .is_none_or(|above| above == mako_world_v774::AIR)
+            && !self.player.aabb().intersects(&space)
+            && !view.world.entities.iter().any(|entity| {
+                let name = view.world.registries.entity_type_name(entity.kind);
+                name.and_then(sizes::entity_size).is_some_and(|size| {
+                    let [x, y, z] = entity.position;
+                    Aabb::from_feet(x, y, z, size.width, size.height).intersects(&space)
                 })
-            {
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-                self.hand_motion.used(offhand);
-                return;
+            })
+    }
+
+    /// Use Item for one hand, when neither a block nor an entity took its click. Whether the
+    /// click is used up: the other hand does not try then.
+    fn use_in_air(
+        &mut self,
+        world: &impl CollisionWorld,
+        offhand: bool,
+        on_block: bool,
+        out: &mut Vec<Outgoing>,
+    ) -> bool {
+        let (stack, held, hand) = if offhand {
+            (&self.offhand, self.offhand_use, OFF_HAND)
+        } else {
+            (&self.held, self.held_use, MAIN_HAND)
+        };
+        if stack.is_empty() {
+            return false;
+        }
+        out.push(Outgoing::Interact(self.interactor.use_item_in(
+            hand,
+            self.player.yaw,
+            self.player.pitch,
+        )));
+        if self.cooling_down(stack, world) {
+            return false;
+        }
+        let name = world.dig_world().and_then(|view| {
+            self.dig_data
+                .item_name(stack.item_id, &view.world.registries)
+        });
+        let thrown = name.is_some_and(v774_item_use::is_thrown);
+        let pours = on_block && name.is_some_and(v774_item_use::pours_fluid);
+        let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
+        let used_up = name.is_some_and(v774_item_use::is_used_up);
+        // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
+        // `water_bucket_floor`).
+        if thrown || pours || rocket {
+            out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            self.hand_motion.used(offhand);
+            if used_up {
+                self.spend(offhand);
             }
-            if held.action == UseAction::Rocket && self.player.fall_flying {
-                self.hand_motion.used(offhand);
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            }
-            if held.action.starts(context) && !self.cooling_down(stack, world) {
-                self.start_use(offhand);
-                return;
-            }
+            return true;
+        }
+        let context = self.use_context(world);
+        if held.action.starts(context) {
+            self.start_use(offhand);
+            return true;
+        }
+        false
+    }
+
+    fn use_context(&self, world: &impl CollisionWorld) -> UseContext {
+        UseContext {
+            food_level: self.player.food_level,
+            instabuild: self.player.abilities.instabuild || self.player.abilities.invulnerable,
+            has_ammo: self.has_arrows(world),
+            wet: self.is_wet(),
         }
     }
 
     /// The entity under the crosshair for a right click: its id and hit point relative to
     /// the entity position the server sends (feet for ordinary entities, the box center for
     /// item frames).
-    fn entity_to_use(
-        &self,
-        world: &impl CollisionWorld,
-        block: Option<&BlockHit>,
-    ) -> Option<(i32, [f32; 3])> {
+    fn entity_to_use(&self, world: &impl CollisionWorld, aim: Aim) -> Option<(i32, [f32; 3])> {
         let view = world.dig_world()?;
-        let hit =
-            self.crosshair_entity(block, pick_targets(view.world, self.scale_attribute_id()))?;
+        let hit = aim.entity?;
         let entity = view.world.entities.get(hit.id)?;
         let [x, y, z] = entity.position;
         let eye = self.eye_array();
-        let length = match block {
+        let length = match aim.block {
             Some(block) => {
                 let d = [
                     block.hit[0] - eye[0],
@@ -3457,13 +3583,6 @@ impl LocalPlayer {
         (target, location): (i32, [f32; 3]),
         out: &mut Vec<Outgoing>,
     ) {
-        let (yaw, pitch) = (self.player.yaw, self.player.pitch);
-        let context = UseContext {
-            food_level: self.player.food_level,
-            instabuild: self.player.abilities.instabuild || self.player.abilities.invulnerable,
-            has_ammo: self.has_arrows(world),
-            wet: self.is_wet(),
-        };
         let viewer = Viewer {
             entity_id: self.entity_id,
             uuid: self.uuid,
@@ -3485,20 +3604,8 @@ impl LocalPlayer {
             ))
         });
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
-            let (stack_empty, starts) = if offhand {
-                (
-                    self.offhand.is_empty(),
-                    self.offhand_use.action.starts(context)
-                        && !self.cooling_down(&self.offhand, world),
-                )
-            } else {
-                (
-                    self.held.is_empty(),
-                    self.held_use.action.starts(context) && !self.cooling_down(&self.held, world),
-                )
-            };
             let held_slot = if offhand { &self.offhand } else { &self.held };
-            let held_name = (!stack_empty)
+            let held_name = (!held_slot.is_empty())
                 .then(|| {
                     world
                         .dig_world()
@@ -3517,14 +3624,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if stack_empty || viewer.spectator {
-                continue;
-            }
-            out.push(Outgoing::Interact(
-                self.interactor.use_item_in(hand, yaw, pitch),
-            ));
-            if starts {
-                self.start_use(offhand);
+            if !viewer.spectator && self.use_in_air(world, offhand, false, out) {
                 return;
             }
         }
@@ -3533,6 +3633,11 @@ impl LocalPlayer {
     fn start_use(&mut self, offhand: bool) {
         self.hand_motion.used(offhand);
         self.using_offhand = offhand;
+        self.using_id = if offhand {
+            self.offhand.item_id
+        } else {
+            self.held.item_id
+        };
         let held = self.active_use();
         self.item_user
             .start_blocking(held.effects, held.block_delay);
@@ -3560,31 +3665,16 @@ impl LocalPlayer {
         let _ = self.interactor.select_slot(slot);
     }
 
-    /// The wheel's change of slot. The wheel turns between ticks, so the next tick already tells
-    /// the server (`1.21.11-wheel`), one tick before a number key pressed then would be told.
-    pub fn scroll_slot(&mut self, slot: i16) {
-        self.select_slot(slot);
-        self.due_slot = self.selected_slot();
-    }
-
-    /// The held-slot packet a change between ticks still owes, to go before an action.
-    pub fn owed_slot(&mut self) -> Option<SetHeldSlot> {
-        let slot = self.due_slot;
-        (std::mem::replace(&mut self.sent_slot, slot) != slot).then_some(SetHeldSlot { slot })
-    }
-
     /// For replays that start with a slot the server already knows.
     pub fn settle_slot(&mut self, slot: i16) {
         self.select_slot(slot);
-        self.due_slot = self.selected_slot();
-        self.sent_slot = self.due_slot;
+        self.sent_slot = self.selected_slot();
     }
 
     /// Puts the held-slot packet at `at` in `out` when the server does not know the selection:
     /// the real client tells it before it uses an item or touches an entity.
     fn send_selected_before(&mut self, at: usize, out: &mut Vec<Outgoing>) {
         let slot = self.selected_slot();
-        self.due_slot = slot;
         if std::mem::replace(&mut self.sent_slot, slot) != slot {
             let packet = InteractionPacket::HeldSlot(SetHeldSlot { slot });
             out.insert(at, Outgoing::Interact(packet));
@@ -3714,38 +3804,12 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.sleep_tick();
-        // A change made by a key or by the server goes out here, at the start of the tick
-        // (`1.21.11-held-key`, `1.21.11-held-slot`).
-        if std::mem::replace(&mut self.sent_slot, self.due_slot) != self.due_slot {
-            let slot = self.due_slot;
-            out.push(Outgoing::Interact(InteractionPacket::HeldSlot(
-                SetHeldSlot { slot },
-            )));
-        }
-        self.due_slot = self.selected_slot();
-        // The use key before the player moves, like vanilla `handleKeybinds`.
+        // A change made by the wheel, by a key in the last tick or by the server goes out here, at
+        // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
+        self.send_selected_before(out.len(), out);
+        self.handle_keys(world, moving, out);
+        self.stop_changed_use();
         let held_ticks = self.item_user.use_ticks();
-        let action = self.active_use().action;
-        match self.item_user.key(self.use_down && !self.dead, false) {
-            UseKey::Nothing => {}
-            UseKey::Use => {
-                let at = out.len();
-                self.use_item(world, out);
-                if out.len() > at {
-                    self.send_selected_before(at, out);
-                }
-            }
-            UseKey::Release(packet) => {
-                out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
-                let wet = UseContext {
-                    wet: self.is_wet(),
-                    ..UseContext::default()
-                };
-                if let Some(level) = action.riptide_launch(held_ticks, wet) {
-                    self.player.start_riptide(level, moving);
-                }
-            }
-        }
         if self.item_user.is_using() {
             self.hand_motion.allow_shrink();
             let held = self.active_use();
@@ -3786,26 +3850,6 @@ impl LocalPlayer {
         };
         self.expire_effects();
         self.previous = self.player.position;
-        // Digging uses the pre-movement position and on-ground state, and its packets go
-        // before input and movement packets (1.21.11 `airborne_hand_stone` oracle trace).
-        if self.attack_held {
-            if self.suppress_dig_continue {
-                // A click that breaks its target does not continue through the now-broken
-                // block on the same tick (`creative_stone_chain` and
-                // `held_instant_slime_chain` oracle traces).
-                self.suppress_dig_continue = false;
-            } else {
-                let hit = self.crosshair_hit(world);
-                let speed = self.dig_speed(world, hit.as_ref());
-                self.interactor.continue_attack(
-                    hit.as_ref(),
-                    self.player.abilities.instabuild,
-                    speed,
-                    &mut self.interaction_scratch,
-                );
-                out.extend(self.interaction_scratch.drain(..).map(Outgoing::Interact));
-            }
-        }
         // The bob reads the motion, the ground flag and the pose the tick started with, not the
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
         self.player.start_motion = self.player.velocity;
@@ -4031,6 +4075,7 @@ impl LocalPlayer {
     /// Puts the blocks placed since the last call into `world` now, as the real client does
     /// while it waits for the server, and returns the cells that changed.
     pub fn commit_predicted_placements(&mut self, world: &mut World) -> Vec<[i32; 3]> {
+        self.commit_spent(world);
         if let Ok(mut cells) = self.predicted_cells.lock() {
             cells.clear();
         }
@@ -4045,6 +4090,7 @@ impl LocalPlayer {
     /// Drops the placements waiting to be shown and returns how many there were, for replays
     /// that keep their own world.
     pub fn take_predicted_placement_count(&mut self) -> usize {
+        self.spent.clear();
         let count = self.predicted_placements.len();
         self.predicted_placements.clear();
         if let Ok(mut cells) = self.predicted_cells.lock() {
@@ -4175,18 +4221,6 @@ fn spectator_opens_entity(name: &str) -> bool {
     matches!(name, "chest_minecart" | "hopper_minecart")
         || name.ends_with("_chest_boat")
         || name.ends_with("_chest_raft")
-}
-
-/// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
-/// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
-pub fn pick_targets(
-    world: &mako_world_v774::World,
-    scale_attribute: Option<i32>,
-) -> impl Iterator<Item = PickTarget> + '_ {
-    world.entities.iter().filter_map(move |entity| {
-        let name = world.registries.entity_type_name(entity.kind)?;
-        PickTarget::from_entity(name, entity, scale_attribute)
-    })
 }
 
 /// `world` with plain full cubes at `cells`: placements the player made that the owner of the
@@ -5418,7 +5452,8 @@ mod tests {
         let mut local = looking_down();
         local.apply_abilities(ABILITY_INSTABUILD, 0.05, 0.1);
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
+        local.press(Key::Attack);
+        local.advance(0.05, Input::default(), &world(), &mut out);
         let packets = interactions(&out);
         assert_eq!(packets.len(), 2);
         let InteractionPacket::Action(start) = packets[0] else {
@@ -5435,12 +5470,11 @@ mod tests {
         let mut local = looking_down();
         local.apply_abilities(ABILITY_INSTABUILD, 0.05, 0.1);
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
-        assert_eq!(interactions(&out).len(), 2);
-        out.clear();
+        local.press(Key::Attack);
         local.advance(0.05, Input::default(), &world(), &mut out);
-        assert!(
-            interactions(&out).is_empty(),
+        assert_eq!(
+            interactions(&out).len(),
+            2,
             "the broken block is not continued on the click tick"
         );
         assert_eq!(local.interactor.destroy_delay(), DESTROY_DELAY_TICKS);
@@ -5450,17 +5484,23 @@ mod tests {
     fn survival_digs_while_held_and_cancels_on_release() {
         let mut local = looking_down();
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
-        let packets = interactions(&out);
-        assert_eq!(packets.len(), 2);
-        assert!(matches!(packets[0], InteractionPacket::Action(_)));
-        assert!(matches!(packets[1], InteractionPacket::Swing(_)));
+        local.press(Key::Attack);
+        local.advance(0.05, Input::default(), &world(), &mut out);
+        assert!(matches!(
+            interactions(&out)[..],
+            [
+                InteractionPacket::Action(_),
+                InteractionPacket::Swing(_),
+                InteractionPacket::Swing(_)
+            ]
+        ));
         out.clear();
         local.advance(0.05, Input::default(), &world(), &mut out);
         let packets = interactions(&out);
         assert!(matches!(packets[..], [InteractionPacket::Swing(_)]));
         out.clear();
-        local.release_attack(&mut out);
+        local.release_attack();
+        local.advance(0.05, Input::default(), &world(), &mut out);
         let packets = interactions(&out);
         let [InteractionPacket::Action(cancel)] = packets[..] else {
             panic!("expected exactly one cancel action");
@@ -5490,7 +5530,7 @@ mod tests {
 
     fn dig_until_stop(local: &mut LocalPlayer) -> u32 {
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
+        local.press(Key::Attack);
         for tick in 1..1000 {
             out.clear();
             local.tick(Input::default(), &world(), &world(), &mut out);
@@ -5508,11 +5548,7 @@ mod tests {
     fn survival_digging_finishes_with_stop_and_reports_progress() {
         let mut local = settled();
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
-        assert_eq!(
-            local.dig_progress(),
-            Some((BlockPos { x: 0, y: 63, z: 0 }, 0.0))
-        );
+        local.press(Key::Attack);
         for _ in 0..10 {
             local.tick(Input::default(), &world(), &world(), &mut out);
         }
@@ -5862,7 +5898,8 @@ mod tests {
     fn using_targets_the_block_under_the_crosshair() {
         let mut local = looking_down();
         let mut out = Vec::new();
-        local.press_use(&world(), &mut out);
+        local.press(Key::Use);
+        local.advance(0.05, Input::default(), &world(), &mut out);
         let packets = interactions(&out);
         // Oracle `empty_plain`: empty hands still try the block in both hands.
         let [
@@ -5891,7 +5928,8 @@ mod tests {
             relative_pitch: false,
         });
         let mut out = Vec::new();
-        local.press_use(&world(), &mut out);
+        local.press(Key::Use);
+        local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(interactions(&out).is_empty(), "empty hands send nothing");
         local.release_use();
         local.held = Slot {
@@ -5901,7 +5939,8 @@ mod tests {
             removed: Vec::new(),
         };
         let mut out = Vec::new();
-        local.press_use(&world(), &mut out);
+        local.press(Key::Use);
+        local.advance(0.05, Input::default(), &world(), &mut out);
         let packets = interactions(&out);
         let [InteractionPacket::UseItem(use_item)] = packets[..] else {
             panic!("expected exactly one use-item packet");
@@ -6044,12 +6083,12 @@ mod tests {
         for tick in 0..start {
             if let Some(step) = presses.get(&tick) {
                 for key in step["hotbar_keys"].as_array().into_iter().flatten() {
-                    local.select_slot(key.as_i64().unwrap() as i16 - 1);
+                    local.press(Key::Hotbar(key.as_i64().unwrap() as i16 - 1));
                 }
                 // The use key goes down on the same tick: it takes the new slot with it.
                 if step["keys"] == "V" {
                     local.player.pitch = 90.0;
-                    local.press_use(&flat, &mut out);
+                    local.press(Key::Use);
                     local.release_use();
                 }
             }
@@ -6064,23 +6103,26 @@ mod tests {
         assert_eq!(ours, real);
     }
 
-    /// `1.21.11-wheel`: a wheel turn is told on the next tick, and before a dig or a drop sent
-    /// in between.
+    /// `1.21.11-wheel`: a wheel turn is told at the start of the next tick, before what the tick
+    /// does with it.
     #[test]
     fn a_wheel_change_is_told_on_the_next_tick() {
         let (mut local, _) = joined();
         let mut out = Vec::new();
-        local.scroll_slot(2);
+        local.select_slot(2);
         local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(matches!(
             interactions(&out)[..],
             [InteractionPacket::HeldSlot(held)] if held.slot == 2
         ));
-        local.scroll_slot(4);
-        assert_eq!(local.owed_slot().map(|held| held.slot), Some(4));
-        assert_eq!(local.owed_slot(), None);
-        local.select_slot(5);
-        assert_eq!(local.owed_slot(), None);
+        out.clear();
+        local.select_slot(4);
+        local.press(Key::Drop { stack: false });
+        local.advance(0.05, Input::default(), &world(), &mut out);
+        assert!(matches!(
+            interactions(&out)[..],
+            [InteractionPacket::HeldSlot(held), InteractionPacket::Action(_)] if held.slot == 4
+        ));
     }
 
     #[test]
@@ -6089,13 +6131,18 @@ mod tests {
         local.player.yaw = 0.0;
         local.player.pitch = 0.0;
         let [x, y, z] = local.player.position;
-        let target = PickTarget {
+        let entity = EntityHit {
             id: 9,
+            distance_sq: 4.0,
             bounds: Aabb::from_feet(x, y, z + 2.0, 0.6, 2.0),
         };
         let mut out = Vec::new();
         local.select_slot(4);
-        local.press_attack(&world(), [target], &mut out);
+        let aim = Aim {
+            block: None,
+            entity: Some(entity),
+        };
+        local.attack(&world(), aim, &mut out);
         let packets = interactions(&out);
         assert!(
             matches!(packets[0], InteractionPacket::HeldSlot(held) if held.slot == 4),
@@ -6291,7 +6338,8 @@ mod tests {
     fn suspended_dig() -> LocalPlayer {
         let mut local = looking_down();
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
+        local.press(Key::Attack);
+        local.advance(0.05, Input::default(), &world(), &mut out);
         local.apply_rotation(&PlayerRotation {
             yaw: 0.0,
             relative_yaw: false,
@@ -6316,7 +6364,8 @@ mod tests {
             local.dig_progress().is_some(),
             "the 1.21.11 oracle keeps the dig across a game-mode change"
         );
-        local.release_attack(&mut out);
+        local.release_attack();
+        local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(
             interactions(&out)
                 .iter()
@@ -6389,8 +6438,9 @@ mod tests {
     fn death_interrupts_digging_without_a_cancel_packet() {
         let mut local = looking_down();
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
-        assert_eq!(interactions(&out).len(), 2);
+        local.press(Key::Attack);
+        local.advance(0.05, Input::default(), &world(), &mut out);
+        assert_eq!(interactions(&out).len(), 3);
         out.clear();
         assert!(!local.is_dead());
         dead(&mut local);
@@ -6399,7 +6449,8 @@ mod tests {
             interactions(&out).is_empty(),
             "death drops the dig silently"
         );
-        local.release_attack(&mut out);
+        local.release_attack();
+        local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(interactions(&out).is_empty());
     }
 
@@ -6408,9 +6459,9 @@ mod tests {
         let mut local = looking_down();
         dead(&mut local);
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
-        local.press_use(&world(), &mut out);
-        local.select_slot(3);
+        local.press(Key::Attack);
+        local.press(Key::Use);
+        local.press(Key::Hotbar(3));
         assert!(out.is_empty());
         let start = local.player().position;
         let forward = Input {
@@ -6506,8 +6557,9 @@ mod tests {
         });
         assert!(!local.is_dead());
         let mut out = Vec::new();
-        local.press_attack(&world(), std::iter::empty(), &mut out);
-        assert_eq!(interactions(&out).len(), 2);
+        local.press(Key::Attack);
+        local.advance(0.05, Input::default(), &world(), &mut out);
+        assert_eq!(interactions(&out).len(), 3);
     }
 
     fn empty_world() -> World {
