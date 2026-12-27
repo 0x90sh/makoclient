@@ -5,7 +5,7 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 
 use crate::entities::Entity;
-use crate::motion::wrap_degrees;
+use crate::motion::{is_dead, wrap_degrees};
 
 /// How many ticks of the flight a pose looks back over.
 pub const FLIGHT_TRAIL: usize = 24;
@@ -16,7 +16,6 @@ const PHASE_INDEX: u8 = 16;
 const HOVERING: i32 = 10;
 const MOB_FLAGS_INDEX: u8 = 15;
 const NO_AI: i8 = 1;
-const HEALTH_INDEX: u8 = 9;
 
 /// Wing beats a tick.
 const STILL_BEAT: f32 = 0.5;
@@ -68,8 +67,7 @@ impl Flight {
     /// One tick on, before which the dragon was turned to `yaw` at `height`.
     pub fn tick(&mut self, entity: &Entity, yaw: f32, height: f64) {
         self.prev_flap = self.flap;
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             return;
         }
         if self.started {

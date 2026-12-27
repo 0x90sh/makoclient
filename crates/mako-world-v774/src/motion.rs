@@ -40,6 +40,15 @@ const LIVING_FLAGS: u8 = 8;
 /// The part of the way the elytra wings move toward their spread in a tick.
 const WING_EASE: f32 = 0.3;
 
+/// What a dying dragon rises a tick; it no longer goes where the server says
+/// (`1.21.11-model-pose-dragon/dragon_die`).
+const DYING_RISE: f32 = 0.1;
+
+/// A living entity without health.
+pub(crate) fn is_dead(entity: &Entity) -> bool {
+    matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+}
+
 /// The spread of a glider's wings for the step of one tick: full in level and rising flight,
 /// folding as it dives (`1.21.11-model-pose/own_glide.json`).
 fn wing_spread(step: [f64; 3]) -> f32 {
@@ -913,6 +922,7 @@ pub struct Motion {
     free_look: [f32; 2],
     body_locked: bool,
     exact: bool,
+    flight: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -983,6 +993,7 @@ impl Motion {
             free_look: [0.0; 2],
             body_locked: false,
             exact: false,
+            flight: false,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1006,6 +1017,7 @@ impl Motion {
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
+        self.flight = rules.flight;
     }
 
     /// Whether this tick it sits in a seat with a sideways or forward offset (which the real client
@@ -1166,6 +1178,11 @@ impl Motion {
             self.turn_steps = 0;
             self.head_steps = 0;
         }
+        if self.flight && is_dead(entity) {
+            self.pos[1] += f64::from(DYING_RISE);
+            self.steps = 0;
+            self.turn_steps = 0;
+        }
         if self.steps > 0 {
             let delta = 1.0 / f64::from(self.steps);
             for (p, t) in self.pos.iter_mut().zip(self.target) {
@@ -1237,8 +1254,7 @@ impl Motion {
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             self.limb_amount = 0.0;
             self.limb_swing = 0.0;
         }
@@ -1248,8 +1264,7 @@ impl Motion {
         }
         // A living entity whose health (entity data 9) is zero or less keeps flashing red while
         // the server lets it lie there: the real client counts its death time up every tick.
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             self.death_time = self.death_time.saturating_add(1);
         }
         self.age = self.age.wrapping_add(1);

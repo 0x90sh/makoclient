@@ -97,6 +97,8 @@ struct Report {
     /// The largest difference of the whole model's turn, which leaves out the up to 0.014 it nods
     /// with its wings.
     turn: f32,
+    /// The largest distance from where the real client drew it, in blocks, and when.
+    place: (f64, i64),
 }
 
 fn replay(file: &str) -> Result<Report> {
@@ -112,6 +114,7 @@ fn replay(file: &str) -> Result<Report> {
         worst: (0.0, String::new()),
         flap: 0.0,
         turn: 0.0,
+        place: (0.0, 0),
     };
     let mut mats = [Mat4::IDENTITY; MAX_PARTS];
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
@@ -128,6 +131,13 @@ fn replay(file: &str) -> Result<Report> {
             let state = &frame["state"];
             let partial = number(&frame["partial"])?;
             let entity = store.get(id).ok_or("entity")?;
+            let at = motions.get(id).ok_or("motion")?.sample(partial).position;
+            for (ours, key) in at.into_iter().zip(["x", "y", "z"]) {
+                let off = (ours - state[key].as_f64().ok_or("position")?).abs();
+                if off > report.place.0 {
+                    report.place = (off, tick["tick"].as_i64().ok_or("tick")?);
+                }
+            }
             let flight = motions.flight(id).ok_or("flight")?.sample(partial);
             let sitting = dragon_sits(entity);
             assert_eq!(
@@ -213,12 +223,13 @@ fn a_dragon_is_posed_like_the_real_clients() -> Result {
     ] {
         let report = replay(file)?;
         eprintln!(
-            "{file}: {} frames, {} parts, flap {}, turn {}, worst {:?}",
-            report.frames, report.parts, report.flap, report.turn, report.worst
+            "{file}: {} frames, {} parts, flap {}, turn {}, place {:?}, worst {:?}",
+            report.frames, report.parts, report.flap, report.turn, report.place, report.worst
         );
         assert!(report.frames > 90, "{file}: {} frames", report.frames);
         assert!(report.parts >= 36 * report.frames - 1, "{file}");
         assert!(report.flap < 2e-4, "{file}: flap off by {}", report.flap);
+        assert!(report.place.0 < 1e-4, "{file}: {:?}", report.place);
         assert!(report.turn < 0.02, "{file}: turned by {}", report.turn);
         assert!(report.worst.0 < 0.002, "{file}: {:?}", report.worst);
     }

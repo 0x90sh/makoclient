@@ -10,6 +10,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Mat4, Vec3};
 
+use super::mob_models::MobQuad;
 use super::passive_models::{Layer, Layers, Look, PModel, PPart, model, pp};
 use crate::mob_parts::{Cube, MAX_PARTS, c};
 use crate::player_model::Joint;
@@ -17,6 +18,9 @@ use crate::player_model::Joint;
 pub const DRAGON_TEXTURE: &str = "assets/minecraft/textures/entity/enderdragon/dragon.png";
 pub const DRAGON_EYES: &str = "assets/minecraft/textures/entity/enderdragon/dragon_eyes.png";
 pub const DRAGON_TEX_SIZE: [u32; 2] = [256, 256];
+/// The corner of the 128 x 128 texels of [`DRAGON_EYES`] that hold the eyes: the rest is empty
+/// (its texels lie in 130 to 212, 44 to 69).
+pub const DRAGON_EYES_AT: [u32; 2] = [128, 0];
 
 /// How many ticks of the flight the pose looks back over.
 pub const DRAGON_TRAIL: usize = 24;
@@ -161,6 +165,11 @@ impl DragonPose {
     }
 }
 
+/// Keeps the quads that lie on the loaded part of the eye layer, whose UVs count from its corner.
+pub fn keep_dragon_eyes(quads: &mut Vec<MobQuad>) {
+    quads.retain(|quad| quad.uvs.iter().flatten().all(|v| (0.0..=0.5).contains(v)));
+}
+
 fn joint(pivot: Vec3, angles: Vec3) -> Mat4 {
     Joint { pivot, angles }.matrix()
 }
@@ -259,6 +268,7 @@ pub fn pose_dragon(pose: &DragonPose, mats: &mut [Mat4; MAX_PARTS]) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::passive_models::BASE;
     use super::*;
 
     /// A flying dragon of the real client: where it had been (worked out from its recorded yaw and
@@ -375,6 +385,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_eye_layer_keeps_only_faces_of_the_head() {
+        let mats = [Mat4::IDENTITY; MAX_PARTS];
+        let mut quads = Vec::new();
+        DRAGON_MODEL.emit(&mats, BASE, 0.0, DRAGON_TEX_SIZE, &mut quads);
+        for quad in &mut quads {
+            for uv in &mut quad.uvs {
+                uv[0] -= DRAGON_EYES_AT[0] as f32 / DRAGON_TEX_SIZE[0] as f32;
+            }
+        }
+        keep_dragon_eyes(&mut quads);
+        assert!(quads.iter().any(|quad| quad.part == "head"));
+        assert!(quads.len() < DRAGON_MODEL.quad_count() / 2);
     }
 
     #[test]
