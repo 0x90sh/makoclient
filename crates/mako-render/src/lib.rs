@@ -95,7 +95,7 @@ pub use mesh_queue::MeshQueue;
 pub use mesher::{
     Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,
 };
-pub use mob_crowd::{MobBeam, MobCrowd, MobDraw};
+pub use mob_crowd::{MobBeam, MobCrowd, MobDraw, PlayerDraw};
 pub use mob_model::{MobInstance, MobKind, MobLook, mob_kind};
 pub use objects::{
     CartTilt, PAINTING_ART, StandInstance, arrow_direction, facing, painting_center,

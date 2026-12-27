@@ -7,6 +7,11 @@ use crate::math::floor_double;
 /// `door_inside_creative` moves it to z=0.895 at creative reach 5.
 const INSIDE_HIT_FRACTION: f64 = 0.001;
 
+/// The most blocks a ray may cross, and how far from the middle of the world it may start. A
+/// server chooses the speed and place of a projectile, whose flight each tick is such a ray.
+const MAX_RAY_BLOCKS: f64 = 65_536.0;
+const MAX_RAY_START: f64 = 1.0e9;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Down,
@@ -273,6 +278,8 @@ fn raycast_block_in_mode(
         || max_distance <= 0.0
         || !max_distance.is_finite()
         || !origin.iter().chain(&direction).all(|v| v.is_finite())
+        || origin.iter().any(|v| v.abs() > MAX_RAY_START)
+        || direction.iter().map(|d| d.abs()).sum::<f64>() * max_distance > MAX_RAY_BLOCKS
     {
         return None;
     }
@@ -400,12 +407,14 @@ mod tests {
     }
 
     #[test]
-    fn non_finite_rays_end_without_a_hit() {
+    fn endless_rays_end_without_a_hit() {
         let shapes = Shapes::default();
         let mut boxes = Vec::new();
         for (origin, direction) in [
             ([f64::NAN, 64.0, 0.5], [0.3, 0.4, 0.5]),
             ([0.5, 64.0, 0.5], [f64::INFINITY, 0.1, 0.1]),
+            ([0.5, 64.0, 0.5], [1.7e10, 0.0, 0.1]),
+            ([1.0e18, 64.0, 0.5], [0.3, 0.4, 0.5]),
         ] {
             assert!(raycast_block_in(&shapes, origin, direction, 1.0, &mut boxes).is_none());
         }
