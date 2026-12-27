@@ -683,7 +683,8 @@ impl Session {
         let mut words = text.split_whitespace();
         let content = match (words.next(), words.next(), words.next()) {
             (Some("difficulty"), Some(level), None)
-                if let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
+                if !self.config.hardcore
+                    && let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
             {
                 out.difficulty = Some(difficulty);
                 Nbt::Compound(vec![
