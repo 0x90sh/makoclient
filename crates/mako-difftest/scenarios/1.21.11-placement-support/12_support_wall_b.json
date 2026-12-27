@@ -39,7 +39,7 @@
     5,
     3
    ],
-   "state": "minecraft:end_rod"
+   "state": "minecraft:end_rod[facing=up]"
   },
   {
    "from": [
@@ -117,7 +117,7 @@
     5,
     -3
    ],
-   "state": "minecraft:end_rod"
+   "state": "minecraft:end_rod[facing=up]"
   },
   {
    "from": [
@@ -291,20 +291,20 @@
    "ticks": 2,
    "keys": "",
    "yaw": -0.0,
-   "pitch": 2.7481,
+   "pitch": 2.3901,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -0.0,
-   "pitch": 2.7481
+   "pitch": 2.3901
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -0.0,
-   "pitch": 2.7481
+   "pitch": 2.3901
   },
   {
    "ticks": 2,
@@ -404,21 +404,21 @@
   {
    "ticks": 2,
    "keys": "",
-   "yaw": -129.8056,
-   "pitch": 1.7601,
+   "yaw": -133.7811,
+   "pitch": 1.6542,
    "slot": 2
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": -129.8056,
-   "pitch": 1.7601
+   "yaw": -133.7811,
+   "pitch": 1.6542
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": -129.8056,
-   "pitch": 1.7601
+   "yaw": -133.7811,
+   "pitch": 1.6542
   },
   {
    "ticks": 2,

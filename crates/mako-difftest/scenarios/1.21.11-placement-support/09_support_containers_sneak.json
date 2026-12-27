@@ -390,210 +390,210 @@
    "ticks": 2,
    "keys": "N",
    "yaw": 8.2971,
-   "pitch": 28.1177,
+   "pitch": 22.7289,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": 8.2971,
-   "pitch": 28.1177
+   "pitch": 22.7289
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": 8.2971,
-   "pitch": 28.1177
+   "pitch": 22.7289
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": -40.5028,
-   "pitch": 22.3231,
+   "pitch": 17.8429,
    "slot": 1
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": -40.5028,
-   "pitch": 22.3231
+   "pitch": 17.8429
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": -40.5028,
-   "pitch": 22.3231
+   "pitch": 17.8429
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": 48.8879,
-   "pitch": 19.5483,
+   "pitch": 15.5549,
    "slot": 2
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": 48.8879,
-   "pitch": 19.5483
+   "pitch": 15.5549
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": 48.8879,
-   "pitch": 19.5483
+   "pitch": 15.5549
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": -90.0,
-   "pitch": 32.3009,
+   "pitch": 26.3635,
    "slot": 3
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": -90.0,
-   "pitch": 32.3009
+   "pitch": 26.3635
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": -90.0,
-   "pitch": 32.3009
+   "pitch": 26.3635
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": 90.0,
-   "pitch": 30.4466,
+   "pitch": 25.1686,
    "slot": 4
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": 90.0,
-   "pitch": 30.4466
+   "pitch": 25.1686
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": 90.0,
-   "pitch": 30.4466
+   "pitch": 25.1686
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": -179.4032,
-   "pitch": 30.1838,
+   "pitch": 24.9372,
    "slot": 5
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": -179.4032,
-   "pitch": 30.1838
+   "pitch": 24.9372
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": -179.4032,
-   "pitch": 30.1838
+   "pitch": 24.9372
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": -139.4972,
-   "pitch": 22.3231,
+   "pitch": 17.8429,
    "slot": 6
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": -139.4972,
-   "pitch": 22.3231
+   "pitch": 17.8429
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": -139.4972,
-   "pitch": 22.3231
+   "pitch": 17.8429
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": 135.3,
-   "pitch": 22.4626,
+   "pitch": 18.2898,
    "slot": 1
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": 135.3,
-   "pitch": 22.4626
+   "pitch": 18.2898
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": 135.3,
-   "pitch": 22.4626
+   "pitch": 18.2898
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": 135.0,
-   "pitch": 48.88,
+   "pitch": 41.9247,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": 135.0,
-   "pitch": 48.88
+   "pitch": 41.9247
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": 135.0,
-   "pitch": 48.88
+   "pitch": 41.9247
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": -150.6422,
-   "pitch": 54.6924,
+   "pitch": 47.9046,
    "slot": 7
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": -150.6422,
-   "pitch": 54.6924
+   "pitch": 47.9046
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": -150.6422,
-   "pitch": 54.6924
+   "pitch": 47.9046
   },
   {
    "ticks": 2,
    "keys": "N",
    "yaw": 45.0,
-   "pitch": 48.88,
+   "pitch": 41.9247,
    "slot": 7
   },
   {
    "ticks": 1,
    "keys": "NV",
    "yaw": 45.0,
-   "pitch": 48.88
+   "pitch": 41.9247
   },
   {
    "ticks": 5,
    "keys": "N",
    "yaw": 45.0,
-   "pitch": 48.88
+   "pitch": 41.9247
   }
  ]
 }

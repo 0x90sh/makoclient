@@ -65,7 +65,7 @@
     4,
     3
    ],
-   "state": "minecraft:end_rod"
+   "state": "minecraft:end_rod[facing=up]"
   },
   {
    "from": [
@@ -488,20 +488,20 @@
    "ticks": 2,
    "keys": "",
    "yaw": 45.0,
-   "pitch": 13.1987,
+   "pitch": 8.3141,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": 45.0,
-   "pitch": 13.1987
+   "pitch": 8.3141
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": 45.0,
-   "pitch": 13.1987
+   "pitch": 8.3141
   },
   {
    "ticks": 2,
