@@ -2,6 +2,8 @@
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
+use std::sync::OnceLock;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
@@ -9,7 +11,7 @@ use wgpu::util::DeviceExt;
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
-use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
+use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE, slot_binding};
 use crate::player_model::entity_shade;
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -562,16 +564,42 @@ struct Pipelines {
     mask: wgpu::RenderPipeline,
 }
 
+struct BindGroups {
+    world: wgpu::BindGroup,
+    hand: wgpu::BindGroup,
+    gui: wgpu::BindGroup,
+}
+
+fn create_sheet(device: &wgpu::Device) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("v774 entity sheet"),
+        size: wgpu::Extent3d {
+            width: SHEET_SIZE,
+            height: SHEET_HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
 pub struct EntitiesV774 {
     device: wgpu::Device,
     pipelines: Deferred<Pipelines>,
     quad_indices: QuadIndices,
     mask: Batch,
-    sheet: wgpu::Texture,
-    bind_group: wgpu::BindGroup,
-    hand_bind_group: wgpu::BindGroup,
-    gui_bind_group: wgpu::BindGroup,
+    /// Made with the first texture: 24 MB that a 1.8.9 game never needs.
+    sheet: OnceLock<wgpu::Texture>,
+    sampler: wgpu::Sampler,
+    layout: wgpu::BindGroupLayout,
+    bind_groups: OnceLock<BindGroups>,
+    uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
+    hand_fog: wgpu::Buffer,
     world: Batch,
     translucent: Batch,
     layers: Batch,
@@ -588,21 +616,6 @@ impl EntitiesV774 {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
-        let sheet = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("v774 entity sheet"),
-            size: wgpu::Extent3d {
-                width: SHEET_SIZE,
-                height: SHEET_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = sheet.create_view(&Default::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("v774 entity sheet"),
             mag_filter: wgpu::FilterMode::Nearest,
@@ -660,33 +673,6 @@ impl EntitiesV774 {
             contents: bytemuck::bytes_of(&FogUniform::disabled()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bind = |slot: Slot, fog: &wgpu::Buffer| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("v774 entities"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniforms.binding(slot, VIEW_UNIFORM_SIZE),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: fog.as_entire_binding(),
-                    },
-                ],
-            })
-        };
-        let bind_group = bind(Slot::EntitiesV774, &fog);
-        let hand_bind_group = bind(Slot::HandV774, &hand_fog);
-        let gui_bind_group = bind(Slot::GuiV774, &hand_fog);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("v774 entities"),
             bind_group_layouts: &[Some(&layout)],
@@ -785,17 +771,58 @@ impl EntitiesV774 {
             mask: Batch::EMPTY,
             glint: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
-            sheet,
-            bind_group,
-            hand_bind_group,
-            gui_bind_group,
+            sheet: OnceLock::new(),
+            sampler,
+            layout,
+            bind_groups: OnceLock::new(),
+            uniforms: uniforms.buffer().clone(),
             fog,
+            hand_fog,
             world: Batch::EMPTY,
             translucent: Batch::EMPTY,
             layers: Batch::EMPTY,
             hand: Batch::EMPTY,
             gui: Batch::EMPTY,
         }
+    }
+
+    fn sheet(&self) -> &wgpu::Texture {
+        self.sheet.get_or_init(|| create_sheet(&self.device))
+    }
+
+    fn bind_groups(&self) -> &BindGroups {
+        self.bind_groups.get_or_init(|| {
+            let view = self.sheet().create_view(&Default::default());
+            let group = |slot: Slot, fog: &wgpu::Buffer| {
+                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("v774 entities"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: slot_binding(&self.uniforms, slot, VIEW_UNIFORM_SIZE),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: fog.as_entire_binding(),
+                        },
+                    ],
+                })
+            };
+            BindGroups {
+                world: group(Slot::EntitiesV774, &self.fog),
+                hand: group(Slot::HandV774, &self.hand_fog),
+                gui: group(Slot::GuiV774, &self.hand_fog),
+            }
+        })
     }
 
     pub fn write_texture(
@@ -822,7 +849,7 @@ impl EntitiesV774 {
         let [ox, oy] = cell_origin(slot);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.sheet,
+                texture: self.sheet(),
                 mip_level: 0,
                 origin: wgpu::Origin3d { x: ox, y: oy, z: 0 },
                 aspect: wgpu::TextureAspect::All,
@@ -918,7 +945,9 @@ impl EntitiesV774 {
         self.quad_indices.ensure(&self.device, quads);
     }
 
-    fn set_indices(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Sets what every batch of a view needs.
+    fn begin(&self, pass: &mut wgpu::RenderPass<'_>, view: &wgpu::BindGroup) {
+        pass.set_bind_group(0, view, &[]);
         pass.set_index_buffer(
             self.quad_indices.buffer().slice(..),
             wgpu::IndexFormat::Uint32,
@@ -934,8 +963,7 @@ impl EntitiesV774 {
             return;
         }
         pass.set_pipeline(&self.pipelines.hand);
-        pass.set_bind_group(0, &self.gui_bind_group, &[]);
-        self.set_indices(pass);
+        self.begin(pass, &self.bind_groups().gui);
         self.gui.draw(pass);
     }
 
@@ -951,8 +979,7 @@ impl EntitiesV774 {
         {
             return;
         }
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        self.set_indices(pass);
+        self.begin(pass, &self.bind_groups().world);
         if self.world.quads > 0 {
             pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
@@ -978,8 +1005,7 @@ impl EntitiesV774 {
         if self.mask.quads == 0 {
             return;
         }
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        self.set_indices(pass);
+        self.begin(pass, &self.bind_groups().world);
         pass.set_pipeline(&self.pipelines.mask);
         self.mask.draw(pass);
     }
@@ -989,8 +1015,7 @@ impl EntitiesV774 {
             return;
         }
         pass.set_pipeline(&self.pipelines.hand);
-        pass.set_bind_group(0, &self.hand_bind_group, &[]);
-        self.set_indices(pass);
+        self.begin(pass, &self.bind_groups().hand);
         self.hand.draw(pass);
         if self.hand_glint.quads > 0 {
             pass.set_pipeline(&self.pipelines.glint);
@@ -1142,6 +1167,25 @@ mod tests {
         mesh.push(&quads, false, 0, model.tex_size, 1.0, false);
         pass.prepare(&mut uniforms, &mut arena, &Mat4::IDENTITY, &mesh);
         assert!(pass.world.quads > 0);
+    }
+
+    #[test]
+    fn the_sheet_is_made_with_its_first_texture() {
+        let (device, queue) = noop_device();
+        let gate = std::sync::Arc::new(crate::queue_gate::Gate::default());
+        let queue = GatedQueue::new(queue, gate);
+        let pass = EntitiesV774::new(
+            &device,
+            &FrameUniforms::new(&device),
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Depth32Float,
+        );
+        assert!(pass.sheet.get().is_none());
+        assert!(!pass.write_texture(&queue, SHEET_SLOTS, [64, 64], &[255; 64 * 64 * 4]));
+        assert!(pass.sheet.get().is_none());
+        assert!(pass.write_texture(&queue, 0, [64, 64], &[255; 64 * 64 * 4]));
+        assert!(pass.sheet.get().is_some());
+        let _ = pass.bind_groups();
     }
 
     #[test]
