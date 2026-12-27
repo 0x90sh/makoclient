@@ -3,6 +3,7 @@
 //! cell management and skin loading the way the 1.8.9 path loads skins.
 
 mod armour;
+mod custom_armour;
 mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
@@ -1463,6 +1464,7 @@ impl OwnPlayer {
 #[derive(Default)]
 pub struct EntitiesV774Client {
     own: OwnPlayer,
+    custom_armour: custom_armour::CustomArmour,
     passive: passive::Passive,
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
@@ -1964,20 +1966,34 @@ impl EntitiesV774Client {
             .into_iter()
             .rev()
             .zip(world.inventory.player_slots.iter().skip(5));
-        let trimmed = |stack: &Slot| {
-            stack
-                .added
-                .iter()
-                .any(|component| matches!(component, DataComponent::Trim(_)))
+        let special = |stack: &Slot| {
+            stack.added.iter().any(|component| {
+                matches!(
+                    component,
+                    DataComponent::Trim(_) | DataComponent::Equippable(_)
+                )
+            })
         };
-        for (piece, stack) in worn.chain(own).filter(|(_, stack)| trimmed(stack)) {
-            if let Some(worn) = world
-                .item_name(stack.item_id)
-                .filter(|_| !stack.is_empty())
-                .and_then(|item| armour::worn(item, stack, piece))
-                && let Some(look) =
-                    trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer())
-            {
+        for (piece, stack) in worn.chain(own).filter(|(_, stack)| special(stack)) {
+            let Some(item) = world.item_name(stack.item_id).filter(|_| !stack.is_empty()) else {
+                continue;
+            };
+            let asset = match armour::asset_of(item, stack, piece) {
+                Some(armour::Asset::Custom(id)) => {
+                    self.custom_armour.ensure(id, read);
+                    for layer in self.custom_armour.layers(id, piece) {
+                        self.trims.ensure(layer.look(), read);
+                    }
+                    id
+                }
+                Some(armour::Asset::Material(_)) => match armour::worn(item, stack, piece) {
+                    Some(worn) => worn.asset,
+                    None => continue,
+                },
+                None => continue,
+            };
+            let leggings = piece.leggings_layer();
+            if let Some(look) = trims::trim_of(stack, &world.registries, asset, leggings) {
                 self.trims.ensure(look, read);
             }
         }
@@ -2049,7 +2065,9 @@ impl EntitiesV774Client {
             let stack = world.inventory.player_slots.get(menu)?;
             world.item_name(Some(stack).filter(|stack| !stack.is_empty())?.item_id)
         };
-        let wings = !hands.hidden && worn_item(6) == Some("minecraft:elytra");
+        let chest = world.inventory.player_slots.get(6);
+        let wings =
+            !hands.hidden && chest.is_some_and(|stack| armour::wears_wings(worn_item(6), stack));
         let cape = self
             .own_cape(world, uuid)
             .filter(|_| hands.cape && !hands.hidden)
@@ -2123,6 +2141,28 @@ impl EntitiesV774Client {
             else {
                 continue;
             };
+            let item = world.item_name(stack.item_id);
+            let asset = item.and_then(|item| armour::asset_of(item, stack, piece));
+            if let Some(armour::Asset::Custom(id)) = asset {
+                let mats = &self.part_mats.0;
+                let glint = crate::v774_hud::glints(stack, &world.registries);
+                for (index, layer) in self.custom_armour.layers(id, piece).iter().enumerate() {
+                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                    let (Some(cell), Some(tint)) =
+                        (self.trims.cell(layer.look()), layer.tint(stack))
+                    else {
+                        continue;
+                    };
+                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    place(&mut self.armour_quads);
+                    let quads = &self.armour_quads;
+                    mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false, tint);
+                    if glint {
+                        mesh.push_armour_glint(quads, glint_slot());
+                    }
+                }
+                continue;
+            }
             let Some(worn) = world
                 .item_name(stack.item_id)
                 .and_then(|item| armour::worn(item, stack, piece))
@@ -2219,7 +2259,7 @@ impl EntitiesV774Client {
         let Some(item) = world.item_name(stack.item_id) else {
             return;
         };
-        if armour::worn(item, stack, ArmourPiece::Head).is_some() {
+        if armour::asset_of(item, stack, ArmourPiece::Head).is_some() {
             return;
         }
         let matrix = self.part_mats.0[part];
@@ -3414,7 +3454,7 @@ impl EntitiesV774Client {
             .equipment
             .get(&4)
             .filter(|_| !only_head)
-            .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:elytra"));
+            .filter(|stack| armour::wears_wings(world.item_name(stack.item_id), stack));
         if humanoid {
             let shows_cape = model_shows_cape(model.name, entity);
             let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
@@ -3655,6 +3695,27 @@ impl EntitiesV774Client {
             else {
                 continue;
             };
+            let item = world.item_name(stack.item_id);
+            let asset = item.and_then(|item| armour::asset_of(item, stack, piece));
+            if let Some(armour::Asset::Custom(id)) = asset {
+                let mats = &self.part_mats.0;
+                let glint = crate::v774_hud::glints(stack, &world.registries);
+                for (index, layer) in self.custom_armour.layers(id, piece).iter().enumerate() {
+                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                    let (Some(cell), Some(tint)) =
+                        (self.trims.cell(layer.look()), layer.tint(stack))
+                    else {
+                        continue;
+                    };
+                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let quads = &self.armour_quads;
+                    mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false, tint);
+                    if glint {
+                        mesh.push_armour_glint(quads, glint_slot());
+                    }
+                }
+                continue;
+            }
             let Some(worn) = world
                 .item_name(stack.item_id)
                 .and_then(|item| armour::worn(item, stack, piece))

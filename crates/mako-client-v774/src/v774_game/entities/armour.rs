@@ -1,11 +1,13 @@
 //! Armour worn by other players and by humanoid mobs (Set Equipment slots 2 to 5).
 //!
-//! The piece and material come from the item name, and the textures from
-//! `textures/entity/equipment/humanoid*/` in the player's jar. Not read yet: a
-//! custom `equippable` component that points an item at other textures. Trims
-//! are baked by `trims`.
+//! The piece and material come from the item name or from the stack's `equippable`
+//! component, and the textures from `textures/entity/equipment/humanoid*/` in the
+//! player's jar. Assets that only a resource pack has are drawn by `custom_armour`,
+//! trims are baked by `trims`.
 
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use std::borrow::Cow;
+
+use mako_protocol::v774::slot::{DataComponent, Equippable, Slot};
 use mako_render::v774::ArmourPiece;
 
 use super::dropped::ITEM_RING_SLOTS;
@@ -103,18 +105,91 @@ fn material(item: &str, piece: ArmourPiece) -> Option<usize> {
     MATERIALS.iter().take(TURTLE).position(|m| *m == name)
 }
 
+/// What a stack is worn as: one of the game's own materials or an asset of a resource pack.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Asset<'a> {
+    Material(usize),
+    Custom(&'a str),
+}
+
+/// The `equippable` component of a stack, `Some(None)` if the item's own was taken away.
+fn equippable(stack: &Slot) -> Option<Option<&Equippable>> {
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::Equippable(equippable) => Some(Some(&**equippable)),
+        _ => None,
+    });
+    own.or_else(|| stack.removed.contains(&EQUIPPABLE_ID).then_some(None))
+}
+
+/// The id of the `equippable` component, and its number for the place of a piece (feet 1 .. head 4).
+const EQUIPPABLE_ID: i32 = 32;
+
+const fn component_slot(piece: ArmourPiece) -> i32 {
+    equipment_slot(piece) as i32 - 1
+}
+
+fn short(id: &str) -> &str {
+    id.strip_prefix("minecraft:").unwrap_or(id)
+}
+
+/// A component decides over the item: a stick may be worn as a diamond chestplate
+/// (`1.21.11-shots-equippable`, oracle run 52146212719).
+pub fn asset_of<'a>(item: &str, stack: &'a Slot, piece: ArmourPiece) -> Option<Asset<'a>> {
+    let Some(own) = equippable(stack) else {
+        return material(item, piece).map(Asset::Material);
+    };
+    let own = own.filter(|own| own.slot == component_slot(piece))?;
+    let id = own.model.as_deref()?;
+    match MATERIALS.iter().position(|known| *known == short(id)) {
+        Some(TURTLE) if piece.leggings_layer() => None,
+        Some(index) => Some(Asset::Material(index)),
+        None => Some(Asset::Custom(id)),
+    }
+}
+
+/// Whether the stack on the chest is worn as wings.
+pub fn wears_wings(item: Option<&str>, stack: &Slot) -> bool {
+    match equippable(stack) {
+        None => item == Some("minecraft:elytra"),
+        Some(own) => own.is_some_and(|own| {
+            own.slot == component_slot(ArmourPiece::Chest)
+                && own.model.as_deref().map(short) == Some("elytra")
+        }),
+    }
+}
+
+/// The number of the body's place in the component.
+const BODY: i32 = 6;
+
+/// The item a mob's body armour, carpet or harness looks like, by its name without namespace.
+pub fn body_item<'a>(item: &'a str, stack: &'a Slot) -> Option<Cow<'a, str>> {
+    let Some(own) = equippable(stack) else {
+        return Some(short(item).into());
+    };
+    let id = short(own.filter(|own| own.slot == BODY)?.model.as_deref()?);
+    Some(match id {
+        "armadillo_scute" => "wolf_armor".into(),
+        "gold" => "golden".into(),
+        id => id.into(),
+    })
+}
+
+/// The colour of a dyed stack.
+pub fn own_dye(slot: &Slot) -> Option<u32> {
+    slot.added.iter().find_map(|component| match component {
+        DataComponent::DyedColor(rgb) => Some(*rgb as u32 & 0xff_ffff),
+        _ => None,
+    })
+}
+
 fn dye(slot: &Slot) -> u32 {
-    slot.added
-        .iter()
-        .find_map(|component| match component {
-            DataComponent::DyedColor(rgb) => Some(*rgb as u32 & 0xff_ffff),
-            _ => None,
-        })
-        .unwrap_or(UNDYED_LEATHER)
+    own_dye(slot).unwrap_or(UNDYED_LEATHER)
 }
 
 pub fn worn(item: &str, stack: &Slot, piece: ArmourPiece) -> Option<Worn> {
-    let index = material(item, piece)?;
+    let Asset::Material(index) = asset_of(item, stack, piece)? else {
+        return None;
+    };
     let start = armour_start();
     let cell = if piece.leggings_layer() {
         start + OUTER_CELLS + index as u16
@@ -142,7 +217,70 @@ pub fn worn(item: &str, stack: &Slot, piece: ArmourPiece) -> Option<Worn> {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::hud::SoundHolder;
+
     use super::*;
+
+    /// What the real mannequins, llama and horse of `1.21.11-shots-equippable` wear.
+    #[test]
+    fn the_component_decides_what_a_stack_is_worn_as() {
+        let own = |slot: i32, model: Option<&str>| {
+            stack(vec![DataComponent::Equippable(Box::new(Equippable {
+                slot,
+                sound: SoundHolder::Registry(0),
+                model: model.map(str::to_string),
+                camera_overlay: None,
+                allowed_entities: None,
+                dispensable: true,
+                swappable: true,
+                damageable: true,
+                equip_on_interact: false,
+                shearable: false,
+                shearing_sound: SoundHolder::Registry(0),
+            }))])
+        };
+        let known = |name: &str| {
+            MATERIALS
+                .iter()
+                .position(|m| *m == name)
+                .map(Asset::Material)
+        };
+        let (chest, legs) = (ArmourPiece::Chest, ArmourPiece::Legs);
+        let diamond = own(3, Some("minecraft:diamond"));
+        assert_eq!(
+            asset_of("minecraft:stick", &diamond, chest),
+            known("diamond")
+        );
+        assert_eq!(asset_of("minecraft:stick", &diamond, legs), None);
+        let gold = own(3, Some("gold"));
+        assert_eq!(
+            asset_of("minecraft:iron_chestplate", &gold, chest),
+            known("gold")
+        );
+        let bare = own(3, None);
+        assert_eq!(asset_of("minecraft:iron_chestplate", &bare, chest), None);
+        let pack = own(3, Some("gems:ruby"));
+        let ruby = asset_of("minecraft:stick", &pack, chest);
+        assert_eq!(ruby, Some(Asset::Custom("gems:ruby")));
+        assert_eq!(worn("minecraft:stick", &pack, chest), None);
+        // There is no texture for legs of turtle scutes.
+        let turtle = own(2, Some("minecraft:turtle_scute"));
+        assert_eq!(asset_of("minecraft:stick", &turtle, legs), None);
+        let wings = own(3, Some("minecraft:elytra"));
+        assert!(wears_wings(Some("minecraft:stick"), &wings));
+        assert!(!wears_wings(Some("minecraft:elytra"), &diamond));
+        assert!(wears_wings(Some("minecraft:elytra"), &stack(Vec::new())));
+        let body = |stack: &Slot| body_item("minecraft:stick", stack).map(Cow::into_owned);
+        assert_eq!(
+            body(&own(6, Some("minecraft:gold"))).as_deref(),
+            Some("golden")
+        );
+        assert_eq!(
+            body(&own(6, Some("red_carpet"))).as_deref(),
+            Some("red_carpet")
+        );
+        assert_eq!(body(&diamond), None);
+    }
 
     fn stack(added: Vec<DataComponent>) -> Slot {
         Slot {

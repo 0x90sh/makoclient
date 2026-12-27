@@ -18,6 +18,12 @@ const PALETTE_KEY: &str = "trim_palette";
 /// Materials that have a darker palette for armour of their own material.
 const DARKER: [&str; 5] = ["copper", "diamond", "gold", "iron", "netherite"];
 
+/// Before the path of a texture that is taken as it is, in place of a pattern.
+pub const TEXTURE: &str = "texture:";
+
+/// The size of an armour texture; bigger ones of a pack are drawn at this size.
+const ARMOUR: [u32; 2] = mako_render::v774::ARMOUR_TEX_SIZE;
+
 /// One baked combination, borrowed from the stack and the registries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrimLook<'a> {
@@ -148,6 +154,11 @@ impl Trims {
 }
 
 fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Image> {
+    if let Some(path) = look.pattern.strip_prefix(TEXTURE) {
+        return decode_png(&read(path)?)
+            .ok()
+            .and_then(|image| fitted(&image));
+    }
     let (namespace, name) = look
         .pattern
         .split_once(':')
@@ -187,6 +198,24 @@ fn recolour(image: &mut Image, key: &Image, palette: &Image) {
             texel[3] = ((u16::from(texel[3]) * u16::from(to[3])) / 255) as u8;
         }
     }
+}
+
+/// Every texel of an armour texture from the same place of `image`.
+fn fitted(image: &Image) -> Option<Image> {
+    let [width, height] = ARMOUR;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let from = [x * image.width / width, y * image.height / height];
+            let at = ((from[1] * image.width + from[0]) * 4) as usize;
+            rgba.extend_from_slice(image.rgba.get(at..at + 4)?);
+        }
+    }
+    Some(Image {
+        width,
+        height,
+        rgba,
+    })
 }
 
 #[cfg(test)]

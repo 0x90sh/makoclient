@@ -1,0 +1,86 @@
+{
+ "name": "16_equippable_front",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{chest:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:diamond\"}}}}}",
+    "summon minecraft:mannequin -5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:gold\"}}}}}",
+    "summon minecraft:mannequin -3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{legs:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"legs\",asset_id:\"minecraft:netherite\"}}}}}",
+    "summon minecraft:mannequin -1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{feet:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"feet\",asset_id:\"minecraft:iron\"}}}}}",
+    "summon minecraft:mannequin 1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"head\",asset_id:\"minecraft:turtle_scute\"}}}}}",
+    "summon minecraft:mannequin 3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{head:{id:\"minecraft:stone\",count:1,components:{\"minecraft:equippable\":{slot:\"head\"}}}}}",
+    "summon minecraft:mannequin 5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{chest:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:leather\"},\"minecraft:dyed_color\":255}}}}",
+    "summon minecraft:mannequin 7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,equipment:{chest:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:elytra\"},\"minecraft:glider\":{}}}}}",
+    "summon minecraft:zombie -7 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{chest:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:diamond\"}}}}}",
+    "summon minecraft:zombie -5 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{chest:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:gold\"}}}}}",
+    "summon minecraft:zombie -3 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{legs:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"legs\",asset_id:\"minecraft:netherite\"}}}}}",
+    "summon minecraft:zombie -1 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{feet:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"feet\",asset_id:\"minecraft:iron\"}}}}}",
+    "summon minecraft:zombie 1 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"head\",asset_id:\"minecraft:turtle_scute\"}}}}}",
+    "summon minecraft:zombie 3 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:stone\",count:1,components:{\"minecraft:equippable\":{slot:\"head\"}}}}}",
+    "summon minecraft:zombie 5 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{chest:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:leather\"},\"minecraft:dyed_color\":255}}}}",
+    "summon minecraft:zombie 7 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{chest:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"chest\",asset_id:\"minecraft:elytra\"},\"minecraft:glider\":{}}}}}",
+    "summon minecraft:horse -4 4 12 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],equipment:{body:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"body\",asset_id:\"minecraft:diamond\"}}}}}",
+    "summon minecraft:llama 0 4 12 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],equipment:{body:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"body\",asset_id:\"minecraft:red_carpet\"}}}}}",
+    "summon minecraft:wolf 4 4 12 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Owner:[I;1,2,3,4],equipment:{body:{id:\"minecraft:stick\",count:1,components:{\"minecraft:equippable\":{slot:\"body\",asset_id:\"minecraft:armadillo_scute\"}}}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
