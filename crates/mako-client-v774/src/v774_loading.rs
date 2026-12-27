@@ -9,14 +9,19 @@ use std::time::{Duration, Instant};
 
 use mako_assets::Image;
 use mako_render::{Ui, Weight, rgb, rgba};
+use mako_world_v774::World;
 
 use crate::v774_containers::{Background, ContainerTextures};
 use crate::v774_options::Lang;
+use crate::v774_player::LocalPlayer;
 
 /// The longest the screen waits for the terrain after the server said it is on its way (game event
 /// 13). Without that event the real client stays on the screen (recorded: `never` and
 /// `no_wait_event` in `traces/1.21.11-server-play/loading.json`).
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The game event "start waiting for level chunks".
+pub const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 
 const TITLE_SIZE: f32 = 8.0;
 const WHITE: u32 = 0xffffff;
@@ -195,12 +200,32 @@ impl LoadingScreen {
         self.since.is_some()
     }
 
-    /// The server's first position after the screen opened. `in_air` says the player's chunk was
-    /// already in and its 16 block section there has no blocks: nothing has to be built for it.
-    pub fn placed(&mut self, in_air: bool) {
-        if self.is_open() {
-            self.placed_in_air.get_or_insert(in_air);
+    /// The server's first position after the screen opened. Where the player's chunk is already in
+    /// and its 16 block section has no blocks, nothing has to be built for it.
+    pub fn place(&mut self, world: &World, at: [f64; 3]) {
+        if self.waits_for_placement() {
+            self.placed_in_air = Some(in_loaded_air(world, at));
         }
+    }
+
+    /// Whether nothing around the player is missing any more. `built` says the column's meshes are
+    /// ready; without a window there are none to wait for.
+    pub fn terrain_in(
+        &self,
+        world: &World,
+        local: &LocalPlayer,
+        built: impl FnOnce(i32, i32) -> bool,
+    ) -> bool {
+        if !local.in_world() {
+            return false;
+        }
+        let at = local.position();
+        let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+        let bottom = f64::from(world.dimension.min_y);
+        let outside = at[1] < bottom || at[1] >= bottom + f64::from(world.dimension.height);
+        terrain_ready(local.is_dead(), outside, self.placed_in_air(), || {
+            neighbours_loaded(cx, cz, |x, z| world.column(x, z).is_some()) && built(cx, cz)
+        })
     }
 
     pub fn waits_for_placement(&self) -> bool {
@@ -275,6 +300,17 @@ impl LoadingScreen {
             );
         }
     }
+}
+
+/// The chunk at `at` is in and the 16 block section around it has no blocks.
+fn in_loaded_air(world: &World, at: [f64; 3]) -> bool {
+    let [x, y, z] = at.map(|v| v.floor() as i32);
+    let (x0, y0, z0) = (x & !15, y & !15, z & !15);
+    world.column(x >> 4, z >> 4).is_some()
+        && (0..4096).all(|i| {
+            let block = world.block(x0 + (i & 15), y0 + (i >> 8), z0 + ((i >> 4) & 15));
+            block.is_none_or(|state| state == mako_world_v774::AIR)
+        })
 }
 
 /// The eight chunk columns around `(cx, cz)` are in, which the real client needs to build the
