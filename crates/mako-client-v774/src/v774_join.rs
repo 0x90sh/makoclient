@@ -167,8 +167,8 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
     Ok(play)
 }
 
-pub fn failed_configuration(target: &Target) -> String {
-    format!("cannot configure {}:{}", target.host, target.port)
+pub fn failed_configuration(target: &Target) -> ConnectionEnded {
+    ConnectionEnded(format!("cannot configure {}:{}", target.host, target.port))
 }
 
 /// Logs in. The configuration runs with the session's first event.

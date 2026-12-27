@@ -26,7 +26,7 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     Login, PlayerAbilities, Respawn, SetExperience, SetHealth, SyncPosition,
 };
-use mako_world_v774::{Dimension, World};
+use mako_world_v774::{Dimension, ItemRegistry, ReportNames, World};
 use network_fixture::{connections, hex, json, unhex};
 use serde_json::Value;
 
@@ -130,6 +130,11 @@ impl Client {
         names[ITEM] = "minecraft:item".into();
         names[ARMOR_STAND] = "minecraft:armor_stand".into();
         local.set_entity_names(names);
+        let report =
+            br#"{"minecraft:mob_effect":{"entries":{"minecraft:speed":{"protocol_id":0}}}}"#;
+        let effects = ReportNames::from_registries_report(report, &["minecraft:mob_effect"]);
+        let effects = effects.unwrap().remove(0);
+        local.set_report_data(&ItemRegistry::empty(), ReportNames::default(), effects);
         Self {
             local,
             world: World::new(Dimension::OVERWORLD),
