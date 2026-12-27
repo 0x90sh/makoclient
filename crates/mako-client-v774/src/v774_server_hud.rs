@@ -1509,6 +1509,8 @@ pub struct TagScene<'a> {
     pub style: LabelStyle,
     /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
     pub scale_attribute: Option<i32>,
+    /// From which distance on an entity of this type is not drawn, and its name neither.
+    pub reach: &'a dyn Fn(&Entity, &str) -> f64,
     /// The renderer's light curve: tag text is lit like the entity it belongs to.
     pub lighting: mako_render::Lighting,
 }
@@ -1693,6 +1695,10 @@ impl NameTags {
             };
             let distance = feet.distance_squared(eye);
             if distance >= range * range {
+                continue;
+            }
+            let reach = (scene.reach)(entity, kind);
+            if DVec3::from_array(entity.position).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let height = if kind == PLAYER {
