@@ -185,6 +185,7 @@ Screenshots (1280x720, GUI scale 3, `mako-client --screenshot out.png --scene <n
 | `mods-sakura` | [mod menu in Sakura with its blurred wallpaper in the panel](images/mods-sakura.png) |
 | `mods-general-sakura` | Settings tab in Sakura |
 | `mods-sidebar` | mod menu with the sidebar pinned open |
+| `mods-drawer` | mod menu with the sidebar open on hover, over the content |
 | `mods-menu-icons`, `mods-menu-icons-<n>` | mod cards from the top, and scrolled `n` screens down, to see every mod's icon |
 | `settings-<category>` | Settings tab on one category, for example `settings-video` or `settings-sound` |
 | `themes-title` | [Themes opened from the title screen (Appearance only), in Sakura](images/mods-title-appearance.png) |

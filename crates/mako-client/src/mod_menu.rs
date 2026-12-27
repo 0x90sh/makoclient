@@ -2204,6 +2204,10 @@ impl ModMenu {
         self.drawer_pinned = pinned;
     }
 
+    pub fn hover_sidebar(&mut self) {
+        self.drawer_hover = true;
+    }
+
     pub fn set_importer(&mut self, importer: Importer) {
         self.importer = Some(importer);
     }
