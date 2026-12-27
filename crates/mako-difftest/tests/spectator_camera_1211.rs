@@ -161,6 +161,7 @@ fn replay(name: &str, entity: (i32, &str, f64), first: i64, last: i64) -> Result
     let mut keys = Input::default();
     let world = world(&[entity])?;
     let mut watched = None;
+    let mut arrived = Vec::new();
     let mut real = Vec::new();
     let mut moves = 0;
     for packet in traffic[begin..]
@@ -171,11 +172,19 @@ fn replay(name: &str, entity: (i32, &str, f64), first: i64, last: i64) -> Result
         let name = name.trim_start_matches("minecraft:");
         let serverbound = packet["dir"] == "serverbound";
         match name {
-            "player_position" => local.apply_position(&decode(packet)?, &mut ours),
-            "set_camera" => {
-                let camera: SetCamera = decode(packet)?;
-                watched = Watched::after(watched.take(), camera.camera_id, 1, &world);
-                local.set_watched(watched.clone());
+            "player_position" | "set_camera" => arrived.push(packet),
+            // The trace notes a packet when it arrives; the client handles it a moment later,
+            // where it answers the teleport.
+            "accept_teleportation" => {
+                for packet in arrived.drain(..) {
+                    if packet["name"] == "minecraft:player_position" {
+                        local.apply_position(&decode(packet)?, &mut ours);
+                        continue;
+                    }
+                    let camera: SetCamera = decode(packet)?;
+                    watched = Watched::after(watched.take(), camera.camera_id, 1, &world);
+                    local.set_watched(watched.clone());
+                }
             }
             "player_input" => {
                 let bits = hex_bytes(packet["wire"].as_str().ok_or("wire")?)?[0];
