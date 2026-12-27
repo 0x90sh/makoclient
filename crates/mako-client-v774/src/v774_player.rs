@@ -479,11 +479,23 @@ struct DigEffects {
     mining_fatigue: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VitalSigns {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+}
+
+impl Default for VitalSigns {
+    /// What the real client shows until the server says otherwise: full hearts and hunger
+    /// (`state_reconfigure` in `scenarios/1.21.11-network`), saturation 5 (Minecraft Wiki, Hunger).
+    fn default() -> Self {
+        Self {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        }
+    }
 }
 
 /// The wire placed at `at` and the wires around it, which turn their arms to it at once.
