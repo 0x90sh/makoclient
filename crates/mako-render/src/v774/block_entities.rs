@@ -1645,7 +1645,7 @@ mod tests {
         for name in ["chest", "trapped_chest", "copper_chest"] {
             let half =
                 |half| shape_of(name, &props(&[("facing", "south"), ("type", half)])).unwrap();
-            // South of the player, the right half is in the west and joins the left one in the east.
+            // Facing south, the right half is the western one.
             let (right, left) = (half("right"), half("left"));
             assert!(right.texture.ends_with("_left") && left.texture.ends_with("_right"));
             let (lo, hi) = bounds(&right.quads);
