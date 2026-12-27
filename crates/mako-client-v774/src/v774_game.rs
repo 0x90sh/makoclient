@@ -11304,7 +11304,8 @@ fn is_living(name: &str) -> bool {
 const ITEMS_PER_FRAME: usize = 16;
 
 /// What the model of an item, a cart's block (`model:block/hopper`) or a block display's
-/// (`state:<id>`) is baked from.
+/// (`state:<id>`, for a falling block with the turn its start cell picks, `state:<id>@<choice>`) is
+/// baked from.
 fn item_source(name: &str, registry: &BlockRegistry) -> Option<item_baker::Source> {
     use item_baker::Source;
     if let Some(model) = name.strip_prefix("model:") {
@@ -11313,9 +11314,11 @@ fn item_source(name: &str, registry: &BlockRegistry) -> Option<item_baker::Sourc
     let Some(state) = name.strip_prefix("state:") else {
         return Some(Source::Item);
     };
-    let id = state.parse().ok()?;
+    let (state, choice) = state.split_once('@').unwrap_or((state, "0"));
+    let (id, choice) = (state.parse().ok()?, choice.parse().ok()?);
     let short = registry.short_name(id)?.to_string();
-    Some(Source::State(short, registry.state(id)?.properties.clone()))
+    let properties = registry.state(id)?.properties.clone();
+    Some(Source::State(short, properties, choice))
 }
 
 /// A chest, shulker box, bed or head carried by a block display: the block entity shape with

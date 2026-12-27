@@ -1669,6 +1669,7 @@ impl EntitiesV774Client {
             brightness,
             mesh,
         );
+        mesh.set_light_tint(None);
         // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
         // and far; `-shots-crystal` 13 and 14 show the same with the plate).
         if end_crystal::beam_target(entity).is_none() {
@@ -1893,7 +1894,9 @@ impl EntitiesV774Client {
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
-        self.dropped.prepare(world, center, range, bake);
+        let falling = &self.falling;
+        self.dropped
+            .prepare(world, center, range, &|id| falling.variant(id), bake);
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -2855,6 +2858,7 @@ impl EntitiesV774Client {
                 if let Some((light, shift)) = self.falling.light(id) {
                     self.dropped.draw_falling(
                         state,
+                        self.falling.variant(id),
                         position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
                         camera.eye_offset(),
                         light,
