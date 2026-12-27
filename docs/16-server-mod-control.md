@@ -23,7 +23,7 @@ Every message is one plugin message on the channel `mako:control`. The payload i
 | `type` | string | `disable`, `allow`, `reset` (server to client) or `hello` (client to server). |
 | `mods` | array | Mod rules (see below). Required for `disable` and `allow`. At most 256 entries. |
 
-A mod id is 1 to 64 characters from `a-z`, `0-9` and `_`, or `*` for every mod (including mods the client does not know yet). A message with any invalid part is ignored as a whole and logged.
+A mod id is 1 to 64 characters from `a-z`, `0-9` and `_`, `peakstone:<id>` for one Peakstone mod (its catalog id, with `-`), or `*` for every mod (including mods the client does not know yet). Clients up to 0.1.35 do not know the `peakstone:` form and ignore the whole message, so put these ids into a message of their own. A message with any invalid part is ignored as a whole and logged.
 
 ### Server to client
 
