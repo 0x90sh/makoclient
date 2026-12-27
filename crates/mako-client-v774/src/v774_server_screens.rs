@@ -2548,10 +2548,15 @@ fn draw_dialog(
     if let Some(src) = crate::v774_options::warning_button_sprite(lit) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
-    let area = d
-        .laid_out
-        .filter(|_| d.scrolls)
-        .map(|size| dialog_area(d, size));
+    // Nothing shows below the last widget, so the counter of a text box at the end is hidden
+    // (`1.21.11-screens-dialogs/31_multiline`, `-dialogs4/two_lines`).
+    let area = d.laid_out.map(|size| {
+        if d.scrolls {
+            dialog_area(d, size)
+        } else {
+            Rect::new(0.0, 0.0, size.0, d.start + d.content_h)
+        }
+    });
     let view = d.laid_out.map(|size| dialog_area(d, size));
     ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
     d.events.clear();
