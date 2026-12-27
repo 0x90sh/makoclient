@@ -248,9 +248,9 @@ mod tests {
     const TARGET: Duration = Duration::from_millis(20);
 
     fn base() -> Quality {
-        let mut options = GameOptions::default();
-        options.far_distance = 256;
-        Quality::of(&options, 12)
+        let mut quality = Quality::of(&GameOptions::default(), 12);
+        quality.far_distance = 256;
+        quality
     }
 
     fn run(auto: &mut AutoQuality, millis: u64, seconds: u64) -> Quality {
