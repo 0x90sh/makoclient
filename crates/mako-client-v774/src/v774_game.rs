@@ -16,9 +16,7 @@ use mako_protocol::v774::dimension_air::{DimensionAir, Skybox};
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
 use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick, HashedSlot};
 use mako_protocol::v774::hud::clientbound::LevelEvent;
-use mako_protocol::v774::metadata::{
-    EntityDataValue, Particle as WireParticle, ParticleData, PositionSource,
-};
+use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::{ChangeGameMode, SwingArm, TeleportToEntity};
@@ -4047,8 +4045,7 @@ impl Game {
                 self.advancements.update(&packet, self.chat.lang());
             }
             PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
-            PlayEvent::LevelParticles(mut packet) => {
-                self.aim_vibration(&mut packet.particle);
+            PlayEvent::LevelParticles(packet) => {
                 let eye = self.local.eye();
                 let block = match packet.particle.data {
                     ParticleData::BlockState(state)
@@ -4069,6 +4066,9 @@ impl Game {
                 self.ready_effects();
                 self.effects
                     .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
+                let (own, entities) = (&self.local, &self.world.entities);
+                self.effects
+                    .aim_signals(|entity| own.feet_of(entity, entities));
             }
             _ => {}
         }
@@ -7979,28 +7979,6 @@ impl Game {
         })
     }
 
-    /// A vibration on its way to an entity goes to where that entity is now.
-    fn aim_vibration(&self, particle: &mut WireParticle) {
-        let ParticleData::Vibration {
-            source:
-                PositionSource::Entity {
-                    entity_id,
-                    eye_height,
-                },
-            ticks,
-        } = particle.data
-        else {
-            return;
-        };
-        if let Some((feet, _, _)) = self.entity_box(entity_id) {
-            particle.data = ParticleData::Trail {
-                target: [feet[0], feet[1] + f64::from(eye_height), feet[2]],
-                color: 0,
-                duration: ticks,
-            };
-        }
-    }
-
     /// The particle texture and tint of a block state, `None` for air,
     /// liquids and states without a model.
     fn particle_texture(&self, state: BlockState) -> Option<Texture> {
@@ -8313,6 +8291,9 @@ impl Game {
         }
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
+            let (own, entities) = (&self.local, &self.world.entities);
+            self.effects
+                .aim_signals(|entity| own.feet_of(entity, entities));
             self.effects.tick_in(light, |x, y, z| {
                 CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
             });

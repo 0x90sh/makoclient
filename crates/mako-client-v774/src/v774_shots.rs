@@ -32,7 +32,10 @@ use mako_protocol::v774::hud::{
     ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
 };
 use mako_protocol::v774::hud::{CustomSound, SoundHolder};
-use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
+use mako_protocol::v774::metadata::{
+    EntityDataEntry, EntityDataValue, Particle, ParticleData, PositionSource,
+    clientbound as meta_cb,
+};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -3548,6 +3551,52 @@ impl Shots {
                     reason: 10,
                     value: 0.0,
                 }));
+            }
+            // `particle minecraft:vibration{destination:{type:"minecraft:block",pos:[I;x,y,z]},
+            // arrival_in_ticks:n} x y z ...`; the harness also takes `entity:n,eyes:h`, the n-th
+            // summoned one.
+            ("particle", kind) if kind.starts_with("minecraft:vibration{") => {
+                let after = |key: &str| {
+                    let rest = kind.split(key).nth(1)?;
+                    let end = rest.find([',', '}', ']']).unwrap_or(rest.len());
+                    rest[..end].parse::<f64>().ok()
+                };
+                let cell = kind.split("[I;").nth(1).and_then(|rest| {
+                    let list = rest.split(']').next()?;
+                    let mut cell = list.split(',').map(|v| v.parse::<i32>().ok());
+                    Some([cell.next()??, cell.next()??, cell.next()??])
+                });
+                let entity = after("entity:").and_then(|n| self.summoned.get(n as usize));
+                let source = match (cell, entity) {
+                    (Some([x, y, z]), _) => PositionSource::Block(BlockPos {
+                        x,
+                        y: y + Y_SHIFT,
+                        z,
+                    }),
+                    (None, Some(&(entity_id, ..))) => PositionSource::Entity {
+                        entity_id,
+                        eye_height: after("eyes:").unwrap_or(0.0) as f32,
+                    },
+                    _ => bail!("vibration needs a block or an entity: {kind}"),
+                };
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                out.push(PlayEvent::LevelParticles(Box::new(
+                    play_cb::LevelParticles {
+                        long_distance: true,
+                        always_show: true,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        offset: [0.0; 3],
+                        speed: 0.0,
+                        count: 1,
+                        particle: Particle {
+                            id: crate::v774_more_particles::ID_VIBRATION,
+                            data: ParticleData::Vibration {
+                                source,
+                                ticks: after("arrival_in_ticks:").unwrap_or(20.0) as i32,
+                            },
+                        },
+                    },
+                )));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = match self.names.effects.get(word(3)) {

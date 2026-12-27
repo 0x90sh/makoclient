@@ -77,6 +77,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.codec.StreamCodec;
@@ -1416,6 +1417,32 @@ public final class Oracle {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {
 			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
+	/** Puts entity ids into a packet body: {player}, or {tag} for the entity carrying it. */
+	private static String withIds(Minecraft mc, String hex) {
+		StringBuilder out = new StringBuilder();
+		int from = 0;
+		for (int open = hex.indexOf('{'); open >= 0; open = hex.indexOf('{', from)) {
+			int close = hex.indexOf('}', open);
+			String name = hex.substring(open + 1, close);
+			int id = mc.player.getId();
+			if (!name.equals("player")) {
+				for (var entity : mc.getSingleplayerServer().overworld().getAllEntities()) {
+					if (entity.getTags().contains(name)) {
+						id = entity.getId();
+					}
+				}
+			}
+			FriendlyByteBuf bytes = new FriendlyByteBuf(Unpooled.buffer());
+			bytes.writeVarInt(id);
+			out.append(hex, from, open);
+			while (bytes.isReadable()) {
+				out.append(String.format("%02x", bytes.readByte()));
+			}
+			from = close + 1;
+		}
+		return out.append(hex.substring(from)).toString();
+	}
+
 	private static RegistryFriendlyByteBuf body(Minecraft mc, String hex) {
 		return new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(hex)),
 				mc.level.registryAccess());
@@ -1434,7 +1461,9 @@ public final class Oracle {
 				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
 			for (String hex : event.clientCrack) {
-				ClientboundBlockDestructionPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
+			}
+			for (String hex : event.clientParticles) {
+				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
 			}
 			for (String hex : event.clientExperience) {
 				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
