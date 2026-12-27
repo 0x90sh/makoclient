@@ -38,110 +38,6 @@
    "from": [
     -7,
     4,
-    2
-   ],
-   "to": [
-    -5,
-    4,
-    2
-   ],
-   "state": "minecraft:oak_fence[east=true,west=true]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    2
-   ],
-   "to": [
-    -1,
-    4,
-    2
-   ],
-   "state": "minecraft:cobblestone_wall[east=low,west=low,up=true]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    2
-   ],
-   "to": [
-    3,
-    4,
-    2
-   ],
-   "state": "minecraft:glass_pane[east=true,west=true]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    2
-   ],
-   "to": [
-    7,
-    4,
-    2
-   ],
-   "state": "minecraft:iron_bars[east=true,west=true]"
-  },
-  {
-   "from": [
-    -7,
-    4,
-    4
-   ],
-   "to": [
-    -5,
-    4,
-    4
-   ],
-   "state": "minecraft:nether_brick_fence[east=true,west=true]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    4
-   ],
-   "to": [
-    -1,
-    4,
-    4
-   ],
-   "state": "minecraft:mud_brick_wall[east=tall,west=tall,up=false]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    4
-   ],
-   "to": [
-    3,
-    4,
-    4
-   ],
-   "state": "minecraft:copper_bars[east=true,west=true]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    4
-   ],
-   "to": [
-    7,
-    4,
-    4
-   ],
-   "state": "minecraft:redstone_wire[east=side,west=side]"
-  },
-  {
-   "from": [
-    -7,
-    4,
     6
    ],
    "to": [
@@ -553,6 +449,318 @@
     10
    ],
    "state": "minecraft:heavy_core"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    2
+   ],
+   "to": [
+    -7,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_fence[east=true]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    2
+   ],
+   "to": [
+    -6,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_fence[east=true,west=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_fence[west=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    4,
+    2
+   ],
+   "state": "minecraft:glass_pane[east=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    2
+   ],
+   "to": [
+    2,
+    4,
+    2
+   ],
+   "state": "minecraft:glass_pane[east=true,west=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:glass_pane[west=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    2
+   ],
+   "to": [
+    5,
+    4,
+    2
+   ],
+   "state": "minecraft:iron_bars[east=true]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    2
+   ],
+   "to": [
+    6,
+    4,
+    2
+   ],
+   "state": "minecraft:iron_bars[east=true,west=true]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    2
+   ],
+   "to": [
+    7,
+    4,
+    2
+   ],
+   "state": "minecraft:iron_bars[west=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:nether_brick_fence[east=true]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    4
+   ],
+   "to": [
+    -6,
+    4,
+    4
+   ],
+   "state": "minecraft:nether_brick_fence[east=true,west=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:nether_brick_fence[west=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_bars[east=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    4
+   ],
+   "to": [
+    2,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_bars[east=true,west=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_bars[west=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,up=true]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    2
+   ],
+   "to": [
+    -2,
+    4,
+    2
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,west=low,up=false]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    4,
+    2
+   ],
+   "state": "minecraft:cobblestone_wall[west=low,up=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:mud_brick_wall[east=low,up=true]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:mud_brick_wall[east=low,west=low,up=false]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:mud_brick_wall[west=low,up=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:redstone_wire[east=side,west=side]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    4
+   ],
+   "to": [
+    6,
+    4,
+    4
+   ],
+   "state": "minecraft:redstone_wire[east=side,west=side]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:redstone_wire[east=side,west=side]"
   }
  ],
  "events": [

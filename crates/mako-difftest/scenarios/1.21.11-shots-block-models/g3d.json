@@ -11,6 +11,19 @@
   {
    "from": [
     -11,
+    2,
+    -9
+   ],
+   "to": [
+    11,
+    2,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -11,
     3,
     -9
    ],
@@ -734,7 +747,7 @@
     3,
     8
    ],
-   "state": "minecraft:grass_block"
+   "state": "minecraft:clay"
   },
   {
    "from": [
@@ -1007,7 +1020,7 @@
     4,
     10
    ],
-   "state": "minecraft:chorus_flower"
+   "state": "minecraft:chorus_flower[age=5]"
   }
  ],
  "events": [
