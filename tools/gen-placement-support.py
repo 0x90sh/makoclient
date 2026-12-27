@@ -354,8 +354,9 @@ STATE_SCENES = [
         ("scaffolding", "stone", {(0, 0, 0): "scaffolding[distance=0]", (0, 0, 1): "scaffolding[distance=1,bottom=true]"}),
         ("scaffolding", "stone"), ("stone", "stone", on("scaffolding[distance=0]"))]),
     scene("state_scaffolding_side", "wall", [
-        ("scaffolding", "scaffolding[distance=0]", {(0, -1, -1): "scaffolding[distance=0]"}),
-        ("scaffolding", "scaffolding[distance=0]"), ("scaffolding", "stone")]),
+        ("scaffolding", "scaffolding[distance=0]", {(0, -1, 1): "stone"}),
+        ("scaffolding", "scaffolding[distance=0]", {(0, -1, 1): "scaffolding[distance=0]"}),
+        ("scaffolding", "scaffolding[distance=0]", {(0, -1, 1): "stone", (0, 1, 1): "stone"})]),
     scene("state_scaffolding_sneak", "floor", [
         ("scaffolding", "stone", on("scaffolding[distance=0]"))], sneak=True),
     scene("state_corner", "floor", [
