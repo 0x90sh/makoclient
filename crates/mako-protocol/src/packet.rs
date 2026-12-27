@@ -10,6 +10,8 @@ pub const PROTOCOL_VERSION: i32 = 47;
 
 const MAX_STATUS_CHARS: usize = 1 << 20;
 const MAX_KEY_BYTES: usize = 1024;
+/// Fits every movement, look, swing and attack packet, so they are built with one allocation.
+const SMALL_PACKET: usize = 48;
 
 pub trait Packet: Sized {
     const ID: i32;
@@ -19,26 +21,34 @@ pub trait Packet: Sized {
     fn decode_body<R: Read>(r: &mut R) -> Result<Self>;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(SMALL_PACKET);
         write_var_int(&mut out, Self::ID);
         self.encode_body(&mut out)?;
         Ok(out)
     }
 
     fn decode(payload: &[u8]) -> Result<Self> {
-        let mut r = payload;
-        let id = read_var_int(&mut r)?;
-        if id != Self::ID {
-            return Err(Error::UnexpectedPacket {
-                expected: Self::ID,
-                got: id,
-            });
-        }
+        let mut r = packet_body(payload, Self::ID)?;
         let packet = Self::decode_body(&mut r)?;
-        if !r.is_empty() {
-            return Err(Error::TrailingBytes(r.len()));
-        }
+        expect_end(r)?;
         Ok(packet)
+    }
+}
+
+pub(crate) fn packet_body(payload: &[u8], expected: i32) -> Result<&[u8]> {
+    let mut r = payload;
+    let got = read_var_int(&mut r)?;
+    if got != expected {
+        return Err(Error::UnexpectedPacket { expected, got });
+    }
+    Ok(r)
+}
+
+pub(crate) fn expect_end(rest: &[u8]) -> Result<()> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::TrailingBytes(rest.len()))
     }
 }
 
