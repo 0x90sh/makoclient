@@ -137,7 +137,9 @@ fn read_nbt_string(r: &mut &[u8], budget: &mut usize) -> Result<String> {
     Ok(decode_modified_utf8(bytes))
 }
 
-fn decode_modified_utf8(bytes: &[u8]) -> String {
+/// Text as Java's `DataOutput.writeUTF` writes it: UTF-8, but U+0000 takes two bytes and an emoji
+/// is two three-byte halves.
+pub(crate) fn decode_modified_utf8(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes)
         && !bytes.contains(&0xc0)
     {
