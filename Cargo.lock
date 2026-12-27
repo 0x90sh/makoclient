@@ -4591,6 +4591,7 @@ dependencies = [
  "mako-physics",
  "mako-physics-v774",
  "mako-protocol",
+ "mako-rawinput",
  "mako-render",
  "mako-sysmem",
  "mako-world",
@@ -4698,6 +4699,7 @@ dependencies = [
  "mako-particles",
  "mako-physics-v774",
  "mako-protocol",
+ "mako-rawinput",
  "mako-render",
  "mako-world",
  "mako-world-v774",
@@ -4935,6 +4937,14 @@ dependencies = [
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "mako-rawinput"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]
