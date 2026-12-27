@@ -1177,6 +1177,12 @@ impl WorldRenderer {
         );
     }
 
+    /// How long a new section fades in, and how many do now.
+    #[cfg(test)]
+    pub(crate) fn fades(&self) -> (f32, usize) {
+        (self.fade_seconds, self.fading.len())
+    }
+
     /// Forgets every fade: from now on sections show at once.
     pub fn reset_fades(&mut self) {
         self.fade_seconds = 0.0;
