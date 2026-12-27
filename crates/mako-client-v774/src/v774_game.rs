@@ -5390,7 +5390,7 @@ impl Game {
             medium: self.view_medium,
             spectator: self.local.game_mode() == GAME_MODE_SPECTATOR,
             fire_resistance: self.local.has_effect("minecraft:fire_resistance"),
-            air_range: if self.dimension_air == DimensionAir::default() {
+            air_range: if self.dimension_air.is_clear() {
                 rain_range(self.weather.haze())
             } else {
                 self.dimension_air.fog_range
@@ -5516,12 +5516,13 @@ impl Game {
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
             Some(tints) if self.world_on_screen() => {
                 let at = eye.to_array();
+                let air = self.dimension_air;
                 (
                     Some(biome_tint::blend_around(&self.world, tints, at, |v| {
-                        v.sky_rgb()
+                        v.sky_rgb(air.sky)
                     })),
                     Some(biome_tint::blend_around(&self.world, tints, at, |v| {
-                        v.fog_rgb()
+                        v.fog_rgb(air.fog)
                     })),
                 )
             }
@@ -6105,6 +6106,11 @@ impl Game {
                     thunder: weather.thunder,
                 },
                 self.options.modern.int(Setting::CloudRange),
+            );
+            let clouds = mako_render::v774::clouds::of_dimension(
+                clouds,
+                self.dimension_air.cloud_color,
+                self.dimension_air.cloud_height,
             );
             #[cfg(feature = "dev")]
             let clouds = if self.shots.is_some() {

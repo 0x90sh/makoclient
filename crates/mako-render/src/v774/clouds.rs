@@ -26,6 +26,22 @@ pub fn layer(time: f64, weather: Weather, chunks: i32) -> CloudLayer {
     }
 }
 
+/// The layer with the colour and the height a dimension type gives its clouds. The time of day and
+/// the weather darken that colour like the white of the overworld.
+pub fn of_dimension(
+    layer: CloudLayer,
+    color: Option<[u8; 3]>,
+    height: Option<f32>,
+) -> CloudLayer {
+    let [r, g, b] = color.unwrap_or([255; 3]).map(|c| f32::from(c) / 255.0);
+    let [lit_r, lit_g, lit_b] = layer.color;
+    CloudLayer {
+        color: [lit_r * r, lit_g * g, lit_b * b],
+        height: height.map_or(layer.height, f64::from),
+        ..layer
+    }
+}
+
 /// The four walls of the cell the eye is in. From the inside of a cloud the real client shows
 /// them, however far the cloud goes on (`1.21.11-shots-cloud-inside`, run 52127069485).
 pub fn push_walls(out: &mut Vec<CloudVertex>, cell: f32) {

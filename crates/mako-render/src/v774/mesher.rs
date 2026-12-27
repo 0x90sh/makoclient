@@ -63,7 +63,7 @@ struct Tinter {
     grid: Box<[[[u32; SECTION_SIZE * SECTION_SIZE]; LAYERS]; SOURCES]>,
     grid_ready: [[bool; LAYERS]; SOURCES],
     raw: Box<[[u8; 3]; SAMPLE_SIDE * SAMPLE_SIDE]>,
-    visuals: Vec<(u32, &'static BiomeVisual)>,
+    visuals: Vec<(u32, BiomeVisual)>,
 }
 
 fn boxed<T: Clone, const N: usize>(value: T) -> Box<[T; N]> {
@@ -156,14 +156,11 @@ impl Tinter {
         world: &World,
         tints: &'static BiomeTints,
         id: u32,
-    ) -> &'static BiomeVisual {
+    ) -> BiomeVisual {
         if let Some((_, visual)) = self.visuals.iter().find(|(known, _)| *known == id) {
-            return visual;
+            return *visual;
         }
-        let visual = world
-            .registries
-            .name(BIOME_REGISTRY, id as i32)
-            .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
+        let visual = tints.biome(world, id);
         self.visuals.push((id, visual));
         visual
     }
@@ -218,7 +215,7 @@ impl Tinter {
                 let visual = self.visual(world, tints, id);
                 let wx = self.origin[0] + sx as i32 - blend as i32;
                 let wz = self.origin[2] + sz as i32 - blend as i32;
-                self.raw[sz * SAMPLE_SIDE + sx] = tints.colour(visual, source, wx, wz);
+                self.raw[sz * SAMPLE_SIDE + sx] = tints.colour(&visual, source, wx, wz);
             }
         }
         let count = ((2 * blend + 1) * (2 * blend + 1)) as u32;

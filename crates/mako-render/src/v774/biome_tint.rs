@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use mako_assets::{Image, VersionJar};
+use mako_world_v774::World;
+use mako_world_v774::environment::{BiomeInfo, FogEnd, GrassModifier};
 use serde_json::Value;
 
 use super::fog::{WATER_COLOR, WATER_END};
@@ -34,15 +36,8 @@ pub enum Source {
     Water,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GrassModifier {
-    None,
-    DarkForest,
-    Swamp,
-}
-
 /// The parts of a biome definition that decide colours.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BiomeVisual {
     pub temperature: f32,
     pub downfall: f32,
@@ -59,18 +54,43 @@ pub struct BiomeVisual {
 }
 
 impl BiomeVisual {
-    /// The sky colour as floats (the plains one when the biome has none).
-    pub fn sky_rgb(&self) -> [f32; 3] {
+    /// The sky colour as floats: the biome's own, else that of the dimension type, else the
+    /// overworld's.
+    pub fn sky_rgb(&self, dimension: Option<[u8; 3]>) -> [f32; 3] {
         self.sky
-            .unwrap_or(Self::plains().sky.unwrap_or([0x78, 0xA7, 0xFF]))
+            .or(dimension)
+            .unwrap_or([0x78, 0xA7, 0xFF])
             .map(|c| f32::from(c) / 255.0)
     }
 
-    /// The fog colour as floats: the biome's own, or the overworld default.
-    pub fn fog_rgb(&self) -> [f32; 3] {
+    /// The fog colour as floats, in the same order.
+    pub fn fog_rgb(&self, dimension: Option<[u8; 3]>) -> [f32; 3] {
         self.fog
+            .or(dimension)
             .unwrap_or([0xC0, 0xD8, 0xFF])
             .map(|c| f32::from(c) / 255.0)
+    }
+
+    /// A biome as the server describes it.
+    pub fn of(info: &BiomeInfo) -> Self {
+        let look = info.look;
+        Self {
+            temperature: info.temperature,
+            downfall: look.downfall,
+            grass: look.grass,
+            foliage: look.foliage,
+            dry_foliage: look.dry_foliage,
+            water: look.water.unwrap_or(Self::plains().water),
+            water_fog: look.water_fog,
+            water_fog_end: match look.water_fog_end {
+                Some(FogEnd::Blocks(blocks)) => blocks,
+                Some(FogEnd::Times(part)) => WATER_END * part,
+                None => WATER_END,
+            },
+            sky: look.sky,
+            fog: look.fog,
+            modifier: look.grass_modifier,
+        }
     }
 
     /// The water fog colour as floats: the biome's own, or the default.
@@ -236,6 +256,19 @@ impl BiomeTints {
         }
     }
 
+    /// The biome with registry id `id`: as the server describes it, else the game's own of that
+    /// name.
+    pub fn biome(&self, world: &World, id: u32) -> BiomeVisual {
+        let id = id as i32;
+        match world.registries.biome_info(id) {
+            Some(info) => BiomeVisual::of(info),
+            None => world
+                .registries
+                .name(BIOME_REGISTRY_NAME, id)
+                .map_or(self.plains, |name| *self.visual(name)),
+        }
+    }
+
     /// The definition of a registry name such as `minecraft:swamp`; plains for unknown names.
     pub fn visual(&self, name: &str) -> &BiomeVisual {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -288,7 +321,7 @@ const KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
 /// the Gaussian kernel the client uses, so it fades across biome borders. `value` gets each
 /// cell's biome; cells outside the loaded world count as plains.
 pub fn blend_around(
-    world: &mako_world_v774::World,
+    world: &World,
     tints: &BiomeTints,
     pos: [f64; 3],
     value: impl Fn(&BiomeVisual) -> [f32; 3],
@@ -323,9 +356,8 @@ pub fn blend_around(
                 );
                 let visual = world
                     .biome(bx, by, bz)
-                    .and_then(|id| world.registries.name(BIOME_REGISTRY_NAME, id as i32))
-                    .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
-                let colour = value(visual);
+                    .map_or(tints.plains, |id| tints.biome(world, id));
+                let colour = value(&visual);
                 for (acc, channel) in sum.iter_mut().zip(colour) {
                     *acc += w * f64::from(channel);
                 }
@@ -334,7 +366,7 @@ pub fn blend_around(
         }
     }
     if total <= 0.0 {
-        return value(tints.visual("minecraft:plains"));
+        return value(&tints.plains);
     }
     sum.map(|acc| (acc / total) as f32)
 }

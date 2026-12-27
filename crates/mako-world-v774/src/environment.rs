@@ -55,6 +55,86 @@ pub struct Attributes {
     pub music_volume: Option<VolumeChange>,
 }
 
+/// What a biome does to the colours in it. `None` leaves the colour to the layer below: the maps of
+/// the game for plants, the dimension type for the sky and the fog.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BiomeLook {
+    pub downfall: f32,
+    pub grass: Option<[u8; 3]>,
+    pub foliage: Option<[u8; 3]>,
+    pub dry_foliage: Option<[u8; 3]>,
+    pub water: Option<[u8; 3]>,
+    pub water_fog: Option<[u8; 3]>,
+    pub water_fog_end: Option<FogEnd>,
+    pub sky: Option<[u8; 3]>,
+    pub fog: Option<[u8; 3]>,
+    pub grass_modifier: GrassModifier,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GrassModifier {
+    #[default]
+    None,
+    DarkForest,
+    Swamp,
+}
+
+/// Where the water fog of a biome is thickest.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FogEnd {
+    Blocks(f32),
+    /// A part of the usual distance.
+    Times(f32),
+}
+
+/// A colour of the registries: a number or `#rrggbb`.
+pub fn colour(value: &Nbt) -> Option<[u8; 3]> {
+    let rgb = match value.as_str() {
+        Some(text) => {
+            let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+            u32::from_str_radix(digits, 16).ok()?
+        }
+        None => number(value)? as i64 as u32,
+    };
+    let [_, r, g, b] = rgb.to_be_bytes();
+    Some([r, g, b])
+}
+
+fn biome_look(data: &Nbt) -> BiomeLook {
+    let effect = |key: &str| data.get("effects")?.get(key);
+    let attribute = |key: &str| data.get("attributes")?.get(key);
+    // A colour that only changes the one below it is left alone.
+    let plain = |key: &str| match modified(attribute(key)?) {
+        ("override", value) => colour(value),
+        _ => None,
+    };
+    let water_fog_end = attribute("minecraft:visual/water_fog_end_distance").and_then(|value| {
+        let (modifier, argument) = modified(value);
+        let distance = (number(argument)? as f32).max(0.0);
+        match modifier {
+            "override" => Some(FogEnd::Blocks(distance)),
+            "multiply" => Some(FogEnd::Times(distance)),
+            _ => None,
+        }
+    });
+    BiomeLook {
+        downfall: data.get("downfall").and_then(number).unwrap_or(0.0) as f32,
+        grass: effect("grass_color").and_then(colour),
+        foliage: effect("foliage_color").and_then(colour),
+        dry_foliage: effect("dry_foliage_color").and_then(colour),
+        water: effect("water_color").and_then(colour),
+        water_fog: plain("minecraft:visual/water_fog_color"),
+        water_fog_end,
+        sky: plain("minecraft:visual/sky_color"),
+        fog: plain("minecraft:visual/fog_color"),
+        grass_modifier: match effect("grass_color_modifier").and_then(Nbt::as_str) {
+            Some("dark_forest") => GrassModifier::DarkForest,
+            Some("swamp") => GrassModifier::Swamp,
+            _ => GrassModifier::None,
+        },
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BiomeInfo {
     pub temperature: f32,
@@ -62,6 +142,7 @@ pub struct BiomeInfo {
     pub frozen: bool,
     pub precipitation: bool,
     pub attributes: Attributes,
+    pub look: BiomeLook,
 }
 
 fn number(value: &Nbt) -> Option<f64> {
@@ -156,6 +237,7 @@ pub fn biome_info(data: &Nbt) -> Option<BiomeInfo> {
             .and_then(number)
             .is_none_or(|v| v != 0.0),
         attributes: attributes(data),
+        look: biome_look(data),
     })
 }
 
@@ -197,6 +279,48 @@ mod tests {
         assert_eq!(&*music.default.unwrap().sound, "music.x");
         assert!(music.creative.is_none());
         assert_eq!(info.attributes.music_volume, Some(VolumeChange::Set(0.0)));
+    }
+
+    #[test]
+    fn a_biomes_colours_are_read_as_numbers_and_as_text() {
+        let text = |text: &str| Nbt::String(text.into());
+        let half = compound(vec![
+            ("modifier", text("multiply")),
+            ("argument", Nbt::Float(0.5)),
+        ]);
+        let dimmed = compound(vec![
+            ("modifier", text("multiply")),
+            ("argument", text("#808080")),
+        ]);
+        let data = compound(vec![
+            ("temperature", Nbt::Double(0.5)),
+            ("downfall", Nbt::Double(0.25)),
+            (
+                "effects",
+                compound(vec![
+                    ("water_color", Nbt::Int(0xE0_A010)),
+                    ("grass_color", text("#4060ff")),
+                    ("foliage_color", text("#\u{e9}\u{e9}\u{e9}")),
+                    ("grass_color_modifier", text("swamp")),
+                ]),
+            ),
+            (
+                "attributes",
+                compound(vec![
+                    ("minecraft:visual/sky_color", text("#30c060")),
+                    ("minecraft:visual/fog_color", dimmed),
+                    ("minecraft:visual/water_fog_end_distance", half),
+                ]),
+            ),
+        ]);
+        let look = biome_info(&data).unwrap().look;
+        assert_eq!(look.water, Some([0xE0, 0xA0, 0x10]));
+        assert_eq!(look.grass, Some([0x40, 0x60, 0xFF]));
+        assert_eq!((look.foliage, look.dry_foliage), (None, None));
+        assert_eq!(look.sky, Some([0x30, 0xC0, 0x60]));
+        assert_eq!(look.fog, None);
+        assert_eq!(look.water_fog_end, Some(FogEnd::Times(0.5)));
+        assert_eq!(look.grass_modifier, GrassModifier::Swamp);
     }
 
     #[test]

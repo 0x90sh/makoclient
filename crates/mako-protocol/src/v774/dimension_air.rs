@@ -21,6 +21,12 @@ pub struct DimensionAir {
     pub skybox: Skybox,
     /// Where the fog starts and where it is full, in blocks.
     pub fog_range: [f32; 2],
+    /// The colours of the sky and the fog where the biome has none of its own.
+    pub sky: Option<[u8; 3]>,
+    pub fog: Option<[u8; 3]>,
+    /// The colour of the clouds by day and the height of their underside.
+    pub cloud_color: Option<[u8; 3]>,
+    pub cloud_height: Option<f32>,
 }
 
 impl Default for DimensionAir {
@@ -28,6 +34,10 @@ impl Default for DimensionAir {
         Self {
             skybox: Skybox::Overworld,
             fog_range: OVERWORLD_FOG,
+            sky: None,
+            fog: None,
+            cloud_color: None,
+            cloud_height: None,
         }
     }
 }
@@ -39,6 +49,7 @@ impl DimensionAir {
             "minecraft:the_nether" => Self {
                 skybox: Skybox::None,
                 fog_range: NETHER_FOG,
+                ..Self::default()
             },
             "minecraft:the_end" => Self {
                 skybox: Skybox::End,
@@ -46,6 +57,11 @@ impl DimensionAir {
             },
             _ => Self::default(),
         }
+    }
+
+    /// Whether the air is as thin as that of the overworld, so that rain is what thickens it.
+    pub fn is_clear(&self) -> bool {
+        self.skybox == Skybox::Overworld && self.fog_range == OVERWORLD_FOG
     }
 
     /// Whether the End's textured sky is drawn, on which its flashes glow. A player with Blindness or
@@ -67,12 +83,9 @@ impl DimensionAir {
         let Some(data) = &entry.data else {
             return Self::vanilla(&entry.id);
         };
-        let distance = |key: &str, default: f32| {
-            data.get("attributes")
-                .and_then(|attributes| attributes.get(key))
-                .and_then(number)
-                .unwrap_or(default)
-        };
+        let attribute = |key: &str| data.get("attributes")?.get(key);
+        let distance = |key: &str, default: f32| attribute(key).and_then(number).unwrap_or(default);
+        let colour = |key: &str| attribute(key).and_then(rgb);
         let [start, end] = OVERWORLD_FOG;
         let start = distance("minecraft:visual/fog_start_distance", start);
         let end = distance("minecraft:visual/fog_end_distance", end);
@@ -83,8 +96,25 @@ impl DimensionAir {
                 _ => Skybox::Overworld,
             },
             fog_range: [start, end.max(start + 0.001)],
+            sky: colour("minecraft:visual/sky_color"),
+            fog: colour("minecraft:visual/fog_color"),
+            cloud_color: colour("minecraft:visual/cloud_color"),
+            cloud_height: attribute("minecraft:visual/cloud_height").and_then(number),
         }
     }
+}
+
+/// A colour as a number or as `#rrggbb` or `#aarrggbb`, without its alpha.
+fn rgb(tag: &Nbt) -> Option<[u8; 3]> {
+    let value = match tag.as_str() {
+        Some(text) => {
+            let digits = text.strip_prefix('#').filter(|d| matches!(d.len(), 6 | 8))?;
+            u32::from_str_radix(digits, 16).ok()?
+        }
+        None => tag.as_f64()? as i64 as u32,
+    };
+    let [_, r, g, b] = value.to_be_bytes();
+    Some([r, g, b])
 }
 
 fn number(tag: &Nbt) -> Option<f32> {
