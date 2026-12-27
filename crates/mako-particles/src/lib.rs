@@ -448,6 +448,10 @@ fn move_by(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>) {
     let mut bb = p.bb;
     if p.collides {
         let sweep = bb.add_coord(dx, dy, dz);
+        if !sweep.is_searchable() || p.vel.iter().any(|v| v.is_nan()) {
+            p.vel = [0.0; 3];
+            return;
+        }
         boxes.clear();
         let (x0, x1) = (
             sweep.min_x.floor() as i32,

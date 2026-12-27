@@ -591,6 +591,9 @@ impl Boat {
 
     fn anything_in(&mut self, area: &Aabb, world: &impl CollisionWorld) -> bool {
         self.boxes.clear();
+        if !area.is_searchable() {
+            return true;
+        }
         for x in floor_double(area.min_x - COLLISION_EPSILON) - 1
             ..=floor_double(area.max_x + COLLISION_EPSILON) + 1
         {
