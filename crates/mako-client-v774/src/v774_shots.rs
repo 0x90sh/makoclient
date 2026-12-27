@@ -508,6 +508,8 @@ struct Step {
     partial: f32,
     /// The step turns the player to this yaw and pitch (either may stay as it was).
     look: Option<(Option<f32>, Option<f32>)>,
+    /// The hotbar slot the step's number key (`hotbar_keys`) selects.
+    selects: Option<i32>,
 }
 
 /// A screen the oracle opens: the player inventory, or a server side window.
@@ -1049,6 +1051,10 @@ impl Shots {
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
                 partial: step["harness_partial"].as_f64().unwrap_or(0.0) as f32,
+                selects: step["hotbar_keys"]
+                    .as_array()
+                    .and_then(|keys| keys.last()?.as_i64())
+                    .map(|key| key as i32 - 1),
                 look: (step["yaw"].is_number() || step["pitch"].is_number()).then(|| {
                     (
                         step["yaw"].as_f64().map(|v| v as f32),
@@ -2675,8 +2681,10 @@ impl Shots {
         }))
     }
 
-    /// Adds the glint override of a summon command's item components.
+    /// Adds the glint override and the model of a summon command's item components.
     fn glint_override(slot: &mut Slot, text: &str) {
+        slot.added
+            .extend(crate::v774_shots_items::model_components(text));
         if text.contains("enchantment_glint_override\":true") {
             slot.added
                 .push(DataComponent::EnchantmentGlintOverride(true));
@@ -2936,6 +2944,10 @@ impl Shots {
 
     /// The oracle's own numbers for the frame of this step, when its state file is at hand.
     fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        if let Some(slot) = self.steps.get(self.step).and_then(|s| s.selects) {
+            self.selected = slot;
+            out.push(PlayEvent::HeldSlot(slot));
+        }
         if let Some((yaw, pitch)) = self.steps.get(self.step).and_then(|s| s.look) {
             self.start.yaw = yaw.unwrap_or(self.start.yaw);
             self.start.pitch = pitch.unwrap_or(self.start.pitch);
@@ -4419,6 +4431,9 @@ impl Shots {
                 };
                 stack.added.extend(camera_overlay_component(components));
                 stack.added.extend(state_components(items, components));
+                stack
+                    .added
+                    .extend(crate::v774_shots_items::model_components(components));
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));

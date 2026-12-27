@@ -319,6 +319,8 @@ pub struct Assets {
     sprites: SpriteSheet,
     locator: LocatorSprites,
     icons: ItemIcons,
+    /// The item definitions of the resource packs.
+    item_definitions: Arc<mako_assets::ItemDefinitions>,
     glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
@@ -367,6 +369,7 @@ impl Assets {
     /// screen drew its own pictures into the icon cells, and the options may have changed.
     fn begin_game(&mut self, locale: &str, fancy: bool, load: impl FnOnce(&str) -> Lang) {
         self.icons.forget_cells();
+        crate::v774_item_looks::use_definitions(&self.item_definitions);
         self.tiles = self.models.tile_table(&self.atlas, fancy);
         if self.locale != locale {
             self.language = load(locale);
@@ -1974,6 +1977,7 @@ fn load_parts<'scope>(
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let glint_sprites = Arc::new(crate::v774_glint_sprites::load(&mut jar));
+    let item_definitions = Arc::new(jar.pack_item_definitions());
     let icons = ItemIcons::new(move |path| read_with_trims(&mut |path| jar.read(path).ok(), path))
         .with_glint(Arc::clone(&glint_sprites));
     mark("1.21.11 assets: sky, weather and overlays read");
@@ -1997,6 +2001,7 @@ fn load_parts<'scope>(
         sprites,
         locator,
         icons,
+        item_definitions,
         glint_sprites,
         containers,
         language,
@@ -5804,9 +5809,19 @@ impl Game {
                         .light_at(&self.world, self.local.eye().as_vec3(), 0.0);
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
-                let name = |slot: &Slot| {
+                let left_handed = self.options.modern.int(Setting::MainHand) == 0;
+                let name = |slot: &Slot, off_hand: bool| {
                     if slot.is_empty() {
                         return None;
+                    }
+                    let place = if off_hand == left_handed {
+                        mako_assets::Place::FirstPersonRight
+                    } else {
+                        mako_assets::Place::FirstPersonLeft
+                    };
+                    let look = crate::v774_item_looks::look(slot, &self.world.registries, place);
+                    if let Some(look) = look {
+                        return Some(look.into());
                     }
                     let name = self.world.item_name(slot.item_id)?;
                     Some(crate::v774_hand::coloured(
@@ -5815,7 +5830,7 @@ impl Game {
                         &self.world.registries,
                     ))
                 };
-                let (main_name, off_name) = (name(frame.visible), name(off.visible));
+                let (main_name, off_name) = (name(frame.visible, false), name(off.visible, true));
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
                     [main_name.as_deref(), off_name.as_deref()],
@@ -5831,7 +5846,7 @@ impl Game {
                         lowered: off.lowered,
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                     },
-                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
+                    left_handed,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     invisible: crate::v774_hand::own_skin_hidden(
@@ -6595,6 +6610,11 @@ impl Game {
                     .player_slots
                     .get(slot)
                     .filter(|slot| !slot.is_empty())
+                    .filter(|slot| {
+                        let lookups = &self.world.registries;
+                        crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)
+                            .is_none()
+                    })
                     .and_then(|slot| self.world.item_name(slot.item_id))
                     .and_then(|name| v774_hand::use_model(name, using))
                     .filter(|model| !model.ends_with("trident_throwing"))
@@ -7961,6 +7981,7 @@ impl Game {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         self.assets = assets;
+        crate::v774_item_looks::use_definitions(&self.assets.item_definitions);
         self.hand.forget_items();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
@@ -11599,6 +11620,7 @@ mod second_game_tests {
             sprites: SpriteSheet::load(&mut jar),
             locator: LocatorSprites::load(&mut jar),
             icons: ItemIcons::new(move |path| reader.read(path).ok()),
+            item_definitions: Default::default(),
             glint_sprites: Default::default(),
             containers: ContainerTextures::empty(),
             language: Lang::from([("key".into(), "English".into())]),

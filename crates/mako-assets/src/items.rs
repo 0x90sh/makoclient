@@ -5,6 +5,9 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+use crate::item_definitions::{
+    MISSING_MODEL, full_id, is_model_texture, look_parts, missing_texture,
+};
 use crate::{
     Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
     VersionJar, bake_variants, blockstate_path,
@@ -1045,6 +1048,9 @@ fn safe_name(name: &str) -> bool {
 /// the bytes of a jar file by path. Item textures come from the same jar.
 /// `iron_boots|trim:minecraft:quartz` is a trimmed item, whose definition picks the model by the trim.
 fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> Option<HeldSprite> {
+    if let Some(parts) = look_parts(item) {
+        return bake_look(read, parts);
+    }
     let (item, trim) = match item.split_once("|trim:") {
         Some((item, trim)) => (item, Some(trim)),
         None => (item, None),
@@ -1101,6 +1107,101 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     let tints = definition_tints(read, node);
     tint_faces(&mut sprite, &tints);
     Some(sprite)
+}
+
+/// Bakes the models a look lists into one sprite. It takes the displays of the first.
+fn bake_look<'a>(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    parts: impl Iterator<Item = (&'a str, Vec<u32>)>,
+) -> Option<HeldSprite> {
+    let mut whole: Option<HeldSprite> = None;
+    for (model, tints) in parts {
+        let baked = (model != MISSING_MODEL)
+            .then(|| bake_model_with(read, model, true))
+            .flatten();
+        let Some(mut sprite) = baked.or_else(missing_model) else {
+            continue;
+        };
+        let tints: Vec<Tint> = tints.into_iter().map(Tint::Fixed).collect();
+        tint_faces(&mut sprite, &tints);
+        match &mut whole {
+            None => whole = Some(sprite),
+            Some(whole) => add_sprite(whole, sprite),
+        }
+    }
+    whole
+}
+
+/// A block with the missing texture on every side, without any display.
+fn missing_model() -> Option<HeldSprite> {
+    let face = r##"{"texture":"#all"}"##;
+    let model = format!(
+        r#"{{"textures":{{"all":"block/missing"}},"elements":[{{"from":[0,0,0],"to":[16,16,16],"faces":{{
+            "down":{face},"up":{face},"north":{face},"south":{face},"west":{face},"east":{face}}}}}]}}"#
+    );
+    let mut read = |path: &str| {
+        (path == "assets/minecraft/models/missing.json").then(|| model.clone().into_bytes())
+    };
+    bake_model_with(&mut read, "missing", true)
+}
+
+fn cell_of([x, y]: [f32; 2]) -> u32 {
+    y as u32 / CELL * HELD_COLUMNS + x as u32 / CELL
+}
+
+fn cell_corner(cell: u32) -> [u32; 2] {
+    [cell % HELD_COLUMNS * CELL, cell / HELD_COLUMNS * CELL]
+}
+
+/// The first texel of a quad's texture.
+fn low_uv(quad: &HeldQuad) -> [f32; 2] {
+    quad.uv.iter().fold([f32::MAX; 2], |low, uv| {
+        [low[0].min(uv[0]), low[1].min(uv[1])]
+    })
+}
+
+/// Puts the quads of `more` with those of `whole`, and its textures into the free cells after
+/// them. Quads whose texture finds no room are left out.
+fn add_sprite(whole: &mut HeldSprite, more: HeldSprite) {
+    let used = |sprite: &HeldSprite| {
+        let last = sprite.model.quads.iter().map(|q| cell_of(low_uv(q))).max();
+        last.map_or(0, |last| last + 1)
+    };
+    let first = used(whole);
+    let room = (HELD_COLUMNS * HELD_COLUMNS)
+        .saturating_sub(first)
+        .min(used(&more));
+    for cell in 0..room {
+        let ([from_x, from_y], [to_x, to_y]) = (cell_corner(cell), cell_corner(first + cell));
+        for row in 0..CELL {
+            let at = |x: u32, y: u32| ((y + row) * HELD_ATLAS + x) as usize * 4;
+            let (from, to, len) = (at(from_x, from_y), at(to_x, to_y), CELL as usize * 4);
+            whole.atlas.rgba[to..to + len].copy_from_slice(&more.atlas.rgba[from..from + len]);
+        }
+    }
+    let moved = |cell: u32, [x, y]: [f32; 2]| {
+        let ([from_x, from_y], [to_x, to_y]) = (cell_corner(cell), cell_corner(first + cell));
+        [
+            x - from_x as f32 + to_x as f32,
+            y - from_y as f32 + to_y as f32,
+        ]
+    };
+    whole
+        .model
+        .quads
+        .extend(more.model.quads.into_iter().filter_map(|mut quad| {
+            let cell = cell_of(low_uv(&quad));
+            quad.uv = quad.uv.map(|uv| moved(cell, uv));
+            (cell < room).then_some(quad)
+        }));
+    let textures = more.textures.iter().filter_map(|texture| {
+        let cell = cell_of(texture.at);
+        (cell < room).then(|| HeldTexture {
+            at: moved(cell, texture.at),
+            ..texture.clone()
+        })
+    });
+    whole.textures = whole.textures.iter().cloned().chain(textures).collect();
 }
 
 const WHITE: u32 = 0xff_ffff;
@@ -1178,9 +1279,7 @@ fn tint_faces(sprite: &mut HeldSprite, tints: &[Tint]) {
             }
             None => continue,
         };
-        let [x, y] = quad.uv.iter().fold([f32::MAX; 2], |low, uv| {
-            [low[0].min(uv[0]), low[1].min(uv[1])]
-        });
+        let [x, y] = low_uv(quad);
         let (column, row) = (x as u32 / CELL, y as u32 / CELL);
         let Some(done) = done.get_mut((row * HELD_COLUMNS + column) as usize) else {
             continue;
@@ -1331,12 +1430,20 @@ fn bake_model_v774(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     model: &str,
 ) -> Option<HeldSprite> {
-    let model = model.to_string();
-    if !safe_name(&model) {
-        return None;
-    }
-    let mut model_json = |path: &str| -> Option<Arc<Value>> {
-        let bytes = read(&format!("assets/minecraft/models/{path}.json"))?;
+    bake_model_with(read, model, false)
+}
+
+/// [`bake_model_v774`]; with `stand_in`, a texture that is not there shows the missing one instead
+/// of leaving its faces out.
+fn bake_model_with(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    model: &str,
+    stand_in: bool,
+) -> Option<HeldSprite> {
+    let model = full_id(model)?;
+    let mut model_json = |model: &str| -> Option<Arc<Value>> {
+        let (namespace, path) = model.split_once(':')?;
+        let bytes = read(&format!("assets/{namespace}/models/{path}.json"))?;
         serde_json::from_slice(&bytes).ok().map(Arc::new)
     };
     let mut chain = vec![model_json(&model)?];
@@ -1345,21 +1452,19 @@ fn bake_model_v774(
             .last()
             .and_then(|m| m.get("parent"))
             .and_then(Value::as_str)
-            .map(|p| without_namespace(p).to_string())
         else {
             break;
         };
-        match parent.as_str() {
-            "builtin/generated" => break,
-            "builtin/entity" => return None,
-            path if safe_name(path) => chain.push(model_json(path)?),
-            _ => return None,
+        match full_id(parent)?.as_str() {
+            "minecraft:builtin/generated" => break,
+            "minecraft:builtin/entity" => return None,
+            parent => chain.push(model_json(parent)?),
         }
     }
     let mut textures = merged_textures(&chain);
     for value in textures.values_mut() {
         if !value.starts_with('#') {
-            *value = without_namespace(value).to_string();
+            *value = full_id(value)?;
         }
     }
     let elements = chain
@@ -1401,9 +1506,13 @@ fn bake_model_v774(
     let mut icons = HashMap::new();
     let mut held_textures = Vec::new();
     for (index, name) in wanted.iter().enumerate() {
-        let Some(image) = read(&format!("assets/minecraft/textures/{name}.png"))
+        let Some(image) = name
+            .split_once(':')
+            .filter(|_| !stand_in || is_model_texture(name))
+            .and_then(|(namespace, path)| read(&format!("assets/{namespace}/textures/{path}.png")))
             .and_then(|bytes| crate::decode_png(&bytes).ok())
             .filter(|image| image.width > 0 && image.height >= image.width)
+            .or_else(|| stand_in.then(missing_texture))
         else {
             continue;
         };
@@ -1423,11 +1532,7 @@ fn bake_model_v774(
             [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
         );
         held_textures.push(HeldTexture {
-            name: if name.contains(':') {
-                (*name).to_string()
-            } else {
-                format!("minecraft:{name}")
-            },
+            name: (*name).to_string(),
             at: [(x0 + 1) as f32, (y0 + 1) as f32],
             span: span as f32,
         });
@@ -1754,6 +1859,68 @@ impl VersionJar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_look_joins_models_of_any_namespace_and_colours_each() {
+        let flat = |texture: &str| {
+            format!(
+                r#"{{"parent":"minecraft:item/generated","textures":{{"layer0":"{texture}"}}}}"#
+            )
+        };
+        let files = HashMap::from([
+            ("assets/shop/models/item/a.json", flat("shop:item/a")),
+            ("assets/minecraft/models/item/b.json", flat("item/b")),
+            (
+                "assets/minecraft/models/item/generated.json",
+                r#"{"parent":"builtin/generated"}"#.to_string(),
+            ),
+        ]);
+        let png = crate::encode_png(&Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let mut read = |path: &str| {
+            let picture = path.ends_with("textures/item/a.png") || path.ends_with("item/b.png");
+            files
+                .get(path)
+                .map(|json| json.clone().into_bytes())
+                .or_else(|| picture.then(|| png.clone()))
+        };
+        let look = "look:shop:item/a#ff0000+minecraft:item/b#0000ff";
+        let sprite = bake_held_v774(&mut read, look).unwrap();
+        let names: Vec<&str> = sprite.textures.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["shop:item/a", "minecraft:item/b"]);
+        let colour_at = |[x, y]: [f32; 2]| {
+            let at = (y as u32 * HELD_ATLAS + x as u32) as usize * 4;
+            [0, 1, 2].map(|channel| sprite.atlas.rgba[at + channel])
+        };
+        assert_eq!(colour_at(sprite.textures[0].at), [255, 0, 0]);
+        assert_eq!(colour_at(sprite.textures[1].at), [0, 0, 255]);
+        let half = sprite.model.quads.len() / 2;
+        for (first, second) in sprite.model.quads[..half]
+            .iter()
+            .zip(&sprite.model.quads[half..])
+        {
+            assert_eq!(first.corners, second.corners);
+            assert_eq!(colour_at(low_uv(first)), [255, 0, 0]);
+            assert_eq!(colour_at(low_uv(second)), [0, 0, 255]);
+        }
+        assert!(bake_held_v774(&mut read, "look:").is_none());
+        let lost = bake_held_v774(&mut read, "look:minecraft:builtin/missing").unwrap();
+        assert_eq!(lost.model.quads.len(), 6);
+        let at = |[x, y]: [f32; 2]| (y as u32 * HELD_ATLAS + x as u32) as usize * 4;
+        let first = at(lost.textures[0].at);
+        assert_eq!(lost.atlas.rgba[first..first + 4], [0, 0, 0, 255]);
+        assert_eq!(lost.atlas.rgba[first + 32..first + 36], [248, 0, 248, 255]);
+        let many = format!("look:{}", vec!["shop:item/a"; 40].join("+"));
+        let sprite = bake_held_v774(&mut read, &many).unwrap();
+        assert_eq!(
+            sprite.textures.len(),
+            (HELD_COLUMNS * HELD_COLUMNS) as usize
+        );
+    }
 
     #[test]
     fn a_block_state_takes_its_variant_and_turns_it() {

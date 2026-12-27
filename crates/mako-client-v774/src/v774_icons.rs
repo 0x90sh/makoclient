@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use mako_assets::{Image, decode_png};
+use mako_assets::{
+    Image, MISSING_MODEL, decode_png, is_model_texture, look_parts, missing_texture,
+};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
@@ -187,6 +189,13 @@ const BLOCK_GUI: Gui = Gui {
     scale: [0.625; 3],
 };
 
+/// The place of a model without a `display.gui`: as large as the slot, seen from the front.
+const FRONT_GUI: Gui = Gui {
+    rotation: [0.0; 3],
+    translation: [0.0; 3],
+    scale: [1.0; 3],
+};
+
 fn vec3(value: Option<&Value>, default: [f32; 3]) -> [f32; 3] {
     let Some(values) = value.and_then(Value::as_array) else {
         return default;
@@ -265,7 +274,30 @@ impl Model {
     }
 }
 
+/// What a texture that is not there is called in a model.
+const MISSING_TEXTURE: &str = "minecraft:block/builtin_missing";
+
+/// A block with the missing texture on every side, seen from the front.
+fn missing_model() -> Model {
+    let face = || serde_json::json!({"texture": MISSING_TEXTURE});
+    let faces = ["down", "up", "north", "south", "west", "east"].map(|side| (side.into(), face()));
+    let block = serde_json::json!({
+        "from": [0, 0, 0], "to": [16, 16, 16],
+        "faces": Value::Object(faces.into_iter().collect()),
+    });
+    Model {
+        textures: HashMap::new(),
+        elements: vec![block],
+        generated: false,
+        gui: None,
+        front_light: false,
+    }
+}
+
 fn load_texture(read: &mut Reader, id: &str) -> Option<Image> {
+    if id == MISSING_TEXTURE {
+        return Some(missing_texture());
+    }
     let image = decode_png(&read(&asset_path(id, "textures", "png"))?).ok()?;
     if image.height <= image.width {
         return Some(image);
@@ -1050,6 +1082,9 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
+    if let Some(parts) = look_parts(item) {
+        return build_look_icon(read, parts);
+    }
     if let Some((item, state)) = item.split_once("|state:") {
         return build_state_icon(read, item, state.split_once('=')?);
     }
@@ -1058,6 +1093,39 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
         return None;
     }
     build_icon_tinted(read, item, None)
+}
+
+/// The icon of a look: the models it lists, each over the one before.
+fn build_look_icon<'a>(
+    read: &mut Reader,
+    parts: impl Iterator<Item = (&'a str, Vec<u32>)>,
+) -> Option<Image> {
+    let mut canvas = Canvas::new();
+    for (model, tints) in parts {
+        let tints: Vec<Value> = tints
+            .into_iter()
+            .map(|tint| serde_json::json!({"type": "constant", "value": tint}))
+            .collect();
+        let resolved = (model != MISSING_MODEL)
+            .then(|| resolve_model(read, model, 0))
+            .flatten();
+        let mut resolved = resolved.unwrap_or_else(missing_model);
+        resolved.gui.get_or_insert(FRONT_GUI);
+        for texture in resolved.textures.values_mut() {
+            let there = texture.starts_with('#')
+                || is_model_texture(texture) && load_texture(read, texture).is_some();
+            if !there {
+                *texture = MISSING_TEXTURE.to_string();
+            }
+        }
+        let Some(layer) = draw_resolved(read, &resolved, &tints) else {
+            continue;
+        };
+        for (index, pixel) in layer.rgba.as_chunks::<4>().0.iter().enumerate() {
+            canvas.over(index % SIZE, index / SIZE, *pixel);
+        }
+    }
+    Some(canvas.into_image())
 }
 
 /// The icon of an item whose definition looks at a block state of the stack (a light's level).
@@ -1093,6 +1161,11 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
     if item.starts_with("item/") {
         return vec![format!("minecraft:{item}")];
     }
+    if let Some(parts) = look_parts(item) {
+        return parts
+            .flat_map(|(model, _)| layers_of(read, model))
+            .collect();
+    }
     let item = item.split('|').next().unwrap_or(item);
     let definition = read_json(read, &asset_path(item, "items", "json"));
     let node = definition.as_ref().and_then(|json| json.get("model"));
@@ -1108,7 +1181,12 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
         },
         |(id, _)| id,
     );
-    let Some(model) = resolve_model(read, &id, 0).filter(|model| model.generated) else {
+    layers_of(read, &id)
+}
+
+/// The textures of a flat model, bottom one first; none for another one.
+fn layers_of(read: &mut Reader, model: &str) -> Vec<String> {
+    let Some(model) = resolve_model(read, model, 0).filter(|model| model.generated) else {
         return Vec::new();
     };
     (0..)
@@ -1187,10 +1265,14 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
 
 fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
     let model = resolve_model(read, id, 0)?;
+    draw_resolved(read, &model, tints)
+}
+
+fn draw_resolved(read: &mut Reader, model: &Model, tints: &[Value]) -> Option<Image> {
     let mut canvas = Canvas::new();
     if model.generated {
-        draw_layers(&mut canvas, read, &model, tints)?;
-    } else if draw_elements(&mut canvas, read, &model, tints).is_none() {
+        draw_layers(&mut canvas, read, model, tints)?;
+    } else if draw_elements(&mut canvas, read, model, tints).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }

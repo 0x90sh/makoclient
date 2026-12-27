@@ -221,7 +221,8 @@ pub fn slot_icon(
     if slot.is_empty() {
         return SlotIcon::EMPTY;
     }
-    let mut icon = banner_slot_icon(slot, lookups, resolve)
+    let mut icon = look_slot_icon(slot, lookups, resolve)
+        .or_else(|| banner_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
         .or_else(|| state_slot_icon(slot, lookups, resolve))
@@ -257,6 +258,21 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:debug_stick"
             )
         )
+    })
+}
+
+/// A stack that shows another model than its item's, chosen by the server or a resource pack.
+fn look_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    let look = crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)?;
+    Some(SlotIcon {
+        rgb: color_of(look.as_bytes()),
+        count: slot.count,
+        slot: resolve.icon(&look),
+        ..SlotIcon::EMPTY
     })
 }
 

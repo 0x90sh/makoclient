@@ -59,6 +59,7 @@ pub mod v774_hud_mods;
 pub mod v774_hurt;
 pub mod v774_icons;
 pub mod v774_item_attack;
+pub mod v774_item_looks;
 pub mod v774_item_name;
 pub mod v774_item_use;
 pub mod v774_join;
@@ -92,6 +93,8 @@ pub mod v774_shell;
 pub mod v774_shot_trails;
 #[cfg(feature = "dev")]
 pub mod v774_shots;
+#[cfg(feature = "dev")]
+mod v774_shots_items;
 #[cfg(feature = "dev")]
 mod v774_shots_snbt;
 pub mod v774_sight;
