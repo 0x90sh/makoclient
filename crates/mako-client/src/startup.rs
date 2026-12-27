@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mako_assets::MinecraftDir;
@@ -92,6 +93,41 @@ fn in_background(name: &str, job: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new().name(name.into()).spawn(job);
     if let Err(error) = spawned {
         log::warn!("cannot start the {name} thread: {error}");
+    }
+}
+
+/// Whether the 1.8.9 files are installed, looked up on a thread while the start goes on: it opens the game's archive,
+/// the first use of the disk that takes long when nothing is cached.
+pub struct GameFiles {
+    search: Option<JoinHandle<bool>>,
+    found: bool,
+}
+
+impl GameFiles {
+    pub fn look() -> Self {
+        fn installed() -> bool {
+            MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files())
+        }
+        let search = std::thread::Builder::new()
+            .name("mako-game-files".into())
+            .spawn(installed);
+        match search {
+            Ok(search) => Self {
+                search: Some(search),
+                found: false,
+            },
+            Err(_) => Self {
+                search: None,
+                found: installed(),
+            },
+        }
+    }
+
+    pub fn found(&mut self) -> bool {
+        if let Some(search) = self.search.take() {
+            self.found = search.join().unwrap_or(false);
+        }
+        self.found
     }
 }
 

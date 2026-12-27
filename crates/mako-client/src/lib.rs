@@ -172,6 +172,7 @@ fn run_client() -> Result<()> {
             value("--game-version") == Some(ProtocolVersion::V1_21_11.game_version()),
         );
     }
+    let mut game_files = startup::GameFiles::look();
     telemetry::set_started_by(if has("--quick-setup") {
         telemetry::StartedBy::QuickSetup
     } else if session_from_stdin {
@@ -263,7 +264,7 @@ fn run_client() -> Result<()> {
         && connect.is_none()
         && !has("--host")
         && !has("--headless")
-        && mako_assets::MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files());
+        && game_files.found();
     if game_version == ProtocolVersion::V1_21_11 && !modern {
         let hosting = has("--host");
         if connect.is_some() && (hosting || has("--lan")) {
@@ -391,9 +392,7 @@ fn run_client() -> Result<()> {
         })
         .transpose()?;
 
-    let has_game_files = has("--checker")
-        || benchmark.is_some()
-        || mako_assets::MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files());
+    let has_game_files = has("--checker") || benchmark.is_some() || game_files.found();
     if OFFLINE_ALLOWED && !has_game_files {
         log::warn!(
             "The Minecraft 1.8.9 files were not found, so blocks show placeholder textures. Run Mako Launcher once (cargo build --release -p mako-client -p mako-launcher, then ./target/release/mako-launcher), sign in and press Play: it downloads them from Mojang."
