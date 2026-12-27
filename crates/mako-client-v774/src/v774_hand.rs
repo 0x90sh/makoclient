@@ -409,6 +409,14 @@ impl Hand {
                 light,
                 &mut self.quads,
             );
+            // The real client leaves out the sides turned away, which show through leaves
+            // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
+            let mirrored = matrix.determinant() < 0.0;
+            self.quads.retain(|quad| {
+                let [corner, right, _, down] = quad.corners;
+                let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
+                away != mirrored
+            });
         }
         mesh.push(
             &self.quads,
