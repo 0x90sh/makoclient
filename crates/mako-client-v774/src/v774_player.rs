@@ -785,8 +785,6 @@ struct DroppedRide {
     item: Dropped,
     motions: u32,
     teleports: u32,
-    /// A move without a motion: the item is there at the end of its next tick.
-    moved_to: Option<[f64; 3]>,
 }
 
 impl PassiveRide {
@@ -827,7 +825,6 @@ impl PassiveRide {
                 },
                 motions: mount.motions,
                 teleports: mount.teleports,
-                moved_to: None,
             }),
         }
     }
@@ -841,13 +838,10 @@ impl PassiveRide {
                 dropped.motions = mount.motions;
                 dropped.item.velocity = mount.velocity;
             }
-            if dropped.teleports != mount.teleports {
+            // The item is there at once and falls on from there (`ride_item_moved`).
+            if dropped.teleports != mount.teleports || seen != self.seen {
                 dropped.teleports = mount.teleports;
                 dropped.item.position = mount.position;
-                dropped.item.on_ground = mount.on_ground;
-                dropped.moved_to = None;
-            } else if seen != self.seen {
-                dropped.moved_to = Some(mount.position);
                 dropped.item.on_ground = mount.on_ground;
             }
         }
@@ -875,9 +869,6 @@ impl PassiveRide {
     fn tick(&mut self, world: &impl CollisionWorld) -> [f64; 3] {
         if let Some(dropped) = &mut self.dropped {
             dropped.item.tick(world, &mut Vec::new());
-            if let Some(to) = dropped.moved_to.take() {
-                dropped.item.position = to;
-            }
             self.at = dropped.item.position;
         } else {
             self.glide.step(&mut self.at, &mut self.yaw);
