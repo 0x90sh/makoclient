@@ -4539,7 +4539,8 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
-        let by_key = self.inventory_open || self.chat.is_open() || self.advancements.is_open();
+        let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
+        let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open();
         self.local.set_screen(self.screen_wants_mouse(), by_key);
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();

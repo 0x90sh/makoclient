@@ -184,6 +184,7 @@ impl LocalPlayer {
             self.try_use(world, aim, out);
         }
         self.keep_attacking(world, aim, out);
+        self.broken_now = None;
     }
 
     /// The use key does nothing while a block is being dug (`dig_use`).

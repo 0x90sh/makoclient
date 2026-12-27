@@ -644,6 +644,8 @@ pub struct LocalPlayer {
     /// What the main hand and the off hand hold once their stack is used up.
     remainders: [Slot; 2],
     screen: Screen,
+    /// The block a click of this tick broke at once.
+    broken_now: Option<[i32; 3]>,
     /// The off hand holds the item in use.
     using_offhand: bool,
     cooldowns: ItemCooldowns,
@@ -1643,6 +1645,7 @@ impl LocalPlayer {
             offhand_use: HeldUse::default(),
             remainders: [Slot::empty(), Slot::empty()],
             screen: Screen::default(),
+            broken_now: None,
             using_offhand: false,
             cooldowns: ItemCooldowns::new(),
             vitals: VitalSigns::default(),
@@ -2514,7 +2517,13 @@ impl LocalPlayer {
                 self.apply_metadata(packet)
             }
             PlayEvent::GameEvent(event) if event.reason == GAME_EVENT_CHANGE_GAME_MODE => {
-                self.game_mode = event.value as i8;
+                let mode = event.value as i8;
+                if mode == GAME_MODE_SPECTATOR && self.game_mode != mode {
+                    // Standing still is a fall of one tick, which a spectator does not start with
+                    // (`spectator_dig`, `spectator_late`).
+                    self.player.velocity[1] = 0.0;
+                }
+                self.game_mode = mode;
             }
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
@@ -2919,22 +2928,29 @@ impl LocalPlayer {
             return;
         }
         let Aim { block, entity } = aim;
+        // The block another click of this tick broke is air now (`click_twice_dig`).
+        let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
+        let block = block.filter(|_| !gone);
         let speed = if entity.is_some() {
             0.0
         } else {
             self.dig_speed(world, block.as_ref())
         };
         let strength = self.interactor.attack_strength(0.5);
-        if entity.is_none() && block.is_none() && !self.player.abilities.instabuild {
+        if entity.is_none() && aim.block.is_none() && !self.player.abilities.instabuild {
             self.miss_delay = MISS_DELAY_TICKS;
         }
-        self.suppress_dig_continue = entity.is_none()
+        let breaks = entity.is_none()
             && block.is_some()
             && if self.player.abilities.instabuild {
                 self.creative_can_break(world)
             } else {
                 speed >= 1.0
             };
+        self.suppress_dig_continue = breaks || gone;
+        if breaks {
+            self.broken_now = block.map(|hit| hit.pos);
+        }
         self.check_dig_tool();
         self.interactor.press_attack(
             entity,
@@ -3156,8 +3172,7 @@ impl LocalPlayer {
             return HitUseResult::Pass;
         };
         let [x, y, z] = hit.pos;
-        let block_state = view.world.block(x, y, z);
-        let Some(state) = block_state else {
+        let Some(state) = self.block_now(&view, [x, y, z]) else {
             return HitUseResult::Pass;
         };
         let item_name = if slot.is_empty() {
@@ -3300,6 +3315,21 @@ impl LocalPlayer {
     /// intentionally limited to facts the client itself can know: a replaceable target
     /// cell and the inside-player collision check. Directional block properties are
     /// chosen by the server and are not inferred here.
+    /// The block at `at` after the clicks of this tick so far: the world only takes what they
+    /// placed and broke once the tick is over (`click_twice_place`, `click_dig_place`).
+    fn block_now(
+        &self,
+        view: &WorldCollider<'_>,
+        at: [i32; 3],
+    ) -> Option<mako_world_v774::BlockState> {
+        let placed = self.predicted_placements.iter().rev();
+        match placed.into_iter().find(|(_, cell, _)| *cell == at) {
+            Some((state, ..)) => Some(*state),
+            None if self.broken_now == Some(at) => Some(mako_world_v774::AIR),
+            None => view.world.block(at[0], at[1], at[2]),
+        }
+    }
+
     fn placement_succeeds(
         &self,
         view: &WorldCollider<'_>,
@@ -3307,7 +3337,7 @@ impl LocalPlayer {
         state: mako_world_v774::BlockState,
     ) -> bool {
         let (dx, dy, dz) = hit.face.offset();
-        let clicked = view.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let clicked = self.block_now(view, hit.pos);
         let snow_target = snow_layer_target_override(view.registry, hit.face, clicked, state);
         let use_clicked = snow_target.unwrap_or_else(|| {
             clicked.is_some_and(|current| view.registry.is_replaceable(current))
@@ -3323,7 +3353,7 @@ impl LocalPlayer {
         // not make layers two through eight replaceable for other items. A same-type
         // slab target is also occupied when the click fills its missing half
         // (`audit_slab_separated_merge`).
-        let target_state = view.world.block(x, y, z);
+        let target_state = self.block_now(view, [x, y, z]);
         let slab_merge = slab_merge_target(view.registry, hit.face, state, target_state);
         let replaceable = snow_target == Some(true)
             || slab_merge
@@ -3331,7 +3361,7 @@ impl LocalPlayer {
         if !replaceable
             || !placement_supported(
                 view.registry,
-                |x, y, z| view.world.block(x, y, z),
+                |x, y, z| self.block_now(view, [x, y, z]),
                 state,
                 x,
                 y,

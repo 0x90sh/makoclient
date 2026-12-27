@@ -16,8 +16,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos, MoveEntityPosRot,
-    MoveEntityRot, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers,
-    SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes, UpdateMobEffect,
+    MoveEntityRot, OpenScreen, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion,
+    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes,
+    UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -457,6 +458,7 @@ impl Game {
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
             ("recv_set_health", _) => PlayEvent::Health(body::<SetHealth>(packet)?),
             ("recv_cooldown", _) => PlayEvent::Cooldown(body::<Cooldown>(packet)?),
+            ("recv_open_screen", _) => PlayEvent::OpenScreen(body::<OpenScreen>(packet)?),
             ("recv_game_event", _) => PlayEvent::GameEvent(body::<GameEvent>(packet)?),
             ("recv_explode", _) => PlayEvent::Explosion(Box::new(body::<Explosion>(packet)?)),
             ("recv_block_update", _) => PlayEvent::BlockUpdate(body::<BlockUpdate>(packet)?),
@@ -537,6 +539,7 @@ impl Game {
                 self.local
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
+            PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p);
             }
