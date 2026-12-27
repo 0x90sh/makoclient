@@ -1744,6 +1744,12 @@ impl LocalPlayer {
         self.previous = self.player.position;
     }
 
+    /// The server took the player out of the world: nothing ticks until the next Join Game.
+    pub fn leave_world(&mut self) {
+        self.positioned = false;
+        self.riding = None;
+    }
+
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
     pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
         self.player.ultrawarm = ultrawarm;
@@ -2517,6 +2523,7 @@ impl LocalPlayer {
                 self.positioned = false;
                 self.in_world = false;
                 self.riding = None;
+                self.leave_world();
                 return false;
             }
             PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),

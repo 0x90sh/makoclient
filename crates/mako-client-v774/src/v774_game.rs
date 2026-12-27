@@ -3211,6 +3211,8 @@ impl Game {
                 Ok(NetMessage::Config(request)) => self.configuration_request(*request),
                 Ok(NetMessage::Transferring(to)) => {
                     self.target_name = to;
+                    self.outgoing.clear();
+                    self.local.leave_world();
                     self.leave_for(Label::Transferring);
                     let had_packs = !self.server_packs.stack().is_empty();
                     self.server_packs = PlayPacks::new();
