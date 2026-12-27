@@ -46,6 +46,7 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-moving",
     "1.21.11-pvp-pushers",
     "1.21.11-push-out",
+    "1.21.11-push-out-scale",
     "1.21.11-double-tap",
     "1.21.11-sprint-hit",
     "1.21.11-pvp-heights",
