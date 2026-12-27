@@ -6,6 +6,7 @@ use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
 use super::by_name::ByName;
+use super::spear_arm::stab;
 use super::swim_stroke;
 use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
@@ -679,9 +680,6 @@ const CAPE_REST: f32 = 0.1;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
-/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
-/// 51038635567, `hold_side`), where any other item's arm is at 18.
-const SPEAR_ARM: f32 = FRAC_PI_4;
 /// The turns of folded wings, see [`MobPose::wings`].
 const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
@@ -1348,8 +1346,8 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
-    /// The item in the right or left hand is a spear: a player holds that arm further out.
-    pub spear: [bool; 2],
+    /// The swing is a stab: a spear is in the swinging hand.
+    pub stabs: bool,
     /// An enderman holds a block before it, its arms still ([`carried_block`]).
     pub carries_block: bool,
     /// What a player uses the items in the right and the left arm for.
@@ -1443,7 +1441,7 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
-            spear: [false; 2],
+            stabs: false,
             carries_block: false,
             uses: [ArmUse::None; 2],
             spyglass: [false; 2],
@@ -1675,15 +1673,10 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 let busy = side
                     .filter(|_| player)
                     .and_then(|side| used_arm(pose.uses, side, a.x, look));
-                if let Some([pitch, yaw]) = busy {
-                    (a.x, a.y) = (pitch, yaw);
-                } else if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
-                    let raise = if player && pose.spear[side] {
-                        SPEAR_ARM
-                    } else {
-                        PI / 10.0
-                    };
-                    a.x = a.x * 0.5 - raise;
+                if let Some([pitch, yaw, roll]) = busy {
+                    *a = Vec3::new(pitch, yaw, roll);
+                } else if side.is_some_and(|side| !piglin && pose.holding[side]) {
+                    a.x = a.x * 0.5 - PI / 10.0;
                 }
                 if (player || piglin)
                     && let Some(side) = side
@@ -2027,6 +2020,10 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     joints[left].pivot.z = -sin * 5.0;
     joints[left].pivot.x = cos * 5.0;
     let arm = if pose.swing_off_hand { left } else { right };
+    if pose.stabs {
+        joints[arm].angles.x += stab(progress).to_radians();
+        return;
+    }
     if !raised(right) {
         joints[right].angles.y += twist;
     }
@@ -3723,16 +3720,22 @@ mod tests {
         let forward = |spear| {
             let mut quads = Vec::new();
             let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let held = if spear {
+                ArmUse::Spear(None)
+            } else {
+                ArmUse::None
+            };
             let pose = MobPose {
                 holding: [true, false],
-                spear: [spear, false],
+                uses: [held, ArmUse::None],
                 ..pose()
             };
             model.quads_and_parts(&pose, &mut quads, &mut mats);
             mats[hand].transform_vector3(Vec3::Y).normalize()
         };
         let apart = forward(true).angle_between(forward(false));
-        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
+        // 44.2 degrees forward and 5.7 inwards against 18 forward.
+        assert!((0.44..0.48).contains(&apart), "{apart}");
     }
 
     #[test]

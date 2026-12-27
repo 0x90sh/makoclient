@@ -34,6 +34,7 @@ pub mod projectiles;
 pub(crate) mod see_through;
 pub mod shot_objects;
 pub mod sky_light;
+mod spear_arm;
 pub mod starfield;
 mod still_blocks;
 pub mod stuck;

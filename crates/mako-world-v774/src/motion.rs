@@ -3,6 +3,7 @@
 //! stepped over three ticks (matching vanilla) and sampled with partial ticks.
 
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use rustc_hash::FxHashMap;
 use std::f32::consts::PI;
 
@@ -14,6 +15,8 @@ pub const TICK_SECONDS: f64 = 0.05;
 
 const LERP_STEPS: u32 = 3;
 const SWING_TICKS: i32 = 6;
+/// The `swing_animation` type of an item that is stabbed with (Minecraft Wiki, "Slot data").
+const STAB: i32 = 2;
 const HURT_TICKS: i32 = 10;
 /// The living-entity health entry of the entity data.
 const HEALTH_INDEX: u8 = 9;
@@ -159,6 +162,8 @@ pub struct EntityPose {
     pub swing: f32,
     /// The swing uses the off hand (Animate action 3), so the other arm moves.
     pub swing_off_hand: bool,
+    /// The swing is a stab.
+    pub stabs: bool,
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
@@ -939,6 +944,9 @@ pub struct Motion {
     swinging: bool,
     swing_off_hand: bool,
     swing_ticks: i32,
+    /// How long a swing takes, and whether it is a stab.
+    swing_length: i32,
+    stabs: bool,
     swing: f32,
     prev_swing: f32,
     hurt_time: i32,
@@ -1017,6 +1025,8 @@ impl Motion {
             swinging: false,
             swing_off_hand: false,
             swing_ticks: 0,
+            swing_length: SWING_TICKS,
+            stabs: false,
             swing: 0.0,
             prev_swing: 0.0,
             hurt_time: 0,
@@ -1150,7 +1160,10 @@ impl Motion {
     pub fn event(&mut self, event: MotionEvent) {
         match event {
             MotionEvent::Swing | MotionEvent::SwingOffHand => {
-                if !self.swinging || self.swing_ticks >= SWING_TICKS / 2 || self.swing_ticks < 0 {
+                if !self.swinging
+                    || self.swing_ticks >= self.swing_length / 2
+                    || self.swing_ticks < 0
+                {
                     self.swing_ticks = -1;
                     self.swinging = true;
                     self.swing_off_hand = event == MotionEvent::SwingOffHand;
@@ -1270,14 +1283,14 @@ impl Motion {
         if self.ticks_swing {
             if self.swinging {
                 self.swing_ticks += 1;
-                if self.swing_ticks >= SWING_TICKS {
+                if self.swing_ticks >= self.swing_length {
                     self.swing_ticks = 0;
                     self.swinging = false;
                 }
             } else {
                 self.swing_ticks = 0;
             }
-            self.swing = self.swing_ticks as f32 / SWING_TICKS as f32;
+            self.swing = self.swing_ticks as f32 / self.swing_length as f32;
         }
 
         let dx = self.pos[0] - self.prev_pos[0];
@@ -1481,6 +1494,7 @@ impl Motion {
             age: self.age as f32 + t,
             swing: self.prev_swing + swing_delta * t,
             swing_off_hand: self.swing_off_hand,
+            stabs: self.stabs,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
@@ -1492,6 +1506,19 @@ impl Motion {
     }
 }
 
+/// Whether somebody stabs with `stack`, and how many ticks a swing with it takes.
+fn swing_of(stack: Option<&Slot>, stabs: &FxHashMap<i32, i32>) -> (bool, i32) {
+    let Some(stack) = stack.filter(|stack| !stack.is_empty()) else {
+        return (false, SWING_TICKS);
+    };
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::SwingAnimation(swing) => Some((swing.kind == STAB, swing.duration.max(1))),
+        _ => None,
+    });
+    own.or_else(|| Some((true, *stabs.get(&stack.item_id)?)))
+        .unwrap_or((false, SWING_TICKS))
+}
+
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
@@ -1499,6 +1526,7 @@ pub struct Motions {
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
     /// The item id of the shield, which turns the body of who holds it up.
+    stabs: FxHashMap<i32, i32>,
     shield: Option<i32>,
     /// Scratch for `seat_riders`: who rides what this tick.
     rides: Vec<Ride>,
@@ -1518,6 +1546,12 @@ impl Motions {
         self.flights.clear();
         self.moods.clear();
         self.accumulator = 0.0;
+    }
+
+    /// The items that are stabbed with, and for how many ticks.
+    pub fn set_stabs(&mut self, items: impl Iterator<Item = (i32, i32)>) {
+        self.stabs.clear();
+        self.stabs.extend(items);
     }
 
     pub fn set_shield(&mut self, item_id: Option<i32>) {
@@ -1603,6 +1637,11 @@ impl Motions {
             for (id, motion) in &mut self.motions {
                 if let Some(entity) = entities.get(*id) {
                     motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
+                    if motion.head_limit == AVATAR_HEAD_LIMIT {
+                        let hand = u8::from(motion.swing_off_hand);
+                        let stack = entity.equipment.get(&hand);
+                        (motion.stabs, motion.swing_length) = swing_of(stack, &self.stabs);
+                    }
                     motion.tick(entity);
                 }
             }
@@ -1870,6 +1909,41 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    /// A stab with a netherite spear takes 23 ticks, a blow with anything else 6
+    /// (`1.21.11-spear-pose/third_stab`, oracle run 52185235259).
+    #[test]
+    fn a_stab_takes_as_long_as_the_spear_says() {
+        const SPEAR: i32 = 9;
+        for (item, stabs, length) in [(SPEAR, true, 23), (3, false, 6)] {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+            store.get_mut(7).unwrap().equipment.insert(
+                0,
+                Slot {
+                    count: 1,
+                    item_id: item,
+                    ..Slot::default()
+                },
+            );
+            let mut motions = Motions::default();
+            motions.set_stabs([(SPEAR, 23)].into_iter());
+            motions.track_rules(&store, |_| motion_rules("minecraft:player"));
+            advance_ticks(&mut motions, &store, 1);
+            motions.event(7, MotionEvent::Swing);
+            let mut ticks = 0;
+            loop {
+                advance_ticks(&mut motions, &store, 1);
+                ticks += 1;
+                if !motions.motions[&7].swinging {
+                    break;
+                }
+                assert_eq!(motions.motions[&7].stabs, stabs);
+                assert!(ticks < 40);
+            }
+            assert_eq!(ticks, length + 1);
+        }
     }
 
     #[test]

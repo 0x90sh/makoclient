@@ -27,6 +27,7 @@ mod worn_head;
 use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
+use crate::v774_item_use::STABS;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -2049,6 +2050,11 @@ impl EntitiesV774Client {
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
+        for motions in [&mut self.motions, &mut self.own.motions] {
+            motions.set_stabs(STABS.iter().filter_map(|&(name, ticks)| {
+                Some((world.registries.id("minecraft:item", name)? as i32, ticks))
+            }));
+        }
         let falling = &self.falling;
         self.dropped
             .prepare(world, center, range, &|id| falling.variant(id), bake);
@@ -2235,13 +2241,10 @@ impl EntitiesV774Client {
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.each_ref().map(Option::is_some),
-            spear: items.each_ref().map(|item| {
-                item.as_ref()
-                    .is_some_and(|(name, _)| is_spear(hand_model(name)))
-            }),
             uses: settled(
                 items.each_ref().map(|item| match item {
                     Some((name, _)) if crate::v774_hand::is_loaded(name) => ArmUse::Loaded,
+                    Some((name, _)) if is_spear(hand_model(name)) => ArmUse::Spear(None),
                     _ => ArmUse::None,
                 }),
                 usize::from(hands.left_handed),
@@ -3605,10 +3608,7 @@ impl EntitiesV774Client {
             } else {
                 [main_item, off_item]
             },
-            spear: {
-                let [main, off] = hands.map(|item| item.is_some_and(is_spear));
-                if left_main { [off, main] } else { [main, off] }
-            },
+            stabs: humanoid && pose.stabs,
             uses: settled(
                 if left_main { [uses[1], uses[0]] } else { uses },
                 usize::from(left_main),

@@ -4,13 +4,13 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
-use mako_render::v774::use_arms::ArmUse;
+use mako_render::v774::use_arms::{ArmUse, SpearUse};
 use mako_world_v774::{Entity, World};
 
 use super::LIVING_FLAGS;
 use super::dropped::{MAIN_HAND, OFF_HAND};
 use crate::v774_hand::use_model;
-use crate::v774_item_use::{crossbow_charge_ticks, loaded_crossbow_model};
+use crate::v774_item_use::{crossbow_charge_ticks, loaded_crossbow_model, spear_windows};
 
 /// How long the use of a brush lasts, in ticks.
 const BRUSH_TICKS: f32 = 200.0;
@@ -50,6 +50,18 @@ pub fn hand_use<'a>(
         return Some((ArmUse::Loaded, Some(loaded)));
     }
     let ticks = using.filter(|_| active_hand(entity) == Some(hand));
+    if let Some([delay, dismount, knockback, damage]) = spear_windows(name, stack) {
+        // The arms of a left-handed player stay at rest, whichever hand holds the spear.
+        let using = ticks.filter(|_| !super::left_handed(entity));
+        let using = using.map(|ticks| SpearUse {
+            ticks,
+            delay: delay as f32,
+            dismount: (delay + dismount) as f32,
+            knockback: (delay + knockback) as f32,
+            damage: (delay + damage) as f32,
+        });
+        return Some((ArmUse::Spear(using), None));
+    }
     let (arm, using) = match ticks {
         Some(ticks) => of_item(world, stack, name, ticks),
         None => (ArmUse::None, HandUse::None),
