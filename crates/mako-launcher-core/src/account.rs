@@ -652,16 +652,8 @@ impl Accounts {
         }
     }
 
-    pub fn restore(self: &Arc<Self>) {
-        let Some(client_id) = self.client_id.clone() else {
-            return;
-        };
-        let active = self.active_id();
-        let Ok(Some(token)) = self.store.load(active.as_deref()) else {
-            return;
-        };
-        let shown = self
-            .with(|inner| inner.roster.active_entry().cloned())
+    fn saved_phase(&self) -> Option<Phase> {
+        self.with(|inner| inner.roster.active_entry().cloned())
             .flatten()
             .map(|entry| Phase::SignedIn {
                 head: entry
@@ -670,7 +662,51 @@ impl Accounts {
                     .and_then(|hash| self.cached_head(hash)),
                 name: entry.name,
                 uuid: entry.uuid,
-            });
+            })
+    }
+
+    /// [`Self::restore`] without waiting for the system keychain, which can take long or ask to be unlocked:
+    /// the saved account shows at once and the token is read on a worker thread.
+    pub fn restore_in_background(self: &Arc<Self>) {
+        if self.client_id.is_none() {
+            return;
+        }
+        let Some(attempt) = self.with(|inner| inner.attempt) else {
+            return;
+        };
+        if let Some(phase) = self.saved_phase() {
+            self.set_phase(attempt, phase);
+        }
+        let accounts = self.clone();
+        std::thread::spawn(move || accounts.restore_unless_changed(Some(attempt)));
+    }
+
+    pub fn restore(self: &Arc<Self>) {
+        self.restore_unless_changed(None);
+    }
+
+    /// `expected` is the attempt a background restore started at; a sign-in or switch since then wins.
+    fn restore_unless_changed(self: &Arc<Self>, expected: Option<u64>) {
+        let Some(client_id) = self.client_id.clone() else {
+            return;
+        };
+        let active = self.active_id();
+        let token = self.store.load(active.as_deref());
+        if let Some(expected) = expected {
+            let stale = self
+                .with(|inner| inner.attempt != expected || inner.account.is_some())
+                .unwrap_or(true);
+            if stale {
+                return;
+            }
+        }
+        let Ok(Some(token)) = token else {
+            if let Some(expected) = expected {
+                self.set_phase(expected, Phase::SignedOut);
+            }
+            return;
+        };
+        let shown = self.saved_phase();
         let Some((attempt, _)) = self.next_attempt(shown.unwrap_or(Phase::Checking)) else {
             return;
         };
@@ -1210,6 +1246,16 @@ mod tests {
         );
         accounts.session_for_launch().unwrap();
         assert_eq!(mock.requests.load(Ordering::SeqCst), after_launch);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_background_restore_shows_the_saved_account_before_the_keychain_answers() {
+        let mock = mock(true);
+        let (accounts, _items, path) = saved_account(&mock, "background");
+        accounts.restore_in_background();
+        assert!(matches!(accounts.view().phase, Phase::SignedIn { .. }));
+        assert_eq!(accounts.session_for_launch().unwrap().name, "Notch");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
