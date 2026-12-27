@@ -14,6 +14,7 @@ pub mod fog;
 mod ghast_nautilus;
 pub mod glide;
 pub mod glint_sprites;
+pub mod golem_statue;
 pub mod hand;
 pub mod hanging;
 pub mod leash;

@@ -14,7 +14,7 @@ use mako_render::v774::block_things::{
     BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
     pot_wall_quad,
 };
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{EntityMeshV774, MobQuad, golem_statue};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -78,7 +78,8 @@ const BOOK_CELL: u16 = 2;
 const CONDUIT_CELL: u16 = 3;
 const BEAM_CELL: u16 = 4;
 const GATEWAY_BEAM_CELL: u16 = 5;
-pub const CELLS: u16 = 6;
+const STATUE_CELL: u16 = 6;
+pub const CELLS: u16 = 7;
 /// Beacons within this many blocks send up their beam.
 const BEAM_RANGE: f64 = 192.0;
 /// The beam texture is 16 by 16 and stacked this many times down two sheet cells.
@@ -140,20 +141,32 @@ pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
             registry.short_name(state).is_some_and(|name| {
-                matches!(
-                    name,
-                    "decorated_pot"
-                        | "bell"
-                        | "enchanting_table"
-                        | "lectern"
-                        | "conduit"
-                        | "beacon"
-                        | "end_portal"
-                        | "end_gateway"
-                )
+                statue_age(name).is_some()
+                    || matches!(
+                        name,
+                        "decorated_pot"
+                            | "bell"
+                            | "enchanting_table"
+                            | "lectern"
+                            | "conduit"
+                            | "beacon"
+                            | "end_portal"
+                            | "end_gateway"
+                    )
             })
         })
         .collect()
+}
+
+/// The ages of copper by the prefix of their names.
+const STATUE_AGES: [&str; 4] = ["", "exposed_", "weathered_", "oxidized_"];
+
+/// Which age a copper golem statue has; `None` for other blocks. Waxed ones look the same.
+fn statue_age(name: &str) -> Option<usize> {
+    let age = name
+        .strip_suffix("copper_golem_statue")?
+        .trim_start_matches("waxed_");
+    STATUE_AGES.iter().position(|prefix| *prefix == age)
 }
 
 struct Ring {
@@ -269,15 +282,18 @@ impl BlockThings {
             else {
                 continue;
             };
-            if !matches!(
-                name,
-                "decorated_pot"
-                    | "bell"
-                    | "enchanting_table"
-                    | "lectern"
-                    | "conduit"
-                    | "end_portal"
-            ) {
+            let statue = statue_age(name);
+            if statue.is_none()
+                && !matches!(
+                    name,
+                    "decorated_pot"
+                        | "bell"
+                        | "enchanting_table"
+                        | "lectern"
+                        | "conduit"
+                        | "end_portal"
+                )
+            {
                 continue;
             }
             let distance: f64 = (0..3)
@@ -300,6 +316,16 @@ impl BlockThings {
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
             let light = [sky, block_light];
+            if let Some(age) = statue {
+                if let Some(slot) = self.statue_cell(read) {
+                    let pose = property("copper_golem_pose").unwrap_or("standing");
+                    let facing = property("facing").unwrap_or("north");
+                    self.quads.clear();
+                    golem_statue::quads(pose, facing, age, corner, &mut self.quads);
+                    mesh.push_in_cell(&self.quads, slot, [CELL; 2], light);
+                }
+                continue;
+            }
             match name {
                 "decorated_pot" => {
                     let Some(slot) = self.pot_cell(read) else {
@@ -530,6 +556,35 @@ impl BlockThings {
             };
             column.draw(game_ticks, color, slot, &mut self.quads, mesh);
         }
+    }
+
+    /// The golem's textures by age, each in a quarter of the cell.
+    fn statue_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
+        let slot = start() + STATUE_CELL;
+        if !self.loaded[usize::from(STATUE_CELL)] {
+            let side = golem_statue::TEXTURE as usize * 4;
+            let mut sheet = Image {
+                width: CELL,
+                height: CELL,
+                rgba: vec![0; (CELL * CELL * 4) as usize],
+            };
+            for (age, name) in STATUE_AGES.iter().enumerate() {
+                let path =
+                    format!("assets/minecraft/textures/entity/copper_golem/{name}copper_golem.png");
+                let image = decode_png(&read(&path)?).ok()?;
+                if [image.width, image.height] != [golem_statue::TEXTURE; 2] {
+                    return None;
+                }
+                let [x, y] = golem_statue::texture_at(age);
+                for (row, line) in image.rgba.chunks_exact(side).enumerate() {
+                    let to = (((y as usize + row) * CELL as usize) + x as usize) * 4;
+                    sheet.rgba[to..to + side].copy_from_slice(line);
+                }
+            }
+            self.uploads.push((slot, sheet));
+            self.loaded[usize::from(STATUE_CELL)] = true;
+        }
+        Some(slot)
     }
 
     fn beam_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
@@ -885,6 +940,15 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waxed_statues_look_like_the_others() {
+        assert_eq!(statue_age("copper_golem_statue"), Some(0));
+        assert_eq!(statue_age("weathered_copper_golem_statue"), Some(2));
+        assert_eq!(statue_age("waxed_oxidized_copper_golem_statue"), Some(3));
+        assert_eq!(statue_age("copper_block"), None);
+        assert_eq!(statue_age("old_copper_golem_statue"), None);
+    }
 
     #[test]
     fn sherds_name_the_pots_walls_in_order() {
