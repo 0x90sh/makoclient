@@ -43,6 +43,10 @@ const TAIL_SWIMS: f32 = 0.5;
 const TAIL_RESTS: f32 = 0.125;
 const TAIL_DRY: f32 = 2.0;
 
+const SWAY_TICKS: u32 = 80;
+/// A camel begins again up to so many ticks after a sway has ended.
+const SWAY_PAUSE: f32 = 40.0;
+
 /// `crouchAmount`, `headRollAngle` and so on: this tick's value and the last one's.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Eased {
@@ -75,6 +79,8 @@ pub enum MoodKind {
     Parrot,
     Cat,
     Guardian,
+    /// It sways its head and tail and flicks its ears, standing, lying or walking.
+    Camel,
     Allay,
     Horse,
 }
@@ -94,6 +100,7 @@ impl MoodKind {
             | "minecraft:skeleton_horse"
             | "minecraft:zombie_horse" => Self::Horse,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
+            "minecraft:camel" | "minecraft:camel_husk" => Self::Camel,
             _ => return None,
         })
     }
@@ -122,6 +129,9 @@ pub struct Moods {
     spikes: Eased,
     /// A guardian out of the water flaps its tail and shakes its spikes.
     dry: bool,
+    /// The ticks since a camel began to sway, and those until it begins again.
+    idle: Option<u32>,
+    idle_for: u32,
     noise: u32,
 }
 
@@ -136,6 +146,8 @@ pub struct Mood {
     pub ram: f32,
     /// How far a rabbit's hop has gone; it runs past 1 for a moment before it ends.
     pub hop: f32,
+    /// The seconds since a camel began to sway, 4 when it has ended.
+    pub idle: f32,
     /// How far a parrot has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
@@ -183,6 +195,8 @@ impl Moods {
             tail_speed: 0.0,
             spikes: Eased::default(),
             dry: false,
+            idle: None,
+            idle_for: 0,
             noise,
         }
     }
@@ -255,7 +269,20 @@ impl Moods {
                 self.tick_horse(flags & HORSE_REARS != 0, flags & HORSE_GRAZES != 0);
             }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
+            MoodKind::Camel => self.tick_camel(),
         }
+    }
+
+    /// A camel sways from its first tick on.
+    fn tick_camel(&mut self) {
+        let ticks = self.idle.map_or(self.idle_for, |ticks| ticks + 1);
+        self.idle = Some(if ticks < self.idle_for {
+            ticks
+        } else {
+            let pause = random(&mut self.noise) * SWAY_PAUSE;
+            self.idle_for = SWAY_TICKS + pause as u32;
+            0
+        });
     }
 
     pub fn is_guardian(&self) -> bool {
@@ -317,6 +344,9 @@ impl Moods {
             hop: self
                 .hop
                 .map_or(0.0, |hop| (f32::from(hop) + t) / f32::from(HOP_TICKS)),
+            idle: self.idle.map_or(0.0, |ticks| {
+                (ticks as f32 + t).min(SWAY_TICKS as f32) / 20.0
+            }),
             flap: (self.flap.at(t).sin() + 1.0) * self.flap_speed.at(t),
             lie: self.lie.at(t),
             lie_tail: self.lie_tail.at(t),
@@ -342,6 +372,31 @@ fn random(state: &mut u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sway lasts 80 ticks and holds its end until the next one.
+    #[test]
+    fn a_camel_sways_again_and_again() {
+        let mut moods = Moods::new(MoodKind::Camel, 7);
+        let camel = animal(Vec::new());
+        assert_eq!(moods.sample(0.5).idle, 0.0);
+        moods.tick(&camel);
+        assert_eq!(moods.sample(0.5).idle, 0.025);
+        let mut since = 0;
+        let mut pauses = Vec::new();
+        for _ in 0..20_000 {
+            let before = moods.sample(1.0).idle;
+            moods.tick(&camel);
+            since += 1;
+            if moods.sample(0.0).idle < before {
+                assert_eq!(before, 4.0);
+                pauses.push(since - 80);
+                since = 0;
+            }
+        }
+        assert!(pauses.len() > 150);
+        assert_eq!(pauses.iter().min(), Some(&0));
+        assert_eq!(pauses.iter().max(), Some(&39));
+    }
 
     /// The recorded tail and spikes of `1.21.11-model-moves/c_guardians` (oracle run 52124889723):
     /// it rests, swims from the 28th tick on and rests again 40 ticks later.

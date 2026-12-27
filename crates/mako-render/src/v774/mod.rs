@@ -37,6 +37,7 @@ pub mod stuck;
 mod swim_stroke;
 pub mod use_arms;
 pub mod vehicles;
+mod walks;
 mod young;
 
 pub use dragon::{
