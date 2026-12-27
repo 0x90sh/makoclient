@@ -3076,7 +3076,7 @@ impl LocalPlayer {
         collider: &impl CollisionWorld,
     ) -> Option<i32> {
         let block = self.crosshair_hit(collider);
-        let targets = pick_targets(world, self.scale_attribute_id());
+        let targets = self.pick_targets(world);
         self.crosshair_entity(block.as_ref(), targets)
             .map(|entity| entity.id)
     }
