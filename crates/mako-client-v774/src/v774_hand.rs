@@ -101,9 +101,11 @@ pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
     })
 }
 
-/// The icon the slot of an item in use shows instead of the item's own.
+/// The icon the slot of an item in use shows instead of the item's own. A raised trident keeps its
+/// flat one, and both shield models lie in the slot in the same way.
 pub fn use_icon(item: &str, using: HandUse) -> Option<&'static str> {
-    use_model(item, using).filter(|model| *model != "minecraft:trident_throwing")
+    use_model(item, using)
+        .filter(|model| *model != SHIELD_RAISED && *model != "minecraft:trident_throwing")
 }
 
 /// The model an item shows in a hand, where that is another than its flat one.
