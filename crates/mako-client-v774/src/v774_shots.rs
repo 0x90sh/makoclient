@@ -170,6 +170,10 @@ const PLAYER_SKIN_PARTS: u8 = 16;
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
 const Y_SHIFT: i32 = -64;
+const ID_EXPLOSION_EMITTER: i32 = 22;
+const ID_EXPLOSION: i32 = 23;
+const ID_POOF: i32 = 57;
+const ID_SMOKE: i32 = 60;
 
 /// The cloud layer in the harness world, which sits lower than the real client's.
 pub fn harness_cloud_layer(
@@ -3652,6 +3656,41 @@ impl Shots {
                         },
                     },
                 )));
+            }
+            // `explosion x y z radius blocks`: the Explode packet of a vanilla server, which names
+            // how many blocks broke and the two kinds of debris.
+            ("explosion", _) => {
+                let number = |i: usize| {
+                    word(i)
+                        .parse::<f64>()
+                        .context("explosion needs a place, a radius and a number of blocks")
+                };
+                let radius = number(4)?;
+                let debris = |id, scaling| play_cb::ExplosionParticle {
+                    particle: Particle {
+                        id,
+                        data: ParticleData::None,
+                    },
+                    scaling,
+                    speed: 1.0,
+                    weight: 1,
+                };
+                out.push(PlayEvent::Explosion(Box::new(play_cb::Explosion {
+                    center: [number(1)?, number(2)? + f64::from(Y_SHIFT), number(3)?],
+                    radius: radius as f32,
+                    block_count: number(5)? as i32,
+                    player_knockback: None,
+                    particle: Particle {
+                        id: if radius < 2.0 {
+                            ID_EXPLOSION
+                        } else {
+                            ID_EXPLOSION_EMITTER
+                        },
+                        data: ParticleData::None,
+                    },
+                    sound: SoundHolder::Registry(0),
+                    block_particles: vec![debris(ID_POOF, 0.5), debris(ID_SMOKE, 1.0)],
+                })));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = match self.names.effects.get(word(3)) {
