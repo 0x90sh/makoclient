@@ -118,7 +118,7 @@ use app::{App, Capture, Options};
 use mako_auth::GameSession;
 use mako_protocol::ProtocolVersion;
 use net::Target;
-use winit::event_loop::{ControlFlow, EventLoop};
+use winit::event_loop::ControlFlow;
 
 const OFFLINE_ALLOWED: bool = cfg!(any(debug_assertions, feature = "dev"));
 
