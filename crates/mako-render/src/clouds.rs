@@ -5,6 +5,7 @@ use mako_assets::Image;
 use crate::daylight::{Dimension, Environment, brightness, horizon_glow};
 use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
+use crate::quad_indices::{QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
 pub const GRID: usize = 256;
@@ -27,6 +28,7 @@ const GLOW_TINT: f32 = 0.35;
 const RAIN_GREY: f32 = 0.6;
 const THUNDER_GREY: f32 = 0.35;
 const INITIAL_VERTICES: usize = 4096;
+const INITIAL_QUADS: u32 = INITIAL_VERTICES as u32 / 4;
 const NEAR_MARGIN: f32 = 0.1;
 
 /// A cloud layer other than the 1.8.9 one.
@@ -155,8 +157,7 @@ pub fn cloud_color(angle: f32, weather: Weather) -> [f32; 3] {
 }
 
 fn push_quad(out: &mut Vec<CloudVertex>, p: [[f32; 3]; 4], shade: f32) {
-    let v = |i: usize| CloudVertex { pos: p[i], shade };
-    out.extend_from_slice(&[v(0), v(1), v(2), v(0), v(2), v(3)]);
+    out.extend(p.map(|pos| CloudVertex { pos, shade }));
 }
 
 fn flipped([a, b, c, d]: [[f32; 3]; 4]) -> [[f32; 3]; 4] {
@@ -284,6 +285,7 @@ pub struct CloudRenderer {
     group: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     capacity: usize,
+    indices: QuadIndices,
     scratch: Vec<CloudVertex>,
     built: Option<MeshKey>,
     vertex_count: u32,
@@ -393,6 +395,7 @@ impl CloudRenderer {
             pipelines,
             vertices: Self::buffer(device, INITIAL_VERTICES),
             capacity: INITIAL_VERTICES,
+            indices: QuadIndices::new(device, "cloud indices", INITIAL_QUADS, QUAD_WINDING),
             group,
             scratch: Vec::new(),
             built: None,
@@ -480,6 +483,7 @@ impl CloudRenderer {
             self.queue
                 .write_buffer(&self.vertices, 0, bytemuck::cast_slice(&self.scratch));
             self.vertex_count = self.scratch.len() as u32;
+            self.indices.ensure(&self.device, self.vertex_count / 4);
             self.built = Some(key);
         }
         self.fancy = settings.fancy;
@@ -520,6 +524,8 @@ impl CloudRenderer {
             self.vertices
                 .slice(..u64::from(self.vertex_count) * VERTEX_SIZE),
         );
+        pass.set_index_buffer(self.indices.buffer().slice(..), wgpu::IndexFormat::Uint32);
+        let index_count = self.vertex_count / 4 * 6;
         let (depth, color) = if self.cull {
             (&self.pipelines.culled_depth, &self.pipelines.culled_color)
         } else {
@@ -527,10 +533,10 @@ impl CloudRenderer {
         };
         if self.fancy {
             pass.set_pipeline(depth);
-            pass.draw(0..self.vertex_count, 0..1);
+            pass.draw_indexed(0..index_count, 0, 0..1);
         }
         pass.set_pipeline(color);
-        pass.draw(0..self.vertex_count, 0..1);
+        pass.draw_indexed(0..index_count, 0, 0..1);
     }
 }
 
@@ -624,7 +630,7 @@ mod tests {
     fn one_fast_cell_is_one_quad() {
         let mask = mask_from(&[(0, 0)]);
         let mesh = mesh(&mask, (0, 0), 3, false);
-        assert_eq!(mesh.len(), 6);
+        assert_eq!(mesh.len(), 4);
         assert!(mesh.iter().all(|v| v.pos[1] == 0.0 && v.shade == SHADE_TOP));
     }
 
@@ -632,11 +638,11 @@ mod tests {
     fn one_fancy_cell_is_a_closed_slab() {
         let mask = mask_from(&[(0, 0)]);
         let mesh = mesh(&mask, (0, 0), 3, true);
-        assert_eq!(mesh.len(), 36);
-        assert_eq!(count(&mesh, SHADE_TOP), 6);
-        assert_eq!(count(&mesh, SHADE_BOTTOM), 6);
-        assert_eq!(count(&mesh, SHADE_X), 12);
-        assert_eq!(count(&mesh, SHADE_Z), 12);
+        assert_eq!(mesh.len(), 24);
+        assert_eq!(count(&mesh, SHADE_TOP), 4);
+        assert_eq!(count(&mesh, SHADE_BOTTOM), 4);
+        assert_eq!(count(&mesh, SHADE_X), 8);
+        assert_eq!(count(&mesh, SHADE_Z), 8);
         for v in &mesh {
             if v.shade == SHADE_TOP {
                 assert_eq!(v.pos[1], THICKNESS);
@@ -672,7 +678,7 @@ mod tests {
     fn a_row_of_cells_merges_into_one_slab() {
         let mask = mask_from(&[(0, 0), (1, 0), (2, 0)]);
         let mesh = mesh(&mask, (0, 0), 3, true);
-        assert_eq!(mesh.len(), 36);
+        assert_eq!(mesh.len(), 24);
         let xs = mesh.iter().map(|v| v.pos[0]);
         assert_eq!(xs.clone().fold(f32::MAX, f32::min), 0.0);
         assert_eq!(xs.fold(f32::MIN, f32::max), 3.0 * CELL);
@@ -682,30 +688,30 @@ mod tests {
     fn a_square_has_no_inner_side_faces() {
         let mask = mask_from(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
         let mesh = mesh(&mask, (0, 0), 3, true);
-        assert_eq!(count(&mesh, SHADE_TOP), 12);
-        assert_eq!(count(&mesh, SHADE_X), 24);
-        assert_eq!(count(&mesh, SHADE_Z), 12);
+        assert_eq!(count(&mesh, SHADE_TOP), 8);
+        assert_eq!(count(&mesh, SHADE_X), 16);
+        assert_eq!(count(&mesh, SHADE_Z), 8);
     }
 
     #[test]
     fn diagonal_cells_keep_all_their_faces() {
         let mask = mask_from(&[(0, 0), (1, 1)]);
-        assert_eq!(mesh(&mask, (0, 0), 3, true).len(), 72);
-        assert_eq!(mesh(&mask, (0, 0), 3, false).len(), 12);
+        assert_eq!(mesh(&mask, (0, 0), 3, true).len(), 48);
+        assert_eq!(mesh(&mask, (0, 0), 3, false).len(), 8);
     }
 
     #[test]
     fn an_empty_window_gives_no_geometry() {
         let mask = mask_from(&[(100, 100)]);
         assert!(mesh(&mask, (0, 0), 3, true).is_empty());
-        assert_eq!(mesh(&mask, (100, 100), 3, true).len(), 36);
+        assert_eq!(mesh(&mask, (100, 100), 3, true).len(), 24);
     }
 
     #[test]
     fn the_window_follows_the_centre_cell() {
         let mask = mask_from(&[(10, 20)]);
         let mesh = mesh(&mask, (8, 19), 4, false);
-        assert_eq!(mesh.len(), 6);
+        assert_eq!(mesh.len(), 4);
         let min_x = mesh.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
         let min_z = mesh.iter().map(|v| v.pos[2]).fold(f32::MAX, f32::min);
         assert_eq!((min_x, min_z), (2.0 * FAST_CELL, FAST_CELL));
@@ -727,7 +733,7 @@ mod tests {
         for fancy in [false, true] {
             let mesh = mesh(&mask, (40, 90), radius, fancy);
             assert!(!mesh.is_empty());
-            assert_eq!(mesh.len() % 6, 0);
+            assert_eq!(mesh.len() % 4, 0);
             for v in &mesh {
                 assert!(v.pos[0] >= low && v.pos[0] <= high);
                 assert!(v.pos[2] >= low && v.pos[2] <= high);
@@ -748,8 +754,11 @@ mod tests {
         let mask = mask_from(&cells);
         let mesh = mesh(&mask, (40, 90), 6, true);
         assert!(!mesh.is_empty());
-        for tri in mesh.chunks(3) {
-            let [a, b, c] = [tri[0].pos, tri[1].pos, tri[2].pos].map(Vec3::from);
+        let triangles = mesh
+            .chunks(4)
+            .flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]);
+        for tri in triangles {
+            let [a, b, c] = tri.map(|v| Vec3::from(v.pos));
             let normal = (b - a).cross(c - a);
             let mid = (a + b + c) / 3.0;
             let inside = mid - normal.normalize() * 0.01;
