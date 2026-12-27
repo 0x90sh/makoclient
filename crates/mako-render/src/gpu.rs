@@ -1108,6 +1108,7 @@ impl Renderer {
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
         let tile_depth = depth_stays_in_tiles(
             std::env::var_os("MAKO_TILE_DEPTH"),
+            adapter_info.backend,
             adapter_info.transient_saves_memory,
             multi_draw && crate::cull::supported(device.features()),
         );
@@ -3056,12 +3057,19 @@ fn capture_pixel(format: wgpu::TextureFormat, bytes: &[u8]) -> [u8; 4] {
 
 /// Whether the depth buffer needs no memory of its own. Every pass clears and discards it, so on
 /// a tile-based GPU (Apple, ARM) it can stay in the tiles, unless GPU culling reads it back.
+/// Metal can fail a frame with too much geometry for that, and wgpu does not report it, so there
+/// it is off unless asked for.
 fn depth_stays_in_tiles(
     switch: Option<std::ffi::OsString>,
+    backend: wgpu::Backend,
     saves_memory: Option<bool>,
     culls_on_gpu: bool,
 ) -> bool {
-    switch.is_none_or(|value| value != "0") && saves_memory == Some(true) && !culls_on_gpu
+    let wanted = match backend {
+        wgpu::Backend::Metal => switch.is_some_and(|value| value == "1"),
+        _ => switch.is_none_or(|value| value != "0"),
+    };
+    wanted && saves_memory == Some(true) && !culls_on_gpu
 }
 
 fn create_depth_view(
@@ -3129,11 +3137,23 @@ mod tests {
 
     #[test]
     fn depth_leaves_memory_only_on_tile_gpus_without_gpu_culling() {
-        assert!(depth_stays_in_tiles(None, Some(true), false));
-        assert!(!depth_stays_in_tiles(None, Some(true), true));
-        assert!(!depth_stays_in_tiles(None, Some(false), false));
-        assert!(!depth_stays_in_tiles(None, None, false));
-        assert!(!depth_stays_in_tiles(Some("0".into()), Some(true), false));
+        let vulkan = wgpu::Backend::Vulkan;
+        assert!(depth_stays_in_tiles(None, vulkan, Some(true), false));
+        assert!(!depth_stays_in_tiles(None, vulkan, Some(true), true));
+        assert!(!depth_stays_in_tiles(None, vulkan, Some(false), false));
+        assert!(!depth_stays_in_tiles(None, vulkan, None, false));
+        let off = Some("0".into());
+        assert!(!depth_stays_in_tiles(off, vulkan, Some(true), false));
+    }
+
+    #[test]
+    fn depth_leaves_memory_on_metal_only_when_asked() {
+        let metal = wgpu::Backend::Metal;
+        let on = || Some("1".into());
+        assert!(!depth_stays_in_tiles(None, metal, Some(true), false));
+        assert!(depth_stays_in_tiles(on(), metal, Some(true), false));
+        assert!(!depth_stays_in_tiles(on(), metal, Some(true), true));
+        assert!(!depth_stays_in_tiles(on(), metal, Some(false), false));
     }
 
     #[test]
