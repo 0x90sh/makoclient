@@ -279,9 +279,9 @@ pub struct Player {
     pub use_effects: UseEffects,
     pub sent: SentState,
     /// The camera sits in another entity, whose eyes are this high. The body then goes on with
-    /// the last push of the keys, which fades, and the last state of the jump key. New keys are
-    /// told to the server but do nothing, and no movement is reported
-    /// (`scenarios/1.21.11-network/camera*.json`).
+    /// the last push of the keys, which fades, and the last state of the jump key. The keys still
+    /// start and end a sprint or a flight and are told to the server, but no movement is
+    /// reported (`scenarios/1.21.11-network/camera*.json`).
     pub watched_eye: Option<f32>,
     /// The jump key in the last tick that read the keys.
     kept_jump: bool,
@@ -645,7 +645,6 @@ impl Player {
         self.ease_camera_eye();
         let input_packet = self.input_packet(input);
         let watching = self.watched_eye.is_some();
-        let input = if watching { Input::default() } else { input };
         self.descending = input.shift;
         if !self.spectator {
             self.update_flight_toggle(input);
@@ -758,7 +757,14 @@ impl Player {
         if !watching {
             self.kept_jump = input.jump;
         }
-        self.handle_jump(self.kept_jump, world);
+        let input = Input {
+            jump: self.kept_jump,
+            ..input
+        };
+        if watching && self.flight_toggled && self.abilities.flying && self.on_ground {
+            self.jump_off(world);
+        }
+        self.handle_jump(input.jump, world);
 
         // Slow falling while moving down resets the fall distance each tick
         // (`slow_falling_drop`), so only this tick's drop counts on landing.
@@ -1150,26 +1156,31 @@ impl Player {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
-            let boost = if self.effects.jump_boost > 0 {
-                0.1f32 * f32::from(self.effects.jump_boost)
-            } else {
-                0.0
-            };
-            let factor = self.movement_factor(world, |p| p.jump_factor);
-            let power = self.attributes.jump_strength as f32 * factor + boost;
-            // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
-            if power <= 1.0e-5 {
-                return;
-            }
-            self.velocity[1] = f64::from(power);
-            if self.sprinting {
-                let rad = self.yaw * DEG_TO_RAD;
-                self.velocity[0] -= f64::from(sin(rad)) * 0.2;
-                self.velocity[2] += f64::from(cos(rad)) * 0.2;
-            }
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 && self.jump_off(world) {
             self.jump_cooldown = 10;
         }
+    }
+
+    /// Whether the player has the power to leave the ground.
+    fn jump_off(&mut self, world: &impl CollisionWorld) -> bool {
+        let boost = if self.effects.jump_boost > 0 {
+            0.1f32 * f32::from(self.effects.jump_boost)
+        } else {
+            0.0
+        };
+        let factor = self.movement_factor(world, |p| p.jump_factor);
+        let power = self.attributes.jump_strength as f32 * factor + boost;
+        // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
+        if power <= 1.0e-5 {
+            return false;
+        }
+        self.velocity[1] = f64::from(power);
+        if self.sprinting {
+            let rad = self.yaw * DEG_TO_RAD;
+            self.velocity[0] -= f64::from(sin(rad)) * 0.2;
+            self.velocity[2] += f64::from(cos(rad)) * 0.2;
+        }
+        true
     }
 
     fn step_travel(
@@ -1193,10 +1204,11 @@ impl Player {
                 self.abilities.flying_speed
             };
             self.fall_distance = 0.0;
-            if input.jump {
+            let steered = self.watched_eye.is_none();
+            if input.jump && steered {
                 self.velocity[1] += f64::from(self.abilities.flying_speed * 3.0);
             }
-            if input.shift {
+            if input.shift && steered {
                 self.velocity[1] -= f64::from(self.abilities.flying_speed * 3.0);
             }
             let kept_y = self.velocity[1] * 0.6;
