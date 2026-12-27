@@ -8414,7 +8414,6 @@ mod tests {
 
     #[test]
     fn one_search_reaches_every_part_of_the_menu() {
-        let fixture = Fixture::new();
         let mut menu = ModMenu::new();
         menu.open(Page::Mods);
         let mut first = |query: &str| {
