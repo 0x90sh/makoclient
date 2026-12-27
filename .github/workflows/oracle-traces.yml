@@ -1,74 +1,40 @@
-name: Oracle traces
+name: Server stream
+
+# The same recorded packets of a vanilla 1.21.11 server, played to the real client and to ours: tools/server-stream.
+# The packets are in tools/server-stream/stream.json.gz; `record` makes new ones from tools/server-stream/scenes.py.
 
 on:
   workflow_dispatch:
     inputs:
-      oracle:
-        description: Oracle recorder to run
-        required: true
-        default: oracle-189
-        type: choice
-        options:
-          - oracle-189
-          - oracle-1211
-      scenarios:
-        description: Scenario folder in the repo, for example crates/mako-difftest/scenarios/1.8.9-new
-        required: true
-      screenshots:
-        description: Also save the real client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
+      record:
+        description: Record a new stream from a vanilla server first (put it into tools/server-stream afterwards)
         type: boolean
         default: false
-      biome:
-        description: Biome id (0 to 39, 127 to 167) for the whole run instead of plains; the world is superflat with that biome
+      real_run:
+        description: Run of this workflow whose pictures of the real client are used again (only when the stream is the same)
         required: false
         default: ''
-        type: string
-      packs:
-        description: oracle-1211 only. Zip file in the repo (under crates/mako-difftest/fixtures) installed into the real client's resourcepacks folder and enabled for the whole run
-        required: false
-        default: ''
-        type: string
-      pack_server:
-        description: oracle-1211 only. Scenario file (crates/mako-difftest/scenarios/*/*.json) for the resource pack server mode - the real client joins tools/pack-fixture-server.py (tools/net-fixture-server.py for 1.21.11-network) once per scenario and the server logs what it sends; the scenarios input is ignored
-        required: false
-        default: ''
-        type: string
-      hardcore:
-        description: Create the world as hardcore (hard difficulty), for the hardcore heart sprites
-        type: boolean
-        default: false
-      chat_items:
-        description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: oracle-traces-${{ github.ref }}
+  group: server-stream-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  record:
+  real:
+    if: ${{ inputs.real_run == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
-      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils xdotool libgl1 libglx-mesa0 libgl1-mesa-dri
-      # Maven Central answers 429 when many recordings start at once. Only libraries are kept: no Minecraft
-      # jar (Loom has its own folder) and nothing of Mojang's.
-      # Two silent sound devices, for the scenarios that list and pick the output device.
-      - if: contains(inputs.scenarios, 'audio-device')
-        run: |
-          sudo apt-get install -yq --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=first sink_properties=device.description=FirstSink
-          pactl load-module module-null-sink sink_name=second sink_properties=device.description=SecondSink
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils x11-apps x11-utils xdotool imagemagick libgl1 libglx-mesa0 libgl1-mesa-dri
       - uses: actions/cache@v6
         with:
           path: |
@@ -77,11 +43,11 @@ jobs:
             !~/.gradle/caches/modules-2/files-2.1/com.mojang
             !~/.gradle/caches/modules-2/files-2.1/net.minecraft
             ~/.gradle/wrapper/dists
-          key: oracle-libraries-${{ inputs.oracle }}-${{ hashFiles(format('tools/{0}/*.gradle', inputs.oracle), format('tools/{0}/gradle.properties', inputs.oracle), format('tools/{0}/gradle/wrapper/gradle-wrapper.properties', inputs.oracle)) }}
+          key: oracle-libraries-oracle-1211-${{ hashFiles('tools/oracle-1211/*.gradle', 'tools/oracle-1211/gradle.properties', 'tools/oracle-1211/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Build the recorder, again after a pause when a download is refused
         shell: bash
         env:
-          ORACLE: ${{ inputs.oracle }}
+          ORACLE: oracle-1211
         run: |
           case "$ORACLE" in
             oracle-189|oracle-1211) ;;
@@ -94,108 +60,149 @@ jobs:
             if [ "$pause" = 0 ]; then exit 1; fi
             echo "a download was refused; next try in $pause s"; sleep "$pause"
           done
-      - name: Record with the real ${{ inputs.oracle == 'oracle-1211' && '1.21.11' || '1.8.9' }} client under Xvfb
+      - name: Record a vanilla server with the real client, then play the recording to the real client
         shell: bash
         env:
-          SCENARIOS: ${{ inputs.scenarios }}
-          CHAT_ITEMS: ${{ inputs.chat_items }}
-          SHOTS: ${{ inputs.screenshots }}
-          BIOME: ${{ inputs.biome }}
-          PACKS: ${{ inputs.packs }}
-          PACK_SERVER: ${{ inputs.pack_server }}
-          ORACLE: ${{ inputs.oracle }}
-          HARDCORE: ${{ inputs.hardcore }}
-          # A sound device that plays to nothing: the client's sound system opens and tracks stay playing.
+          MAKO_ACCEPT_EULA: '1'
           ALSOFT_DRIVERS: 'null'
+          DISPLAY: ':77'
+          RECORD: ${{ inputs.record }}
         run: |
           set -o pipefail
-          case "$ORACLE" in
-            oracle-189|oracle-1211) ;;
-            *) echo "oracle must be oracle-189 or oracle-1211"; exit 1 ;;
-          esac
-          if [ -n "$PACK_SERVER" ]; then
-            [ "$ORACLE" = "oracle-1211" ] || { echo "pack_server works with oracle-1211 only"; exit 1; }
-            case "$PACK_SERVER" in crates/mako-difftest/scenarios/*.json) ;; *) echo "pack_server must be a json file under crates/mako-difftest/scenarios"; exit 1 ;; esac
-            case "$PACK_SERVER" in *..*) echo "no .. in the path"; exit 1 ;; esac
-            [ -f "$PACK_SERVER" ] || { echo "no such file: $PACK_SERVER"; exit 1; }
-            root="$PWD"
-            out="$root/oracle-traces"
-            mkdir -p "$out"
-            server=tools/pack-fixture-server.py
-            also=()
-            case "$PACK_SERVER" in
-              */1.21.11-network/*) server=tools/net-fixture-server.py; also=(--also 25565) ;;
-            esac
-            # SRV records need a name server of our own.
-            case "$PACK_SERVER" in
-              */1.21.11-network/dns.json)
-                sudo python3 -I tools/fixture-dns.py 127.0.0.53 > "$out/dns.log" 2>&1 &
-                sudo rm -f /etc/resolv.conf
-                echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
-                ;;
-            esac
-            python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
-            sleep 1
-            cd tools/oracle-1211
-            shots=()
-            if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
-            xvfb-run -a -s "-screen 0 1280x1024x24" timeout 1800 ./gradlew --no-daemon runClient \
-              -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
-              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
-            cat "$out/server.log"
-            grep -a "mako-oracle\]" "$out/oracle.log" | cut -c1-200
-            [ -f "$out/packserver.json" ] || { echo "the server wrote no result"; exit 1; }
-            exit 0
+          root="$PWD"; out="$root/stream"; mkdir -p "$out"
+          Xvfb :77 -screen 0 1280x1024x24 > /dev/null 2>&1 &
+          # Without CI in its environment Loom takes our screen instead of one of its own.
+          real() {
+            mkdir -p tools/oracle-1211/run
+            cp tools/server-stream/options.txt tools/oracle-1211/run/options.txt
+            printf '[{"name":"stream","stage":"play","end_ticks":12000}]' > "$RUNNER_TEMP/scene.json"
+            (cd tools/oracle-1211 && env -u CI timeout 900 ./gradlew --no-daemon runClient -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" \
+              -PoracleOut="$out" -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$RUNNER_TEMP/scene.json" -PoracleShots=true > "$out/$1.log" 2>&1) || true
+          }
+          cp tools/server-stream/stream.json.gz "$out/"
+          if [ "$RECORD" = true ]; then
+            rm "$out/stream.json.gz"
+            meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+            read -r url sha < <(curl -fsSL "$meta" | jq -r '.downloads.server | "\(.url) \(.sha1)"')
+            curl -fsSL "$url" -o "$RUNNER_TEMP/server.jar"
+            echo "$sha  $RUNNER_TEMP/server.jar" | sha1sum -c -
+            server="$RUNNER_TEMP/server"
+            bash tools/server-stream/start-server.sh "$RUNNER_TEMP/server.jar" "$server" || { cp "$server/server.log" "$out/"; exit 1; }
+            python3 tools/server-stream/server-stream.py record --stream "$out/stream.json.gz" --shots "$out/live" --password stream > "$out/record.txt" 2>&1 &
+            recorder=$!
+            for _ in $(seq 1 300); do grep -q "waiting for the client" "$out/record.txt" && break; sleep 1; done
+            cat "$out/record.txt"
+            real live-client
+            wait "$recorder" || true
+            cat "$out/record.txt" | tail -n 60
+            cp "$server/server.log" "$out/"
+            [ -f "$out/stream.json.gz" ] || { tail -n 40 "$out/live-client.log"; exit 1; }
           fi
-          case "$SCENARIOS" in
-            crates/mako-difftest/scenarios/*) ;;
-            *) echo "scenarios must be a folder under crates/mako-difftest/scenarios"; exit 1 ;;
-          esac
-          case "$SCENARIOS" in *..*) echo "no .. in the path"; exit 1 ;; esac
-          [ -d "$SCENARIOS" ] || { echo "no such folder: $SCENARIOS"; exit 1; }
-          root="$PWD"
-          out="$root/oracle-traces"
-          mkdir -p "$out"
-          extra=()
-          if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
-          if [ "$SHOTS" = "true" ]; then
-            extra+=("-PoracleShots=true")
-          fi
-          if [ "$HARDCORE" = "true" ]; then
-            extra+=("-PoracleHardcore=true")
-          fi
-          if [ -n "$BIOME" ]; then
-            case "$BIOME" in
-              ''|*[!0-9]*) echo "biome must be a number"; exit 1 ;;
-            esac
-            extra+=("-PoracleBiome=$BIOME")
-          fi
-          if [ -n "$PACKS" ]; then
-            [ "$ORACLE" = "oracle-1211" ] || { echo "packs works with oracle-1211 only"; exit 1; }
-            case "$PACKS" in
-              crates/mako-difftest/fixtures/*.zip) ;;
-              *) echo "packs must be a zip under crates/mako-difftest/fixtures"; exit 1 ;;
-            esac
-            case "$PACKS" in *..*) echo "no .. in the path"; exit 1 ;; esac
-            [ -f "$PACKS" ] || { echo "no such file: $PACKS"; exit 1; }
-            mkdir -p "tools/$ORACLE/run/resourcepacks"
-            cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
-            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
-          fi
-          cd "tools/$ORACLE"
-          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
-            -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
-          ls -la "$out"
-          if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
-          ls "$out"/*.json >/dev/null 2>&1 || { echo "no traces written"; exit 1; }
-          if [ "$SHOTS" = "true" ]; then
-            ls "$out"/screenshots/*.png >/dev/null 2>&1 || { echo "no screenshots written"; exit 1; }
-            ls -la "$out/screenshots"
-          fi
+          python3 tools/server-stream/server-stream.py replay --stream "$out/stream.json.gz" --shots "$out/real" > "$out/replay-real.txt" 2>&1 &
+          sleep 1
+          real real-client
+          sleep 5; cat "$out/replay-real.txt"
+          ls "$out"/real/*.png | wc -l
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          # Screenshots show Mojang textures: this artifact is the only place they go.
-          name: oracle-traces-${{ github.run_id }}
-          path: oracle-traces/
+          # The pictures show Mojang textures: this artifact is the only place they go.
+          name: server-stream
+          path: stream/
+          retention-days: 7
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1 xdotool x11-apps x11-utils imagemagick
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p mako-client --features mako-client/dev
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mako-client-release
+          path: target/release/mako-client
+          retention-days: 7
+
+  ours:
+    needs: [real, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.real_run != '' || needs.real.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1 xdotool x11-apps x11-utils imagemagick
+      - uses: actions/download-artifact@v8
+        with:
+          name: mako-client-release
+          path: bin
+      - uses: actions/download-artifact@v8
+        with:
+          name: server-stream
+          path: stream
+          run-id: ${{ inputs.real_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
+        run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+      - name: The built-in resource packs, the title panorama and some languages from Mojang's asset index
+        run: |
+          set -euo pipefail
+          assets="$HOME/.minecraft/assets"
+          id="$(jq -r .assetIndex.id "$HOME/.minecraft/versions/1.21.11/1.21.11.json")"
+          for name in sounds.json resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png lang/{de_de,ja_jp}.json; do
+            hash="$(jq -r --arg n "minecraft/$name" '.objects[$n].hash' "$assets/indexes/$id.json")"
+            mkdir -p "$assets/objects/${hash:0:2}"
+            curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
+            echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
+          done
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Block and item reports from Mojang's data generator (the client reads block states from them)
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
+          mkdir -p "$work" "$reports"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+          curl -fsSL "$meta" -o "$work/version.json"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+          curl -fsSL "$url" -o "$work/server.jar"
+          echo "$sha  $work/server.jar" | sha1sum -c -
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+          cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
+      - name: Play the recording to our client
+        shell: bash
+        env:
+          WGPU_BACKEND: vulkan
+          DISPLAY: ':77'
+          RUST_LOG: info
+        run: |
+          set -u
+          chmod +x bin/mako-client; mkdir -p ours "$RUNNER_TEMP/config"
+          icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          export VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd" MAKO_MINECRAFT_DIR="$HOME/.minecraft" MAKO_CONFIG_DIR="$RUNNER_TEMP/config"
+          cp tools/server-stream/options.txt "$MAKO_CONFIG_DIR/options.txt"
+          Xvfb :77 -screen 0 1280x1024x24 > /dev/null 2>&1 &
+          python3 tools/server-stream/server-stream.py replay --stream stream/stream.json.gz --shots ours > ours/replay.txt 2>&1 &
+          replay=$!
+          sleep 1
+          timeout 600 bin/mako-client --connect 127.0.0.1:25599 --game-version 1.21.11 --name MakoOracle > ours/client.log 2>&1 &
+          wait "$replay" || true
+          sleep 2; kill %3 2>/dev/null || true
+          cat ours/replay.txt; tail -n 30 ours/client.log
+          ls ours/*.png | wc -l
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ours
+          path: ours/
           retention-days: 7
