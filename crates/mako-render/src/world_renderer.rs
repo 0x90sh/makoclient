@@ -1492,6 +1492,7 @@ impl WorldRenderer {
         *end_light = false;
         *nether_faces = false;
         *relative = None;
+        self.reset_fades();
         self.set_animations(Animator::new(Vec::new()));
     }
 
