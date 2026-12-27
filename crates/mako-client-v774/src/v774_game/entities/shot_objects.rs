@@ -420,3 +420,44 @@ impl EntitiesV774Client {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cells_are_free_and_hold_every_texture() {
+        assert!(first_cell() > super::super::beam_slot());
+        let cells = shot_object_cells(|_, [w, h]| Some(vec![255; (w * h * 4) as usize]));
+        assert_eq!(cells.len(), usize::from(CELLS));
+        let texels = |place: Place| {
+            let rgba = &cells[usize::from(place.cell)].2;
+            let [x, y] = place.at;
+            let [w, h] = place.size;
+            let filled = |x: u32, y: u32| rgba[((y * CELL_SIZE + x) * 4) as usize] == 255;
+            (y..y + h).all(|y| (x..x + w).all(|x| filled(x, y)))
+        };
+        let places = [
+            SKULL,
+            BLUE_SKULL,
+            WIND,
+            BULLET,
+            SPIT,
+            FANGS,
+            DRAGON_FIREBALL,
+        ];
+        assert!(places.into_iter().all(texels));
+        let area: u32 = places.iter().map(|p| p.size[0] * p.size[1]).sum();
+        let white = cells.iter().flat_map(|c| c.2.chunks_exact(4));
+        assert_eq!(white.filter(|t| t[0] == 255).count(), area as usize);
+        assert_eq!(shot_object_cells(|_, _| None).len(), usize::from(CELLS));
+    }
+
+    #[test]
+    fn only_a_young_object_near_the_eye_is_hidden() {
+        let eye = Vec3::new(0.0, 1.62, 0.0);
+        assert!(hidden(eye + Vec3::Z * 3.45, eye, 1.9));
+        assert!(!hidden(eye + Vec3::Z * 3.55, eye, 0.5));
+        assert!(!hidden(eye + Vec3::Z, eye, 2.0));
+    }
+}
