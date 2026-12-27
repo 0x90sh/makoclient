@@ -82,15 +82,7 @@ fn face_shade(face: u32) -> f32 {
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32, quad: QuadInput) -> VertexOutput {
-    var corners = array<vec2<f32>, 6>(
-        vec2<f32>(0.0, 0.0),
-        vec2<f32>(1.0, 0.0),
-        vec2<f32>(0.0, 1.0),
-        vec2<f32>(1.0, 0.0),
-        vec2<f32>(1.0, 1.0),
-        vec2<f32>(0.0, 1.0),
-    );
-    let corner = corners[index % 6u];
+    let corner = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u));
     let tile = tiles[quad.material.y];
     let face = quad.cell.w;
     let run = (f32(quad.cell.x) + corner.x * f32(quad.cell.z)) * tile.cell;

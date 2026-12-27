@@ -15,6 +15,7 @@ use crate::lod_mesh::{LodPalette, QUAD_SIZE, SurfaceSource, TileMesh, included_c
 use crate::queue_gate::GatedQueue;
 
 const UPLOADS_PER_FRAME: usize = 24;
+const QUAD_VERTICES: u32 = 4;
 const VIEW_MARGIN: f32 = 0.15;
 const RERANK_TURN: f32 = 0.26;
 const UNKNOWN_LOW: f32 = -64.0;
@@ -398,7 +399,10 @@ impl LodGpu {
                     ],
                 })],
             },
-            primitive: Default::default(),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: formats.1,
                 depth_write_enabled: Some(true),
@@ -735,7 +739,7 @@ impl LodRenderer {
                 continue;
             }
             self.draws.push(DrawIndirect {
-                vertex_count: 6,
+                vertex_count: QUAD_VERTICES,
                 instance_count: tile.quad_count,
                 first_vertex: 0,
                 first_instance: tile.first_quad,
@@ -1049,10 +1053,8 @@ mod tests {
             let starts: HashSet<u32> = lod.draws.iter().map(|d| d.first_instance).collect();
             assert_eq!(starts.len(), lod.draws.len());
             let capacity = LodCapacity::for_config(&config(chunks).unwrap());
-            assert!(
-                lod.draws.iter().all(|d| d.vertex_count == 6
-                    && d.first_instance + d.instance_count <= capacity.quads)
-            );
+            assert!(lod.draws.iter().all(|d| d.vertex_count == QUAD_VERTICES
+                && d.first_instance + d.instance_count <= capacity.quads));
             assert!(stats.gpu_bytes > capacity.total_bytes());
             assert!(stats.quads > 0);
         }
