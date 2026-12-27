@@ -1,0 +1,740 @@
+{
+ "name": "w3_cherry",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -15.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -9
+   ],
+   "to": [
+    5,
+    18,
+    61
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -8
+   ],
+   "to": [
+    4,
+    18,
+    60
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    -20
+   ],
+   "to": [
+    3,
+    3,
+    -12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000",
+    "fillbiome -12 0 -12 12 36 12 minecraft:cherry_grove"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 10"
+   ]
+  },
+  {
+   "tick": 721,
+   "commands": [
+    "effect give @p minecraft:blindness infinite 0 true"
+   ]
+  },
+  {
+   "tick": 755,
+   "commands": [
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 785,
+   "commands": [
+    "effect give @p minecraft:darkness infinite 0 true"
+   ]
+  },
+  {
+   "tick": 965,
+   "commands": [
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 1005,
+   "commands": [
+    "effect give @p minecraft:night_vision infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1035,
+   "commands": [
+    "effect give @p minecraft:blindness infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1065,
+   "commands": [
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 1095,
+   "commands": [
+    "effect give @p minecraft:night_vision infinite 0 true",
+    "effect give @p minecraft:darkness infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1155,
+   "commands": [
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 1195,
+   "commands": [
+    "effect give @p minecraft:water_breathing infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1225,
+   "commands": [
+    "effect clear @p",
+    "effect give @p minecraft:conduit_power infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1255,
+   "commands": [
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 1295,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 1335,
+   "commands": [
+    "effect give @p minecraft:night_vision infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1365,
+   "commands": [
+    "effect clear @p",
+    "effect give @p minecraft:blindness infinite 0 true"
+   ]
+  },
+  {
+   "tick": 1395,
+   "commands": [
+    "effect clear @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0002"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0010"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0020"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0040"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0100"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0200"
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0400"
+  },
+  {
+   "ticks": 220,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "s0620"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "blind"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "blindup"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark004"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark008"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark012"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark016"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark020"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark024"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark028"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark032"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark036"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark040"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark044"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark048"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark052"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark056"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark060"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark064"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark068"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark072"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark076"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark080"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark084"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark088"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark092"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark096"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark100"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark104"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark108"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark112"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark116"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark120"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark124"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark128"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark132"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark136"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark140"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark144"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark148"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark152"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark156"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark160"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark164"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark168"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark172"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark176"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "dark180"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "c1"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nv"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvblind"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "c2"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark006"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark012"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark018"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark024"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark030"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark036"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark042"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark048"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark054"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nvdark060"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "c3"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "wb"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "cp"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "c4"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "night"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nightnv"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "nightblind"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "c5"
+  }
+ ]
+}
