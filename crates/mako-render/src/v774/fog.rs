@@ -17,8 +17,6 @@ pub enum FogMedium {
 
 /// `visual/fog_start_distance` and `visual/fog_end_distance` where a dimension type has none.
 pub const AIR_RANGE: [f32; 2] = [0.0, 1024.0];
-/// The same of `data/minecraft/dimension_type/the_nether.json`.
-pub const NETHER_RANGE: [f32; 2] = [10.0, 96.0];
 /// `visual/water_fog_end_distance` where a biome does not change it.
 pub const WATER_END: f32 = 96.0;
 /// `visual/water_fog_color` where a biome has none.
