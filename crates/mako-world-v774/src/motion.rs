@@ -303,13 +303,17 @@ impl Stride {
         most: 1.0,
     };
 
-    /// 4 for 54 kinds of mob, measured at an even pace; a camel's legs swing more, and a creaking
-    /// steps up to three times as fast (`1.21.11-model-mobs` and `1.21.11-model-walks`, oracle runs
-    /// 52117287179 and 52176242891).
+    /// 4 for 54 kinds of mob, measured at an even pace; the legs of a camel, a frog and a
+    /// creaking swing more, and a creaking steps up to three times as fast (`1.21.11-model-mobs` and
+    /// `1.21.11-model-walks`, oracle runs 52117287179, 52176242891 and 52181683457).
     fn of(name: &str) -> Self {
         match name {
             "minecraft:camel" | "minecraft:camel_husk" => Self {
                 rate: 6.0,
+                most: 1.0,
+            },
+            "minecraft:frog" => Self {
+                rate: 25.0,
                 most: 1.0,
             },
             "minecraft:creaking" => Self {
@@ -1882,8 +1886,7 @@ mod tests {
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
     }
 
-    /// At an even pace the real camel swings its legs by 0.36 at 0.06 blocks a tick and by 0.78 at 0.13,
-    /// a sniffer by 0.52; a creaking takes 2 steps at 0.08 and 3 at 0.2.
+    /// The recorded swing of the legs at an even pace, and how far they walk in a tick.
     #[test]
     fn every_kind_has_its_own_stride() {
         for (name, pace, swing, steps) in [
@@ -1891,7 +1894,11 @@ mod tests {
             ("minecraft:camel_husk", 0.13, 0.78, 0.78),
             ("minecraft:sniffer", 0.13, 0.52, 0.52),
             ("minecraft:sniffer", 0.26, 1.0, 1.0),
-            ("minecraft:creaking", 0.08, 1.0, 2.0),
+            ("minecraft:frog", 0.01, 0.25, 0.25),
+            ("minecraft:frog", 0.03, 0.75, 0.75),
+            ("minecraft:frog", 0.05, 1.0, 1.0),
+            ("minecraft:creaking", 0.02, 0.5, 0.5),
+            ("minecraft:creaking", 0.05, 1.0, 1.25),
             ("minecraft:creaking", 0.2, 1.0, 3.0),
         ] {
             let mut store = EntityStore::new();
