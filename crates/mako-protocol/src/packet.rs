@@ -10,6 +10,8 @@ pub const PROTOCOL_VERSION: i32 = 47;
 
 const MAX_STATUS_CHARS: usize = 1 << 20;
 const MAX_KEY_BYTES: usize = 1024;
+/// Fits every movement, look, swing and attack packet, so they are built with one allocation.
+const SMALL_PACKET: usize = 48;
 
 pub trait Packet: Sized {
     const ID: i32;
@@ -19,7 +21,7 @@ pub trait Packet: Sized {
     fn decode_body<R: Read>(r: &mut R) -> Result<Self>;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(SMALL_PACKET);
         write_var_int(&mut out, Self::ID);
         self.encode_body(&mut out)?;
         Ok(out)

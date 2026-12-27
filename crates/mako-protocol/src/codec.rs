@@ -4,6 +4,10 @@ use crate::error::{Error, Result};
 
 pub const MAX_STRING_CHARS: usize = 32767;
 
+/// Data is read in steps of this size, so a length without the bytes to back it never makes a
+/// large buffer.
+const READ_STEP: usize = 64 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
     pub x: i32,
@@ -87,10 +91,11 @@ fn read_length<R: Read>(r: &mut R) -> Result<usize> {
 }
 
 pub(crate) fn read_exact_vec<R: Read>(r: &mut R, len: usize) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
-    let read = r.take(len as u64).read_to_end(&mut buf)?;
-    if read != len {
-        return Err(Error::UnexpectedEof);
+    let mut buf = Vec::with_capacity(len.min(READ_STEP));
+    while buf.len() < len {
+        let start = buf.len();
+        buf.resize(start + (len - start).min(READ_STEP), 0);
+        r.read_exact(&mut buf[start..])?;
     }
     Ok(buf)
 }
@@ -104,7 +109,7 @@ pub fn read_byte_array<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
 }
 
 pub fn read_remaining<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
+    let mut buf = Vec::with_capacity(64);
     r.take(max_len as u64 + 1).read_to_end(&mut buf)?;
     if buf.len() > max_len {
         return Err(Error::ArrayTooLong {
@@ -124,8 +129,16 @@ pub fn read_string<R: Read>(r: &mut R, max_chars: usize) -> Result<String> {
             max: max_bytes,
         });
     }
-    let bytes = read_exact_vec(r, len)?;
-    let s = String::from_utf8_lossy(&bytes).into_owned();
+    let s = String::from_utf8(read_exact_vec(r, len)?)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    // A string never has more UTF-16 units than UTF-8 bytes, so only longer ones are counted.
+    if len > max_chars {
+        check_units(&s, max_chars)?;
+    }
+    Ok(s)
+}
+
+fn check_units(s: &str, max_chars: usize) -> Result<()> {
     let units = s.encode_utf16().count();
     if units > max_chars {
         return Err(Error::StringTooLong {
@@ -133,7 +146,7 @@ pub fn read_string<R: Read>(r: &mut R, max_chars: usize) -> Result<String> {
             max: max_chars,
         });
     }
-    Ok(s)
+    Ok(())
 }
 
 pub fn read_position<R: Read>(r: &mut R) -> Result<Position> {
@@ -233,12 +246,8 @@ pub fn write_byte_array(out: &mut Vec<u8>, data: &[u8], max_len: usize) -> Resul
 }
 
 pub fn write_string(out: &mut Vec<u8>, s: &str, max_chars: usize) -> Result<()> {
-    let units = s.encode_utf16().count();
-    if units > max_chars {
-        return Err(Error::StringTooLong {
-            len: units,
-            max: max_chars,
-        });
+    if s.len() > max_chars {
+        check_units(s, max_chars)?;
     }
     write_length(out, s.len())?;
     out.extend_from_slice(s.as_bytes());
@@ -449,6 +458,17 @@ mod tests {
             Err(Error::ArrayTooLong { .. })
         ));
         assert!(write_byte_array(&mut Vec::new(), &[0; 5], 4).is_err());
+    }
+
+    #[test]
+    fn long_byte_arrays_are_read_whole_and_short_input_is_an_error() {
+        let data: Vec<u8> = (0..READ_STEP * 2 + 77).map(|i| (i % 251) as u8).collect();
+        assert_eq!(read_exact_vec(&mut &data[..], data.len()).unwrap(), data);
+        assert!(read_exact_vec(&mut &data[..], 0).unwrap().is_empty());
+        assert!(matches!(
+            read_exact_vec(&mut &data[..], data.len() + 1),
+            Err(Error::UnexpectedEof)
+        ));
     }
 
     #[test]
