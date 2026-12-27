@@ -378,8 +378,32 @@ pub fn report(run: &Run<'_>) -> serde_json::Value {
             "gpu_bytes": run.far.gpu_bytes,
         },
         "world_start": start_json(run.start),
+        "memory": memory_json(),
         "result": run.summary,
     })
+}
+
+fn memory_json() -> serde_json::Value {
+    let mib = |bytes: u64| (bytes as f64 / 1_048_576.0 * 10.0).round() / 10.0;
+    if cfg!(target_os = "linux") {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        return json!({
+            "resident_mb": status_bytes(&status, "VmRSS:").map(mib),
+            "peak_resident_mb": status_bytes(&status, "VmHWM:").map(mib),
+        });
+    }
+    json!({ "resident_mb": mako_sysmem::process_memory().map(mib) })
+}
+
+fn status_bytes(status: &str, key: &str) -> Option<u64> {
+    let kib: u64 = status
+        .lines()
+        .find_map(|line| line.strip_prefix(key))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    kib.checked_mul(1024)
 }
 
 fn start_json(start: Option<Report>) -> serde_json::Value {
@@ -555,14 +579,7 @@ fn upload_body(run: &Run<'_>) -> Option<serde_json::Value> {
 fn ram_bytes() -> Option<u64> {
     if cfg!(target_os = "linux") {
         let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let kib: u64 = info
-            .lines()
-            .find_map(|line| line.strip_prefix("MemTotal:"))?
-            .split_whitespace()
-            .next()?
-            .parse()
-            .ok()?;
-        return Some(kib * 1024);
+        return status_bytes(&info, "MemTotal:");
     }
     mako_sysmem::total_memory()
 }
@@ -720,6 +737,14 @@ mod tests {
             gate(&WindowEvent::Resized(winit::dpi::PhysicalSize::new(1, 1))),
             Gate::Pass
         );
+    }
+
+    #[test]
+    fn proc_sizes_are_read_in_bytes() {
+        let status = "Name:\tx\nVmHWM:\t    2048 kB\nVmRSS:\t1024 kB\n";
+        assert_eq!(status_bytes(status, "VmRSS:"), Some(1024 * 1024));
+        assert_eq!(status_bytes(status, "VmHWM:"), Some(2048 * 1024));
+        assert_eq!(status_bytes(status, "VmSwap:"), None);
     }
 
     #[test]
