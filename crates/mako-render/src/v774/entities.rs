@@ -51,9 +51,23 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
-    let shade = entity_shade(normal) * brightness;
+fn vertex_color(shade: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
+}
+
+/// The two lamps on a player in a screen, in GUI space (y down, z toward the viewer), and the
+/// brightness of a face in full light. Fitted to 36 faces in five poses of the real client's
+/// inventory (Oracle run 52123372154): every face within 0.014, most within 0.005.
+const GUI_LAMPS: [Vec3; 2] = [
+    Vec3::new(-0.172, -0.985, 0.023),
+    Vec3::new(0.141, -0.701, 0.699),
+];
+const GUI_FULL_LIGHT: f32 = 0.988;
+
+fn gui_shade(normal: Vec3) -> f32 {
+    let normal = normal.normalize_or_zero();
+    let lamps: f32 = GUI_LAMPS.iter().map(|lamp| normal.dot(*lamp).max(0.0)).sum();
+    (0.4 + 0.6 * lamps).min(1.0) * GUI_FULL_LIGHT
 }
 
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
@@ -161,9 +175,23 @@ pub struct EntityMeshV774 {
     glint: Glint,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
+    gui_lamps: bool,
 }
 
 impl EntityMeshV774 {
+    /// A mesh in GUI space: its faces are lit by the lamps of the screens, not the world's.
+    pub fn set_gui_lamps(&mut self, on: bool) {
+        self.gui_lamps = on;
+    }
+
+    fn shade(&self, normal: Vec3) -> f32 {
+        if self.gui_lamps {
+            gui_shade(normal)
+        } else {
+            entity_shade(normal)
+        }
+    }
+
     /// Sets the integer block the positions pushed into this mesh are
     /// relative to (zero means absolute world positions).
     pub fn set_origin(&mut self, origin: IVec3) {
@@ -352,7 +380,7 @@ impl EntityMeshV774 {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, tint, alpha);
+            let color = vertex_color(self.shade(quad.normal) * brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -381,7 +409,7 @@ impl EntityMeshV774 {
             if !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
+            let color = vertex_color(self.shade(quad.normal), [1.0; 3], LAYER_ALPHA + alpha);
             let base = self.layer_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.layer_vertices.push(EntityVertex {
@@ -1230,8 +1258,8 @@ mod tests {
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
-        let dyed = vertex_color(Vec3::Y, 1.0, [0.5, 0.25, 1.0], 1.0);
+        let plain = vertex_color(entity_shade(Vec3::Y), [1.0; 3], 1.0);
+        let dyed = vertex_color(entity_shade(Vec3::Y), [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 
