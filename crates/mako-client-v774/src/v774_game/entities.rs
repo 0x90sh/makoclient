@@ -757,6 +757,8 @@ fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
         )
 }
 
+const ELYTRA_TEXTURE: &str = "entity/equipment/wings/elytra";
+
 /// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
 /// elytra`, the namespace and the `.png` left off), with its size.
 fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
@@ -3027,31 +3029,29 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
-            wing_spread: pose.wing_spread,
+            wings: pose.wings,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
         let mut wing_cell: Option<(u16, [u32; 2])> = None;
+        let elytra = entity
+            .equipment
+            .get(&4)
+            .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:elytra"));
         if humanoid && !entity.is_invisible() {
-            let elytra_worn = entity
-                .equipment
-                .get(&4)
-                .filter(|stack| !stack.is_empty())
-                .and_then(|stack| world.item_name(stack.item_id))
-                == Some("minecraft:elytra");
             let shows_cape = model_shows_cape(model.name, entity);
             let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
                 self.textures.cape_slot(url).map(|slot| (slot, [64, 64]))
             } else {
                 cape_resource.as_deref().and_then(sheet_texture)
             };
-            if elytra_worn {
+            if elytra.is_some() {
                 accessories |= 2;
                 wing_cell = elytra_resource
                     .as_deref()
                     .and_then(sheet_texture)
                     .or(cape)
-                    .or_else(|| sheet_texture("entity/equipment/wings/elytra"));
+                    .or_else(|| sheet_texture(ELYTRA_TEXTURE));
             } else if cape.is_some() {
                 accessories |= 1;
                 cape_cell = cape;
@@ -3063,7 +3063,11 @@ impl EntitiesV774Client {
         };
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         self.accessory_quads.clear();
-        if accessories != 0 {
+        if elytra.is_some() && model.wears_wings() {
+            accessories = 2;
+            wing_cell = sheet_texture(ELYTRA_TEXTURE);
+            model.wing_quads(&mob_pose, &mut self.accessory_quads);
+        } else if accessories != 0 {
             let accessory = &mut self.accessory_quads;
             self.quads.retain(|quad| {
                 if matches!(quad.part, "cloak" | "left_wing" | "right_wing") {
@@ -3073,16 +3077,18 @@ impl EntitiesV774Client {
                     true
                 }
             });
-            if let Some((cell, size)) = cape_cell.or(wing_cell) {
-                // The player model's texels are normalised by 64 x 64; a 64 x 32 sheet texture
-                // (the elytra) needs its v stretched back.
-                if size[1] == 32 {
-                    for quad in &mut self.accessory_quads {
-                        for uv in &mut quad.uvs {
-                            uv[1] *= 2.0;
-                        }
+            // The player model's texels are normalised by 64 x 64; a 64 x 32 sheet texture
+            // (the elytra) needs its v stretched back.
+            if matches!(cape_cell.or(wing_cell), Some((_, [_, 32]))) {
+                for quad in &mut self.accessory_quads {
+                    for uv in &mut quad.uvs {
+                        uv[1] *= 2.0;
                     }
                 }
+            }
+        }
+        if accessories != 0 {
+            if let Some((cell, size)) = cape_cell.or(wing_cell) {
                 // A wing is painted on one face only. Seen from its other side the real client
                 // shades that face as if it looked at the camera (dark under a crouching wing,
                 // `1.21.11-shots-shadows/rest_side`).
@@ -3113,6 +3119,9 @@ impl EntitiesV774Client {
                     [1.0; 3],
                     alpha,
                 );
+                if elytra.is_some_and(|stack| crate::v774_hud::glints(stack, &world.registries)) {
+                    mesh.push_armour_glint(&self.accessory_quads, glint_slot());
+                }
             }
         }
         mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
