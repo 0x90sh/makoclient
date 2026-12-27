@@ -462,6 +462,108 @@ fn dawn_other_versions_import_video_and_mods_but_no_key_binds() {
     assert_eq!(change(&report, mako_mods::CPS).unwrap().enabled, Some(true));
 }
 
+fn dawn_synced_profile(tmp: &TempDir, id: &str, version: &str, membership: serde_json::Value) {
+    tmp.write(
+        &format!(".dawn/profiles/{id}/profile.json"),
+        &json!({
+            "schemaVersion": 4,
+            "profile": {
+                "id": id,
+                "kind": "Custom",
+                "name": "Dawn",
+                "minecraftVersion": version,
+                "loader": {"kind": "Fabric", "version": "0.20.1"},
+                "settings": {"tags": [], "autoSyncMembership": membership}
+            }
+        })
+        .to_string(),
+    );
+}
+
+const DAWN_GROUP: &str = ".dawn/auto-sync/groups/default";
+
+#[test]
+fn dawn_auto_sync_profiles_read_the_shared_group_folder() {
+    let tmp = TempDir::new();
+    let member = json!({"kind": "Member", "groupId": "default"});
+    dawn_synced_profile(&tmp, "dawn-performance", "26.4.1", member);
+    tmp.write(
+        ".dawn/profiles/dawn-performance/private-game-content/options.txt",
+        "fov:1.0\n",
+    );
+    tmp.write(
+        &format!("{DAWN_GROUP}/feather/configuration/current.profile"),
+        "default",
+    );
+    tmp.write(
+        &format!("{DAWN_GROUP}/feather/configuration/profiles/default.json"),
+        r#"{
+            "**SelectedPresets**":{"module":{"id":"default","version":1,"fallback":false}},
+            "fps":{"**ArbitraryData**":{},"enabled":"true"},
+            "cps":{"**ArbitraryData**":{}},
+            "ping":{"**ArbitraryData**":{},"hudRelativeY":"-3.0","hudAnchor":"bottom_center","hudRelativeX":"-160.0"}
+        }"#,
+    );
+    tmp.write(
+        &format!("{DAWN_GROUP}/feather/mc_options_v2.txt"),
+        "version:5141\nfov:0.5\nkey_key.forward:key.keyboard.w\nsoundCategory_master:0.5\n",
+    );
+    tmp.write_bytes(&format!("{DAWN_GROUP}/servers.dat"), &hypixel_servers());
+    let install = find(&tmp, Client::Dawn);
+    assert_eq!(install.game_dir, tmp.0.join(DAWN_GROUP));
+    let report = import(&install);
+    assert_eq!(report.profile.as_deref(), Some("dawn-performance"));
+    assert_eq!(report.option_lines, ["fov:90"]);
+    assert_eq!(report.sounds, [("master".to_string(), 0.5)]);
+    assert!(!report.servers.is_empty());
+    assert_eq!(change(&report, mako_mods::FPS).unwrap().enabled, Some(true));
+    assert!(change(&report, mako_mods::CPS).is_none());
+    let ping = change(&report, mako_mods::PING).unwrap();
+    assert_eq!(ping.enabled, None);
+    assert!(ping.placement.is_some());
+}
+
+#[test]
+fn dawn_launcher_options_never_replace_the_options_of_the_game() {
+    let tmp = TempDir::new();
+    let member = json!({"kind": "Member", "groupId": "default"});
+    dawn_synced_profile(&tmp, "p1", "1.8.9", member);
+    let game = format!("{DAWN_GROUP}/feather/mc_options_v2.txt");
+    let launcher = format!("{DAWN_GROUP}/options.txt");
+    tmp.write(&launcher, "renderDistance:2\n");
+    assert_eq!(run(&tmp, Client::Dawn).option_lines, ["renderDistance:2"]);
+    tmp.write(
+        &game,
+        "version:5141\nrenderDistance:12\nkey_key.forward:key.keyboard.w\n",
+    );
+    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    tmp.set_modified(&game, old);
+    tmp.set_modified(&launcher, old + Duration::from_secs(1000));
+    assert_eq!(
+        run(&tmp, Client::Dawn).option_lines,
+        ["renderDistance:12", "key_key.forward:17"]
+    );
+}
+
+#[test]
+fn dawn_uses_the_profile_folder_without_a_usable_group() {
+    for membership in [
+        json!({"kind": "Member", "groupId": "missing"}),
+        json!({"kind": "Member", "groupId": "../default"}),
+        json!({"kind": "Independent", "groupId": "default"}),
+        json!(null),
+    ] {
+        let tmp = TempDir::new();
+        tmp.write(&format!("{DAWN_GROUP}/options.txt"), "fov:80\n");
+        dawn_synced_profile(&tmp, "p1", "1.8.9", membership.clone());
+        assert_eq!(
+            find(&tmp, Client::Dawn).game_dir,
+            tmp.0.join(".dawn/profiles/p1/.minecraft"),
+            "{membership}"
+        );
+    }
+}
+
 fn hypixel_servers() -> Vec<u8> {
     nbt::write::servers(&[
         &[

@@ -34,6 +34,9 @@ Checked on the founder's Windows PC on 2026-11-20. Linux paths are the same fold
 
 - `%APPDATA%\.dawn\profiles\<id>\profile.json` lists the profile (`minecraftVersion`, `loader`).
 - Each profile has its own game folder: `%APPDATA%\.dawn\profiles\<id>\.minecraft\`. Inside it are Dawn's files (`feather/configuration/current.profile` names the profile, `feather/configuration/profiles/<name>.json` holds one object per mod with string values such as `"enabled": "true"`, `hudAnchor`, `hudRelativeX`, `hudRelativeY`, `hudScale`; `feather/mc_options_v2.txt`; `options.txt`; `servers.dat`).
+- Auto Sync (`profile.json` schema 4, launcher 0.2, on by default for new profiles): when `profile.settings.autoSyncMembership` is `{"kind":"Member","groupId":"<group>"}`, the profile has no `.minecraft`. The same files are in the shared folder `%APPDATA%\.dawn\auto-sync\groups\<group>\`. We use it when it exists, else the profile's `.minecraft`.
+- The Dawn launcher writes a short `options.txt` (no `version`, no keys) before each start. The file written by the game (`mc_options_v2.txt`, or an `options.txt` with a version or keys) wins over it even when it is older. Between two files of the same kind the newer one wins.
+- A mod's JSON object holds only values the player changed. A missing `enabled` means "Dawn's default", which we do not know, so the mod is left alone.
 - Prefer a 1.8.9 profile. Otherwise use the newest one and import only video settings and mods, not version-specific keys.
 
 ### Badlion Client
