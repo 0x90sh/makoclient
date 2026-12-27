@@ -25,6 +25,8 @@ pub mod frustum;
 pub mod gpu;
 pub mod gpu_timing;
 pub mod hearts;
+mod held_models;
+mod label_quads;
 pub mod lod;
 pub mod lod_cache;
 pub mod lod_layout;
