@@ -886,6 +886,15 @@ fn peakstone_scene_catalog() -> Vec<mako_peakstone::mods::ModView> {
             true,
         ),
         peakstone_scene_mod(
+            "zoom-plus",
+            "Zoom Plus",
+            "Peakstone",
+            "Smooth zoom with the scroll wheel.",
+            &["Camera"],
+            (Some("0.9.0"), None),
+            false,
+        ),
+        peakstone_scene_mod(
             "combo-sounds",
             "Combo Sounds",
             "mako_dev",
@@ -902,15 +911,6 @@ fn peakstone_scene_catalog() -> Vec<mako_peakstone::mods::ModView> {
             &["HUD", "PvP", "Utility", "Extra"],
             (Some("1.1.0"), Some("1.0.0")),
             true,
-        ),
-        peakstone_scene_mod(
-            "zoom-plus",
-            "Zoom Plus",
-            "Peakstone",
-            "Smooth zoom with the scroll wheel.",
-            &["Camera"],
-            (Some("0.9.0"), None),
-            false,
         ),
         peakstone_scene_mod(
             "old-radar",
