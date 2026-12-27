@@ -11,19 +11,14 @@ use mako_assets::{
 use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
-use mako_protocol::v774::entities::serverbound::{
-    CloseContainer, ContainerClick, HashedSlot, PlayerAction,
-};
+use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick, HashedSlot};
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{
     EntityDataValue, Particle as WireParticle, ParticleData, PositionSource,
 };
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{
-    ChangeGameMode, PickItemFromBlock, SwingArm, TeleportToEntity,
-};
+use mako_protocol::v774::play::serverbound::{ChangeGameMode, SwingArm, TeleportToEntity};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -106,7 +101,7 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{Key, LocalPlayer, Outgoing};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
@@ -157,11 +152,7 @@ use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 
 pub const VERSION_ID: &str = "1.21.11";
-// Player Action statuses (minecraft-data pc/1.21.11).
 const OUTSIDE_WINDOW: i16 = -999;
-const ACTION_DROP_STACK: i32 = 3;
-const ACTION_DROP_ITEM: i32 = 4;
-const ACTION_SWAP_HANDS: i32 = 6;
 const WRITABLE_BOOK: &str = "minecraft:writable_book";
 const OFF_HAND_MENU_INDEX: usize = 45;
 const DAY_TICKS: u64 = 24_000;
@@ -2528,7 +2519,7 @@ impl Game {
             self.grabbed = false;
             self.server_hud.tab_held = false;
             self.controls.clear();
-            self.local.release_attack(&mut self.outgoing);
+            self.local.release_attack();
         }
     }
 
@@ -5685,7 +5676,7 @@ impl Game {
                 let world = &self.world;
                 input.attack_ready = self.local.attack_ready(
                     &collider,
-                    || pick_targets(world, self.local.scale_attribute_id()),
+                    || self.local.pick_targets(world),
                     |id| {
                         world
                             .entities
@@ -9219,7 +9210,7 @@ impl Game {
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
-                self.local.release_attack(&mut self.outgoing);
+                self.local.release_attack();
             }
             if action == Action::Use {
                 self.local.release_use();
@@ -9227,24 +9218,15 @@ impl Game {
             return;
         }
         match action {
-            Action::Attack if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry)
-                    .with_table(&self.assets.physics);
-                let targets = pick_targets(&self.world, self.local.scale_attribute_id());
-                self.local
-                    .press_attack(&collider, targets, &mut self.outgoing);
+            Action::Attack if !self.freecam => self.local.press(Key::Attack),
+            Action::Use if !self.freecam => self.local.press(Key::Use),
+            Action::PickBlock if !self.freecam => {
+                self.local.press(Key::Pick { data: self.ctrl });
             }
-            Action::Use if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry)
-                    .with_table(&self.assets.physics);
-                self.local.press_use(&collider, &mut self.outgoing);
-                self.open_book_editor_if_used();
-            }
-            Action::PickBlock if !self.freecam => self.pick_block(),
             Action::TogglePerspective if !self.freecam && !self.local.sleeping() => {
                 self.perspective = self.perspective.next();
             }
-            Action::Drop if !self.freecam && !self.spectating() => self.drop_item(self.ctrl),
+            Action::Drop if !self.freecam => self.local.press(Key::Drop { stack: self.ctrl }),
             Action::Inventory if !self.freecam => self.open_inventory_screen(),
             Action::Chat | Action::Command => {
                 let prefix = if action == Action::Command { "/" } else { "" };
@@ -9261,7 +9243,7 @@ impl Game {
                 self.spectator_teleport(target);
             }
             Action::Hotbar(slot) if !self.freecam => {
-                self.local.select_slot(i16::from(slot));
+                self.local.press(Key::Hotbar(i16::from(slot)));
             }
             Action::Screenshot => self.screenshot_pending = true,
             Action::Fullscreen => {
@@ -9298,56 +9280,6 @@ impl Game {
         }
     }
 
-    fn pick_block(&mut self) {
-        let collider =
-            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        let Some(hit) = self.local.crosshair_hit(&collider) else {
-            return;
-        };
-        let packet = PickItemFromBlock {
-            position: BlockPos {
-                x: hit.pos[0],
-                y: hit.pos[1],
-                z: hit.pos[2],
-            },
-            include_data: self.ctrl,
-        };
-        self.send(&packet, "pick block");
-    }
-
-    fn drop_item(&mut self, whole_stack: bool) {
-        self.send_owed_slot();
-        let packet = PlayerAction {
-            status: if whole_stack {
-                ACTION_DROP_STACK
-            } else {
-                ACTION_DROP_ITEM
-            },
-            location: BlockPos { x: 0, y: 0, z: 0 },
-            face: 0,
-            sequence: 0,
-        };
-        self.send(&packet, "drop item");
-    }
-
-    /// A wheel change the next tick would tell goes before an action sent right away.
-    fn send_owed_slot(&mut self) {
-        if let Some(packet) = self.local.owed_slot() {
-            self.send(&packet, "held slot");
-        }
-    }
-
-    fn swap_hands(&mut self) {
-        self.send_owed_slot();
-        let packet = PlayerAction {
-            status: ACTION_SWAP_HANDS,
-            location: BlockPos { x: 0, y: 0, z: 0 },
-            face: 0,
-            sequence: 0,
-        };
-        self.send(&packet, "swap hands");
-    }
-
     fn scroll_hotbar(&mut self, notches: i32) {
         if notches == 0 || self.freecam {
             return;
@@ -9363,7 +9295,7 @@ impl Game {
         }
         // Wheel down moves right, like vanilla.
         let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
-        self.local.scroll_slot(slot as i16);
+        self.local.select_slot(slot as i16);
     }
 
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
@@ -10009,11 +9941,8 @@ impl ApplicationHandler for Game {
                         self.hud_hidden = !self.hud_hidden;
                     }
                     self.spectator_bind(bind);
-                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind
-                        && !self.freecam
-                        && !self.spectating()
-                    {
-                        self.swap_hands();
+                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
+                        self.local.press(Key::SwapHands);
                     }
                 }
                 let now = Instant::now();

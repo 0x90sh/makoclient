@@ -6,9 +6,15 @@ use mako_physics_v774::{UseAction, UseEffects};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use serde_json::{Map, Value};
 
-/// Items that fly off when used in the air; the use click restarts the hand's rise
-/// (`use_throw` trace for the snowball).
+/// Items that work at once when used in the air: the click swings, restarts the hand's rise and
+/// is used up (`1.21.11-projectiles` and `1.21.11-pvp` traces).
 pub fn is_thrown(name: &str) -> bool {
+    is_used_up(name) || name == "minecraft:fishing_rod" || name == "fishing_rod"
+}
+
+/// Thrown items the client takes from the stack itself, before the server answers (`use_hold`,
+/// `pearl`, `mace_wind`).
+pub fn is_used_up(name: &str) -> bool {
     matches!(
         name.strip_prefix("minecraft:").unwrap_or(name),
         "snowball"
@@ -20,20 +26,6 @@ pub fn is_thrown(name: &str) -> bool {
             | "splash_potion"
             | "lingering_potion"
             | "wind_charge"
-            | "fishing_rod"
-    )
-}
-
-/// Thrown items whose successful throw swings the arm (recorded: `use` then `swing` in one tick).
-pub fn swings_when_thrown(name: &str) -> bool {
-    matches!(
-        name.strip_prefix("minecraft:").unwrap_or(name),
-        "snowball"
-            | "egg"
-            | "ender_pearl"
-            | "experience_bottle"
-            | "splash_potion"
-            | "lingering_potion"
     )
 }
 

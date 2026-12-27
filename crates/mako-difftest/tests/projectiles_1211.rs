@@ -645,7 +645,7 @@ fn swing_of(name: &str, thrown_item: &str, swings: bool) -> Result {
     }
     let used = used.ok_or("no use packet")?;
     assert_eq!(
-        mako_client_v774::v774_item_use::swings_when_thrown(thrown_item),
+        mako_client_v774::v774_item_use::is_thrown(thrown_item),
         swings,
         "{thrown_item}"
     );

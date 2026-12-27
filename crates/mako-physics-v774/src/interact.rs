@@ -46,11 +46,12 @@ struct Dig {
 pub struct Interactor {
     sequence: i32,
     digging: Option<Dig>,
-    /// The block the last finished dig broke. The real client keeps it as its destroy target
-    /// after the break, and a held attack key that finds a block there again once the delay
-    /// is over goes on digging it without a Start Destroy Block
-    /// (`refuse_break_bedrock` oracle trace).
+    /// The block of the last dig that broke it or was aborted. The real client keeps it as its
+    /// destroy target, and a held attack key that finds a block there again (once the delay is
+    /// over) goes on digging it without a Start Destroy Block
+    /// (`refuse_break_bedrock` and `dig_then_use` oracle traces).
     broke: Option<BlockPos>,
+    other_tool: bool,
     destroy_delay: u8,
     selected_slot: i16,
     cooldown: AttackCooldown,
@@ -76,6 +77,7 @@ impl Interactor {
             sequence,
             digging: None,
             broke: None,
+            other_tool: false,
             destroy_delay: 0,
             selected_slot: 0,
             cooldown: AttackCooldown::default(),
@@ -178,7 +180,10 @@ impl Interactor {
 
     fn abort(&mut self, face: Direction) -> Option<InteractionPacket> {
         let dig = self.digging.take()?;
-        dig.active.then(|| Self::cancel_action(dig.pos, face))
+        dig.active.then(|| {
+            self.broke = Some(dig.pos);
+            Self::cancel_action(dig.pos, face)
+        })
     }
 
     /// Starts breaking a block. START goes before the swing. A block whose first progress
@@ -248,7 +253,9 @@ impl Interactor {
                     Some(dig) if dig.suspended => {}
                     // A repeated click on the same in-progress block swings but does not
                     // restart its progress (`jump_click_hand_dirt` tick 1).
-                    Some(dig) if dig.active && dig.pos == pos => out.push(self.swing()),
+                    Some(dig) if dig.active && dig.pos == pos && !self.other_tool => {
+                        out.push(self.swing());
+                    }
                     Some(_) => {
                         if let Some(packet) = self.abort(hit.face) {
                             out.push(packet);
@@ -293,7 +300,7 @@ impl Interactor {
             return;
         }
         match self.digging {
-            None if self.broke == Some(pos) => {
+            None if self.broke == Some(pos) && !self.other_tool => {
                 self.digging = Some(Dig {
                     pos,
                     face: hit.face,
@@ -309,7 +316,7 @@ impl Interactor {
                 return;
             }
             // The new block gets no progress on this tick either (`sweep`).
-            Some(dig) if dig.pos != pos => {
+            Some(dig) if dig.pos != pos || self.other_tool => {
                 if let Some(packet) = self.abort(hit.face) {
                     out.push(packet);
                 }
@@ -372,6 +379,20 @@ impl Interactor {
 
     pub fn release_attack(&mut self) -> Vec<InteractionPacket> {
         self.abort(Direction::Down).into_iter().collect()
+    }
+
+    /// Whether the hand holds another item, or one with other components, than the one the dig
+    /// started with: the next hit then starts it again (`dig_item_change`).
+    pub fn set_other_tool(&mut self, other: bool) {
+        self.other_tool = other;
+    }
+
+    /// An entity came between the crosshair and the block. The dig is aborted, but a key that
+    /// stays down goes on with the same block once the entity is gone, without starting it again
+    /// (`dig_through`).
+    pub fn interrupt(&mut self) -> Option<InteractionPacket> {
+        self.digging.filter(|dig| dig.active)?;
+        self.abort(Direction::Down)
     }
 
     /// Forgets the block being dug without a packet.
