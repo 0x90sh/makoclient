@@ -212,7 +212,13 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
         });
         chat.set_teams(vec!["reds".into()]);
         chat.set_levels(vec!["minecraft:overworld".into()]);
-        chat.open("", Instant::now());
+        // The scene before it had left this in the box: Tab had completed the name.
+        let draft = match name {
+            "14_keys_off" => "/tp @s MakoOracle",
+            _ => "",
+        };
+        chat.open(draft, Instant::now());
+        while chat.take_request().is_some() {}
         let questions = questions(&trace)?;
         let mut shown: HashMap<i64, Value> = HashMap::new();
         let mut last = Value::Null;
@@ -229,7 +235,7 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
             .filter(|event| event["ui"].is_object())
             .filter_map(|event| Some((event["tick"].as_i64()?, &event["ui"])))
             .collect();
-        let mut line = String::new();
+        let mut line = draft.to_owned();
         let mut tabbed = false;
         for (index, &(tick, ui)) in events.iter().enumerate() {
             while let Some((_, mut answer)) = answers.next_if(|(at, _)| *at < tick) {

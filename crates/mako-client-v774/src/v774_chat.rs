@@ -1466,9 +1466,11 @@ impl ChatOverlay {
         self.names.levels = names;
     }
 
-    /// The entries offered for the typed line and what they replace, in UTF-16 units.
+    /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
+    /// their list waits for Tab.
     pub fn offered(&self) -> Option<(usize, usize, &[String])> {
-        let list = self.input.as_ref()?.list.as_ref()?;
+        let input = self.input.as_ref()?;
+        let list = input.list.as_ref().or(input.closed.as_ref())?;
         Some((list.start, list.length, &list.items))
     }
 
