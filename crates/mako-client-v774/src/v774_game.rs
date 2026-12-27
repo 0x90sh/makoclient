@@ -7493,6 +7493,9 @@ impl Game {
         if rect[2] <= rect[0] || rect[3] <= rect[1] {
             return None;
         }
+        // The table holds the middles of the outer texels; a speck may show nearly all of them.
+        let out = 0.375 / assets.atlas.image.width as f32;
+        let rect = [rect[0] - out, rect[1] - out, rect[2] + out, rect[3] + out];
         let name = assets
             .registry
             .block(state)

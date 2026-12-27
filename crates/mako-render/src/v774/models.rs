@@ -9,7 +9,8 @@ use super::block_entities;
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
 use crate::vertex::{MODEL_BIAS, MODEL_FRACTION_BITS, MODEL_NO_SHADE, POS_SCALE};
 
-pub const MAX_V774_TILES: usize = 4096;
+/// The last entry of the renderer's table is not a tile (see `terrain.wgsl`).
+pub const MAX_V774_TILES: usize = 4095;
 pub const NO_CULL: u8 = 6;
 const NO_MODEL: u32 = u32::MAX;
 const UNITS_PER_STEP: f32 = 8.0;
