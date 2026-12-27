@@ -2116,6 +2116,7 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
         65 => KeyCode::KeyA,
         256 => KeyCode::Escape,
         258 => KeyCode::Tab,
+        32 => KeyCode::Space,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
         261 => KeyCode::Delete,

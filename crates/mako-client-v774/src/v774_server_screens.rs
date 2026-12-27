@@ -1809,7 +1809,7 @@ impl ServerScreens {
             let at = if top.icon.contains(cursor) {
                 cursor
             } else {
-                (top.icon.x - 7.0, top.icon.y + 37.0)
+                (top.icon.x - 9.0, top.icon.y + 36.0)
             };
             let lines = wrap_spans(ui, &[plain_span(text)], TOOLTIP_W);
             draw_tooltip(ui, &lines, at);
@@ -1921,7 +1921,8 @@ fn set_range(top: &mut DialogScreen, index: usize, x: f32) {
     *value = dialog::snap(start + (end - start) * fraction, *start, *end, *step);
 }
 
-/// An arrow key moves a slider by one pixel, or by one step where a pixel is less.
+/// An arrow key moves a slider by one pixel, so a slider with wide steps stays where it is
+/// (`34_focus_use`, run 52132981749).
 fn nudge_range(top: &mut DialogScreen, index: usize, rect: Rect, value: f64, direction: f64) {
     let Some(Input::NumberRange {
         start, end, step, ..
@@ -1930,8 +1931,7 @@ fn nudge_range(top: &mut DialogScreen, index: usize, rect: Rect, value: f64, dir
         return;
     };
     let pixel = (end - start) / f64::from((rect.w - 8.0).max(1.0));
-    let by = pixel.max(step.unwrap_or(0.0)) * direction;
-    let moved = dialog::snap(value + by, *start, *end, *step);
+    let moved = dialog::snap(value + pixel * direction, *start, *end, *step);
     if let Some(InputState::Range { value, .. }) = top.inputs.get_mut(index) {
         *value = moved;
     }
@@ -2581,15 +2581,17 @@ fn draw_dialog(
         match (input, state) {
             (_, InputState::Text { edit, rect, label }) => {
                 label_over(ui, *rect, label);
+                let frame = rgb(if focused { 0xffffff } else { 0xa0a0a0 });
+                ui.rect(rect.x, rect.y, rect.w, rect.h, frame, 0.0);
+                let (inner_w, inner_h) = (rect.w - 2.0, rect.h - 2.0);
                 ui.rect(
-                    rect.x - 1.0,
-                    rect.y - 1.0,
-                    rect.w + 2.0,
-                    rect.h + 2.0,
-                    rgb(if focused { 0xffffff } else { 0xa0a0a0 }),
+                    rect.x + 1.0,
+                    rect.y + 1.0,
+                    inner_w,
+                    inner_h,
+                    rgb(0x000000),
                     0.0,
                 );
-                ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x000000), 0.0);
                 let text = edit.text();
                 let field = Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h);
                 let field = area.map_or(field, |a| {
