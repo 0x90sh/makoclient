@@ -821,6 +821,7 @@ impl EntitiesV774Client {
             swing_off_hand: motion.swing_off_hand,
             on_ground: entity.on_ground,
             baby,
+            scale: self.attribute_scale(entity),
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
@@ -972,7 +973,7 @@ impl EntitiesV774Client {
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
-                radius,
+                radius: radius * pose.scale,
                 strength: 1.0,
             };
             super::push_shadow(
