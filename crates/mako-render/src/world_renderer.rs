@@ -26,6 +26,10 @@ pub const MAX_SECTION_SLOTS: usize = 1 << 18;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
 const PALETTE_ENTRIES: u32 = 1 << 23;
+/// Sections whose middle is this near appear at once.
+const FADE_NEAR: f32 = 27.0;
+/// Steps of the fade clock in a second. The longest fade is two seconds, half the clock's round.
+const FADE_STEPS: f64 = 64.0;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
 pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
@@ -175,6 +179,7 @@ struct FrameUniform {
     extra: [f32; 4],
     origin: [i32; 4],
     eye: [f32; 4],
+    fade: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -208,6 +213,19 @@ pub struct WorldStats {
 struct Page {
     buffer: wgpu::Buffer,
     free: FreeList,
+}
+
+fn section_min(pos: SectionPos) -> Vec3 {
+    Vec3::new(
+        (pos.x * 16) as f32,
+        (pos.y * 16) as f32,
+        (pos.z * 16) as f32,
+    )
+}
+
+/// The moment `clock` as a section carries it: 1 to 255, round again after four seconds.
+fn fade_stamp(clock: f64) -> u8 {
+    1 + ((clock * FADE_STEPS).floor() % 255.0) as u8
 }
 
 #[derive(Clone, Copy)]
@@ -248,12 +266,15 @@ impl GpuSection {
         (lo, hi)
     }
 
+    fn center(&self) -> Vec3 {
+        self.min + Vec3::splat(SECTION_EXTENT * 0.5)
+    }
+
     fn visible(&self, slot: u32, eye: Vec3) -> Visible {
         let max = self.min + Vec3::splat(SECTION_EXTENT);
-        let center = self.min + Vec3::splat(SECTION_EXTENT * 0.5);
         let (lo, hi) = self.tight_box();
         Visible {
-            dist: (center - eye).length_squared(),
+            dist: (self.center() - eye).length_squared(),
             slot,
             page: self.page,
             faces: facing_mask(eye, lo, hi),
@@ -293,6 +314,13 @@ pub struct WorldRenderer {
     slots: Vec<Option<GpuSection>>,
     free_slots: Vec<u32>,
     lookup: HashMap<SectionPos, u32>,
+    /// How long a new section takes to come out of the fog, in seconds; 0 shows it at once.
+    fade_seconds: f32,
+    /// Seconds since the renderer began, for the fades.
+    fade_clock: f64,
+    /// The sections that are coming out of the fog, and since when.
+    fading: Vec<(SectionPos, f64)>,
+    fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region>,
     resident_vertices: u64,
     visible: Vec<Visible>,
@@ -872,6 +900,10 @@ impl WorldRenderer {
             slots: Vec::new(),
             free_slots: Vec::new(),
             lookup: HashMap::new(),
+            fade_seconds: 0.0,
+            fade_clock: 0.0,
+            fading: Vec::new(),
+            fade_eye: Vec3::ZERO,
             regions: HashMap::new(),
             resident_vertices: 0,
             visible: Vec::new(),
@@ -1045,6 +1077,10 @@ impl WorldRenderer {
                     }
                 };
                 self.lookup.insert(pos, slot);
+                let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
+                if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
+                    self.fading.push((pos, self.fade_clock));
+                }
                 let region = self.regions.entry(region_of(pos)).or_insert(Region {
                     slots: Vec::new(),
                     min_y: pos.y,
@@ -1074,16 +1110,10 @@ impl WorldRenderer {
             u64::from(offset) * VERTEX_SIZE,
             bytemuck::cast_slice(&mesh.vertices),
         );
-        let min = Vec3::new(
-            (pos.x * 16) as f32,
-            (pos.y * 16) as f32,
-            (pos.z * 16) as f32,
-        );
-        self.queue.write_buffer(
-            &self.origin_buffer,
-            u64::from(slot) * 16,
-            bytemuck::bytes_of(&section_origin(pos, tint_base)),
-        );
+        let min = section_min(pos);
+        let since = self.fading.iter().find(|(fading, _)| *fading == pos);
+        let stamp = since.map_or(0, |(_, from)| fade_stamp(*from));
+        self.write_origin(pos, slot, tint_base, stamp);
         self.queue.write_buffer(
             &self.palette_buffer,
             u64::from(tint_base) * 4,
@@ -1102,6 +1132,37 @@ impl WorldRenderer {
             face_counts: mesh.face_counts,
         });
         self.track_section(slot);
+    }
+
+    fn write_origin(&self, pos: SectionPos, slot: u32, tint_base: u32, stamp: u8) {
+        self.queue.write_buffer(
+            &self.origin_buffer,
+            u64::from(slot) * 16,
+            bytemuck::bytes_of(&section_origin(pos, tint_base | u32::from(stamp) << 24)),
+        );
+    }
+
+    /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
+    /// fade from the stamp; a finished one loses it before the clock comes round.
+    pub fn advance_fades(&mut self, seconds: f32, eye: Vec3, dt: f32) {
+        self.fade_seconds = seconds;
+        self.fade_eye = eye;
+        self.fade_clock += f64::from(dt.max(0.0));
+        let mut fading = std::mem::take(&mut self.fading);
+        fading.retain(|(pos, from)| {
+            let Some(&slot) = self.lookup.get(pos) else {
+                return false;
+            };
+            let Some(section) = &self.slots[slot as usize] else {
+                return false;
+            };
+            let going = self.fade_clock - from < f64::from(seconds);
+            if !going {
+                self.write_origin(*pos, slot, section.palette.0, 0);
+            }
+            going
+        });
+        self.fading = fading;
     }
 
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
@@ -1582,6 +1643,12 @@ impl WorldRenderer {
                 .extend(self.boss_darken.to_bits() as i32)
                 .to_array(),
             eye: relative.eye.extend(0.0).to_array(),
+            fade: [
+                ((self.fade_clock * FADE_STEPS) % 255.0) as f32,
+                self.fade_seconds.max(0.01) * FADE_STEPS as f32,
+                0.0,
+                0.0,
+            ],
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
         let frustum = Frustum::from_view_proj(&relative.view_proj);
@@ -2078,6 +2145,17 @@ mod tests {
         assert_eq!(forced_gpu_culling(Some("0".into())), Some(false));
         assert_eq!(forced_gpu_culling(Some("1".into())), Some(true));
         assert_eq!(forced_gpu_culling(None), None);
+    }
+
+    #[test]
+    fn a_fade_stamp_is_never_zero_and_goes_round_after_the_longest_fade() {
+        assert_eq!(fade_stamp(0.0), 1);
+        assert_eq!(fade_stamp(1.0), 65);
+        assert_eq!(fade_stamp(255.0 / FADE_STEPS), 1);
+        assert!((0..100_000).all(|i| fade_stamp(f64::from(i) * 0.0137) > 0));
+        let two_seconds = (2.0 * FADE_STEPS) as u32;
+        assert!(two_seconds < 255);
+        const { assert!(PALETTE_ENTRIES <= 1 << 24) };
     }
 
     #[test]
