@@ -135,8 +135,10 @@ impl Player {
                     .restore(usize::from(slot), &mut self.inventory, &self.lookups);
             }
             if held("c") {
-                self.saved
+                let saved = self
+                    .saved
                     .save(usize::from(slot), &self.inventory, &self.lookups);
+                assert!(saved.is_ok(), "{saved:?}");
             }
             return Vec::new();
         };

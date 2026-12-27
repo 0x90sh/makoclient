@@ -3,8 +3,9 @@
 //! the registry entries it refers to, because every server numbers those itself.
 
 use std::fs;
-use std::io::Read;
+use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mako_protocol::v774::slot::{DataComponent, EitherHolder, RegistryHolder, Slot};
 use mako_world_v774::{InventoryState, RegistryLookups};
@@ -17,6 +18,11 @@ const SLOTS: usize = 9;
 const MENU_SLOTS: std::ops::Range<usize> = 36..45;
 const FILE: &str = "saved-hotbars-1.21.11.json";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// How often a save looks whether another client is done with the file, and how long in between.
+const LOCK_TRIES: usize = 25;
+const LOCK_WAIT: Duration = Duration::from_millis(10);
+/// How many damaged files are kept.
+const MAX_DAMAGED: usize = 100;
 
 /// A registry entry a stack refers to: the registry, the number in the stack and its name.
 type Reference = (String, i32, String);
@@ -25,19 +31,47 @@ type Reference = (String, i32, String);
 struct Stored {
     stack: Slot,
     names: Vec<Reference>,
+    /// What the file held here when that is no stack we can read. It is written back as it was.
+    unread: Option<Value>,
+}
+
+type Rows = [[Stored; SLOTS]; HOTBARS];
+
+#[derive(Debug, Default, PartialEq)]
+enum Place {
+    /// For replays: saving needs no file.
+    #[default]
+    Memory,
+    File(PathBuf),
+    Nowhere,
 }
 
 #[derive(Debug, Default)]
 pub struct SavedHotbars {
-    path: Option<PathBuf>,
-    rows: [[Stored; SLOTS]; HOTBARS],
+    place: Place,
+    rows: Rows,
 }
 
 impl SavedHotbars {
     pub fn load() -> Self {
-        let path = mako_mods::config_dir().map(|dir| dir.join(FILE));
-        let rows = path.as_deref().and_then(read).unwrap_or_default();
-        Self { path, rows }
+        match mako_mods::config_dir() {
+            Some(dir) => Self::open(dir.join(FILE)),
+            None => Self {
+                place: Place::Nowhere,
+                ..Self::default()
+            },
+        }
+    }
+
+    fn open(path: PathBuf) -> Self {
+        let rows = read(&path).unwrap_or_else(|error| {
+            log::warn!("cannot read the saved hotbars: {error}");
+            Rows::default()
+        });
+        Self {
+            place: Place::File(path),
+            rows,
+        }
     }
 
     /// Hotbar `row` with this server's numbers. A stack with something it does not have is left out.
@@ -67,23 +101,70 @@ impl SavedHotbars {
         writes
     }
 
-    pub fn save(&mut self, row: usize, inventory: &InventoryState, lookups: &RegistryLookups) {
+    /// Keeps the player's hotbar under `row`. After an error everything is as it was before.
+    pub fn save(
+        &mut self,
+        row: usize,
+        inventory: &InventoryState,
+        lookups: &RegistryLookups,
+    ) -> Result<()> {
         let slots = &inventory.player_slots[MENU_SLOTS];
+        let new: [Stored; SLOTS] = std::array::from_fn(|at| {
+            let stack = slots.get(at);
+            stack.map(|stack| store(stack, lookups)).unwrap_or_default()
+        });
         let Some(kept) = self.rows.get_mut(row) else {
-            return;
+            return Err(ErrorKind::InvalidInput.into());
         };
-        for (at, kept) in kept.iter_mut().enumerate() {
-            *kept = slots
-                .get(at)
-                .map(|stack| store(stack, lookups))
-                .unwrap_or_default();
+        match &self.place {
+            Place::Memory => *kept = new,
+            Place::File(path) => self.rows = replace(path, &self.rows, row, new)?,
+            Place::Nowhere => return Err(Error::other("there is no folder for settings")),
         }
-        if let Some(path) = &self.path
-            && let Err(error) = write(path, &self.rows)
-        {
-            log::warn!("cannot save the hotbars: {error}");
+        Ok(())
+    }
+}
+
+/// Writes one row into the file and returns what it then holds. Another client may have saved
+/// hotbars since we read it, so the other rows come from the file; `ours` stand in for a damaged one.
+fn replace(path: &Path, ours: &Rows, row: usize, new: [Stored; SLOTS]) -> Result<Rows> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let _lock = lock(&path.with_extension("lock"))?;
+    let mut rows = match read(path) {
+        Ok(rows) => rows,
+        Err(error) if error.kind() == ErrorKind::InvalidData => {
+            put_aside(path)?;
+            ours.clone()
+        }
+        Err(error) => return Err(error),
+    };
+    rows[row] = new;
+    write(path, &rows)?;
+    Ok(rows)
+}
+
+/// Keeps other clients away from the file until the result is dropped.
+fn lock(path: &Path) -> Result<fs::File> {
+    let file = fs::File::create(path)?;
+    for _ in 0..LOCK_TRIES {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(LOCK_WAIT),
+            Err(fs::TryLockError::Error(error)) => return Err(error),
         }
     }
+    Err(Error::other("another client holds the file"))
+}
+
+/// Renames a file nobody can read, so that a person still can, and never over an earlier one.
+fn put_aside(path: &Path) -> Result<()> {
+    let names = (0..MAX_DAMAGED).map(|number| path.with_extension(format!("{number}.damaged")));
+    let free = names.into_iter().find(|name| !name.exists());
+    let free = free.ok_or_else(|| Error::other("too many damaged files"))?;
+    log::warn!("the damaged hotbars are kept as {}", free.display());
+    fs::rename(path, free)
 }
 
 fn store(stack: &Slot, lookups: &RegistryLookups) -> Stored {
@@ -95,7 +176,11 @@ fn store(stack: &Slot, lookups: &RegistryLookups) -> Stored {
         }
         true
     });
-    Stored { stack, names }
+    Stored {
+        stack,
+        names,
+        unread: None,
+    }
 }
 
 fn resolve(stored: &Stored, lookups: &RegistryLookups) -> Option<Slot> {
@@ -182,44 +267,70 @@ fn either<T>(holder: &mut EitherHolder<T>, visit: impl FnOnce(&mut T) -> bool) -
     }
 }
 
-type Rows = [[Stored; SLOTS]; HOTBARS];
-
-fn write(path: &Path, rows: &Rows) -> std::io::Result<()> {
+/// Only called with the lock held, so the temporary file is ours.
+fn write(path: &Path, rows: &Rows) -> Result<()> {
     let rows: Vec<Vec<Value>> = rows
         .iter()
-        .map(|row| row.iter().map(to_json).collect())
-        .collect();
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
+        .map(|row| row.iter().map(to_json).collect::<Result<_>>())
+        .collect::<Result<_>>()?;
+    let text = json!({ "hotbars": rows }).to_string();
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(ErrorKind::FileTooLarge.into());
     }
     let new = path.with_extension("new");
-    fs::write(&new, json!({ "hotbars": rows }).to_string())?;
-    fs::rename(&new, path)
+    fs::write(&new, text)
+        .and_then(|()| fs::rename(&new, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&new);
+        })
 }
 
-fn read(path: &Path) -> Option<Rows> {
+/// No file means nine empty hotbars; one that is none of ours is `InvalidData`.
+fn read(path: &Path) -> Result<Rows> {
+    let file = match fs::File::open(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Rows::default()),
+        file => file?,
+    };
     let mut bytes = Vec::new();
-    let file = fs::File::open(path).ok()?;
-    file.take(MAX_FILE_BYTES).read_to_end(&mut bytes).ok()?;
-    let file: Value = serde_json::from_slice(&bytes)
-        .inspect_err(|error| log::warn!("the saved hotbars cannot be read: {error}"))
-        .ok()?;
-    let stack = |row: usize, at: usize| from_json(&file["hotbars"][row][at]).unwrap_or_default();
-    Some(std::array::from_fn(|row| {
-        std::array::from_fn(|at| stack(row, at))
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    let damaged = |reason: &str| Error::new(ErrorKind::InvalidData, reason.to_owned());
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(damaged("it is too long"));
+    }
+    let file: Value =
+        serde_json::from_slice(&bytes).map_err(|error| damaged(&error.to_string()))?;
+    let hotbars = file["hotbars"].as_array();
+    let hotbars = hotbars.filter(|rows| rows.iter().all(Value::is_array));
+    let hotbars = hotbars.ok_or_else(|| damaged("it holds no hotbars"))?;
+    Ok(std::array::from_fn(|row| {
+        std::array::from_fn(|at| {
+            let stored = hotbars.get(row).and_then(|row| row.get(at));
+            stored.map(from_json).unwrap_or_default()
+        })
     }))
 }
 
-fn to_json(stored: &Stored) -> Value {
-    let mut wire = Vec::new();
-    if stored.stack.is_empty() || stored.stack.write(&mut wire).is_err() {
-        return Value::Null;
+fn to_json(stored: &Stored) -> Result<Value> {
+    if let Some(unread) = &stored.unread {
+        return Ok(unread.clone());
     }
+    if stored.stack.is_empty() {
+        return Ok(Value::Null);
+    }
+    let mut wire = Vec::new();
+    stored.stack.write(&mut wire).map_err(Error::other)?;
     let wire: String = wire.iter().map(|byte| format!("{byte:02x}")).collect();
-    json!({ "stack": wire, "names": stored.names })
+    Ok(json!({ "stack": wire, "names": stored.names }))
 }
 
-fn from_json(value: &Value) -> Option<Stored> {
+fn from_json(value: &Value) -> Stored {
+    stack_of(value).unwrap_or_else(|| Stored {
+        unread: Some(value.clone()).filter(|value| !value.is_null()),
+        ..Stored::default()
+    })
+}
+
+fn stack_of(value: &Value) -> Option<Stored> {
     let wire = value["stack"].as_str()?.as_bytes();
     let digit = |byte: u8| char::from(byte).to_digit(16);
     let bytes: Option<Vec<u8>> = wire
@@ -233,7 +344,11 @@ fn from_json(value: &Value) -> Option<Stored> {
     let mut rest = bytes.as_slice();
     let stack = Slot::read(&mut rest).ok().filter(|_| rest.is_empty())?;
     let names = serde_json::from_value(value["names"].clone()).ok()?;
-    Some(Stored { stack, names })
+    Some(Stored {
+        stack,
+        names,
+        unread: None,
+    })
 }
 
 #[cfg(test)]
@@ -259,25 +374,119 @@ mod tests {
         }
     }
 
+    fn open(path: &Path) -> SavedHotbars {
+        SavedHotbars::open(path.to_path_buf())
+    }
+
+    fn holding(stack: Slot) -> InventoryState {
+        let mut inventory = InventoryState::default();
+        inventory.player_slots[36] = stack;
+        inventory
+    }
+
     #[test]
-    fn a_saved_hotbar_follows_the_numbers_of_another_server() {
-        let folder = std::env::temp_dir().join(format!("mako-hotbars-{}", std::process::id()));
-        let path = folder.join(FILE);
-        let here = lookups(&["minecraft:sharpness", "minecraft:smite"]);
-        let mut saved = SavedHotbars {
-            path: Some(path.clone()),
+    fn a_damaged_file_is_put_aside_before_the_first_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = lookups(&["minecraft:sharpness"]);
+        for damaged in ["{\"hotbars\": [[", "", "7", "{\"hotbars\": 3}"] {
+            fs::write(&path, damaged).unwrap();
+            let mut saved = open(&path);
+            saved.save(2, &holding(sword(0)), &here).unwrap();
+            let kept = fs::read_dir(folder.path()).unwrap().any(|file| {
+                let file = file.unwrap().path();
+                file != path && fs::read_to_string(file).unwrap() == damaged
+            });
+            assert!(kept, "{damaged:?} is lost");
+            assert_eq!(open(&path).row(2, &here)[0], sword(0));
+        }
+    }
+
+    #[test]
+    fn a_stack_that_cannot_be_read_stays_in_the_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = lookups(&["minecraft:sharpness"]);
+        let strange = r#"{"names":[["a",1,"b"]],"stack":"01ff"}"#;
+        fs::write(&path, format!("{{\"hotbars\": [[null, {strange}]]}}")).unwrap();
+        let mut saved = open(&path);
+        assert!(saved.row(0, &here)[1].is_empty());
+        saved.save(2, &holding(sword(0)), &here).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains(strange));
+    }
+
+    #[test]
+    fn two_clients_keep_what_the_other_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = lookups(&["minecraft:sharpness"]);
+        let (mut one, mut two) = (open(&path), open(&path));
+        one.save(1, &holding(sword(0)), &here).unwrap();
+        two.save(2, &holding(sword(0)), &here).unwrap();
+        let after = open(&path);
+        assert_eq!(after.row(1, &here)[0], sword(0));
+        assert_eq!(after.row(2, &here)[0], sword(0));
+    }
+
+    /// The place of the file is taken by a folder, or another client never lets go: nothing is
+    /// written and the player keeps what was there.
+    #[test]
+    fn a_save_that_fails_says_so_and_changes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = lookups(&["minecraft:sharpness"]);
+        let mut saved = open(&path);
+        saved.save(1, &holding(sword(0)), &here).unwrap();
+        let before = fs::read(&path).unwrap();
+        let held = lock(&path.with_extension("lock")).unwrap();
+        assert!(saved.save(1, &holding(Slot::empty()), &here).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(saved.row(1, &here)[0], sword(0));
+        drop(held);
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(saved.save(2, &holding(sword(0)), &here).is_err());
+        assert!(path.is_dir() && saved.row(2, &here)[0].is_empty());
+        let mut nowhere = SavedHotbars {
+            place: Place::Nowhere,
             ..SavedHotbars::default()
         };
+        assert!(nowhere.save(0, &holding(sword(0)), &here).is_err());
+    }
+
+    #[test]
+    fn clients_that_save_at_once_lose_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        std::thread::scope(|threads| {
+            for row in 0..HOTBARS {
+                let path = &path;
+                threads.spawn(move || {
+                    let here = lookups(&["minecraft:sharpness"]);
+                    let mut client = open(path);
+                    let hotbar = holding(sword(0));
+                    while client.save(row, &hotbar, &here).is_err() {}
+                });
+            }
+        });
+        let here = lookups(&["minecraft:sharpness"]);
+        let after = open(&path);
+        assert!((0..HOTBARS).all(|row| after.row(row, &here)[0] == sword(0)));
+    }
+
+    #[test]
+    fn a_saved_hotbar_follows_the_numbers_of_another_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = lookups(&["minecraft:sharpness", "minecraft:smite"]);
+        let mut saved = open(&path);
         let mut inside = sword(0);
         inside.added = vec![DataComponent::BundleContents(vec![sword(1)])];
         let mut inventory = InventoryState::default();
         inventory.player_slots[36] = sword(1);
         inventory.player_slots[38] = inside;
-        saved.save(2, &inventory, &here);
-        let again = SavedHotbars {
-            rows: read(&path).unwrap(),
-            path: None,
-        };
+        saved.save(2, &inventory, &here).unwrap();
+        let again = open(&path);
         assert_eq!(again.rows, saved.rows);
         assert_eq!(again.row(2, &here)[0], sword(1));
         let there = lookups(&["minecraft:smite"]);
@@ -289,8 +498,5 @@ mod tests {
         );
         assert!(again.row(2, &lookups(&[]))[0].is_empty());
         assert!(again.row(0, &here).iter().all(Slot::is_empty));
-        fs::write(&path, "{\"hotbars\": [[{\"stack\": \"01ff\"}, 7]]}").unwrap();
-        assert_eq!(read(&path), Some(Rows::default()));
-        fs::remove_dir_all(folder).unwrap();
     }
 }
