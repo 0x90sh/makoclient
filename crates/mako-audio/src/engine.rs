@@ -537,7 +537,8 @@ fn worker<F: SoundFiles>(
             failure_logged = false;
         }
         core.tick(started.elapsed().as_secs_f64());
-        let busy = asked || core.streaming() || !commands.is_empty();
+        let heard = asked && volumes.get(Category::Master) > 0.0;
+        let busy = heard || core.streaming() || !commands.is_empty();
         idle.update(&output, busy);
         track.playing.store(core.track_playing(), Ordering::Relaxed);
     }
