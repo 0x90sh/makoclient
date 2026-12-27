@@ -462,6 +462,8 @@ impl VersionJar {
             for layer in &layers {
                 extrude_icon(atlas, atlas_size, layer.icon, layer.tint, &mut quads);
             }
+            // The models stay for the whole run.
+            quads.shrink_to_fit();
             let held = HeldModel {
                 quads,
                 block: false,
@@ -493,6 +495,9 @@ impl VersionJar {
             bake_held_element(element, &textures, icons, ICON as f32, &mut held_quads);
         }
         quads.sort_by(|a, b| a.1.total_cmp(&b.1));
+        held_quads.shrink_to_fit();
+        let mut quads: Vec<GuiQuad> = quads.into_iter().map(|(q, _)| q).collect();
+        quads.shrink_to_fit();
         let held = HeldModel {
             quads: held_quads,
             block: true,
@@ -502,7 +507,7 @@ impl VersionJar {
             head: display("head"),
         };
         Ok(Some((
-            ItemModel::Block(quads.into_iter().map(|(q, _)| q).collect()),
+            ItemModel::Block(quads),
             held,
         )))
     }
