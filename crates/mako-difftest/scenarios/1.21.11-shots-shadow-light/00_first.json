@@ -1,0 +1,34 @@
+{
+ "name": "00_first",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}
