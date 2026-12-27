@@ -7,6 +7,7 @@ mod font_glyphs;
 mod install;
 mod items;
 mod lang;
+mod mips;
 mod mobs;
 mod pack;
 mod skin;
@@ -40,6 +41,7 @@ pub use items::{
     ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
+pub use mips::{MIP_LEVELS, MipRule, MipStrategy, finish_texture};
 pub use mobs::{
     GLINT_SIZE, MOB_AREA_HEIGHT, MOB_AREA_WIDTH, MOB_ORIGINS, MOB_TEXTURE_COUNT, MOB_TEXTURES,
     MobTexture, MobTextureSpec,
@@ -153,6 +155,9 @@ pub struct UvRect {
 pub struct BlockAtlas {
     pub image: Image,
     pub tiles: HashMap<String, UvRect>,
+    /// The smaller copies of a 1.21.11 atlas, largest first. `None` for 1.8.9, where the renderer
+    /// makes them.
+    pub mips: Option<Vec<Image>>,
 }
 
 #[derive(Debug, Clone)]
@@ -490,7 +495,22 @@ impl VersionJar {
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
         }
-        pack_atlas(tiles)
+        let mut rules = HashMap::new();
+        for name in &names {
+            let Some(stem) = name
+                .strip_prefix(decoded.dir)
+                .and_then(|n| n.strip_suffix(".png.mcmeta"))
+                .filter(|stem| !stem.is_empty() && !stem.contains('/'))
+            else {
+                continue;
+            };
+            if let Ok(json) = self.read(name) {
+                rules.insert(stem.to_string(), MipRule::from_mcmeta(&json));
+            }
+        }
+        let mut atlas = pack_atlas(tiles)?;
+        mips::finish_atlas(&mut atlas, &rules);
+        Ok(atlas)
     }
 
     pub fn block_animations_from(

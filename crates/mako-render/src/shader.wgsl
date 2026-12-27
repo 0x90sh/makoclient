@@ -150,8 +150,7 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-@vertex
-fn vs_main(in: VertexInput) -> VertexOutput {
+fn terrain_vertex(in: VertexInput) -> VertexOutput {
     let w0 = in.packed.x;
     let w1 = in.packed.y;
     let w2 = in.packed.z;
@@ -224,6 +223,11 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     // Model quads are one-sided like the vanilla block models: the back is culled.
     out.one_sided = select(0.0, 1.0, face == 7u);
     return out;
+}
+
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+    return terrain_vertex(in);
 }
 
 fn surface(uv0: vec2<f32>, uv1: vec2<f32>, tint: vec3<f32>, overlay: f32, shade: vec3<f32>) -> vec4<f32> {
