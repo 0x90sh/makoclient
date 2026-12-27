@@ -512,8 +512,10 @@ pub fn custom_payload(additions: Option<&Nbt>, inputs: &[(String, Nbt)]) -> Nbt 
         _ => Vec::new(),
     };
     for (key, value) in inputs {
-        entries.retain(|(k, _)| k != key);
-        entries.push((key.clone(), value.clone()));
+        match entries.iter_mut().find(|(k, _)| k == key) {
+            Some((_, old)) => *old = value.clone(),
+            None => entries.push((key.clone(), value.clone())),
+        }
     }
     Nbt::Compound(entries)
 }

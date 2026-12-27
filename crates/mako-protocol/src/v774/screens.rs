@@ -9,12 +9,13 @@ use std::io::Read;
 
 use super::configuration::whole_body;
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
+use super::nbt_order::as_sent;
 use super::play::BlockPos;
 use super::slot::Slot;
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_i32, read_i64, read_string, read_var_int, write_bool, write_f32,
-    write_i32, write_i64, write_string, write_var_int,
+    read_bool, read_byte_array, read_f32, read_i32, read_i64, read_string, read_var_int,
+    write_bool, write_byte_array, write_f32, write_i32, write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -31,6 +32,8 @@ pub const MAX_REQUIREMENT_GROUPS: usize = 256;
 pub const MAX_SERVER_LINKS: usize = 256;
 const MAX_ID_CHARS: usize = 512;
 pub const MAX_URL_CHARS: usize = 4096;
+const MAX_CLICK_PAYLOAD: usize = 1 << 20;
+const TAG_END: u8 = 0;
 
 /// Where a dialog comes from: a registry entry the server sent in
 /// configuration, or the dialog itself.
@@ -541,7 +544,9 @@ pub mod serverbound {
     }
 
     /// Custom Click Action: a dialog button with the `custom` action. The
-    /// same layout is sent in play (0x41) and in configuration (0x08).
+    /// same layout is sent in play (0x41) and in configuration (0x08). The payload has its
+    /// length in front; none is a single end tag (`click_*` in `scenarios/1.21.11-network`). Its
+    /// fields go out in the order of [`as_sent`].
     #[derive(Debug, Clone, PartialEq)]
     pub struct CustomClickAction {
         pub id: String,
@@ -550,31 +555,23 @@ pub mod serverbound {
 
     pub const CONFIG_CUSTOM_CLICK_ID: i32 = 0x08;
 
-    /// The end tag, which stands for no payload.
-    const NO_PAYLOAD: u8 = 0;
-
     impl CustomClickAction {
-        /// The payload is preceded by its length in bytes (recorded: `1.21.11-chat-clicks`).
         pub fn write(&self, out: &mut Vec<u8>) -> Result<()> {
             write_string(out, &self.id, MAX_ID_CHARS)?;
             let mut payload = Vec::new();
             match &self.payload {
-                Some(tag) => write_network_nbt(&mut payload, tag)?,
-                None => payload.push(NO_PAYLOAD),
+                Some(tag) => write_network_nbt(&mut payload, &as_sent(tag))?,
+                None => payload.push(TAG_END),
             }
-            write_count(out, payload.len())?;
-            out.extend_from_slice(&payload);
-            Ok(())
+            write_byte_array(out, &payload, MAX_CLICK_PAYLOAD)
         }
 
         pub fn read(s: &mut &[u8]) -> Result<Self> {
             let id = read_id(s)?;
-            let length = read_count(s, 1)?;
-            let (mut payload, rest) = s.split_at(length);
-            *s = rest;
-            let payload = match payload {
-                [NO_PAYLOAD] => None,
-                _ => Some(read_network_nbt(&mut payload)?),
+            let payload = read_byte_array(s, MAX_CLICK_PAYLOAD)?;
+            let payload = match payload.as_slice() {
+                [TAG_END] => None,
+                mut tag => Some(whole_body(&mut tag, read_network_nbt)?),
             };
             Ok(Self { id, payload })
         }
