@@ -212,6 +212,8 @@ pub struct Renderer {
     lod: LodRenderer,
     started: Instant,
     depth_view: wgpu::TextureView,
+    /// The depth buffer lives in the GPU's tile memory only: see `depth_stays_in_tiles`.
+    tile_depth: bool,
     render_scale: u8,
     scaled: Option<ScaledScene>,
     upscaler: Option<Upscaler>,
@@ -1098,7 +1100,15 @@ impl Renderer {
         };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
-        let depth_view = create_depth_view(&device, config.width, config.height);
+        let tile_depth = depth_stays_in_tiles(
+            std::env::var_os("MAKO_TILE_DEPTH"),
+            adapter_info.transient_saves_memory,
+            multi_draw && crate::cull::supported(device.features()),
+        );
+        if tile_depth {
+            log::info!("the depth buffer stays in the GPU's tile memory");
+        }
+        let depth_view = create_depth_view(&device, config.width, config.height, tile_depth);
         world.set_depth(&depth_view, config.width, config.height);
         log::info!("renderer ready, format {:?}", config.format);
         Self {
@@ -1164,6 +1174,7 @@ impl Renderer {
             lod,
             started: Instant::now(),
             depth_view,
+            tile_depth,
             render_scale: render_scale::FULL_PERCENT,
             scaled: None,
             upscaler: None,
@@ -1982,7 +1993,12 @@ impl Renderer {
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, &self.config);
         }
-        self.depth_view = create_depth_view(&self.device, self.config.width, self.config.height);
+        self.depth_view = create_depth_view(
+            &self.device,
+            self.config.width,
+            self.config.height,
+            self.tile_depth,
+        );
         self.rebuild_scene_targets();
         if let Some(pacing) = &mut self.pacing {
             pacing.unpresented = None;
@@ -2037,7 +2053,7 @@ impl Renderer {
         self.motion_blur = None;
         if self.render_scale < render_scale::FULL_PERCENT {
             let size = render_scale::scaled_size(self.size(), self.render_scale);
-            let depth = create_depth_view(&self.device, size.0, size.1);
+            let depth = create_depth_view(&self.device, size.0, size.1, self.tile_depth);
             let scaled = ScaledScene::new(&self.device, self.config.format, size, depth);
             self.upscaler
                 .get_or_insert_with(|| {
@@ -2986,7 +3002,22 @@ fn capture_pixel(format: wgpu::TextureFormat, bytes: &[u8]) -> [u8; 4] {
     }
 }
 
-fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+/// Whether the depth buffer needs no memory of its own. Every pass clears and discards it, so on
+/// a tile-based GPU (Apple, ARM) it can stay in the tiles, unless GPU culling reads it back.
+fn depth_stays_in_tiles(
+    switch: Option<std::ffi::OsString>,
+    saves_memory: Option<bool>,
+    culls_on_gpu: bool,
+) -> bool {
+    switch.is_none_or(|value| value != "0") && saves_memory == Some(true) && !culls_on_gpu
+}
+
+fn create_depth_view(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    in_tiles: bool,
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -2999,7 +3030,12 @@ fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | if in_tiles {
+                    wgpu::TextureUsages::TRANSIENT_ATTACHMENT
+                } else {
+                    wgpu::TextureUsages::TEXTURE_BINDING
+                },
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -3038,6 +3074,15 @@ mod tests {
     use super::*;
     use wgpu::Backend;
     use wgpu::PresentMode::{Fifo, FifoRelaxed, Immediate, Mailbox};
+
+    #[test]
+    fn depth_leaves_memory_only_on_tile_gpus_without_gpu_culling() {
+        assert!(depth_stays_in_tiles(None, Some(true), false));
+        assert!(!depth_stays_in_tiles(None, Some(true), true));
+        assert!(!depth_stays_in_tiles(None, Some(false), false));
+        assert!(!depth_stays_in_tiles(None, None, false));
+        assert!(!depth_stays_in_tiles(Some("0".into()), Some(true), false));
+    }
 
     #[test]
     fn release_builds_skip_indirect_validation_on_every_backend() {
