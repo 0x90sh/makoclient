@@ -269,6 +269,14 @@ fn info(state: u16) -> &'static Info {
 }
 
 fn representative(states: &[u16; 4]) -> u16 {
+    let first = states[0];
+    if states.iter().all(|&state| state == first) {
+        return match info(first).kind {
+            Kind::Solid | Kind::Leaves | Kind::Clear | Kind::Lava | Kind::Partial => first,
+            Kind::Water => WATER_STILL,
+            Kind::Air | Kind::Cross => AIR,
+        };
+    }
     let most = |wanted: &dyn Fn(Kind) -> bool| -> Option<(u16, usize)> {
         let mut best: Option<(u16, usize)> = None;
         for state in states {
@@ -450,7 +458,8 @@ fn build_grid(source: &dyn SurfaceSource, key: &TileKey) -> Option<Grid> {
             if cell == 1 {
                 let (chunk, lx, lz) = chunks.at(x, z);
                 grid.biomes[column] = chunk.biome(lx, lz);
-                for y in low..=high {
+                // The grid starts as air, which is all there is above a column.
+                for y in low..=high.min(chunk.top(lx, lz)) {
                     grid.states[(y - low) as usize * layer + column] = chunk.get(lx, y, lz);
                 }
             } else {
@@ -461,7 +470,12 @@ fn build_grid(source: &dyn SurfaceSource, key: &TileKey) -> Option<Grid> {
                     chunks.at(x + 1, z + 1),
                 ];
                 grid.biomes[column] = parts[0].0.biome(parts[0].1, parts[0].2);
-                for y in low..=high {
+                let top = parts
+                    .iter()
+                    .map(|&(chunk, lx, lz)| chunk.top(lx, lz))
+                    .max()
+                    .unwrap_or(high);
+                for y in low..=high.min(top) {
                     let states = parts.map(|(chunk, lx, lz)| chunk.get(lx, y, lz));
                     grid.states[(y - low) as usize * layer + column] = representative(&states);
                 }
