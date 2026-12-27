@@ -1747,6 +1747,7 @@ impl LocalPlayer {
     /// The server took the player out of the world: nothing ticks until the next Join Game.
     pub fn leave_world(&mut self) {
         self.positioned = false;
+        self.in_world = false;
         self.riding = None;
     }
 
