@@ -1,0 +1,539 @@
+{
+ "name": "m4_scaled0",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": -9.5,
+  "yaw": 0,
+  "pitch": 35
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -14
+   ],
+   "to": [
+    24,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    0
+   ],
+   "to": [
+    -13,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    0
+   ],
+   "to": [
+    -8,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    2,
+    4,
+    0
+   ],
+   "to": [
+    2,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    7,
+    4,
+    0
+   ],
+   "to": [
+    7,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    12,
+    4,
+    0
+   ],
+   "to": [
+    12,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    17,
+    4,
+    0
+   ],
+   "to": [
+    17,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    5
+   ],
+   "to": [
+    -13,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    -8,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    7,
+    4,
+    5
+   ],
+   "to": [
+    7,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    12,
+    4,
+    5
+   ],
+   "to": [
+    12,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    17,
+    4,
+    5
+   ],
+   "to": [
+    17,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    10
+   ],
+   "to": [
+    -13,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    10
+   ],
+   "to": [
+    -8,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    2,
+    4,
+    10
+   ],
+   "to": [
+    2,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    7,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    12,
+    4,
+    10
+   ],
+   "to": [
+    12,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    17,
+    4,
+    10
+   ],
+   "to": [
+    17,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    15
+   ],
+   "to": [
+    -13,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    15
+   ],
+   "to": [
+    -8,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    15
+   ],
+   "to": [
+    -3,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    2,
+    4,
+    15
+   ],
+   "to": [
+    2,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    7,
+    4,
+    15
+   ],
+   "to": [
+    7,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    12,
+    4,
+    15
+   ],
+   "to": [
+    12,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    17,
+    4,
+    15
+   ],
+   "to": [
+    17,
+    4,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    20
+   ],
+   "to": [
+    -13,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    20
+   ],
+   "to": [
+    -8,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    20
+   ],
+   "to": [
+    -3,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    2,
+    4,
+    20
+   ],
+   "to": [
+    2,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    7,
+    4,
+    20
+   ],
+   "to": [
+    7,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    12,
+    4,
+    20
+   ],
+   "to": [
+    12,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    17,
+    4,
+    20
+   ],
+   "to": [
+    17,
+    4,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:bee -14.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-13,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:cat -9.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-8,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:chicken -4.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-3,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:fox 0.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;2,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:wolf 5.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;7,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:pig 10.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;12,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:sheep 15.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;17,4,0],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:goat -14.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-13,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:cow -9.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-8,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:horse -4.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-3,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:donkey 0.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;2,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:mule 5.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;7,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:llama 10.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;12,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:camel 15.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;17,4,5],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:hoglin -14.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-13,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:zoglin -9.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-8,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:strider -4.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-3,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:armadillo 0.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;2,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:frog 5.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;7,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:axolotl 10.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;12,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:rabbit 15.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;17,4,10],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:parrot -14.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-13,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:turtle -9.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-8,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:sniffer -4.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-3,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:iron_golem 0.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;2,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:snow_golem 5.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;7,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:dolphin 10.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;12,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:polar_bear 15.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;17,4,15],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:skeleton_horse -14.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-13,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:zombie_horse -9.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-8,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:trader_llama -4.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;-3,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:ocelot 0.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;2,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:mooshroom 5.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;7,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:allay 10.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;12,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:nautilus 15.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],leash:[I;17,4,20],attributes:[{id:\"minecraft:scale\",base:1.6d}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

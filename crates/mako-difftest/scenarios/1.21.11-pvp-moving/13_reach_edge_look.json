@@ -1,0 +1,35 @@
+{
+ "name": "reach_edge_look",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": -6.0, "pitch": 8.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 3.85 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]},
+  {"tick": 10, "commands": ["tp @e[tag=t] 0.7 4 3.70"]},
+  {"tick": 14, "commands": ["tp @e[tag=t] 0.7 4 3.71"]},
+  {"tick": 18, "commands": ["tp @e[tag=t] 0.7 4 3.72"]},
+  {"tick": 22, "commands": ["tp @e[tag=t] 0.7 4 3.73"]},
+  {"tick": 26, "commands": ["tp @e[tag=t] 0.7 4 3.74"]},
+  {"tick": 30, "commands": ["tp @e[tag=t] 0.7 4 3.75"]},
+  {"tick": 34, "commands": ["tp @e[tag=t] 0.7 4 3.76"]},
+  {"tick": 38, "commands": ["tp @e[tag=t] 0.7 4 3.77"]},
+  {"tick": 42, "commands": ["tp @e[tag=t] 0.7 4 3.78"]},
+  {"tick": 46, "commands": ["tp @e[tag=t] 0.7 4 3.79"]},
+  {"tick": 50, "commands": ["tp @e[tag=t] 0.7 4 3.80"]},
+  {"tick": 54, "commands": ["tp @e[tag=t] 0.7 4 3.81"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 8, "keys": ""},
+  {"ticks": 56, "keys": "C"},
+  {"ticks": 4, "keys": ""}
+ ]
+}

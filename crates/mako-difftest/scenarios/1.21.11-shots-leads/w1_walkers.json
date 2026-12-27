@@ -1,0 +1,132 @@
+{
+ "name": "w1_walkers",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 10,
+  "z": -3.5,
+  "yaw": 0,
+  "pitch": 35
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -14
+   ],
+   "to": [
+    24,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    6
+   ],
+   "to": [
+    -10,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    -6,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    -2,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    10,
+    4,
+    6
+   ],
+   "to": [
+    10,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:cow -9.5 4.0 9.5 {Silent:1b,PersistenceRequired:1b,leash:[I;-10,4,6]}",
+    "summon minecraft:horse -5.5 4.0 9.5 {Silent:1b,PersistenceRequired:1b,leash:[I;-6,4,6]}",
+    "summon minecraft:wolf -1.5 4.0 9.5 {Silent:1b,PersistenceRequired:1b,leash:[I;-2,4,6]}",
+    "summon minecraft:llama 2.5 4.0 9.5 {Silent:1b,PersistenceRequired:1b,leash:[I;2,4,6]}",
+    "summon minecraft:camel 6.5 4.0 9.5 {Silent:1b,PersistenceRequired:1b,leash:[I;6,4,6]}",
+    "summon minecraft:bee 10.5 4.0 9.5 {Silent:1b,PersistenceRequired:1b,leash:[I;10,4,6]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

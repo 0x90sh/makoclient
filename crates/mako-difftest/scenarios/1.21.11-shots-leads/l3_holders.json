@@ -1,0 +1,530 @@
+{
+ "name": "l3_holders",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": -9.5,
+  "yaw": 0,
+  "pitch": 35
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -14
+   ],
+   "to": [
+    24,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    0
+   ],
+   "to": [
+    -13,
+    4,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -13,
+    5,
+    0
+   ],
+   "to": [
+    -13,
+    5,
+    0
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    1
+   ],
+   "to": [
+    -7,
+    4,
+    1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    5,
+    1
+   ],
+   "to": [
+    -7,
+    5,
+    1
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -1
+   ],
+   "to": [
+    0,
+    4,
+    -1
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    5,
+    5,
+    -1
+   ],
+   "to": [
+    5,
+    5,
+    -1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    5,
+    6,
+    -1
+   ],
+   "to": [
+    5,
+    6,
+    -1
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    15,
+    4,
+    0
+   ],
+   "to": [
+    15,
+    4,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    15,
+    5,
+    0
+   ],
+   "to": [
+    15,
+    5,
+    0
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    6
+   ],
+   "to": [
+    -13,
+    4,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -13,
+    5,
+    6
+   ],
+   "to": [
+    -13,
+    5,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    7
+   ],
+   "to": [
+    -7,
+    4,
+    7
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    1,
+    5,
+    6
+   ],
+   "to": [
+    1,
+    5,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    1,
+    6,
+    6
+   ],
+   "to": [
+    1,
+    6,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    5,
+    5,
+    5
+   ],
+   "to": [
+    5,
+    5,
+    5
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    5,
+    6,
+    5
+   ],
+   "to": [
+    5,
+    6,
+    5
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    12,
+    5,
+    7
+   ],
+   "to": [
+    12,
+    5,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    12,
+    6,
+    7
+   ],
+   "to": [
+    12,
+    6,
+    7
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    13
+   ],
+   "to": [
+    -16,
+    4,
+    13
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -9,
+    5,
+    13
+   ],
+   "to": [
+    -9,
+    5,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -9,
+    6,
+    13
+   ],
+   "to": [
+    -9,
+    6,
+    13
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    11
+   ],
+   "to": [
+    0,
+    4,
+    11
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    5,
+    4,
+    11
+   ],
+   "to": [
+    5,
+    4,
+    11
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    14,
+    4,
+    11
+   ],
+   "to": [
+    14,
+    4,
+    11
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -13,
+    5,
+    18
+   ],
+   "to": [
+    -13,
+    5,
+    18
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -13,
+    6,
+    18
+   ],
+   "to": [
+    -13,
+    6,
+    18
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    19
+   ],
+   "to": [
+    -9,
+    4,
+    19
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    17
+   ],
+   "to": [
+    -2,
+    5,
+    17
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    17
+   ],
+   "to": [
+    -2,
+    6,
+    17
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    7,
+    4,
+    17
+   ],
+   "to": [
+    7,
+    4,
+    17
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    7,
+    5,
+    17
+   ],
+   "to": [
+    7,
+    5,
+    17
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    14,
+    5,
+    17
+   ],
+   "to": [
+    14,
+    5,
+    17
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    14,
+    6,
+    17
+   ],
+   "to": [
+    14,
+    6,
+    17
+   ],
+   "state": "minecraft:torch"
+  }
+ ],
+ "spectator": true,
+ "light_boxes": [
+  [
+   -17,
+   3,
+   -2,
+   22,
+   10,
+   27
+  ]
+ ],
+ "cleanup": [
+  "time set noon",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin -14.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,1]}",
+    "summon minecraft:horse -11.0 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,1]}}",
+    "summon minecraft:camel -7.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,2],Fire:32000s}",
+    "summon minecraft:chicken -4.0 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,2]}}",
+    "summon minecraft:iron_golem -0.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,3]}",
+    "summon minecraft:chicken 3.0 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,3]}}",
+    "summon minecraft:bee 6.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,4]}",
+    "summon minecraft:horse 10.0 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,4]}}",
+    "summon minecraft:horse 13.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,5]}",
+    "summon minecraft:chicken 17.0 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,5]}}",
+    "summon minecraft:cow -14.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,6]}",
+    "summon minecraft:chicken -11.0 4.0 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,6]}}",
+    "summon minecraft:enderman -7.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,7],Fire:32000s}",
+    "summon minecraft:horse -4.0 4.0 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,7]}}",
+    "summon minecraft:oak_boat -0.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,8]}",
+    "summon minecraft:chicken 3.0 4.0 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,8]},Fire:32000s}",
+    "summon minecraft:happy_ghast 6.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,9]}",
+    "summon minecraft:chicken 10.0 4.0 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,9]}}",
+    "summon minecraft:villager 13.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,10]}",
+    "summon minecraft:horse 17.0 4.0 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,10]}}",
+    "summon minecraft:mannequin -14.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,11]}",
+    "summon minecraft:chicken -11.0 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,11]}}",
+    "summon minecraft:camel -7.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,12]}",
+    "summon minecraft:chicken -4.0 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,12]}}",
+    "summon minecraft:iron_golem -0.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,13]}",
+    "summon minecraft:horse 3.0 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,13]}}",
+    "summon minecraft:bee 6.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,14]}",
+    "summon minecraft:chicken 10.0 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,14]}}",
+    "summon minecraft:horse 13.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,15]}",
+    "summon minecraft:chicken 17.0 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,15]}}",
+    "summon minecraft:cow -14.5 4.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,16]}",
+    "summon minecraft:horse -11.0 4.0 21.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,16]}}",
+    "summon minecraft:enderman -7.5 4.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,17]}",
+    "summon minecraft:chicken -4.0 4.0 21.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,17]}}",
+    "summon minecraft:oak_boat -0.5 4.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,18]}",
+    "summon minecraft:chicken 3.0 4.0 21.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,18]}}",
+    "summon minecraft:happy_ghast 6.5 4.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,19]}",
+    "summon minecraft:horse 10.0 4.0 21.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,19]}}",
+    "summon minecraft:villager 13.5 4.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;5,5,5,20]}",
+    "summon minecraft:chicken 17.0 4.0 21.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;5,5,5,20]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

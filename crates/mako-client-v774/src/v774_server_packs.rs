@@ -1,28 +1,18 @@
 //! Server resource packs, the glue between [`server_packs::Flow`] and the connection.
 //!
-//! In play state the game owns a [`PlayPacks`]: it turns the steps of the flow into responses,
-//! downloads on a worker thread and tells the game when to reload its assets. In configuration
-//! state, before the game exists, [`ConfigPacks`] does the same from the connection's own
-//! threads (the server waits for a final status before it ends the configuration, so the
-//! answers cannot wait for the game); the consent question reaches the title screen through
-//! [`take_config_prompt`]. The pack is checked (opened as a resource pack) before the
-//! "successfully loaded" answer; the game rebuilds its assets from the published stack once it
-//! starts.
+//! The game owns a [`PlayPacks`]: it turns the steps of the flow into responses, downloads on a
+//! worker thread and tells the game when to reload its assets. It does so in configuration
+//! state too, before there is a world: the server waits for a final status before it ends the
+//! configuration.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use mako_assets::ResourcePack;
 use mako_client_base::pack_download;
 use mako_client_base::server_packs::{self, Flow, Offer, Step};
 use mako_protocol::v774::configuration::clientbound::AddResourcePack;
-use mako_protocol::v774::{ConfigPackHandler, PackReplies};
-
-/// How long the title screen has to answer a consent question in configuration state before the
-/// pack counts as declined.
-const CONFIG_PROMPT_WAIT: Duration = Duration::from_secs(25);
 
 pub fn offer(pack: &AddResourcePack) -> Offer {
     Offer {
@@ -156,7 +146,7 @@ impl Batch {
     }
 }
 
-/// The packs of one play session.
+/// The packs of one connection, in configuration and play state.
 pub struct PlayPacks {
     flow: Flow,
     done: Receiver<(u128, Result<ResourcePack, String>)>,
@@ -165,20 +155,30 @@ pub struct PlayPacks {
     batch: Batch,
 }
 
+impl Default for PlayPacks {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PlayPacks {
-    /// Continues from the packs the configuration state accepted, if any.
-    pub fn new(mut flow: Flow) -> Self {
-        let steps = flow.enter_play();
+    pub fn new() -> Self {
         let (sender, done) = channel();
-        let mut packs = Self {
-            flow,
+        Self {
+            flow: Flow::new(),
             done,
             sender,
             cancelled: Arc::new(AtomicBool::new(false)),
             batch: Batch::default(),
-        };
-        packs.run(steps);
-        packs
+        }
+    }
+
+    pub fn enter_play(&mut self) {
+        self.flow.enter_play();
+    }
+
+    pub fn enter_configuration(&mut self) {
+        self.flow.enter_configuration();
     }
 
     pub fn push(&mut self, offer: Offer) -> PackEffects {
@@ -287,178 +287,6 @@ fn merge(into: &mut PackEffects, from: PackEffects) {
     into.ask = from.ask.or(into.ask.take());
     into.reload |= from.reload;
     into.disconnect = from.disconnect.or(into.disconnect.take());
-}
-
-/// A consent question from the configuration state.
-pub struct ConfigPrompt {
-    pub offer: Offer,
-    answer: Sender<bool>,
-}
-
-impl ConfigPrompt {
-    pub fn answer(self, accept: bool) {
-        let _ = self.answer.send(accept);
-    }
-}
-
-static PENDING_PROMPT: Mutex<Option<ConfigPrompt>> = Mutex::new(None);
-
-/// The consent question the connection is waiting on, if any. The title screen shows it.
-pub fn take_config_prompt() -> Option<ConfigPrompt> {
-    PENDING_PROMPT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-}
-
-struct ConfigState {
-    flow: Flow,
-    replies: Option<PackReplies>,
-    disconnect: Option<String>,
-    cancelled: Arc<AtomicBool>,
-}
-
-/// Configuration-state handling of server packs; see the module comment.
-#[derive(Clone)]
-pub struct ConfigPacks {
-    state: Arc<Mutex<ConfigState>>,
-}
-
-impl Default for ConfigPacks {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ConfigPacks {
-    pub fn new() -> Self {
-        server_packs::publish(Vec::new());
-        Self {
-            state: Arc::new(Mutex::new(ConfigState {
-                flow: Flow::new(),
-                replies: None,
-                disconnect: None,
-                cancelled: Arc::new(AtomicBool::new(false)),
-            })),
-        }
-    }
-
-    /// The flow with what the configuration state decided, for the game.
-    pub fn take_flow(&self) -> Flow {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut state.flow)
-    }
-
-    fn run(&self, steps: Vec<Step>) {
-        for step in steps {
-            match step {
-                Step::Reply(uuid, status) => {
-                    let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-                    if let Some(replies) = &state.replies {
-                        replies.send(uuid, status);
-                    }
-                }
-                Step::Ask(offer) => self.ask(offer),
-                Step::Download(offer) => {
-                    let this = self.clone();
-                    let cancelled = Arc::new(AtomicBool::new(false));
-                    self.state
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .cancelled = cancelled.clone();
-                    let uuid = offer.uuid;
-                    let spawned = std::thread::Builder::new()
-                        .name("v774-config-pack".into())
-                        .spawn(move || {
-                            let result = fetch(&offer, &cancelled, &|_, _| {});
-                            let steps = this.with_flow(|flow| flow.downloaded(offer.uuid, result));
-                            this.run(steps);
-                        });
-                    if let Err(error) = spawned {
-                        log::warn!("cannot start the resource pack download: {error}");
-                        let steps =
-                            self.with_flow(|flow| flow.downloaded(uuid, Err(error.to_string())));
-                        self.run(steps);
-                    }
-                }
-                Step::Reload => {
-                    // Nothing is on screen yet: the pack was opened as a resource pack by the
-                    // download, which is what a reload can fail on. The game builds its assets
-                    // from the published stack when it starts.
-                    let steps = self.with_flow(|flow| {
-                        server_packs::publish(flow.pending_stack());
-                        let steps = flow.reloaded(true);
-                        server_packs::publish(flow.active());
-                        steps
-                    });
-                    self.run(steps);
-                }
-                Step::Disconnect(reason) => {
-                    self.state
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .disconnect = Some(reason);
-                }
-            }
-        }
-        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.flow.download_abandoned() {
-            state.cancelled.store(true, Ordering::Relaxed);
-        }
-    }
-
-    fn with_flow<T>(&self, f: impl FnOnce(&mut Flow) -> T) -> T {
-        f(&mut self
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .flow)
-    }
-
-    fn ask(&self, offer: Offer) {
-        let (answer, wait) = channel();
-        *PENDING_PROMPT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(ConfigPrompt {
-            offer: offer.clone(),
-            answer,
-        });
-        let this = self.clone();
-        let spawned = std::thread::Builder::new()
-            .name("v774-config-consent".into())
-            .spawn(move || {
-                let accept = wait.recv_timeout(CONFIG_PROMPT_WAIT).unwrap_or(false);
-                let steps = this.with_flow(|flow| flow.answer(offer.uuid, accept));
-                this.run(steps);
-            });
-        if let Err(error) = spawned {
-            log::warn!("cannot wait for the resource pack answer: {error}");
-        }
-    }
-}
-
-impl ConfigPackHandler for ConfigPacks {
-    fn push(&self, pack: AddResourcePack, replies: PackReplies) {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replies = Some(replies);
-        let steps = self.with_flow(|flow| flow.push(offer(&pack)));
-        self.run(steps);
-    }
-
-    fn pop(&self, uuid: Option<u128>) {
-        let steps = self.with_flow(|flow| flow.pop(uuid));
-        self.run(steps);
-    }
-
-    fn disconnect(&self) -> Option<String> {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .disconnect
-            .clone()
-    }
 }
 
 #[cfg(test)]
