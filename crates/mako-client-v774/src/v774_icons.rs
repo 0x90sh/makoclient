@@ -26,7 +26,7 @@ const POT_BASE_TEXTURE: f32 = 32.0;
 const WHITE: u32 = 0xff_ffff;
 const DEFAULT_GRASS: u32 = 0x7c_bd6b;
 const DEFAULT_FOLIAGE: u32 = 0x59_ae30;
-type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
+pub type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
 struct Canvas {
     rgba: Vec<u8>,
@@ -1065,6 +1065,20 @@ fn special_icon(
     let mut canvas = Canvas::new();
     draw_elements(&mut canvas, read, &model, &[], skin)?;
     Some(canvas.into_image())
+}
+
+/// The icon of a player head whose profile names a texture of the packs or the game, magenta when
+/// there is none (oracle run 52172422578, `heads_both`).
+pub fn build_textured_head_icon(read: &mut Reader, texture: &str) -> Option<Image> {
+    let plain = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.' | '/' | ':');
+    let safe = texture.chars().all(plain) && !texture.contains("..");
+    let skin = safe.then(|| load_texture(read, texture)).flatten();
+    let skin = skin.unwrap_or_else(|| Image {
+        width: 1,
+        height: 1,
+        rgba: vec![248, 0, 248, 255],
+    });
+    build_head_icon(read, &skin)
 }
 
 /// The icon of a player head that wears `skin`.

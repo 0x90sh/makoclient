@@ -65,6 +65,9 @@ impl HeadIcons {
                 self.states
                     .retain(|_, state| matches!(state, State::Loading));
             }
+            if self.states.len() >= MAX_HEADS {
+                return None;
+            }
             let jobs = match &self.jobs {
                 Some(jobs) => Some(jobs),
                 None => {

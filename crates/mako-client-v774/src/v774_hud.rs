@@ -292,8 +292,10 @@ fn state_slot_icon(
     ))
 }
 
-/// A player head with a profile is asked for as `minecraft:player_head|head:<textures>`, the value
-/// of the profile's `textures` property, or `|skin:<index>` for one of the default skins.
+/// A player head with a profile is asked for as `minecraft:player_head` and `|texture:<path>` for a
+/// texture of its own, which counts first, `|head:<index>:<textures>` for the value of the profile's
+/// `textures` property and the default skin that stands in for it, or `|skin:<index>` for one of the
+/// default skins.
 fn head_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
@@ -301,6 +303,7 @@ fn head_slot_icon(
 ) -> Option<SlotIcon> {
     use crate::v774_game::entities::{default_skin_index, default_skin_index_of};
     use mako_protocol::v774::slot::ProfileKind;
+    const STEVE: usize = 15;
     let name = lookups.item_name(slot.item_id)?;
     if name != "minecraft:player_head" {
         return None;
@@ -317,14 +320,19 @@ fn head_slot_icon(
             uuid, properties, ..
         } => (Some(*uuid), properties),
     };
-    if let Some(textures) = properties.iter().find(|p| p.name == "textures") {
-        let rest = format_args!("|head:{}", textures.value);
+    let own = profile.skin_patch.body.as_deref();
+    let default = own.and_then(default_skin_index_of);
+    if let Some(path) = own.filter(|_| default.is_none()) {
+        let rest = format_args!("|texture:{path}");
         return Some(keyed_icon(name, rest, slot.count, resolve));
     }
-    let body = profile.skin_patch.body.as_deref();
-    let index = body
-        .and_then(default_skin_index_of)
-        .or_else(|| uuid.map(default_skin_index))?;
+    let textures = properties.iter().find(|p| p.name == "textures");
+    if let Some(textures) = textures.filter(|_| default.is_none()) {
+        let index = uuid.map_or(STEVE, default_skin_index);
+        let rest = format_args!("|head:{index}:{}", textures.value);
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let index = default.or_else(|| uuid.map(default_skin_index))?;
     let rest = format_args!("|skin:{index}");
     Some(keyed_icon(name, rest, slot.count, resolve))
 }
@@ -2996,13 +3004,19 @@ mod tests {
                 asked = name.to_string();
                 None
             });
-            asked.trim_start_matches("minecraft:player_head").to_string()
+            asked
+                .trim_start_matches("minecraft:player_head")
+                .to_string()
         };
         let alex = Some("minecraft:entity/player/slim/alex");
         assert_eq!(asked(alex, Some("dmFsdWU="), Some(5)), "|skin:0");
         assert_eq!(asked(alex, None, Some(5)), "|skin:0");
         assert_eq!(
-            asked(Some("minecraft:block/gold_block"), Some("dmFsdWU="), Some(5)),
+            asked(
+                Some("minecraft:block/gold_block"),
+                Some("dmFsdWU="),
+                Some(5)
+            ),
             "|texture:minecraft:block/gold_block"
         );
         assert_eq!(asked(None, Some("dmFsdWU="), Some(5)), "|head:5:dmFsdWU=");

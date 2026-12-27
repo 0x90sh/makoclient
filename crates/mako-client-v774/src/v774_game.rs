@@ -582,6 +582,16 @@ const OFF_HAND_MENU: usize = 45;
 
 type Place = Option<(String, [i32; 3])>;
 
+/// A player head in the default skin of this index.
+fn default_head_icon(
+    read: &mut crate::v774_icons::Reader,
+    index: &str,
+) -> Option<mako_assets::Image> {
+    let skin = read(&entities::default_skin_path(index.parse().unwrap_or(15)))?;
+    let skin = mako_assets::decode_png(&skin).ok()?;
+    crate::v774_icons::build_head_icon(read, &skin)
+}
+
 fn death_place(spawn: &mako_protocol::v774::play::SpawnInfo) -> Place {
     spawn.death.as_ref().map(|place| {
         let at = place.block_pos();
@@ -6548,24 +6558,36 @@ impl Game {
                     Some((_, state)) if state.starts_with("state:") => {
                         icon_cache.slot(name, &mut upload)
                     }
-                    // The default head stands in while the skin loads.
+                    // The default skin stands in while the head's own loads.
                     Some((item, layers)) if layers.starts_with("head:") => {
-                        match head_icons.skin(&layers["head:".len()..]) {
+                        let (index, textures) = layers["head:".len()..].split_once(':')?;
+                        match head_icons.skin(textures) {
                             Some((hash, skin)) => {
                                 let key = format!("{item}|skin:{hash}");
                                 icon_cache.slot_with(&key, &mut upload, |read| {
                                     crate::v774_icons::build_head_icon(read, skin)
                                 })
                             }
-                            None => icon_cache.slot(item, &mut upload),
+                            None => {
+                                let key = format!("{item}|default:{index}");
+                                icon_cache.slot_with(&key, &mut upload, |read| {
+                                    default_head_icon(read, index)
+                                })
+                            }
                         }
                     }
-                    Some((_, layers)) if layers.starts_with("skin:") => {
-                        let index = layers["skin:".len()..].parse().unwrap_or(0);
+                    Some((item, layers)) if layers.starts_with("skin:") => {
+                        let index = &layers["skin:".len()..];
+                        let key = format!("{item}|default:{index}");
+                        icon_cache
+                            .slot_with(&key, &mut upload, |read| default_head_icon(read, index))
+                    }
+                    Some((_, layers)) if layers.starts_with("texture:") => {
                         icon_cache.slot_with(name, &mut upload, |read| {
-                            let skin = read(&entities::default_skin_path(index))?;
-                            let skin = mako_assets::decode_png(&skin).ok()?;
-                            crate::v774_icons::build_head_icon(read, &skin)
+                            crate::v774_icons::build_textured_head_icon(
+                                read,
+                                &layers["texture:".len()..],
+                            )
                         })
                     }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
