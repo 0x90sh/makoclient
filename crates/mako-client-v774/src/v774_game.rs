@@ -150,12 +150,14 @@ mod dirty;
 pub(crate) mod entities;
 mod lids;
 pub(crate) mod maps;
+mod mesh_pool;
 mod mouse_look;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
+use mesh_pool::MeshPool;
 use mouse_look::MouseLook;
 
 pub const VERSION_ID: &str = "1.21.11";
@@ -171,7 +173,19 @@ const OFF_HAND_SLOT: i32 = 40;
 const EYE_HEIGHT: f64 = 1.62;
 const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
+/// What the meshes built on the render thread may take of a frame.
 const MESH_BUDGET: Duration = Duration::from_millis(4);
+/// Changed sections one frame builds itself; more go to the mesh workers.
+const MAX_URGENT: usize = 64;
+/// The neighbours of a section, two for each axis.
+const SIDES: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
 const MAX_EVENTS_PER_FRAME: usize = 512;
 // A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
 // `Camera::forward` backwards for everything that takes a right hand side from it.
@@ -274,10 +288,10 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
 }
 
 pub struct Assets {
-    registry: BlockRegistry,
+    registry: Arc<BlockRegistry>,
     physics: BlockPhysicsTable,
     items: ItemRegistry,
-    models: ModelSetV774,
+    models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
     /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
     animations: Vec<mako_assets::TileAnimation>,
@@ -902,6 +916,10 @@ pub struct Game {
     mesher: MesherV774,
     biome_blend: u8,
     dirty: DirtyQueue,
+    /// Builds the meshes off the render thread; without it `mesher` builds them all.
+    pool: Option<MeshPool>,
+    /// Sections of `dirty` whose change has to show this frame.
+    urgent: Vec<SectionPos>,
     camera: Camera,
     /// Where the picture is taken from: the player's camera, or the F5 views behind or in front.
     view_cam: Camera,
@@ -1245,6 +1263,12 @@ impl Game {
         let mut mesher = MesherV774::with_settings(terrain);
         let biome_blend = options.modern.int(Setting::BiomeBlend) as u8;
         mesher.set_biome_blend(biome_blend);
+        // `MAKO_MESH_THREADS=0` builds every mesh on the render thread.
+        let threads = std::env::var_os("MAKO_MESH_THREADS").is_none_or(|v| v != "0");
+        // The harness compares single frames: a mesh may not come in a frame later.
+        #[cfg(feature = "dev")]
+        let threads = threads && shots.is_none();
+        let pool = threads.then(MeshPool::start).flatten();
         let mut game = Game {
             target_name,
             net,
@@ -1257,6 +1281,8 @@ impl Game {
             mesher,
             biome_blend,
             dirty: DirtyQueue::default(),
+            pool,
+            urgent: Vec::new(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_in_water: false,
@@ -1424,6 +1450,19 @@ impl Game {
         game.sounds.set_volumes(&game.options);
         Ok(game)
     }
+}
+
+/// The neighbours, as `SIDES` lists them, that show one of a section's changed cells: a mesh
+/// looks at most two cells past its section.
+fn touched_sides(cells: impl IntoIterator<Item = [u8; 3]>) -> [bool; 6] {
+    let mut touched = [false; 6];
+    for cell in cells {
+        for (axis, at) in cell.map(|at| at & 15).into_iter().enumerate() {
+            touched[axis * 2] |= at < 2;
+            touched[axis * 2 + 1] |= at > 13;
+        }
+    }
+    touched
 }
 
 /// The vignette to draw: none with Show Vignette off.
@@ -1788,9 +1827,9 @@ pub fn load_assets_with(
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
-        registry,
+        registry: Arc::new(registry),
         items,
-        models,
+        models: Arc::new(models),
         atlas,
         animations,
         tiles,
@@ -3015,7 +3054,12 @@ impl Game {
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
-                Ok(NetMessage::SkyLight(flag)) => self.world.set_has_sky_light(flag),
+                Ok(NetMessage::SkyLight(flag)) => {
+                    self.world.set_has_sky_light(flag);
+                    if let Some(pool) = &mut self.pool {
+                        pool.set_has_sky_light(flag);
+                    }
+                }
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
@@ -3107,6 +3151,9 @@ impl Game {
                         }
                     }
                     self.containers.set_lookups(&self.world.registries);
+                    if let Some(pool) = &mut self.pool {
+                        pool.set_biomes(&self.world.registries);
+                    }
                     self.weather.forget_biomes();
                     self.music_places = Places::new(&self.world.registries);
                 }
@@ -3154,7 +3201,7 @@ impl Game {
         self.signs.clear();
         self.skulls.clear();
         self.block_things.clear();
-        self.dirty.clear();
+        self.forget_meshes();
         self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_rain_columns(&[], 0);
@@ -3332,12 +3379,15 @@ impl Game {
             }
             PlayEvent::SectionBlocksUpdate(update) => {
                 if self.world.apply_section_blocks_update(&update) > 0 {
-                    let section = update.section;
-                    self.mark_section_with_neighbours(SectionPos {
-                        x: section.x,
-                        y: section.y,
-                        z: section.z,
-                    });
+                    let at = update.section;
+                    self.mark_changed_section(
+                        SectionPos {
+                            x: at.x,
+                            y: at.y,
+                            z: at.z,
+                        },
+                        touched_sides(update.records.iter().map(|r| [r.x, r.y, r.z])),
+                    );
                 }
             }
             PlayEvent::LightUpdate(update) => {
@@ -3380,7 +3430,7 @@ impl Game {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
-                self.dirty.clear();
+                self.forget_meshes();
                 self.particles.clear();
                 self.effects.clear();
                 self.level_events.clear();
@@ -3714,7 +3764,7 @@ impl Game {
                     event.b1,
                     event.block_id,
                 ) {
-                    self.mark_block(at[0], at[1], at[2]);
+                    self.mark_block_now(at);
                 }
                 let name = self
                     .world
@@ -4359,11 +4409,50 @@ impl Game {
             .to_radians();
     }
 
+    /// Drops every mesh that is still to come.
+    fn forget_meshes(&mut self) {
+        self.dirty.clear();
+        self.urgent.clear();
+        if let Some(pool) = &mut self.pool {
+            pool.clear();
+        }
+    }
+
+    /// Whether a section of the column still waits for its mesh.
+    fn mesh_waits(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.dirty.has_column(chunk_x, chunk_z)
+            || self
+                .pool
+                .as_ref()
+                .is_some_and(|pool| pool.has_column(chunk_x, chunk_z))
+    }
+
+    /// Whether the terrain on screen is up to date.
+    fn meshes_done(&self) -> bool {
+        self.dirty.is_empty() && self.pool.as_ref().is_none_or(MeshPool::is_idle)
+    }
+
     fn mark_section(&mut self, pos: SectionPos) {
         let min = self.world.dimension.min_section_y();
         let sections = self.world.dimension.sections() as i32;
         if pos.y >= min && pos.y < min + sections {
             self.dirty.insert(pos);
+        }
+    }
+
+    /// Queues a section whose change has to show this frame. One that has no mesh yet, as while
+    /// its chunk loads, waits its turn.
+    fn mark_section_now(&mut self, pos: SectionPos) {
+        let shown = match (&self.pool, &self.gfx) {
+            (Some(pool), Some(gfx)) => {
+                gfx.renderer.world().contains_section(pos)
+                    || !(self.dirty.contains(pos) || pool.has_section(pos))
+            }
+            _ => false,
+        };
+        self.mark_section(pos);
+        if shown && self.urgent.len() < MAX_URGENT {
+            self.urgent.push(pos);
         }
     }
 
@@ -4376,31 +4465,61 @@ impl Game {
         }
     }
 
-    fn mark_section_with_neighbours(&mut self, pos: SectionPos) {
-        self.mark_section(pos);
-        for (dx, dy, dz) in [
-            (1, 0, 0),
-            (-1, 0, 0),
-            (0, 1, 0),
-            (0, -1, 0),
-            (0, 0, 1),
-            (0, 0, -1),
-        ] {
-            self.mark_section(SectionPos {
+    /// Queues a section the server changed blocks of, and the neighbours that show it.
+    fn mark_changed_section(&mut self, pos: SectionPos, sides: [bool; 6]) {
+        let near = self.near_camera(pos.x, pos.z);
+        let touched = SIDES.into_iter().zip(sides).filter(|(_, touched)| *touched);
+        for [dx, dy, dz] in std::iter::once([0; 3]).chain(touched.map(|(side, _)| side)) {
+            let pos = SectionPos {
                 x: pos.x + dx,
                 y: pos.y + dy,
                 z: pos.z + dz,
-            });
+            };
+            if near {
+                self.mark_section_now(pos);
+            } else {
+                self.mark_section(pos);
+            }
         }
     }
 
+    /// The chunk column the camera is in.
+    fn camera_column(&self) -> (i32, i32) {
+        let eye = self.camera.eye();
+        ((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4)
+    }
+
+    /// Whether the column is the camera's or next to it, which holds all the player can reach.
+    fn near_camera(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        let (x, z) = self.camera_column();
+        chunk_x.abs_diff(x) <= 1 && chunk_z.abs_diff(z) <= 1
+    }
+
     fn mark_block(&mut self, x: i32, y: i32, z: i32) {
+        let near = self.near_camera(x >> 4, z >> 4);
+        self.mark_block_sections([x, y, z], near);
+    }
+
+    /// Marks a block of which the mesh gives a part to an entity or takes it back: both have to
+    /// change in the same frame, however far away it is.
+    fn mark_block_now(&mut self, at: [i32; 3]) {
+        self.mark_block_sections(at, true);
+    }
+
+    fn mark_block_sections(&mut self, [x, y, z]: [i32; 3], now: bool) {
+        let mut mark = |pos: SectionPos| {
+            if now {
+                self.mark_section_now(pos);
+            } else {
+                self.mark_section(pos);
+            }
+        };
         let pos = SectionPos {
             x: x >> 4,
             y: y >> 4,
             z: z >> 4,
         };
-        self.mark_section(pos);
+        mark(pos);
         let edge = |local: i32| match local {
             0 => -1,
             15 => 1,
@@ -4408,19 +4527,19 @@ impl Game {
         };
         let (ex, ey, ez) = (edge(x & 15), edge(y & 15), edge(z & 15));
         if ex != 0 {
-            self.mark_section(SectionPos {
+            mark(SectionPos {
                 x: pos.x + ex,
                 ..pos
             });
         }
         if ey != 0 {
-            self.mark_section(SectionPos {
+            mark(SectionPos {
                 y: pos.y + ey,
                 ..pos
             });
         }
         if ez != 0 {
-            self.mark_section(SectionPos {
+            mark(SectionPos {
                 z: pos.z + ez,
                 ..pos
             });
@@ -4428,6 +4547,9 @@ impl Game {
     }
 
     fn mark_column(&mut self, chunk_x: i32, chunk_z: i32) {
+        if let Some(pool) = &mut self.pool {
+            pool.column_loaded();
+        }
         let min = self.world.dimension.min_section_y();
         let sections = self.world.dimension.sections() as i32;
         for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -4440,12 +4562,15 @@ impl Game {
     }
 
     fn drop_column(&mut self, chunk_x: i32, chunk_z: i32) {
+        let min = self.world.dimension.min_section_y();
+        let sections = self.world.dimension.sections() as i32;
         self.dirty.remove_column(chunk_x, chunk_z);
+        if let Some(pool) = &mut self.pool {
+            pool.remove_column(chunk_x, chunk_z, min..min + sections);
+        }
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        let min = self.world.dimension.min_section_y();
-        let sections = self.world.dimension.sections() as i32;
         for y in min..min + sections {
             gfx.renderer.world_mut().remove_section(SectionPos {
                 x: chunk_x,
@@ -4455,32 +4580,59 @@ impl Game {
         }
     }
 
+    /// Brings the terrain up to date: what has to show this frame is built here, the rest goes
+    /// through the mesh workers. Empty meshes are uploaded too: that records their connectivity,
+    /// so all-solid sections occlude like on the 1.8.9 path.
     fn mesh_dirty(&mut self) {
         self.relight();
+        if self.meshes_done() {
+            return;
+        }
+        let center = self.camera_column();
+        self.dirty.set_center(center);
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        if self.dirty.is_empty() {
-            return;
-        }
+        let renderer = gfx.renderer.world_mut();
         let begun = Instant::now();
-        let eye = self.camera.eye();
-        self.dirty
-            .set_center(((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4));
-        while let Some(pos) = self.dirty.pop() {
-            let mesh = self.mesher.mesh_section(
-                &self.world,
-                &self.assets.registry,
-                &self.assets.models,
-                pos,
-            );
-            // Empty meshes are uploaded too: that records their connectivity,
-            // so all-solid sections occlude like on the 1.8.9 path.
-            gfx.renderer.world_mut().upload_section(pos, &mesh);
+        let (registry, models) = (&self.assets.registry, &self.assets.models);
+        let Some(pool) = &mut self.pool else {
+            while let Some(pos) = self.dirty.pop() {
+                let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
+                renderer.upload_section(pos, &mesh);
+                if begun.elapsed() >= MESH_BUDGET {
+                    break;
+                }
+            }
+            return;
+        };
+        for pos in self.urgent.drain(..) {
             if begun.elapsed() >= MESH_BUDGET {
                 break;
             }
+            if self.dirty.take(pos) {
+                pool.supersede(pos);
+                let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
+                renderer.upload_section(pos, &mesh);
+            }
         }
+        let budget = if self.loading.is_open() {
+            mesh_pool::Budget::LOADING
+        } else {
+            mesh_pool::Budget::PLAYING
+        };
+        let scene = mesh_pool::Scene {
+            world: &self.world,
+            registry,
+            models,
+            settings: self.terrain,
+            biome_blend: self.biome_blend,
+            lids: &self.lids,
+            signs: &self.signs,
+        };
+        pool.pump(&mut self.dirty, &scene, budget, &mut |pos, mesh| {
+            renderer.upload_section(pos, mesh);
+        });
     }
 
     /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
@@ -4793,7 +4945,7 @@ impl Game {
                 self.loading.placed_in_air(),
                 || {
                     neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
-                        && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+                        && (self.gfx.is_none() || !self.mesh_waits(cx, cz))
                 },
             )
         };
@@ -6948,7 +7100,7 @@ impl Game {
         if !self.stats_live
             && self.worlds.is_none()
             && self.local.is_positioned()
-            && self.dirty.is_empty()
+            && self.meshes_done()
             && let Some(s) = &mut self.frame_stats
         {
             s.restart(now);
@@ -7135,6 +7287,8 @@ impl Game {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         self.assets = assets;
+        // The workers still build from the old models. The caller marks the world again.
+        self.forget_meshes();
         self.hand.forget_items();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
@@ -7502,8 +7656,7 @@ impl Game {
         self.lids
             .tick(&mut self.world, &self.assets.registry, &mut self.lid_dirty);
         for i in 0..self.lid_dirty.len() {
-            let [x, y, z] = self.lid_dirty[i];
-            self.mark_block(x, y, z);
+            self.mark_block_now(self.lid_dirty[i]);
         }
     }
 
@@ -7521,8 +7674,7 @@ impl Game {
             &mut self.sign_dirty,
         );
         for i in 0..self.sign_dirty.len() {
-            let [x, y, z] = self.sign_dirty[i];
-            self.mark_block(x, y, z);
+            self.mark_block_now(self.sign_dirty[i]);
         }
     }
 
@@ -10345,6 +10497,32 @@ mod join_mouse_tests {
         assert!(takes_mouse(true, [false, false]));
         assert!(!takes_mouse(false, [false, false]));
         assert!(!takes_mouse(true, [false, true]));
+    }
+}
+
+#[cfg(test)]
+mod touched_sides_tests {
+    use super::{SIDES, touched_sides};
+
+    #[test]
+    fn only_cells_near_a_side_touch_the_neighbour_there() {
+        assert_eq!(touched_sides([[2, 7, 13]]), [false; 6]);
+        assert_eq!(touched_sides([]), [false; 6]);
+        for (side, [dx, dy, dz]) in SIDES.into_iter().enumerate() {
+            for depth in [0, 1] {
+                let cell = [dx, dy, dz].map(|step| match step {
+                    -1 => depth,
+                    1 => 15 - depth,
+                    _ => 8,
+                });
+                let expected = std::array::from_fn(|i| i == side);
+                assert_eq!(touched_sides([[8, 8, 8], cell]), expected);
+            }
+        }
+        assert_eq!(
+            touched_sides([[0, 15, 8]]),
+            [true, false, false, true, false, false]
+        );
     }
 }
 

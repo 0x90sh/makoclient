@@ -33,6 +33,11 @@ impl Signs {
         self.hidden.clear();
     }
 
+    /// The signs the chunk mesh draws without their board.
+    pub fn hidden(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.hidden.iter().copied()
+    }
+
     /// Hides the boards that left the range and brings back the ones that entered it (or whose
     /// sign is gone); the blocks that need meshing again go to `dirty`.
     pub fn tick(

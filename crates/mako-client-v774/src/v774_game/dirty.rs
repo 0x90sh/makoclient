@@ -57,6 +57,12 @@ impl DirtyQueue {
         self.columns.contains_key(&(x, z))
     }
 
+    pub fn contains(&self, pos: SectionPos) -> bool {
+        self.columns
+            .get(&(pos.x, pos.z))
+            .is_some_and(|ys| ys.contains(&pos.y))
+    }
+
     pub fn insert(&mut self, pos: SectionPos) {
         let column = (pos.x, pos.z);
         let ys = self.columns.entry(column).or_default();
@@ -159,6 +165,14 @@ impl DirtyQueue {
             self.columns.remove(&(x, z));
         }
         Some(SectionPos { x, y, z })
+    }
+
+    /// The waiting column nearest to the center with the y of its waiting sections, removed
+    /// from the queue.
+    pub fn pop_column(&mut self) -> Option<((i32, i32), Vec<i32>)> {
+        let column = self.nearest()?;
+        let ys = self.columns.remove(&column)?;
+        Some((column, ys))
     }
 }
 
@@ -305,6 +319,19 @@ mod tests {
         assert_eq!(queue.pop(), Some(pos(2, 3, 2)));
         assert_eq!(drain(&mut queue).len(), 7);
         assert!(!queue.has_column(2, 2));
+    }
+
+    #[test]
+    fn a_column_pops_with_all_its_sections() {
+        let mut queue = DirtyQueue::default();
+        queue.insert(pos(3, 1, 0));
+        queue.insert(pos(1, 7, 1));
+        queue.insert(pos(1, 2, 1));
+        assert!(queue.contains(pos(1, 7, 1)) && !queue.contains(pos(1, 7, 0)));
+        assert_eq!(queue.pop_column(), Some(((1, 1), vec![7, 2])));
+        assert!(!queue.contains(pos(1, 7, 1)));
+        assert_eq!(queue.pop_column(), Some(((3, 0), vec![1])));
+        assert_eq!(queue.pop_column(), None);
     }
 
     #[test]
