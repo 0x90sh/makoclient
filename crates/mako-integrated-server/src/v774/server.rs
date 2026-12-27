@@ -281,16 +281,15 @@ struct Peer {
     last_attack: u64,
 }
 
-fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> PlayerDataV774 {
+fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     let mut data = PlayerDataV774::new();
     let vitals = session.vitals();
     data.dead = vitals.dead;
     data.spectator = session.is_spectator();
-    if game_mode == GameMode::Survival {
-        data.vitals = Some(vitals.to_saved());
-        data.score = session.score();
-        data.bed = session.bed_spawn();
-    }
+    data.mode = Some(session.mode().id());
+    data.vitals = Some(vitals.to_saved());
+    data.score = session.score();
+    data.bed = session.bed_spawn();
     let position = session.position();
     data.position = Some(PlayerState {
         x: position[0],
@@ -906,7 +905,7 @@ impl State {
         if session.phase() != Phase::Play {
             return Ok(());
         }
-        let data = player_data(self.config.game_mode, target, session);
+        let data = player_data(target, session);
         write_player(target.dir(), session.uuid(), &data)
     }
 
@@ -963,10 +962,9 @@ impl State {
         if let Err(error) = target.write_meta_now(now_ms()) {
             first_error.get_or_insert(error);
         }
-        let game_mode = self.config.game_mode;
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
-                let data = player_data(game_mode, target, &peer.session);
+                let data = player_data(target, &peer.session);
                 if let Err(error) = write_player(target.dir(), peer.session.uuid(), &data) {
                     first_error.get_or_insert(error);
                 }

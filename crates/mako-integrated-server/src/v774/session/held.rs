@@ -2,8 +2,7 @@
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
-use super::{HOTBAR_MENU_FIRST, MAIN_HAND, Output, Session, SessionError};
-use crate::save::GameMode;
+use super::{HOTBAR_MENU_FIRST, MAIN_HAND, Output, PlayerMode, Session, SessionError};
 
 const OFFHAND_MENU_SLOT: usize = 45;
 
@@ -40,7 +39,7 @@ impl Session {
 
     /// Uses up one item from `hand` in survival.
     pub(crate) fn spend_held(&mut self, hand: i32, out: &mut Output) -> Result<(), SessionError> {
-        if self.config.game_mode != GameMode::Survival {
+        if !self.mode.mortal() {
             return Ok(());
         }
         let menu = self.hand_menu_slot(hand);
@@ -62,7 +61,7 @@ impl Session {
         durability: i32,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        if self.config.game_mode != GameMode::Survival {
+        if !self.mode.mortal() {
             return Ok(());
         }
         let menu = self.hand_menu_slot(hand);
@@ -107,7 +106,7 @@ impl Session {
             removed: Vec::new(),
         };
         let menu = self.hand_menu_slot(hand);
-        let creative = self.config.game_mode == GameMode::Creative;
+        let creative = self.mode == PlayerMode::Creative;
         if creative
             && self
                 .inventory
@@ -138,6 +137,7 @@ mod tests {
     use mako_world_v774::ItemRegistry;
 
     use super::*;
+    use crate::save::GameMode;
     use crate::v774::session::ServerConfig;
 
     const ITEMS: &[u8] = br#"{"minecraft:air": {}, "minecraft:bucket": {},
