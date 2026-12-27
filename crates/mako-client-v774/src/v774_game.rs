@@ -2143,23 +2143,8 @@ pub fn spawn_network(
                     Ok(event) => event,
                     Err(error) => break error.to_string(),
                 };
-                match &event {
-                    PlayEvent::PlayerChat(chat) if !chat_order.accept(chat.sender, chat.index) => {
-                        break ORDER_ERROR.to_string();
-                    }
-                    PlayEvent::PlayerInfoUpdate(update) => {
-                        for entry in &update.entries {
-                            if entry.chat_session.is_some() {
-                                chat_order.reset(entry.uuid);
-                            }
-                        }
-                    }
-                    PlayEvent::PlayerInfoRemove(remove) => {
-                        for uuid in &remove.players {
-                            chat_order.reset(*uuid);
-                        }
-                    }
-                    _ => {}
+                if !chat_order.accept(&event) {
+                    break ORDER_ERROR.to_string();
                 }
                 let dimension_type = match &event {
                     PlayEvent::Joined(login) => Some(login.spawn.dimension_type),
