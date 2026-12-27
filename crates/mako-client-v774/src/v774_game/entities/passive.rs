@@ -165,11 +165,9 @@ impl Textures {
             return;
         };
         let mut left = skin.clone();
-        for (texel, order) in left
-            .rgba
-            .chunks_exact_mut(4)
-            .zip(order.rgba.chunks_exact(4))
-        {
+        let (texels, _) = left.rgba.as_chunks_mut::<4>();
+        let (orders, _) = order.rgba.as_chunks::<4>();
+        for (texel, order) in texels.iter_mut().zip(orders) {
             if order[3] < gone {
                 texel[3] = 0;
             }
