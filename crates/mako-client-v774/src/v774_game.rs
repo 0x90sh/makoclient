@@ -46,7 +46,6 @@ use mako_world_v774::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
-use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
@@ -966,6 +965,7 @@ pub struct Game {
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
+    platform: mako_client_base::platform_input::PlatformInput,
     /// The view follows the cursor instead of raw mouse motion (Raw Input off).
     cursor_look: bool,
     /// Mouse motion the view has not turned by yet.
@@ -1318,6 +1318,7 @@ impl Game {
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
+            platform: Default::default(),
             cursor_look: false,
             look: MouseLook::default(),
             last_frame: Instant::now(),
@@ -2463,23 +2464,15 @@ fn refresh_millihertz(window: &Window) -> Option<u32> {
 
 impl Game {
     fn open_graphics(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
-        let (width, height) = self
-            .frame_stats
-            .as_ref()
-            .and_then(|stats| stats.window)
-            .unwrap_or((1280, 720));
+        let pixels = self.frame_stats.as_ref().and_then(|stats| stats.window);
         #[cfg(feature = "dev")]
-        let (width, height) = self
-            .shots
-            .as_ref()
-            .map_or((width, height), |shots| shots.window);
+        let pixels = self.shots.as_ref().map(|shots| shots.window).or(pixels);
         let window = Arc::new(
             event_loop
-                .create_window(
-                    Window::default_attributes()
-                        .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
-                        .with_inner_size(PhysicalSize::new(width, height)),
-                )
+                .create_window(mako_client_base::platform_input::window_attributes(
+                    format!("Mako Client {VERSION_ID} - {}", self.target_name),
+                    pixels,
+                ))
                 .context("cannot create window")?,
         );
         let mut renderer = self.open_renderer(&window)?;
@@ -2719,9 +2712,8 @@ impl Game {
             let result = if cursor_look {
                 Ok(())
             } else {
-                gfx.window
-                    .set_cursor_grab(CursorGrabMode::Locked)
-                    .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined))
+                let raw = self.options.modern.on(Setting::RawInput);
+                self.platform.grab(&gfx.window, raw)
             };
             if result.is_ok() {
                 self.cursor_look = cursor_look;
@@ -9422,6 +9414,7 @@ impl Game {
             .options
             .fullscreen_resolution
             .as_ref()
+            .filter(|_| mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN)
             .and_then(|wanted| {
                 let monitor = gfx.window.current_monitor()?;
                 monitor.video_modes().find(|mode| {
@@ -9441,14 +9434,31 @@ impl Game {
         }
     }
 
-    /// Wayland ignores exclusive modes, so none are offered there.
+    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    fn sync_platform(&mut self) {
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let typing = self.chat.is_open() || self.server_screens.is_open() || self.worlds.is_some();
+        self.platform.typing(&gfx.window, typing);
+        if let Some(on) = self.platform.fullscreen_change(&gfx.window)
+            && on != self.options.fullscreen
+            && self.frame_stats.is_none()
+        {
+            self.options.fullscreen = on;
+            self.apply_options(true);
+        }
+    }
+
+    /// Wayland ignores exclusive modes, so none are offered there. Nor are they on macOS.
     fn list_video_modes(&self) {
         let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
         let monitor = self
             .gfx
             .as_ref()
             .and_then(|gfx| gfx.window.current_monitor());
-        let modes = monitor.filter(|_| !wayland).map(|monitor| {
+        let offered = !wayland && mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN;
+        let modes = monitor.filter(|_| offered).map(|monitor| {
             crate::v774_options::video_mode_names(monitor.video_modes().map(|m| mode_key(&m)))
         });
         crate::v774_options::set_video_modes(modes.unwrap_or_default());
@@ -9794,6 +9804,10 @@ impl ApplicationHandler for Game {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let event = self.platform.event(event, self.grabbed);
+        if let Some((dx, dy)) = self.platform.slow_motion() {
+            self.look.add(dx, dy);
+        }
         self.window_activity.event(&event);
         if matches!(
             event,
@@ -9803,6 +9817,11 @@ impl ApplicationHandler for Game {
                 | WindowEvent::CursorMoved { .. }
         ) {
             self.input_seen = true;
+        }
+        if self.platform.fullscreen_key(&event) {
+            self.options.fullscreen = !self.options.fullscreen;
+            self.apply_options(true);
+            return;
         }
         if self.mod_menu_open() && self.mod_menu_event(&event) {
             return;
@@ -10342,13 +10361,16 @@ impl ApplicationHandler for Game {
             && self.grabbed
         {
             self.input_seen = true;
-            if !self.cursor_look {
-                self.look.add(delta.0, delta.1);
+            if !self.cursor_look
+                && let Some((dx, dy)) = self.platform.motion(delta)
+            {
+                self.look.add(dx, dy);
             }
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.sync_platform();
         let Some(gfx) = &self.gfx else {
             return;
         };

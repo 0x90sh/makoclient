@@ -54,7 +54,6 @@ use mako_world::{
     mob_size, object_size,
 };
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
@@ -330,6 +329,8 @@ pub struct App {
     vignette: f32,
     input: Input,
     grabbed: bool,
+    platform: mako_client_base::platform_input::PlatformInput,
+    exit_reported: bool,
     clicker: Clicker,
     hand: HandState,
     fov_ease: FovEase,
@@ -653,7 +654,7 @@ fn fullscreen_mode(window: &Window, mode: FullscreenMode) -> Fullscreen {
     let wayland = window
         .window_handle()
         .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
-    if wayland {
+    if wayland || !mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN {
         return Fullscreen::Borderless(None);
     }
     let Some(monitor) = window.current_monitor() else {
@@ -1645,6 +1646,8 @@ impl App {
             vignette: VIGNETTE_START,
             input: Input::default(),
             grabbed: false,
+            platform: Default::default(),
+            exit_reported: false,
             clicker: Clicker::default(),
             hand: HandState::default(),
             fov_ease: FovEase::default(),
@@ -1838,7 +1841,12 @@ impl App {
         }
     }
 
-    pub fn finish(self) -> Result<()> {
+    /// Notes once that the game ended on purpose. On macOS quitting from the menu, the Dock or with Command + Q
+    /// ends the process right after `exiting`, so `finish` never runs.
+    fn report_exit(&mut self) {
+        if std::mem::replace(&mut self.exit_reported, true) {
+            return;
+        }
         let (width, height) = self.gfx.as_ref().map_or((0, 0), |gfx| gfx.renderer.size());
         let options = &self.game_options;
         crate::telemetry::clean_exit(
@@ -1860,6 +1868,10 @@ impl App {
                 }),
             },
         );
+    }
+
+    pub fn finish(mut self) -> Result<()> {
+        self.report_exit();
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -1896,18 +1908,14 @@ impl App {
         let window = Arc::new(
             event_loop
                 .create_window(
-                    Window::default_attributes()
-                        .with_title(TITLE)
-                        .with_visible(!self.options.smoke)
-                        .with_inner_size({
-                            let (w, h) = self
-                                .frame_stats
-                                .as_ref()
-                                .and_then(|s| s.window)
-                                .or_else(window_size_override)
-                                .unwrap_or((1280, 720));
-                            PhysicalSize::new(w, h)
-                        }),
+                    mako_client_base::platform_input::window_attributes(
+                        TITLE,
+                        self.frame_stats
+                            .as_ref()
+                            .and_then(|s| s.window)
+                            .or_else(window_size_override),
+                    )
+                    .with_visible(!self.options.smoke),
                 )
                 .context("cannot create window")?,
         );
@@ -5353,14 +5361,37 @@ impl App {
         }
         match Bind::key(code).and_then(|b| self.game_options.keys.action_for(b)) {
             Some(Action::Screenshot) if self.in_game => self.request_screenshot(),
-            Some(Action::Fullscreen) => {
-                self.game_options.fullscreen = !self.game_options.fullscreen;
-                self.apply_options();
-                self.save_options();
-            }
+            Some(Action::Fullscreen) => self.toggle_fullscreen(),
             _ => return false,
         }
         true
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        self.game_options.fullscreen = !self.game_options.fullscreen;
+        self.apply_options();
+        self.save_options();
+    }
+
+    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    fn sync_platform(&mut self) {
+        let Some(gfx) = &mut self.gfx else {
+            return;
+        };
+        let typing = !self.in_game
+            || matches!(
+                self.hud.screen,
+                Screen::Chat(_) | Screen::Sign(_) | Screen::Book(_)
+            );
+        self.platform.typing(&gfx.window, typing);
+        if let Some(on) = self.platform.fullscreen_change(&gfx.window)
+            && on != self.game_options.fullscreen
+            && self.frame_stats.is_none()
+        {
+            self.game_options.fullscreen = on;
+            gfx.renderer.set_fullscreen(on);
+            self.save_options();
+        }
     }
 
     fn bind_event(&mut self, bind: Bind, pressed: bool, repeat: bool) -> bool {
@@ -8615,11 +8646,7 @@ impl App {
             return;
         }
         if grab {
-            let result = gfx
-                .window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined));
-            match result {
+            match self.platform.grab(&gfx.window, true) {
                 Ok(()) => {
                     gfx.window.set_cursor_visible(false);
                     self.grabbed = true;
@@ -10237,6 +10264,7 @@ impl ApplicationHandler for App {
         self.close_world_save();
         self.wait_for_saves();
         self.cosmetics_sync.finish();
+        self.report_exit();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -10287,6 +10315,13 @@ impl ApplicationHandler for App {
             self.after_hosted(event_loop);
             return;
         }
+        let event = self.platform.event(event, self.grabbed);
+        if let Some(delta) = self.platform.slow_motion()
+            && self.options.benchmark.is_none()
+        {
+            self.mark_input_now();
+            self.mouse_motion(delta);
+        }
         self.window_activity.event(&event);
         if self.options.benchmark.is_some() {
             match crate::benchmark::gate(&event) {
@@ -10318,6 +10353,10 @@ impl ApplicationHandler for App {
             if !self.game_focused() {
                 self.track_screen_key(&event);
             }
+        }
+        if self.platform.fullscreen_key(&event) {
+            self.toggle_fullscreen();
+            return;
         }
         if self.global_key(&event) {
             return;
@@ -10677,6 +10716,7 @@ impl ApplicationHandler for App {
             && self.grabbed
             && self.in_game
             && self.options.benchmark.is_none()
+            && let Some(delta) = self.platform.motion(delta)
         {
             self.mark_input_now();
             self.mouse_motion(delta);
@@ -10690,6 +10730,7 @@ impl ApplicationHandler for App {
             return;
         }
         self.poll_modern();
+        self.sync_platform();
         // Here and not in `redraw`, which stops while a minimized window draws nothing.
         crate::telemetry::heartbeat(self.activity());
         if self.options.smoke {

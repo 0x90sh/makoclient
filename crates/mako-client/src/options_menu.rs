@@ -446,7 +446,8 @@ impl OptionsMenu {
                         }
                         VideoItem::Fullscreen => (Id::Fullscreen, options.fullscreen_label(), true),
                         VideoItem::FullscreenMode => {
-                            (Id::FullscreenMode, options.fullscreen_mode_label(), true)
+                            let offered = mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN;
+                            (Id::FullscreenMode, options.fullscreen_mode_label(), offered)
                         }
                         VideoItem::Graphics => (Id::Graphics, options.graphics_label(), true),
                         VideoItem::SmoothLighting => {

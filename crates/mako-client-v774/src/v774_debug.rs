@@ -228,8 +228,15 @@ pub struct FpsCounter {
     rx_shown: u32,
 }
 
-/// This process's resident memory and the machine's total, in MB (Linux; `None` elsewhere).
+/// This process's resident memory and the machine's total, in MB.
 fn read_memory() -> Option<(u64, u64)> {
+    const MB: u64 = 1024 * 1024;
+    if !cfg!(target_os = "linux") {
+        return Some((
+            mako_client_base::debug_screen::process_memory()? / MB,
+            mako_client_base::debug_screen::system().ram? / MB,
+        ));
+    }
     let pages: u64 = std::fs::read_to_string("/proc/self/statm")
         .ok()?
         .split_whitespace()
