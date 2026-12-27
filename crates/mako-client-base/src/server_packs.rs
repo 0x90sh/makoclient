@@ -66,6 +66,9 @@ pub enum Step {
 enum State {
     Asking,
     Downloading,
+    /// This download has ended, others that were asked for with it have not.
+    Fetched,
+    Failed,
     /// Downloaded and waiting for the reload that brings it in.
     Applying,
     Active,
@@ -327,15 +330,52 @@ impl Flow {
             _ => false,
         };
         if !stale {
-            self.finish_download(uuid, result, &mut steps);
+            self.finish_download(uuid, result);
         }
         self.start_next(&mut steps);
         self.reload_when_downloaded(&mut steps);
         steps
     }
 
+    /// Packs asked for together are answered once the last download has ended: all of them are
+    /// downloaded, or the failed ones fail and the others are discarded (recorded:
+    /// `three_at_once`, `three_middle_bad` and `failed_packs.json`). Packs that are on the stack
+    /// already stay.
+    fn settle_downloads(&mut self, steps: &mut Vec<Step>) {
+        let has = |state| self.entries.iter().any(|entry| entry.state == state);
+        if has(State::Downloading) {
+            return;
+        }
+        if !has(State::Failed) {
+            for entry in &mut self.entries {
+                if entry.state == State::Fetched {
+                    entry.state = State::Applying;
+                    steps.push(Step::Reply(entry.offer.uuid, DOWNLOADED));
+                }
+            }
+            return;
+        }
+        let (settled, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| matches!(entry.state, State::Fetched | State::Failed));
+        self.entries = kept;
+        let alone = settled.len() == 1;
+        for entry in settled {
+            if entry.state == State::Fetched {
+                steps.push(Step::Reply(entry.offer.uuid, DISCARDED));
+            } else if self.play && !alone {
+                // Together with others a required pack gets its status too, and nobody leaves
+                // (`required_one_bad`).
+                steps.push(Step::Reply(entry.offer.uuid, FAILED_DOWNLOAD));
+            } else {
+                self.refuse(&entry.offer, FAILED_DOWNLOAD, steps);
+            }
+        }
+    }
+
     /// One reload brings in everything that was asked for together: it waits for the last download.
     fn reload_when_downloaded(&mut self, steps: &mut Vec<Step>) {
+        self.settle_downloads(steps);
         let waits = |state| self.entries.iter().any(|entry| entry.state == state);
         if !self.reloading && waits(State::Applying) && !waits(State::Downloading) {
             self.reloading = true;
@@ -343,12 +383,7 @@ impl Flow {
         }
     }
 
-    fn finish_download(
-        &mut self,
-        uuid: u128,
-        result: Result<ResourcePack, String>,
-        steps: &mut Vec<Step>,
-    ) {
+    fn finish_download(&mut self, uuid: u128, result: Result<ResourcePack, String>) {
         let Some(i) = self.position(uuid) else {
             return;
         };
@@ -371,13 +406,9 @@ impl Flow {
         match result {
             Ok(pack) => {
                 self.entries[i].pack = Some(pack);
-                self.entries[i].state = State::Applying;
-                steps.push(Step::Reply(uuid, DOWNLOADED));
+                self.entries[i].state = State::Fetched;
             }
-            Err(_) => {
-                let offer = self.entries.remove(i).offer;
-                self.refuse(&offer, FAILED_DOWNLOAD, steps);
-            }
+            Err(_) => self.entries[i].state = State::Failed,
         }
     }
 
@@ -597,11 +628,17 @@ mod tests {
             assert_eq!(replies(&steps), [ACCEPTED]);
             assert!(downloads(&steps).is_empty());
         }
+        // The answers wait for the last download; one failure discards the others.
         let steps = flow.downloaded(1, Ok(pack()));
-        assert_eq!(replies(&steps), [DOWNLOADED]);
+        assert!(replies(&steps).is_empty());
         assert_eq!(downloads(&steps), [2]);
-        assert_eq!(downloads(&flow.downloaded(2, Err("x".into()))), [3]);
-        assert!(downloads(&flow.downloaded(3, Ok(pack()))).is_empty());
+        let steps = flow.downloaded(2, Err("x".into()));
+        assert!(replies(&steps).is_empty());
+        assert_eq!(downloads(&steps), [3]);
+        let steps = flow.downloaded(3, Ok(pack()));
+        assert_eq!(replies(&steps), [DISCARDED, FAILED_DOWNLOAD, DISCARDED]);
+        assert_eq!(steps.len(), 3);
+        assert!(flow.pending_stack().is_empty());
     }
 
     #[test]
@@ -706,10 +743,19 @@ mod tests {
         flow.push(numbered(1));
         flow.push(numbered(2));
         flow.push(numbered(3));
-        assert_eq!(replies(&flow.downloaded(1, Ok(pack()))), [DOWNLOADED]);
-        assert_eq!(replies(&flow.downloaded(2, Ok(pack()))), [DOWNLOADED]);
-        assert_eq!(replies(&flow.downloaded(3, Ok(pack()))), [FAILED_DOWNLOAD]);
+        flow.downloaded(1, Ok(pack()));
+        flow.downloaded(2, Ok(pack()));
+        assert_eq!(
+            replies(&flow.downloaded(3, Ok(pack()))),
+            [DISCARDED, DISCARDED, FAILED_DOWNLOAD]
+        );
+        for id in [1, 2] {
+            flow.push(numbered(id));
+            assert_eq!(replies(&flow.downloaded(id, Ok(pack()))), [DOWNLOADED]);
+        }
         assert_eq!(flow.pending_stack().len(), 2);
+        flow.push(numbered(3));
+        assert_eq!(replies(&flow.downloaded(3, Ok(pack()))), [FAILED_DOWNLOAD]);
 
         let mut flow = allowed(Flow::with_limits(MAX_PACKS, size - 1));
         flow.push(numbered(1));
