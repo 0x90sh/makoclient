@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use mako_auth::{Auth, AuthError, Endpoints, GameSession, PlayerCertificates};
-use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession};
+use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession, address};
 
 use crate::net_types::{Target, parse_uuid, recording_file};
 
@@ -155,8 +155,12 @@ pub fn apply_refresh(play: &mut PlaySession, signing: Option<&mut ChatSigning>) 
 }
 
 pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
-    let endpoint =
-        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
+    let address = address::find(&target.host, target.explicit_port.then_some(target.port));
+    let endpoint = address.endpoint;
+    let options = &ConnectOptions {
+        announced: Some(address.announced),
+        ..options.clone()
+    };
     let configured = match &target.session {
         Some(session) => {
             let auth = Auth::new(Endpoints::default())?;
@@ -178,7 +182,7 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
             &endpoint.host,
             endpoint.port,
             &target.name,
-            0,
+            address::offline_uuid(&target.name),
             None,
             options,
         ),
