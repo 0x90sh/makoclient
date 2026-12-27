@@ -2,14 +2,22 @@
 
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::ptr::null;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+use windows_sys::Win32::System::Threading::{
+    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, SetWaitableTimer,
+    TIMER_ALL_ACCESS,
+};
 use windows_sys::Win32::UI::Input::{
     GetRawInputBuffer, GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RAWMOUSE, RID_INPUT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetQueueStatus, GetSystemMetrics, MSG, QS_HOTKEY, QS_KEY, QS_MOUSEBUTTON,
-    SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, WM_INPUT,
+    DefWindowProcW, GetQueueStatus, GetSystemMetrics, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, QS_ALLINPUT, QS_HOTKEY, QS_KEY, QS_MOUSEBUTTON, QS_MOUSEMOVE,
+    QS_RAWINPUT, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, WM_INPUT,
 };
 
 use super::{HEADER_WORDS, REPORT_WORDS, RawMouse, is_mouse};
@@ -30,6 +38,7 @@ const HEADER_SIZE: u32 = size_of::<RAWINPUTHEADER>() as u32;
 const BUFFER_WORDS: usize = 512 * REPORT_WORDS;
 /// Input whose order with the movement matters.
 const KEYS_AND_CLICKS: u32 = QS_KEY | QS_MOUSEBUTTON | QS_HOTKEY;
+const ALL_BUT_MOVEMENT: u32 = QS_ALLINPUT & !(QS_RAWINPUT | QS_MOUSEMOVE);
 
 /// A message hook for winit that collects the movement of the mouse in `mouse`. winit then sends no mouse
 /// `DeviceEvent` for these reports; clicks, the wheel and the cursor come as messages of the window as before.
@@ -37,6 +46,7 @@ const KEYS_AND_CLICKS: u32 = QS_KEY | QS_MOUSEBUTTON | QS_HOTKEY;
 pub fn hook(mouse: Rc<RawMouse>) -> impl FnMut(*const c_void) -> bool + 'static {
     let mut reader = Reader {
         buffer: vec![0; BUFFER_WORDS],
+        timer: precise_timer(),
     };
     move |message: *const c_void| {
         // SAFETY: winit passes a pointer to the `MSG` that PeekMessageW filled, or nothing at all, and it stays
@@ -48,6 +58,8 @@ pub fn hook(mouse: Rc<RawMouse>) -> impl FnMut(*const c_void) -> bool + 'static 
 
 struct Reader {
     buffer: Vec<u64>,
+    /// `None` before Windows 10 1803. Every report then wakes the thread, as without the hook.
+    timer: Option<OwnedHandle>,
 }
 
 impl Reader {
@@ -66,7 +78,11 @@ impl Reader {
                 message.lParam,
             )
         };
-        self.read_queue(mouse);
+        if self.read_queue(mouse)
+            && let Some(pause) = mouse.pause(Instant::now())
+        {
+            self.wait(pause);
+        }
         true
     }
 
@@ -86,10 +102,10 @@ impl Reader {
         read != 0 && read != u32::MAX
     }
 
-    /// Reads the queue empty, but stops while a key or a click waits in it: movement from after the click would
-    /// count before it. The reports in front of it then come one message at a time. What is not read here stays
-    /// in the queue, so nothing is lost.
-    fn read_queue(&mut self, mouse: &RawMouse) {
+    /// Reads the queue empty, or stops and returns `false` while a key or a click waits in it: movement from after
+    /// the click would count before it. The reports in front of it then come one message at a time. What is not
+    /// read here stays in the queue, so nothing is lost.
+    fn read_queue(&mut self, mouse: &RawMouse) -> bool {
         while !key_or_click_waits() {
             let mut size = self.buffer_size();
             // SAFETY: the buffer is writable for `size` bytes and aligned to eight, as the reports need.
@@ -97,18 +113,52 @@ impl Reader {
                 GetRawInputBuffer(self.buffer.as_mut_ptr().cast(), &mut size, HEADER_SIZE)
             };
             if count == 0 || count == u32::MAX {
-                return;
+                return true;
             }
             let used = mouse.add(&self.buffer, count, screen_size);
             if used + REPORT_WORDS <= self.buffer.len() {
-                return;
+                return true;
             }
         }
+        false
     }
 
     fn buffer_size(&self) -> u32 {
         size_of_val(self.buffer.as_slice()) as u32
     }
+
+    /// Sleeps for `pause`. Everything but mouse movement ends it early.
+    fn wait(&self, pause: Duration) {
+        let Some(timer) = &self.timer else {
+            return;
+        };
+        let timer = timer.as_raw_handle();
+        // Negative for a time from now, in steps of 100 ns.
+        let due = -i64::try_from(pause.as_nanos() / 100).unwrap_or(i64::MAX);
+        // SAFETY: `timer` is an open timer handle, `due` lives through the call and there is no callback.
+        if unsafe { SetWaitableTimer(timer, &due, 0, None, null(), 0) } == 0 {
+            return;
+        }
+        // SAFETY: the pointer is to one open handle, as the count says. Messages that were seen before count too,
+        // so one that already waits ends the call at once.
+        unsafe {
+            MsgWaitForMultipleObjectsEx(1, &timer, INFINITE, ALL_BUT_MOVEMENT, MWMO_INPUTAVAILABLE)
+        };
+    }
+}
+
+fn precise_timer() -> Option<OwnedHandle> {
+    // SAFETY: both pointers may be null: default security and no name.
+    let timer = unsafe {
+        CreateWaitableTimerExW(
+            null(),
+            null(),
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            TIMER_ALL_ACCESS,
+        )
+    };
+    // SAFETY: the handle is new, not null and owned by nothing else.
+    (!timer.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(timer) })
 }
 
 fn key_or_click_waits() -> bool {

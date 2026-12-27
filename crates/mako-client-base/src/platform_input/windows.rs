@@ -87,6 +87,10 @@ impl<A: ApplicationHandler> ApplicationHandler for Batched<'_, A> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.give_movement(event_loop);
         self.app.about_to_wait(event_loop);
+        self.mouse.next_frame(match event_loop.control_flow() {
+            ControlFlow::WaitUntil(at) => Some(at),
+            ControlFlow::Poll | ControlFlow::Wait => None,
+        });
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {

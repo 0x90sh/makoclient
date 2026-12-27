@@ -3,6 +3,7 @@
 //! sum of the counts.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 mod windows;
@@ -19,6 +20,8 @@ const ALL_SCREENS: u16 = 2;
 const POSITION_RANGE: i64 = 65_535;
 /// A pen set down in another place is not a movement. No hand moves this part of the screen between two reports.
 const JUMP: i64 = 4;
+/// A hover can make the game want a frame sooner than it said, so no pause lasts longer than this.
+const LONGEST_PAUSE: Duration = Duration::from_millis(4);
 
 /// Reports as 64-bit Windows lays them out, in words of eight bytes: `RAWINPUTHEADER`, then `RAWMOUSE`.
 const HEADER_WORDS: usize = 3;
@@ -36,13 +39,42 @@ struct State {
     moved: (i64, i64),
     /// The last place of a device that reports positions, in pixels.
     place: Option<(i64, i64)>,
+    next_frame: Option<Instant>,
+    /// The game already knows of a movement for the next frame.
+    told: bool,
 }
 
 impl RawMouse {
     /// The counts since the last call, `None` when the mouse stayed where it was.
     pub fn take(&self) -> Option<(f64, f64)> {
-        let (x, y) = std::mem::take(&mut self.state.borrow_mut().moved);
-        ((x, y) != (0, 0)).then_some((x as f64, y as f64))
+        let mut state = self.state.borrow_mut();
+        let (x, y) = std::mem::take(&mut state.moved);
+        if (x, y) == (0, 0) {
+            return None;
+        }
+        state.told = true;
+        Some((x as f64, y as f64))
+    }
+
+    /// When the game starts its next frame, `None` for at once. Until then the reports may pile up in the queue
+    /// instead of waking the thread one by one.
+    pub fn next_frame(&self, at: Option<Instant>) {
+        let mut state = self.state.borrow_mut();
+        if state.next_frame != at {
+            state.next_frame = at;
+            state.told = false;
+        }
+    }
+
+    /// How long the reports may pile up now. The first movement for a frame goes to the game without a pause:
+    /// the input delay is measured from there.
+    fn pause(&self, now: Instant) -> Option<Duration> {
+        let state = self.state.borrow();
+        let left = state
+            .next_frame
+            .filter(|_| state.told)?
+            .checked_duration_since(now)?;
+        Some(left.min(LONGEST_PAUSE))
     }
 
     /// Adds the `count` reports at the start of `words` and returns how many words they take. `screen` gives the
@@ -227,5 +259,25 @@ mod tests {
         let raw = RawMouse::default();
         add(&raw, &[wide(3000, 10), wide(3005, 11)]);
         assert_eq!(raw.take(), Some((5.0, 1.0)));
+    }
+
+    #[test]
+    fn reports_pile_up_until_the_next_frame_once_the_game_knows_of_a_movement() {
+        let raw = RawMouse::default();
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(raw.pause(start), None);
+        raw.next_frame(Some(start + ms(5)));
+        add(&raw, &[mouse(0, 0, 1, 0)]);
+        assert_eq!(raw.pause(start), None);
+        assert!(raw.take().is_some());
+        raw.next_frame(Some(start + ms(5)));
+        assert_eq!(raw.pause(start), Some(LONGEST_PAUSE));
+        assert_eq!(raw.pause(start + ms(3)), Some(ms(2)));
+        assert_eq!(raw.pause(start + ms(6)), None);
+        raw.next_frame(None);
+        assert_eq!(raw.pause(start + ms(1)), None);
+        raw.next_frame(Some(start + ms(10)));
+        assert_eq!(raw.pause(start + ms(6)), None);
     }
 }
