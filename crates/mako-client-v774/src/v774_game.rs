@@ -2274,6 +2274,7 @@ impl Game {
                 .create_window(
                     Window::default_attributes()
                         .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
+                        .with_window_icon(mako_client_base::window_icon::mako_icon())
                         .with_inner_size(PhysicalSize::new(width, height)),
                 )
                 .context("cannot create window")?,
