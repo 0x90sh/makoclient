@@ -11841,3 +11841,134 @@ mod second_game_tests {
         assert_eq!(assets.language["key"], "de_de");
     }
 }
+
+#[cfg(test)]
+mod falling_block_model_tests {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+
+    use mako_protocol::v774::chunk::{ChunkData, LightData};
+    use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::SpawnEntity;
+    use mako_world_v774::RegistryLookups;
+
+    use super::*;
+
+    const FALLING: i32 = 96;
+    const FILES: [(&str, &str); 3] = [
+        (
+            "blockstates/sand.json",
+            r#"{"variants": {"": [{"model": "block/cube"}, {"model": "block/cube", "y": 90},
+                {"model": "block/cube", "y": 180}, {"model": "block/cube", "y": 270}]}}"#,
+        ),
+        (
+            "blockstates/grass_block.json",
+            r#"{"variants": {
+                "snowy=false": [{"model": "block/cube"}, {"model": "block/cube", "y": 90},
+                    {"model": "block/cube", "y": 180}, {"model": "block/cube", "y": 270}],
+                "snowy=true": {"model": "block/cube"}}}"#,
+        ),
+        (
+            "models/block/cube.json",
+            r##"{"textures": {"all": "block/sand"}, "elements": [
+                {"from": [0, 0, 0], "to": [8, 16, 16],
+                 "faces": {"up": {"texture": "#all"}, "north": {"texture": "#all"}}}]}"##,
+        ),
+    ];
+
+    /// The names falling blocks give their models, `state:<id>@<choice>`, are read by
+    /// [`item_source`]: a name it does not know would leave the block out of the picture.
+    #[test]
+    fn every_name_of_a_falling_block_has_a_model() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("versions").join(VERSION_ID);
+        std::fs::create_dir_all(&folder).unwrap();
+        let png = mako_assets::encode_png(&mako_assets::Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let file = std::fs::File::create(folder.join(format!("{VERSION_ID}.jar"))).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let texts = FILES.iter().map(|(name, text)| (*name, text.as_bytes()));
+        for (name, bytes) in texts.chain([("textures/block/sand.png", &png[..])]) {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(format!("assets/minecraft/{name}"), options)
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        let mut jar = MinecraftDir::at(root.path()).version(VERSION_ID).unwrap();
+
+        let registry = BlockRegistry::from_blocks_report(
+            br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+                "minecraft:sand": {"states": [{"id": 1, "default": true}]},
+                "minecraft:grass_block": {"states": [
+                    {"id": 2, "properties": {"snowy": "true"}},
+                    {"id": 3, "default": true, "properties": {"snowy": "false"}}]}}"#,
+        )
+        .unwrap();
+        let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
+        let mut world = World::new(Dimension::OVERWORLD);
+        let empty = ChunkData {
+            x: 0,
+            z: 0,
+            heightmaps: Vec::new(),
+            data: vec![0; 6 * world.dimension.sections()],
+            block_entities: Vec::new(),
+            light: LightData::default(),
+        };
+        world.load_chunk(&empty).unwrap();
+        let types = Registry {
+            id: "minecraft:entity_type".into(),
+            entries: vec![RegistryEntry {
+                id: "minecraft:falling_block".into(),
+                data: None,
+            }],
+        };
+        world.registries = RegistryLookups::from_registries(&[types], &[]).unwrap();
+        for id in 0..FALLING {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id + 1,
+                uuid: id as u128 + 1,
+                kind: 0,
+                position: [f64::from(id % 16) + 0.5, 100.0, f64::from(id / 16) + 0.5],
+                velocity: LpVec3([0.0; 3]),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 1 + id % 3,
+            });
+        }
+        let mut entities = EntitiesV774Client::default();
+        let looks = entities::falling::BlockLooks {
+            registry: &registry,
+            models: &models,
+            smooth: 2,
+        };
+        let collider = WorldCollider::new(&world, &registry);
+        entities.advance_falling(0.05, &world, &collider, looks);
+
+        let mut drawn = BTreeMap::new();
+        entities.prepare_items(&world, [8.0, 100.0, 1.0], 32.0, &mut |name| {
+            let source = item_source(name, &registry);
+            let sprite = source.and_then(|source| item_baker::bake(&mut jar, name, &source));
+            let sprite = sprite.unwrap_or_else(|| panic!("{name} has no model"));
+            let corners: Vec<_> = sprite.model.quads.iter().map(|quad| quad.corners).collect();
+            drawn.insert(name.to_string(), format!("{corners:?}"));
+            Bake::done(Some(sprite))
+        });
+        let turns = |state: &str| {
+            let of = |name: &&String| name.split('@').next() == Some(state);
+            let names: Vec<_> = drawn.keys().filter(of).collect();
+            let looks: std::collections::BTreeSet<_> =
+                names.iter().map(|name| &drawn[*name]).collect();
+            (names.len(), looks.len())
+        };
+        assert_eq!(turns("state:1"), (4, 4), "sand is turned four ways");
+        assert_eq!(turns("state:3"), (4, 4), "so is grass");
+        assert_eq!(turns("state:2"), (1, 1), "snowy grass is not");
+    }
+}
