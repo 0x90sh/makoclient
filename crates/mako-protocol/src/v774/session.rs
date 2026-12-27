@@ -800,8 +800,8 @@ impl PlaySession {
             None
         } else {
             let signer = keys.signer(self.session.profile.uuid)?;
-            let io = &mut self.session.io;
-            status::send(&mut io.writer, &io.codec, &signer.session_update_packet())?;
+            // While the server configures the client this is dropped; the Login after it repeats it.
+            self.sender().send(&signer.session_update_packet())?;
             Some(signer)
         };
         chat.signer = signer;
