@@ -281,13 +281,6 @@ impl TextArea {
             .clamp(0.0, self.scroll_room(rows.len()));
     }
 
-    /// Whether the box took the wheel: it has more lines than it shows.
-    pub fn wheel(&mut self, notches: f32) -> bool {
-        let room = self.scroll_room(self.rows().len());
-        self.scroll = (self.scroll - notches * LINE / 2.0).clamp(0.0, room);
-        room > 0.0
-    }
-
     /// Puts the caret where the box, which has its corner at `origin`, was pressed.
     pub fn press(&mut self, origin: (f32, f32), cursor: (f32, f32), select: bool) {
         let rows = self.rows();
@@ -441,8 +434,6 @@ mod tests {
         assert_eq!(area.scroll, 54.0);
         area.key(KeyCode::Home, None, true, false, &mut NoClipboard);
         assert_eq!(area.scroll, 0.0);
-        assert!(area.wheel(-1.0));
-        assert_eq!(area.scroll, 4.5);
     }
 
     #[test]

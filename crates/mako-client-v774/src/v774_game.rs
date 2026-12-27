@@ -8353,6 +8353,15 @@ impl Game {
                 self.death_key(code, event_loop);
                 continue;
             }
+            if self.pause.is_open() && self.pack_screen.is_none() {
+                let action = self.pause.key(code, &mut self.options);
+                self.pause_action(action, event_loop);
+                continue;
+            }
+            if !self.server_screens.is_open() && !self.inventory_open && !self.chat.is_open() {
+                self.quick_actions(code);
+                continue;
+            }
             let input = self.menu_input(Bind::Key(code));
             let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             if self.inventory_open {
@@ -8382,8 +8391,8 @@ impl Game {
                 let out = self.server_screens.key(
                     code,
                     text.as_deref(),
-                    false,
-                    false,
+                    mods.ctrl,
+                    mods.shift,
                     self.chat.lang(),
                     Instant::now(),
                 );
@@ -8411,6 +8420,11 @@ impl Game {
                 let (size, _) = self.gui_geometry();
                 self.server_screens.scroll(notches, size);
             }
+        }
+        if frame.close_screens {
+            self.server_screens.close();
+            self.pause.close();
+            self.pack_screen = None;
         }
         if frame.close_inventory && self.inventory_open {
             // Without the packet: the harness server answers it with its own inventory.
@@ -9592,6 +9606,19 @@ impl Game {
         }
     }
 
+    /// The Quick Actions key opens the dialogs the server put into its tag for it.
+    fn quick_actions(&mut self, code: KeyCode) -> bool {
+        if self.options.modern.bind(ModernBind::QuickActions) != Bind::Key(code) {
+            return false;
+        }
+        let Some(name) = self.server_screens.dialogs().quick_actions() else {
+            return false;
+        };
+        let name = Nbt::String(name.to_owned());
+        self.show_dialog(&name);
+        true
+    }
+
     fn dialog_opened(&mut self) {
         self.server_screens
             .set_covers(self.pause.stepped_aside() || self.chat.is_open());
@@ -10254,13 +10281,10 @@ impl ApplicationHandler for Game {
                 }
                 if pressed
                     && !event.repeat
-                    && self.options.modern.bind(ModernBind::QuickActions) == Bind::Key(code)
                     && self.grabbed
                     && self.net.is_some()
-                    && let Some(name) = self.server_screens.dialogs().quick_actions()
+                    && self.quick_actions(code)
                 {
-                    let name = Nbt::String(name.to_owned());
-                    self.show_dialog(&name);
                     return;
                 }
                 if pressed && !event.repeat && code == KeyCode::ShiftRight && self.playing() {
