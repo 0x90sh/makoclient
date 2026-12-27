@@ -77,14 +77,37 @@ def target_dir():
 def build_binaries(args, suffix):
     if args.launcher and args.client:
         return Path(args.launcher), Path(args.client)
-    command = ['cargo', 'build', '--release', '-p', 'mako-client', '-p', 'mako-launcher-slint']
+    fast = args.v3 or args.pgo
+    command = ['cargo', 'build', '--release', '-p', 'mako-launcher-slint']
+    if not fast:
+        command += ['-p', 'mako-client']
     if args.dev:
-        command += ['--features', 'mako-client/dev,mako-launcher-slint/dev']
+        features = 'mako-launcher-slint/dev' if fast else 'mako-client/dev,mako-launcher-slint/dev'
+        command += ['--features', features]
     if args.target:
         command += ['--target', args.target]
     run(command, cwd=ROOT)
     release = target_dir() / (args.target or '') / 'release'
-    return release / f'{SLINT_BIN}{suffix}', release / f'mako-client{suffix}'
+    client = release / f'mako-client{suffix}'
+    if fast:
+        client = build_fast_client(args, suffix)
+    return release / f'{SLINT_BIN}{suffix}', client
+
+
+def build_fast_client(args, suffix):
+    out = Path(args.out) / 'client-fast'
+    shutil.rmtree(out, ignore_errors=True)
+    command = [sys.executable, ROOT / 'tools/build-client-fast.py', '--out', out]
+    if args.pgo:
+        command.append('--pgo')
+    if args.v3:
+        command.append('--v3')
+    if args.dev:
+        command += ['--features', 'mako-client/dev']
+    run(command, cwd=ROOT)
+    if args.v3:
+        args.client_v3 = out / f'mako-client-v3{suffix}'
+    return out / f'mako-client{suffix}'
 
 
 def install_file(source, destination, mode=0o755):
@@ -285,6 +308,8 @@ def main():
         p.add_argument('--launcher', help=f'built {SLINT_BIN} binary (default: cargo build --release)')
         p.add_argument('--client', help='built mako-client binary')
         p.add_argument('--client-v3', help='optional x86-64-v3 client, installed as mako-client-v3')
+        p.add_argument('--v3', action='store_true', help='also build the x86-64-v3 (AVX2) client (x86-64 only)')
+        p.add_argument('--pgo', action='store_true', help='build the client with PGO, see tools/build-client-fast.py')
         p.add_argument('--target', help='cargo target triple for the build, for example x86_64-pc-windows-gnu')
         p.add_argument('--arch', help='x64|arm64 (windows) or x86_64|aarch64 (linux); default is this machine')
         p.add_argument('--out', default=str(ROOT / '.local/launcher-slint'))
@@ -300,6 +325,8 @@ def main():
         parser.error('--dev cannot be used with --release: Dev builds are never published')
     if bool(args.launcher) != bool(args.client):
         parser.error('--launcher and --client go together')
+    if (args.v3 or args.pgo) and (args.client or args.target):
+        parser.error('--v3 and --pgo build the client for this machine; do not combine them with --client or --target')
     (package_windows if args.command == 'windows' else package_linux)(args)
 
 
