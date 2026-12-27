@@ -206,6 +206,10 @@ const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
 const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 /// Entity Event 35: the totem of undying pops.
 const ENTITY_EVENT_TOTEM: i8 = 35;
+/// Entity Events 22 and 23: the `reduced_debug_info` game rule went on or off (Minecraft Wiki, Entity
+/// statuses).
+const ENTITY_EVENT_REDUCE_DEBUG: i8 = 22;
+const ENTITY_EVENT_FULL_DEBUG: i8 = 23;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
 const ID_DRIPSTONE_LAVA: i32 = 93;
@@ -975,6 +979,7 @@ pub struct Game {
     hotbar_wheel: crate::v774_controls::HotbarWheel,
     /// The player list generation the chat has the names of.
     chat_players: u64,
+    server_reduces_debug: bool,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1308,6 +1313,7 @@ impl Game {
             switcher: Switcher::default(),
             hotbar_wheel: Default::default(),
             chat_players: 0,
+            server_reduces_debug: false,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -3416,6 +3422,7 @@ impl Game {
                 self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                self.server_reduces_debug = login.reduced_debug_info;
                 #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
                 let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
                 #[cfg(feature = "dev")]
@@ -3810,6 +3817,14 @@ impl Game {
                             && self.op_level >= OPERATOR_LEVEL,
                     );
                 }
+            }
+            PlayEvent::EntityEvent(p)
+                if matches!(
+                    p.status,
+                    ENTITY_EVENT_REDUCE_DEBUG | ENTITY_EVENT_FULL_DEBUG
+                ) && p.entity_id == self.local.entity_id() =>
+            {
+                self.server_reduces_debug = p.status == ENTITY_EVENT_REDUCE_DEBUG;
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
@@ -5960,7 +5975,7 @@ impl Game {
             let collider = WorldCollider::new(&self.world, &self.assets.registry)
                 .with_table(&self.assets.physics);
             input.crosshair = self.perspective.is_first()
-                && debug_snapshot.is_none()
+                && debug_snapshot.as_ref().is_none_or(|debug| debug.reduced)
                 && self
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
@@ -8327,6 +8342,7 @@ impl Game {
                 Clouds::Fancy => "fancy",
             },
             biome_blend: self.biome_blend,
+            reduced: self.reduced_debug_info(),
             memory: self.debug.frames.memory(),
             cpu: self.cpu_line.clone(),
             server: (self.hosted.is_some() || self.in_harness()).then(|| {
@@ -9496,6 +9512,11 @@ impl Game {
         })
     }
 
+    /// The option, or the server's `reduced_debug_info` game rule.
+    fn reduced_debug_info(&self) -> bool {
+        self.options.reduced_debug_info || self.server_reduces_debug
+    }
+
     fn open_pause(&mut self) {
         self.close_mod_menu();
         self.close_inventory();
@@ -10234,12 +10255,18 @@ impl ApplicationHandler for Game {
                 {
                     self.request_game_mode(i32::from(mode));
                 }
+                let reduced = self.reduced_debug_info();
+                if pressed && code == KeyCode::Escape && self.grabbed && self.debug.use_escape() {
+                    self.open_pause();
+                    self.pause.open_bare();
+                    return;
+                }
                 // F3 and its combinations work with a screen open too (real recording).
                 if !self.pause.capturing()
                     && self.consent.is_none()
                     && self
                         .debug
-                        .key(code, pressed, event.repeat, &self.options.modern)
+                        .key(code, pressed, event.repeat, &self.options.modern, reduced)
                 {
                     if let Some(action) = self.debug.take_action() {
                         self.debug_action(action);
