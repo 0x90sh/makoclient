@@ -124,7 +124,19 @@ pub fn coloured<'a>(
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
-    let colour = stack.added.iter().find_map(|component| match component {
+    match stack_colour(name, stack, lookups) {
+        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
+        None => name.into(),
+    }
+}
+
+/// The colour a potion, a tipped arrow or a piece of leather has of its own.
+pub fn stack_colour(
+    name: &str,
+    stack: &Slot,
+    lookups: &mako_world_v774::RegistryLookups,
+) -> Option<u32> {
+    stack.added.iter().find_map(|component| match component {
         DataComponent::PotionContents(contents)
             if name.ends_with("potion") || name == "minecraft:tipped_arrow" =>
         {
@@ -134,11 +146,7 @@ pub fn coloured<'a>(
             Some(*rgb as u32 & 0xff_ffff)
         }
         _ => None,
-    });
-    match colour {
-        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
-        None => name.into(),
-    }
+    })
 }
 
 /// Whether [`hand_model`] gave the item a spear's model.
