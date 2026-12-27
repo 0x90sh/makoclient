@@ -674,7 +674,7 @@ public final class Oracle {
 	/** Puts these lines into options.txt and lets the client read the file and lay its window out again. */
 	private void loadOptions(Minecraft mc, List<String> lines) {
 		mc.options.save();
-		Path file = mc.gameDirectory.toPath().resolve("options.txt");
+		java.nio.file.Path file = mc.gameDirectory.toPath().resolve("options.txt");
 		try {
 			List<String> kept = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
 			for (String line : lines) {
