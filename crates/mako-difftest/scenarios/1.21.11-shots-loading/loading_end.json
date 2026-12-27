@@ -19,7 +19,7 @@
   {
    "tick": 60,
    "commands": [
-    "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5 0 0"
+    "execute as @a in minecraft:overworld run tp @s 0.5 100 0.5 0 0"
    ]
   }
  ],

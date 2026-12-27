@@ -35,13 +35,14 @@ pub enum LoadingBackdrop {
 
 impl LoadingBackdrop {
     /// The backdrop for a change into `dimension` (a name such as `minecraft:the_end`) from
-    /// `from`. Either side being the Nether or the End picks that backdrop; the End wins when both.
+    /// `from`. Either side being the Nether or the End picks that backdrop; the Nether wins when both
+    /// (run 52109114121, `end_to_nether` and `nether_to_end`).
     pub fn for_change(from: Option<&str>, dimension: &str) -> Self {
         let involves = |name: &str| from == Some(name) || dimension == name;
-        if involves("minecraft:the_end") {
-            Self::End
-        } else if involves("minecraft:the_nether") {
+        if involves("minecraft:the_nether") {
             Self::Nether
+        } else if involves("minecraft:the_end") {
+            Self::End
         } else {
             Self::Plain
         }
@@ -370,7 +371,11 @@ mod tests {
         );
         assert_eq!(
             change(Some("minecraft:the_nether"), "minecraft:the_end"),
-            LoadingBackdrop::End
+            LoadingBackdrop::Nether
+        );
+        assert_eq!(
+            change(Some("minecraft:the_end"), "minecraft:the_nether"),
+            LoadingBackdrop::Nether
         );
         assert_eq!(change(Some("custom:a"), "custom:b"), LoadingBackdrop::Plain);
     }

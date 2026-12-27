@@ -3361,10 +3361,8 @@ impl Game {
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
-                let left = std::mem::replace(
-                    &mut self.dimension_name,
-                    respawn.spawn.dimension.clone(),
-                );
+                let left =
+                    std::mem::replace(&mut self.dimension_name, respawn.spawn.dimension.clone());
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
                     respawn.spawn.dimension,
