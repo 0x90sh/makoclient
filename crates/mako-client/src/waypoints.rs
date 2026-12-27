@@ -1,5 +1,5 @@
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
-use mako_mods::{MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint};
+use mako_mods::{MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, waypoint_server_key};
 use mako_render::{Ui, rgb, rgba};
 use winit::keyboard::KeyCode;
 
@@ -330,6 +330,48 @@ pub fn project_segment(
     Some((to_screen(a, screen), to_screen(b, screen)))
 }
 
+/// Whose waypoints show where the player is. The names are made again only when that place changes.
+#[derive(Debug, Default)]
+pub struct Place {
+    address: Option<String>,
+    singleplayer: Option<String>,
+    world: &'static str,
+    scope: Option<(String, String)>,
+}
+
+impl Place {
+    /// `world` is the key of the dimension, or `None` outside a game.
+    pub fn update(
+        &mut self,
+        address: Option<&str>,
+        singleplayer: Option<&str>,
+        world: Option<&'static str>,
+    ) {
+        let Some(world) = world else {
+            *self = Self::default();
+            return;
+        };
+        if self.world == world
+            && self.address.as_deref() == address
+            && self.singleplayer.as_deref() == singleplayer
+        {
+            return;
+        }
+        *self = Self {
+            address: address.map(str::to_owned),
+            singleplayer: singleplayer.map(str::to_owned),
+            world,
+            scope: waypoint_server_key(address, singleplayer)
+                .map(|server| (server, world.to_owned())),
+        };
+    }
+
+    /// The server and the world the waypoints are kept under.
+    pub fn scope(&self) -> Option<&(String, String)> {
+        self.scope.as_ref()
+    }
+}
+
 pub struct MarkerStyle {
     pub beacon: bool,
     pub distance: bool,
@@ -398,6 +440,31 @@ mod tests {
 
     fn scope() -> WaypointScope {
         ("server:a:1".into(), "overworld")
+    }
+
+    #[test]
+    fn the_place_follows_the_server_the_world_and_the_dimension() {
+        let mut place = Place::default();
+        assert_eq!(place.scope(), None);
+        for (address, singleplayer) in [
+            (Some("Play.Example.net:25565"), None),
+            (Some("other:25565"), None),
+            (None, Some("0123abcd")),
+        ] {
+            for world in ["overworld", "nether"] {
+                for _ in 0..2 {
+                    place.update(address, singleplayer, Some(world));
+                    let server = waypoint_server_key(address, singleplayer).unwrap();
+                    assert_eq!(place.scope(), Some(&(server, world.to_string())));
+                }
+            }
+        }
+        place.update(None, None, Some("overworld"));
+        assert_eq!(place.scope(), None);
+        place.update(Some("other:25565"), None, Some("overworld"));
+        assert!(place.scope().is_some());
+        place.update(Some("other:25565"), None, None);
+        assert_eq!(place.scope(), None);
     }
 
     fn looking_north() -> Mat4 {

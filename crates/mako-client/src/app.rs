@@ -140,7 +140,7 @@ use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
-use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
+use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu};
 use crate::weather::{RainCache, rain_radius};
 pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
@@ -466,6 +466,7 @@ pub struct App {
     waypoint_menu: Option<WaypointMenu>,
     waypoints: mako_mods::WaypointStore,
     waypoints_file: Option<std::path::PathBuf>,
+    waypoint_place: Place,
     world_folder: Option<String>,
     pack_inventory: Vec<ResourcePack>,
     pack_icons_dirty: bool,
@@ -1079,6 +1080,12 @@ fn load_waypoints_from(
         None => mako_mods::WaypointStore::default(),
     };
     (store, path)
+}
+
+/// What the waypoints of the open singleplayer world are kept under: its id, or its folder when it has none.
+fn own_world_name<'a>(save: Option<&'a WorldSave>, folder: Option<&'a str>) -> Option<&'a str> {
+    let id = save?.meta().id.as_str();
+    (!id.is_empty()).then_some(id).or(folder)
 }
 
 fn dimension_id(dimension: Dimension) -> i32 {
@@ -1792,6 +1799,7 @@ impl App {
             waypoint_menu: None,
             waypoints,
             waypoints_file,
+            waypoint_place: Place::default(),
             world_folder: None,
             pack_inventory: Vec::new(),
             pack_icons_dirty: false,
@@ -5872,10 +5880,10 @@ impl App {
         if info.biome_name != biome_name {
             info.biome_name = biome_name.to_owned();
         }
-        let scope = self.waypoint_scope();
-        let saved = scope.as_ref().map_or(&[][..], |(server, world)| {
-            self.waypoints.list(server, world)
-        });
+        let saved = self
+            .waypoint_place
+            .scope()
+            .map_or(&[][..], |scope| self.waypoints.list_in(scope));
         let saved = &saved[..saved.len().min(MAX_SHARED_WAYPOINTS)];
         let color = |w: &mako_mods::Waypoint| (w.color << 8) | 0xff;
         let same = shared.waypoints.len() == saved.len()
@@ -6363,16 +6371,22 @@ impl App {
         render_camera.relative_view_proj_with(aspect, eye)
     }
 
+    /// Works out for this frame whose waypoints to show.
+    fn update_waypoint_place(&mut self) {
+        let world = own_world_name(self.world_save.as_ref(), self.world_folder.as_deref());
+        let dimension = mako_mods::waypoint_world_key(dimension_id(self.dimension));
+        self.waypoint_place.update(
+            self.server.as_deref(),
+            world,
+            self.in_game.then_some(dimension),
+        );
+    }
+
     fn waypoint_scope(&self) -> Option<(String, &'static str)> {
         if !self.in_game {
             return None;
         }
-        let world = self.world_save.as_ref().and_then(|save| {
-            let id = save.meta().id.as_str();
-            (!id.is_empty())
-                .then_some(id)
-                .or(self.world_folder.as_deref())
-        });
+        let world = own_world_name(self.world_save.as_ref(), self.world_folder.as_deref());
         let server = mako_mods::waypoint_server_key(self.server.as_deref(), world)?;
         Some((
             server,
@@ -9386,6 +9400,7 @@ impl App {
             self.hud
                 .set_chat_settings(ChatSettings::new(&self.game_options, self.chat_style));
         }
+        self.update_waypoint_place();
         if self.in_game {
             let raw = self.input.physics();
             let axis = |plus: bool, minus: bool| f32::from(i8::from(plus) - i8::from(minus));
@@ -9550,7 +9565,7 @@ impl App {
         let marker_style = (!self.hud.hidden)
             .then(|| self.marker_style())
             .flatten()
-            .and_then(|style| self.waypoint_scope().map(|scope| (style, scope)));
+            .filter(|_| self.waypoint_place.scope().is_some());
         let waypoint_view = marker_style
             .as_ref()
             .map(|_| (self.marker_view(&render_camera), origin));
@@ -9754,15 +9769,15 @@ impl App {
                 };
                 self.hud.editing_layout = self.mod_menu.is_open();
                 self.hud.tick_alpha = self.sim.alpha() as f32;
-                if let (Some((style, (server, world))), Some(waypoint_view)) =
-                    (&marker_style, waypoint_view)
+                if let (Some(style), Some(scope), Some(waypoint_view)) =
+                    (&marker_style, self.waypoint_place.scope(), waypoint_view)
                 {
                     crate::waypoints::draw_markers(
                         ui,
                         &self.font,
                         waypoint_view,
                         self.camera.eye(),
-                        self.waypoints.list(server, world),
+                        self.waypoints.list_in(scope),
                         style,
                     );
                 }
@@ -9906,8 +9921,11 @@ impl App {
         }
         let glass = self.in_game
             && self.waiting_for_spawn.is_none()
-            && hud_mods::hud_ids()
-                .any(|id| self.mods.active(id) && self.mods.config.flag(id, "blur"));
+            && self
+                .mods
+                .config
+                .hud_with("blur")
+                .any(|id| self.mods.policy.allows(id));
         gfx.renderer.set_region_blur(glass);
         let mut gui_models = std::mem::take(gfx.renderer.gui_entities_mut());
         let overlaid = self.pack_browser.is_some()
