@@ -133,7 +133,10 @@ mod tests {
         assert_eq!(second.name, "2026-12-27_17-00-00_My World_1.zip");
         let file = File::open(to.join(&first.name)).unwrap();
         let mut zip = zip::ZipArchive::new(file).unwrap();
-        let mut names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+        let mut names: Vec<String> = zip
+            .file_names()
+            .map(|name| name.unwrap().into_owned())
+            .collect();
         names.sort();
         assert_eq!(names, ["My World/players/a.json", "My World/world.json"]);
         let mut text = String::new();

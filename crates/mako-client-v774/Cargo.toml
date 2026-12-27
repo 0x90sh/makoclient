@@ -31,6 +31,7 @@ rustc-hash.workspace = true
 serde_json.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+zip.workspace = true
 
 [features]
 dev = ["mako-client-base/dev", "mako-render/dev"]
@@ -41,5 +42,4 @@ workspace = true
 [dev-dependencies]
 tempfile = "3"
 wat = "1"
-zip.workspace = true
 wgpu = { workspace = true, features = ["noop"] }
