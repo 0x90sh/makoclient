@@ -8,9 +8,7 @@ use crate::mesher::{
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 
-use super::biome_tint::{
-    BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
-};
+use super::biome_tint::{BiomeTints, BiomeVisual, Source, pack_rgb};
 use super::models::{Fluid, Joined, ModelSetV774, TintKind};
 
 const SECTION_SIZE: usize = 16;
