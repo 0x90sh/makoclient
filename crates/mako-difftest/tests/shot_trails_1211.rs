@@ -85,8 +85,8 @@ fn ours(flight: &Value, length: usize) -> (Vec<f64>, Vec<[f64; 2]>) {
 
 #[test]
 fn trails_have_the_recorded_particles_on_every_tick() -> Result {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("traces/1.21.11-shots-thrown/trails.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-shots-thrown/trails.json");
     let fixture: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let mut groups: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     for flight in fixture["flights"].as_array().ok_or("flights")? {
@@ -143,7 +143,12 @@ fn trails_have_the_recorded_particles_on_every_tick() -> Result {
                 worst = (off, line);
             }
         }
-        println!("{name}: {} flights, worst {:.1} at {}", flights.len(), worst.0, worst.1);
+        println!(
+            "{name}: {} flights, worst {:.1} at {}",
+            flights.len(),
+            worst.0,
+            worst.1
+        );
         if worst.0 > 4.0 {
             wrong.push(format!("{name}, {}", worst.1));
         }
