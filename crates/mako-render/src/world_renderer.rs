@@ -30,6 +30,8 @@ pub const MAX_SECTION_SLOTS: usize = 1 << 18;
 const ATLAS_LEVELS: u8 = 4;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
+/// The pipeline for cutout faces when none of them shows from behind.
+const CUTOUT_ONE_SIDED: usize = 3;
 const PALETTE_ENTRIES: u32 = 1 << 23;
 /// The buffers beside the vertex pages start this small and double when more is loaded.
 const FIRST_SECTION_SLOTS: u32 = 1 << 12;
@@ -304,6 +306,8 @@ struct GpuSection {
     palette: (u32, u32),
     counts: [u32; 3],
     face_counts: [[u32; FACE_SLOTS]; 3],
+    /// Has cutout faces that show from both sides.
+    two_sided: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -345,6 +349,14 @@ impl GpuSection {
     }
 }
 
+/// A model face shows only from its front, and the shader drops its back texel by texel.
+fn has_two_sided_cutout(mesh: &SectionMesh) -> bool {
+    mesh.cutout()
+        .iter()
+        .step_by(4)
+        .any(|vertex| !vertex.is_model())
+}
+
 fn pack_bounds(bounds: [i8; 3]) -> u32 {
     bounds.iter().enumerate().fold(0, |word, (axis, &b)| {
         word | (u32::from((b as u8).wrapping_add(16)) << (8 * axis))
@@ -354,7 +366,7 @@ fn pack_bounds(bounds: [i8; 3]) -> u32 {
 pub struct WorldRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
-    pipelines: Deferred<[wgpu::RenderPipeline; 3]>,
+    pipelines: Deferred<[wgpu::RenderPipeline; 4]>,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
     frame_buffer: wgpu::Buffer,
@@ -382,6 +394,7 @@ pub struct WorldRenderer {
     lookup: HashMap<SectionPos, u32>,
     regions: HashMap<(i32, i32), Region>,
     resident_vertices: u64,
+    two_sided_sections: u32,
     visible: Vec<Visible>,
     by_page: Vec<Visible>,
     occlusion: Occlusion,
@@ -854,6 +867,7 @@ impl WorldRenderer {
                         Some(wgpu::BlendState::ALPHA_BLENDING),
                         false,
                     ),
+                    make("cutout one-sided", "fs_cutout", back, None, true),
                 ]
             })
         };
@@ -888,6 +902,7 @@ impl WorldRenderer {
             lookup: HashMap::new(),
             regions: HashMap::new(),
             resident_vertices: 0,
+            two_sided_sections: 0,
             visible: Vec::new(),
             by_page: Vec::new(),
             occlusion: Occlusion::default(),
@@ -1078,6 +1093,8 @@ impl WorldRenderer {
             (pos.z * 16) as f32,
         );
         self.resident_vertices += u64::from(len);
+        let two_sided = has_two_sided_cutout(mesh);
+        self.two_sided_sections += u32::from(two_sided);
         self.slots[slot as usize] = Some(GpuSection {
             pos,
             min,
@@ -1088,6 +1105,7 @@ impl WorldRenderer {
             palette: (tint_base, tint_len),
             counts: mesh.counts,
             face_counts: mesh.face_counts,
+            two_sided,
         });
         self.dirty_slots.mark(slot, 1);
         self.track_section(slot);
@@ -1505,7 +1523,7 @@ impl WorldRenderer {
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.section_ids.slice(..));
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            pass.set_pipeline(self.pipeline(kind));
             for (page, command, count, room) in cull.draws(kind, phase) {
                 let Some(buffer) = self.page_buffer(page) else {
                     continue;
@@ -1548,6 +1566,7 @@ impl WorldRenderer {
             }
             self.palettes.free(s.palette.0, s.palette.1);
             self.resident_vertices -= u64::from(s.len);
+            self.two_sided_sections -= u32::from(s.two_sided);
             if let Some(cull) = &mut self.cull {
                 cull.remove_section(slot, s.page, s.counts);
             }
@@ -1555,6 +1574,13 @@ impl WorldRenderer {
                 self.untrack_translucent(slot);
             }
         }
+    }
+
+    /// With one-sided cutout faces only (1.21.11 has no others), the GPU skips their backs before
+    /// it shades them.
+    fn pipeline(&self, kind: usize) -> &wgpu::RenderPipeline {
+        let one_sided = kind == CUTOUT && self.two_sided_sections == 0;
+        &self.pipelines[if one_sided { CUTOUT_ONE_SIDED } else { kind }]
     }
 
     fn page_buffer(&self, page: u32) -> Option<&wgpu::Buffer> {
@@ -2088,7 +2114,7 @@ impl WorldRenderer {
                 return;
             };
             for kind in kinds {
-                pass.set_pipeline(&self.pipelines[kind]);
+                pass.set_pipeline(self.pipeline(kind));
                 for group in &self.draw_groups[kind] {
                     if group.count == 0 {
                         continue;
@@ -2103,7 +2129,7 @@ impl WorldRenderer {
             return;
         }
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            pass.set_pipeline(self.pipeline(kind));
             let mut page = u32::MAX;
             let mut draw = |v: &Visible| {
                 let Some(s) = &self.slots[v.slot as usize] else {
@@ -2319,6 +2345,40 @@ mod tests {
             tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
             bounds: crate::mesher::SECTION_BOUNDS,
         }
+    }
+
+    #[test]
+    fn sections_with_two_sided_cutout_faces_are_counted() {
+        let mut r = renderer();
+        let model = PackedVertex::pack_model(crate::vertex::ModelVertexFields {
+            x: 0,
+            y: 0,
+            z: 0,
+            u: 0,
+            v: 0,
+            tile: 0,
+            tint: 0,
+            shade: 0,
+            sky: 0,
+            block: 0,
+            ao: 0,
+        });
+        let cutout = |vertex: PackedVertex| SectionMesh {
+            vertices: [[quad().vertices[0]; 4], [model; 4], [vertex; 4]].concat(),
+            counts: [4, 8, 0],
+            face_counts: [[4, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 8], [0; 7]],
+            ..quad()
+        };
+        r.update_section(pos(0), quad());
+        r.update_section(pos(1), cutout(model));
+        assert_eq!(r.two_sided_sections, 0);
+        let plant = quad().vertices[0];
+        r.update_section(pos(2), cutout(plant));
+        r.update_section(pos(1), cutout(plant));
+        assert_eq!(r.two_sided_sections, 2);
+        r.update_section(pos(1), cutout(model));
+        r.remove_section(pos(2));
+        assert_eq!(r.two_sided_sections, 0);
     }
 
     #[test]
