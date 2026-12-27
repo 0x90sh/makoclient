@@ -67,7 +67,7 @@ use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
     PlayerView, swings,
 };
-use crate::v774_controls::Controls;
+use crate::v774_controls::{Controls, Toolbar};
 use crate::v774_corrections::{Correction, Corrections};
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
@@ -109,6 +109,7 @@ use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
+use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
 use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
@@ -973,6 +974,7 @@ pub struct Game {
     server_screens: crate::v774_server_screens::ServerScreens,
     advancements: crate::v774_advancements::Advancements,
     sounds: Sounds,
+    saved_hotbars: SavedHotbars,
     chime: Chime,
     level_events: LevelEvents,
     music: Music,
@@ -1301,6 +1303,7 @@ impl Game {
             server_screens: crate::v774_server_screens::ServerScreens::new(),
             advancements: crate::v774_advancements::Advancements::default(),
             sounds: Sounds::start_with(v774_packs::current_stack()),
+            saved_hotbars: SavedHotbars::load(),
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
             music: Music::new(particle_seed()),
@@ -6453,6 +6456,30 @@ impl Game {
             });
             if self.inventory_open
                 && let Some(creative) = &self.creative
+                && carried.is_empty()
+                && let Some(row) = creative
+                    .hovered_placeholder((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+            {
+                let keys = [
+                    self.options.modern.bind(ModernBind::SaveToolbar),
+                    self.options.keys.get(Action::Hotbar(row as u8)),
+                ];
+                let line = crate::v774_tooltip::TooltipLine {
+                    text: hotbar_text(
+                        self.chat.lang(),
+                        "inventory.hotbarInfo",
+                        "Save hotbar with %1$s + %2$s",
+                        keys,
+                    ),
+                    color: 0xffffff,
+                    italic: false,
+                };
+                let at = (self.cursor.0 / scale, self.cursor.1 / scale);
+                let spans = crate::v774_tooltip::spans(vec![line]);
+                crate::v774_chat::draw_tooltip(ui, &spans, at);
+            }
+            if self.inventory_open
+                && let Some(creative) = &self.creative
                 && let Some(stack) = creative.hovered_slot(
                     (self.cursor.0 / scale, self.cursor.1 / scale),
                     ui.size(),
@@ -7932,6 +7959,11 @@ impl Game {
                 .collect::<Vec<_>>()
                 .join(" ")
             });
+            creative.set_saved(
+                (0..HOTBARS)
+                    .flat_map(|row| self.saved_hotbars.row(row, &self.world.registries))
+                    .collect(),
+            );
             creative.remember(self.creative_memory);
             creative
         });
@@ -9242,7 +9274,11 @@ impl Game {
                 self.spectator_teleport(target);
             }
             Action::Hotbar(slot) if !self.freecam => {
-                self.local.select_slot(i16::from(slot));
+                let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
+                match self.controls.toolbar().filter(|_| creative) {
+                    Some(toolbar) => self.saved_hotbar(toolbar, slot),
+                    None => self.local.select_slot(i16::from(slot)),
+                }
             }
             Action::Screenshot => self.screenshot_pending = true,
             Action::Fullscreen => {
@@ -9250,6 +9286,38 @@ impl Game {
                 self.apply_options(true);
             }
             _ => {}
+        }
+    }
+
+    /// Saves the hotbar under a number or brings the one saved there back.
+    fn saved_hotbar(&mut self, toolbar: Toolbar, row: u8) {
+        match toolbar {
+            Toolbar::Save => {
+                self.saved_hotbars.save(
+                    usize::from(row),
+                    &self.world.inventory,
+                    &self.world.registries,
+                );
+                let keys = [
+                    self.options.modern.bind(ModernBind::LoadToolbar),
+                    self.options.keys.get(Action::Hotbar(row)),
+                ];
+                let text = hotbar_text(
+                    self.chat.lang(),
+                    "inventory.hotbarSaved",
+                    "Item hotbar saved (restore with %1$s + %2$s)",
+                    keys,
+                );
+                self.chat.set_action_bar(&Nbt::String(text), Instant::now());
+            }
+            Toolbar::Load => {
+                let writes = self.saved_hotbars.restore(
+                    usize::from(row),
+                    &mut self.world.inventory,
+                    &self.world.registries,
+                );
+                self.creative_writes(writes);
+            }
         }
     }
 
@@ -10198,6 +10266,18 @@ fn held_shape(
         first_person_left: None,
         contexts: Box::default(),
     })
+}
+
+/// A line of the language file about a saved hotbar with the names of its two keys.
+fn hotbar_text(
+    lang: &std::collections::HashMap<String, String>,
+    key: &str,
+    fallback: &str,
+    keys: [Bind; 2],
+) -> String {
+    let text = lang.get(key).map_or(fallback, String::as_str);
+    text.replace("%1$s", &keys[0].name())
+        .replace("%2$s", &keys[1].name())
 }
 
 /// The current and the previous game mode as the Login and Respawn packets give them; -1
