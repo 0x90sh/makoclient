@@ -6964,6 +6964,11 @@ impl Game {
         }
         if stats.end(Instant::now(), renderer.presented_frames()) {
             stats.add_gpu(&renderer.gpu_timings());
+            let w = renderer.world().stats();
+            eprintln!(
+                "frame stats terrain: sections={} quads={}",
+                w.sections, w.drawn_quads
+            );
             return true;
         }
         false
