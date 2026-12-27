@@ -203,6 +203,7 @@ fn terrain_vertex(in: VertexInput) -> VertexOutput {
     var tint_index: u32;
     var cuv: vec2<f32>;
     var shade_face: u32 = face;
+    var entity_shade = 1.0;
     if face == 7u {
         let whole = vec3<f32>(
             f32(w0 & 0x1FFu),
@@ -219,6 +220,10 @@ fn terrain_vertex(in: VertexInput) -> VertexOutput {
         tint_index = ((w1 >> 26u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
         cuv = vec2<f32>(f32((w1 >> 12u) & 0x7Fu), f32((w1 >> 19u) & 0x7Fu)) * (1.0 / 64.0);
         shade_face = (w2 >> 28u) & 7u;
+        if shade_face == 7u {
+            entity_shade = f32(tint_index) / 63.0;
+            tint_index = 0u;
+        }
     } else {
         // Cross quads carry one extra block on x and z, which leaves room for their random offset.
         let bias = select(vec3<f32>(0.0), vec3<f32>(16.0, 0.0, 16.0), face == 6u);
@@ -248,7 +253,7 @@ fn terrain_vertex(in: VertexInput) -> VertexOutput {
     // Boss bar darkening: the terrain's light is multiplied by (0.85, 0.73, 0.73) at full strength,
     // fitted on the real client's wither frames. The amount rides in the origin's fourth lane.
     let boss = bitcast<f32>(frame.origin.w);
-    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face))
+    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face) * entity_shade)
         * mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.73, 0.73), boss);
     out.tint = palette_tint(bitcast<u32>(section.w), tint_index);
     out.overlay = select(0.0, 1.0, overlay_tile != 0u);

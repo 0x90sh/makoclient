@@ -1,13 +1,18 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use glam::Vec3;
 use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, registry};
 
 use super::block_entities;
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
-use crate::vertex::{MODEL_BIAS, MODEL_FRACTION_BITS, MODEL_NO_SHADE, POS_SCALE};
+use crate::player_model::entity_shade;
+use crate::vertex::{
+    ENTITY_SHADE_STEPS, MODEL_BIAS, MODEL_ENTITY_SHADE, MODEL_FRACTION_BITS, MODEL_NO_SHADE,
+    POS_SCALE,
+};
 
 /// The last entry of the renderer's table is not a tile (see `terrain.wgsl`).
 pub const MAX_V774_TILES: usize = 4095;
@@ -50,6 +55,8 @@ pub struct V774Quad {
     pub cull: u8,
     pub shade: u8,
     pub normal: u8,
+    /// The light on a block entity's quad (`MODEL_ENTITY_SHADE`), 0 on any other.
+    pub entity_shade: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -227,7 +234,24 @@ impl ModelSetV774 {
             } else if let Some(shape) =
                 block_entities::shape_of(&entry.short_name, &info.properties)
             {
-                builder.entity_model(&mut set, &entry.short_name, &info.properties, shape)
+                let drawn =
+                    builder.entity_model(&mut set, &entry.short_name, &info.properties, shape);
+                // Its block model has no faces but names what the block breaks into: planks for a
+                // chest.
+                let named = builder.block_model(
+                    &mut set,
+                    read,
+                    &entry.short_name,
+                    entry.render_class,
+                    &info.properties,
+                );
+                if let (Some(drawn), Some(named)) = (drawn, named) {
+                    let particle = set.models[named as usize].particle;
+                    if particle != 0 {
+                        set.models[drawn as usize].particle = particle;
+                    }
+                }
+                drawn
             } else {
                 builder.block_model(
                     &mut set,
@@ -424,6 +448,13 @@ const EMITS: u8 = 1;
 const EMISSIVE: u8 = 2;
 
 /// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
+/// How bright the two lamps of the entity pass light a quad with these corners.
+fn quad_shade(corners: &[[f32; 3]; 4]) -> u8 {
+    let [a, b, c, d] = corners.map(Vec3::from_array);
+    let normal = (c - a).cross(d - b);
+    (entity_shade(normal) * ENTITY_SHADE_STEPS).round() as u8
+}
+
 fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
     let property = |key: &str| {
         properties
@@ -564,8 +595,9 @@ impl Builder {
                 tile,
                 tint_index: -1,
                 cull: NO_CULL,
-                shade: quad.direction,
+                shade: MODEL_ENTITY_SHADE as u8,
                 normal: quad.direction,
+                entity_shade: quad_shade(&quad.corners),
             });
         }
         let box_start = set.boxes.len() as u32;
@@ -586,7 +618,7 @@ impl Builder {
             occludes: false,
             enclosed: false,
             is_leaves: false,
-            shades: false,
+            shades: block_entities::is_shulker(short_name),
             is_liquid: false,
             is_translucent: false,
             joined: Joined::None,
@@ -680,6 +712,7 @@ impl Builder {
                 cull: shade,
                 shade,
                 normal: shade,
+                entity_shade: 0,
             });
         }
         // The surface of water also shows from below (the real client draws its back face), seen
@@ -700,6 +733,7 @@ impl Builder {
                 cull: shade,
                 shade,
                 normal: Dir::Down.index() as u8,
+                entity_shade: 0,
             });
         }
         let index = set.models.len() as u32;
@@ -851,6 +885,7 @@ impl Builder {
                         MODEL_NO_SHADE as u8
                     },
                     normal: quad.normal.index() as u8,
+                    entity_shade: 0,
                 });
             }
             let box_start = set.boxes.len() as u32;
@@ -1102,6 +1137,37 @@ mod tests {
             r##"{"parent": "minecraft:block/cube_all", "textures": {"all": "minecraft:block/oak_leaves"}}"##,
         );
         files
+    }
+
+    /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
+    /// colour, those toward east and west about half (`1.21.11-shots-be-close`).
+    #[test]
+    fn block_entities_are_shaded_by_the_two_lamps() {
+        let shade = |corners| f32::from(quad_shade(&corners)) / ENTITY_SHADE_STEPS;
+        let top = [
+            [0.0, 1.0, 0.0],
+            [0.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 0.0],
+        ];
+        let south = [
+            [0.0, 1.0, 1.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ];
+        let east = [
+            [1.0, 1.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ];
+        assert_eq!(shade(top), 1.0);
+        assert!((shade(south) - 0.74).abs() < 0.01);
+        assert!((shade(east) - 0.5).abs() < 0.01);
+        let mut bottom = top;
+        bottom.reverse();
+        assert!((shade(bottom) - 0.4).abs() < 0.01);
     }
 
     #[test]
