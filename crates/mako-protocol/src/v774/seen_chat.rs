@@ -2,9 +2,10 @@
 //! chat line.
 //!
 //! Recorded on the real client with signed messages of up to three senders (`senders.json` and
-//! `signed.json` in `scenarios/1.21.11-network`, Oracle traces runs 52147933219 and 52151294146).
-//! The real client also checks the certificate behind a session with Mojang's keys; we take every
-//! session the server sends.
+//! `signed.json` in `scenarios/1.21.11-network`, Oracle traces runs 52154003505 and 52151294146).
+//! The real client also checks the certificate behind a session with Mojang's keys and forgets a
+//! session that fails (`session_changes` in run 52147933219); we take every session the server
+//! sends.
 
 use std::collections::HashMap;
 

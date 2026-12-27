@@ -1,6 +1,6 @@
 //! When the 1.21.11 client leaves over a missed or reordered player message and when it says how
 //! many and which ones it has seen, against the real client. Recorded by Oracle traces runs
-//! 52133057656 (`state.json`), 52134355769 (`limits.json`), 52147933219 (`senders.json`) and
+//! 52133057656 (`state.json`), 52134355769 (`limits.json`), 52154003505 (`senders.json`) and
 //! 52151294146 (`signed.json`) from `scenarios/1.21.11-network`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -73,7 +73,7 @@ fn stayed(connection: &Value) -> bool {
 #[test]
 fn a_player_message_out_of_order_ends_the_connection_like_in_the_real_client() {
     let (mut kept, mut left) = (0, 0);
-    for file in ["state", "limits", "signed"] {
+    for file in ["state", "limits", "senders", "signed"] {
         for scenario in recorded(file) {
             let name = scenario["name"].as_str().unwrap();
             // The other files have scenes about more than chat; the last two leave for a place in
@@ -96,7 +96,7 @@ fn a_player_message_out_of_order_ends_the_connection_like_in_the_real_client() {
             *if in_order { &mut kept } else { &mut left } += 1;
         }
     }
-    assert_eq!((kept, left), (36, 5));
+    assert_eq!((kept, left), (57, 7));
 }
 
 /// Scenes that name a place in the cache of signatures that holds none.
@@ -116,7 +116,7 @@ enum Said {
 #[test]
 fn what_the_client_has_seen_is_what_the_real_one_has_seen() {
     let mut lines = 0;
-    for scenario in recorded("signed") {
+    for scenario in recorded("senders").iter().chain(&recorded("signed")) {
         let name = scenario["name"].as_str().unwrap();
         // Its first line was on the way before the client had read what the server had already
         // sent; `enforced_signed_turns` is the same scene in order.
