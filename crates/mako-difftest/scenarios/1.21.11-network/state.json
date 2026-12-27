@@ -1,0 +1,5979 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "state_reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 580,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "raw",
+      "id": 9,
+      "hex": "000102030405060708090a0b0c0d0e0f0008000a4120626f7373206261723f333333020000"
+     },
+     {
+      "kind": "raw",
+      "id": 104,
+      "hex": "036f626a00080007536964656261720000"
+     },
+     {
+      "kind": "raw",
+      "id": 96,
+      "hex": "01036f626a"
+     },
+     {
+      "kind": "raw",
+      "id": 108,
+      "hex": "044c696e65036f626a030000"
+     },
+     {
+      "kind": "raw",
+      "id": 120,
+      "hex": "080006486561646572080006466f6f746572"
+     },
+     {
+      "kind": "raw",
+      "id": 102,
+      "hex": "40e000000a00000000"
+     },
+     {
+      "kind": "raw",
+      "id": 101,
+      "hex": "3f0000000cc801"
+     },
+     {
+      "kind": "raw",
+      "id": 130,
+      "hex": "010001f02e07"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "0100000000"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "073f800000"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "083f800000"
+     },
+     {
+      "kind": "raw",
+      "id": 42,
+      "hex": "000000000000000000000000000000004044000000000000404400000000000000f086a70e050f"
+     },
+     {
+      "kind": "raw",
+      "id": 111,
+      "hex": "0000000000001388000000000000465000"
+     },
+     {
+      "kind": "raw",
+      "id": 106,
+      "hex": "0403010000"
+     },
+     {
+      "kind": "raw",
+      "id": 103,
+      "hex": "04"
+     },
+     {
+      "kind": "raw",
+      "id": 125,
+      "hex": "41a0000001"
+     },
+     {
+      "kind": "raw",
+      "id": 113,
+      "hex": "00000005000007d000000005"
+     },
+     {
+      "kind": "raw",
+      "id": 112,
+      "hex": "08000741207469746c65"
+     },
+     {
+      "kind": "raw",
+      "id": 85,
+      "hex": "08001041626f76652074686520686f74626172"
+     },
+     {
+      "kind": "raw",
+      "id": 119,
+      "hex": "08000e41206c696e65206f66206368617400"
+     }
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "reconfigure",
+    "quiet": 0.5,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "state",
+    "name": "state-0"
+   },
+   {
+    "tick": 41,
+    "do": "shot",
+    "name": "state_reconfigure-0"
+   },
+   {
+    "tick": 90,
+    "do": "state",
+    "name": "state-1"
+   },
+   {
+    "tick": 91,
+    "do": "shot",
+    "name": "state_reconfigure-1"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "state_rejoin",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 540,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "raw",
+      "id": 9,
+      "hex": "000102030405060708090a0b0c0d0e0f0008000a4120626f7373206261723f333333020000"
+     },
+     {
+      "kind": "raw",
+      "id": 104,
+      "hex": "036f626a00080007536964656261720000"
+     },
+     {
+      "kind": "raw",
+      "id": 96,
+      "hex": "01036f626a"
+     },
+     {
+      "kind": "raw",
+      "id": 108,
+      "hex": "044c696e65036f626a030000"
+     },
+     {
+      "kind": "raw",
+      "id": 120,
+      "hex": "080006486561646572080006466f6f746572"
+     },
+     {
+      "kind": "raw",
+      "id": 102,
+      "hex": "40e000000a00000000"
+     },
+     {
+      "kind": "raw",
+      "id": 101,
+      "hex": "3f0000000cc801"
+     },
+     {
+      "kind": "raw",
+      "id": 130,
+      "hex": "010001f02e07"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "0100000000"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "073f800000"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "083f800000"
+     },
+     {
+      "kind": "raw",
+      "id": 42,
+      "hex": "000000000000000000000000000000004044000000000000404400000000000000f086a70e050f"
+     },
+     {
+      "kind": "raw",
+      "id": 111,
+      "hex": "0000000000001388000000000000465000"
+     },
+     {
+      "kind": "raw",
+      "id": 106,
+      "hex": "0403010000"
+     },
+     {
+      "kind": "raw",
+      "id": 103,
+      "hex": "04"
+     },
+     {
+      "kind": "raw",
+      "id": 125,
+      "hex": "41a0000001"
+     },
+     {
+      "kind": "raw",
+      "id": 113,
+      "hex": "00000005000007d000000005"
+     },
+     {
+      "kind": "raw",
+      "id": 112,
+      "hex": "08000741207469746c65"
+     },
+     {
+      "kind": "raw",
+      "id": 85,
+      "hex": "08001041626f76652074686520686f74626172"
+     },
+     {
+      "kind": "raw",
+      "id": 119,
+      "hex": "08000e41206c696e65206f66206368617400"
+     }
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "state",
+    "name": "state-0"
+   },
+   {
+    "tick": 41,
+    "do": "shot",
+    "name": "state_rejoin-0"
+   },
+   {
+    "tick": 90,
+    "do": "state",
+    "name": "state-1"
+   },
+   {
+    "tick": 91,
+    "do": "shot",
+    "name": "state_rejoin-1"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "state_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 3500,
+  "end_ticks": 470,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "raw",
+      "id": 9,
+      "hex": "000102030405060708090a0b0c0d0e0f0008000a4120626f7373206261723f333333020000"
+     },
+     {
+      "kind": "raw",
+      "id": 104,
+      "hex": "036f626a00080007536964656261720000"
+     },
+     {
+      "kind": "raw",
+      "id": 96,
+      "hex": "01036f626a"
+     },
+     {
+      "kind": "raw",
+      "id": 108,
+      "hex": "044c696e65036f626a030000"
+     },
+     {
+      "kind": "raw",
+      "id": 120,
+      "hex": "080006486561646572080006466f6f746572"
+     },
+     {
+      "kind": "raw",
+      "id": 102,
+      "hex": "40e000000a00000000"
+     },
+     {
+      "kind": "raw",
+      "id": 101,
+      "hex": "3f0000000cc801"
+     },
+     {
+      "kind": "raw",
+      "id": 130,
+      "hex": "010001f02e07"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "0100000000"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "073f800000"
+     },
+     {
+      "kind": "raw",
+      "id": 38,
+      "hex": "083f800000"
+     },
+     {
+      "kind": "raw",
+      "id": 42,
+      "hex": "000000000000000000000000000000004044000000000000404400000000000000f086a70e050f"
+     },
+     {
+      "kind": "raw",
+      "id": 111,
+      "hex": "0000000000001388000000000000465000"
+     },
+     {
+      "kind": "raw",
+      "id": 106,
+      "hex": "0403010000"
+     },
+     {
+      "kind": "raw",
+      "id": 103,
+      "hex": "04"
+     },
+     {
+      "kind": "raw",
+      "id": 125,
+      "hex": "41a0000001"
+     },
+     {
+      "kind": "raw",
+      "id": 113,
+      "hex": "00000005000007d000000005"
+     },
+     {
+      "kind": "raw",
+      "id": 112,
+      "hex": "08000741207469746c65"
+     },
+     {
+      "kind": "raw",
+      "id": 85,
+      "hex": "08001041626f76652074686520686f74626172"
+     },
+     {
+      "kind": "raw",
+      "id": 119,
+      "hex": "08000e41206c696e65206f66206368617400"
+     }
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 5000,
+    "script": [],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "state",
+    "name": "state-0"
+   },
+   {
+    "tick": 41,
+    "do": "shot",
+    "name": "state_transfer-0"
+   },
+   {
+    "tick": 90,
+    "do": "state",
+    "name": "state-1"
+   },
+   {
+    "tick": 91,
+    "do": "shot",
+    "name": "state_transfer-1"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_control",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 0,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_global_control",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 2,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "reconfigure",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_reconfigure_no_info",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "reconfigure",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_reconfigure_goes_on",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "reconfigure",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_rejoin",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2000,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_rejoin_goes_on",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2000,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "three"
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 2500,
+    "script": [
+     {
+      "at": 500,
+      "kind": "many",
+      "events": [
+       {
+        "kind": "raw",
+        "id": 68,
+        "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+       },
+       {
+        "kind": "player_chat",
+        "global": 0,
+        "index": 0,
+        "text": "three"
+       }
+      ]
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "chat_transfer_goes_on",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "one"
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "two"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 2500,
+    "script": [
+     {
+      "at": 500,
+      "kind": "many",
+      "events": [
+       {
+        "kind": "raw",
+        "id": 68,
+        "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+       },
+       {
+        "kind": "player_chat",
+        "global": 2,
+        "index": 2,
+        "text": "three"
+       }
+      ]
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "seen_control",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "m0",
+      "signature": 17
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "m1",
+      "signature": 18
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "m2",
+      "signature": 19
+     },
+     {
+      "kind": "player_chat",
+      "global": 3,
+      "index": 3,
+      "text": "m3",
+      "signature": 20
+     },
+     {
+      "kind": "player_chat",
+      "global": 4,
+      "index": 4,
+      "text": "m4",
+      "signature": 21
+     },
+     {
+      "kind": "player_chat",
+      "global": 5,
+      "index": 5,
+      "text": "m5",
+      "signature": 22
+     },
+     {
+      "kind": "player_chat",
+      "global": 6,
+      "index": 6,
+      "text": "m6",
+      "signature": 23
+     },
+     {
+      "kind": "player_chat",
+      "global": 7,
+      "index": 7,
+      "text": "m7",
+      "signature": 24
+     },
+     {
+      "kind": "player_chat",
+      "global": 8,
+      "index": 8,
+      "text": "m8",
+      "signature": 25
+     },
+     {
+      "kind": "player_chat",
+      "global": 9,
+      "index": 9,
+      "text": "m9",
+      "signature": 26
+     },
+     {
+      "kind": "player_chat",
+      "global": 10,
+      "index": 10,
+      "text": "m10",
+      "signature": 27
+     },
+     {
+      "kind": "player_chat",
+      "global": 11,
+      "index": 11,
+      "text": "m11",
+      "signature": 28
+     },
+     {
+      "kind": "player_chat",
+      "global": 12,
+      "index": 12,
+      "text": "m12",
+      "signature": 29
+     },
+     {
+      "kind": "player_chat",
+      "global": 13,
+      "index": 13,
+      "text": "m13",
+      "signature": 30
+     },
+     {
+      "kind": "player_chat",
+      "global": 14,
+      "index": 14,
+      "text": "m14",
+      "signature": 31
+     },
+     {
+      "kind": "player_chat",
+      "global": 15,
+      "index": 15,
+      "text": "m15",
+      "signature": 32
+     },
+     {
+      "kind": "player_chat",
+      "global": 16,
+      "index": 16,
+      "text": "m16",
+      "signature": 33
+     },
+     {
+      "kind": "player_chat",
+      "global": 17,
+      "index": 17,
+      "text": "m17",
+      "signature": 34
+     },
+     {
+      "kind": "player_chat",
+      "global": 18,
+      "index": 18,
+      "text": "m18",
+      "signature": 35
+     },
+     {
+      "kind": "player_chat",
+      "global": 19,
+      "index": 19,
+      "text": "m19",
+      "signature": 36
+     },
+     {
+      "kind": "player_chat",
+      "global": 20,
+      "index": 20,
+      "text": "m20",
+      "signature": 37
+     },
+     {
+      "kind": "player_chat",
+      "global": 21,
+      "index": 21,
+      "text": "m21",
+      "signature": 38
+     },
+     {
+      "kind": "player_chat",
+      "global": 22,
+      "index": 22,
+      "text": "m22",
+      "signature": 39
+     },
+     {
+      "kind": "player_chat",
+      "global": 23,
+      "index": 23,
+      "text": "m23",
+      "signature": 40
+     },
+     {
+      "kind": "player_chat",
+      "global": 24,
+      "index": 24,
+      "text": "m24",
+      "signature": 41
+     },
+     {
+      "kind": "player_chat",
+      "global": 25,
+      "index": 25,
+      "text": "m25",
+      "signature": 42
+     },
+     {
+      "kind": "player_chat",
+      "global": 26,
+      "index": 26,
+      "text": "m26",
+      "signature": 43
+     },
+     {
+      "kind": "player_chat",
+      "global": 27,
+      "index": 27,
+      "text": "m27",
+      "signature": 44
+     },
+     {
+      "kind": "player_chat",
+      "global": 28,
+      "index": 28,
+      "text": "m28",
+      "signature": 45
+     },
+     {
+      "kind": "player_chat",
+      "global": 29,
+      "index": 29,
+      "text": "m29",
+      "signature": 46
+     },
+     {
+      "kind": "player_chat",
+      "global": 30,
+      "index": 30,
+      "text": "m30",
+      "signature": 47
+     },
+     {
+      "kind": "player_chat",
+      "global": 31,
+      "index": 31,
+      "text": "m31",
+      "signature": 48
+     },
+     {
+      "kind": "player_chat",
+      "global": 32,
+      "index": 32,
+      "text": "m32",
+      "signature": 49
+     },
+     {
+      "kind": "player_chat",
+      "global": 33,
+      "index": 33,
+      "text": "m33",
+      "signature": 50
+     },
+     {
+      "kind": "player_chat",
+      "global": 34,
+      "index": 34,
+      "text": "m34",
+      "signature": 51
+     },
+     {
+      "kind": "player_chat",
+      "global": 35,
+      "index": 35,
+      "text": "m35",
+      "signature": 52
+     },
+     {
+      "kind": "player_chat",
+      "global": 36,
+      "index": 36,
+      "text": "m36",
+      "signature": 53
+     },
+     {
+      "kind": "player_chat",
+      "global": 37,
+      "index": 37,
+      "text": "m37",
+      "signature": 54
+     },
+     {
+      "kind": "player_chat",
+      "global": 38,
+      "index": 38,
+      "text": "m38",
+      "signature": 55
+     },
+     {
+      "kind": "player_chat",
+      "global": 39,
+      "index": 39,
+      "text": "m39",
+      "signature": 56
+     },
+     {
+      "kind": "player_chat",
+      "global": 40,
+      "index": 40,
+      "text": "m40",
+      "signature": 57
+     },
+     {
+      "kind": "player_chat",
+      "global": 41,
+      "index": 41,
+      "text": "m41",
+      "signature": 58
+     },
+     {
+      "kind": "player_chat",
+      "global": 42,
+      "index": 42,
+      "text": "m42",
+      "signature": 59
+     },
+     {
+      "kind": "player_chat",
+      "global": 43,
+      "index": 43,
+      "text": "m43",
+      "signature": 60
+     },
+     {
+      "kind": "player_chat",
+      "global": 44,
+      "index": 44,
+      "text": "m44",
+      "signature": 61
+     },
+     {
+      "kind": "player_chat",
+      "global": 45,
+      "index": 45,
+      "text": "m45",
+      "signature": 62
+     },
+     {
+      "kind": "player_chat",
+      "global": 46,
+      "index": 46,
+      "text": "m46",
+      "signature": 63
+     },
+     {
+      "kind": "player_chat",
+      "global": 47,
+      "index": 47,
+      "text": "m47",
+      "signature": 64
+     },
+     {
+      "kind": "player_chat",
+      "global": 48,
+      "index": 48,
+      "text": "m48",
+      "signature": 65
+     },
+     {
+      "kind": "player_chat",
+      "global": 49,
+      "index": 49,
+      "text": "m49",
+      "signature": 66
+     },
+     {
+      "kind": "player_chat",
+      "global": 50,
+      "index": 50,
+      "text": "m50",
+      "signature": 67
+     },
+     {
+      "kind": "player_chat",
+      "global": 51,
+      "index": 51,
+      "text": "m51",
+      "signature": 68
+     },
+     {
+      "kind": "player_chat",
+      "global": 52,
+      "index": 52,
+      "text": "m52",
+      "signature": 69
+     },
+     {
+      "kind": "player_chat",
+      "global": 53,
+      "index": 53,
+      "text": "m53",
+      "signature": 70
+     },
+     {
+      "kind": "player_chat",
+      "global": 54,
+      "index": 54,
+      "text": "m54",
+      "signature": 71
+     },
+     {
+      "kind": "player_chat",
+      "global": 55,
+      "index": 55,
+      "text": "m55",
+      "signature": 72
+     },
+     {
+      "kind": "player_chat",
+      "global": 56,
+      "index": 56,
+      "text": "m56",
+      "signature": 73
+     },
+     {
+      "kind": "player_chat",
+      "global": 57,
+      "index": 57,
+      "text": "m57",
+      "signature": 74
+     },
+     {
+      "kind": "player_chat",
+      "global": 58,
+      "index": 58,
+      "text": "m58",
+      "signature": 75
+     },
+     {
+      "kind": "player_chat",
+      "global": 59,
+      "index": 59,
+      "text": "m59",
+      "signature": 76
+     },
+     {
+      "kind": "player_chat",
+      "global": 60,
+      "index": 60,
+      "text": "m60",
+      "signature": 77
+     },
+     {
+      "kind": "player_chat",
+      "global": 61,
+      "index": 61,
+      "text": "m61",
+      "signature": 78
+     },
+     {
+      "kind": "player_chat",
+      "global": 62,
+      "index": 62,
+      "text": "m62",
+      "signature": 79
+     },
+     {
+      "kind": "player_chat",
+      "global": 63,
+      "index": 63,
+      "text": "m63",
+      "signature": 80
+     },
+     {
+      "kind": "player_chat",
+      "global": 64,
+      "index": 64,
+      "text": "m64",
+      "signature": 81
+     },
+     {
+      "kind": "player_chat",
+      "global": 65,
+      "index": 65,
+      "text": "m65",
+      "signature": 82
+     },
+     {
+      "kind": "player_chat",
+      "global": 66,
+      "index": 66,
+      "text": "m66",
+      "signature": 83
+     },
+     {
+      "kind": "player_chat",
+      "global": 67,
+      "index": 67,
+      "text": "m67",
+      "signature": 84
+     },
+     {
+      "kind": "player_chat",
+      "global": 68,
+      "index": 68,
+      "text": "m68",
+      "signature": 85
+     },
+     {
+      "kind": "player_chat",
+      "global": 69,
+      "index": 69,
+      "text": "m69",
+      "signature": 86
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "seen_reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "m0",
+      "signature": 17
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "m1",
+      "signature": 18
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "m2",
+      "signature": 19
+     },
+     {
+      "kind": "player_chat",
+      "global": 3,
+      "index": 3,
+      "text": "m3",
+      "signature": 20
+     },
+     {
+      "kind": "player_chat",
+      "global": 4,
+      "index": 4,
+      "text": "m4",
+      "signature": 21
+     },
+     {
+      "kind": "player_chat",
+      "global": 5,
+      "index": 5,
+      "text": "m5",
+      "signature": 22
+     },
+     {
+      "kind": "player_chat",
+      "global": 6,
+      "index": 6,
+      "text": "m6",
+      "signature": 23
+     },
+     {
+      "kind": "player_chat",
+      "global": 7,
+      "index": 7,
+      "text": "m7",
+      "signature": 24
+     },
+     {
+      "kind": "player_chat",
+      "global": 8,
+      "index": 8,
+      "text": "m8",
+      "signature": 25
+     },
+     {
+      "kind": "player_chat",
+      "global": 9,
+      "index": 9,
+      "text": "m9",
+      "signature": 26
+     },
+     {
+      "kind": "player_chat",
+      "global": 10,
+      "index": 10,
+      "text": "m10",
+      "signature": 27
+     },
+     {
+      "kind": "player_chat",
+      "global": 11,
+      "index": 11,
+      "text": "m11",
+      "signature": 28
+     },
+     {
+      "kind": "player_chat",
+      "global": 12,
+      "index": 12,
+      "text": "m12",
+      "signature": 29
+     },
+     {
+      "kind": "player_chat",
+      "global": 13,
+      "index": 13,
+      "text": "m13",
+      "signature": 30
+     },
+     {
+      "kind": "player_chat",
+      "global": 14,
+      "index": 14,
+      "text": "m14",
+      "signature": 31
+     },
+     {
+      "kind": "player_chat",
+      "global": 15,
+      "index": 15,
+      "text": "m15",
+      "signature": 32
+     },
+     {
+      "kind": "player_chat",
+      "global": 16,
+      "index": 16,
+      "text": "m16",
+      "signature": 33
+     },
+     {
+      "kind": "player_chat",
+      "global": 17,
+      "index": 17,
+      "text": "m17",
+      "signature": 34
+     },
+     {
+      "kind": "player_chat",
+      "global": 18,
+      "index": 18,
+      "text": "m18",
+      "signature": 35
+     },
+     {
+      "kind": "player_chat",
+      "global": 19,
+      "index": 19,
+      "text": "m19",
+      "signature": 36
+     },
+     {
+      "kind": "player_chat",
+      "global": 20,
+      "index": 20,
+      "text": "m20",
+      "signature": 37
+     },
+     {
+      "kind": "player_chat",
+      "global": 21,
+      "index": 21,
+      "text": "m21",
+      "signature": 38
+     },
+     {
+      "kind": "player_chat",
+      "global": 22,
+      "index": 22,
+      "text": "m22",
+      "signature": 39
+     },
+     {
+      "kind": "player_chat",
+      "global": 23,
+      "index": 23,
+      "text": "m23",
+      "signature": 40
+     },
+     {
+      "kind": "player_chat",
+      "global": 24,
+      "index": 24,
+      "text": "m24",
+      "signature": 41
+     },
+     {
+      "kind": "player_chat",
+      "global": 25,
+      "index": 25,
+      "text": "m25",
+      "signature": 42
+     },
+     {
+      "kind": "player_chat",
+      "global": 26,
+      "index": 26,
+      "text": "m26",
+      "signature": 43
+     },
+     {
+      "kind": "player_chat",
+      "global": 27,
+      "index": 27,
+      "text": "m27",
+      "signature": 44
+     },
+     {
+      "kind": "player_chat",
+      "global": 28,
+      "index": 28,
+      "text": "m28",
+      "signature": 45
+     },
+     {
+      "kind": "player_chat",
+      "global": 29,
+      "index": 29,
+      "text": "m29",
+      "signature": 46
+     },
+     {
+      "kind": "player_chat",
+      "global": 30,
+      "index": 30,
+      "text": "m30",
+      "signature": 47
+     },
+     {
+      "kind": "player_chat",
+      "global": 31,
+      "index": 31,
+      "text": "m31",
+      "signature": 48
+     },
+     {
+      "kind": "player_chat",
+      "global": 32,
+      "index": 32,
+      "text": "m32",
+      "signature": 49
+     },
+     {
+      "kind": "player_chat",
+      "global": 33,
+      "index": 33,
+      "text": "m33",
+      "signature": 50
+     },
+     {
+      "kind": "player_chat",
+      "global": 34,
+      "index": 34,
+      "text": "m34",
+      "signature": 51
+     },
+     {
+      "kind": "player_chat",
+      "global": 35,
+      "index": 35,
+      "text": "m35",
+      "signature": 52
+     },
+     {
+      "kind": "player_chat",
+      "global": 36,
+      "index": 36,
+      "text": "m36",
+      "signature": 53
+     },
+     {
+      "kind": "player_chat",
+      "global": 37,
+      "index": 37,
+      "text": "m37",
+      "signature": 54
+     },
+     {
+      "kind": "player_chat",
+      "global": 38,
+      "index": 38,
+      "text": "m38",
+      "signature": 55
+     },
+     {
+      "kind": "player_chat",
+      "global": 39,
+      "index": 39,
+      "text": "m39",
+      "signature": 56
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "reconfigure",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "m0",
+      "signature": 17
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "m1",
+      "signature": 18
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "m2",
+      "signature": 19
+     },
+     {
+      "kind": "player_chat",
+      "global": 3,
+      "index": 3,
+      "text": "m3",
+      "signature": 20
+     },
+     {
+      "kind": "player_chat",
+      "global": 4,
+      "index": 4,
+      "text": "m4",
+      "signature": 21
+     },
+     {
+      "kind": "player_chat",
+      "global": 5,
+      "index": 5,
+      "text": "m5",
+      "signature": 22
+     },
+     {
+      "kind": "player_chat",
+      "global": 6,
+      "index": 6,
+      "text": "m6",
+      "signature": 23
+     },
+     {
+      "kind": "player_chat",
+      "global": 7,
+      "index": 7,
+      "text": "m7",
+      "signature": 24
+     },
+     {
+      "kind": "player_chat",
+      "global": 8,
+      "index": 8,
+      "text": "m8",
+      "signature": 25
+     },
+     {
+      "kind": "player_chat",
+      "global": 9,
+      "index": 9,
+      "text": "m9",
+      "signature": 26
+     },
+     {
+      "kind": "player_chat",
+      "global": 10,
+      "index": 10,
+      "text": "m10",
+      "signature": 27
+     },
+     {
+      "kind": "player_chat",
+      "global": 11,
+      "index": 11,
+      "text": "m11",
+      "signature": 28
+     },
+     {
+      "kind": "player_chat",
+      "global": 12,
+      "index": 12,
+      "text": "m12",
+      "signature": 29
+     },
+     {
+      "kind": "player_chat",
+      "global": 13,
+      "index": 13,
+      "text": "m13",
+      "signature": 30
+     },
+     {
+      "kind": "player_chat",
+      "global": 14,
+      "index": 14,
+      "text": "m14",
+      "signature": 31
+     },
+     {
+      "kind": "player_chat",
+      "global": 15,
+      "index": 15,
+      "text": "m15",
+      "signature": 32
+     },
+     {
+      "kind": "player_chat",
+      "global": 16,
+      "index": 16,
+      "text": "m16",
+      "signature": 33
+     },
+     {
+      "kind": "player_chat",
+      "global": 17,
+      "index": 17,
+      "text": "m17",
+      "signature": 34
+     },
+     {
+      "kind": "player_chat",
+      "global": 18,
+      "index": 18,
+      "text": "m18",
+      "signature": 35
+     },
+     {
+      "kind": "player_chat",
+      "global": 19,
+      "index": 19,
+      "text": "m19",
+      "signature": 36
+     },
+     {
+      "kind": "player_chat",
+      "global": 20,
+      "index": 20,
+      "text": "m20",
+      "signature": 37
+     },
+     {
+      "kind": "player_chat",
+      "global": 21,
+      "index": 21,
+      "text": "m21",
+      "signature": 38
+     },
+     {
+      "kind": "player_chat",
+      "global": 22,
+      "index": 22,
+      "text": "m22",
+      "signature": 39
+     },
+     {
+      "kind": "player_chat",
+      "global": 23,
+      "index": 23,
+      "text": "m23",
+      "signature": 40
+     },
+     {
+      "kind": "player_chat",
+      "global": 24,
+      "index": 24,
+      "text": "m24",
+      "signature": 41
+     },
+     {
+      "kind": "player_chat",
+      "global": 25,
+      "index": 25,
+      "text": "m25",
+      "signature": 42
+     },
+     {
+      "kind": "player_chat",
+      "global": 26,
+      "index": 26,
+      "text": "m26",
+      "signature": 43
+     },
+     {
+      "kind": "player_chat",
+      "global": 27,
+      "index": 27,
+      "text": "m27",
+      "signature": 44
+     },
+     {
+      "kind": "player_chat",
+      "global": 28,
+      "index": 28,
+      "text": "m28",
+      "signature": 45
+     },
+     {
+      "kind": "player_chat",
+      "global": 29,
+      "index": 29,
+      "text": "m29",
+      "signature": 46
+     },
+     {
+      "kind": "player_chat",
+      "global": 30,
+      "index": 30,
+      "text": "m30",
+      "signature": 47
+     },
+     {
+      "kind": "player_chat",
+      "global": 31,
+      "index": 31,
+      "text": "m31",
+      "signature": 48
+     },
+     {
+      "kind": "player_chat",
+      "global": 32,
+      "index": 32,
+      "text": "m32",
+      "signature": 49
+     },
+     {
+      "kind": "player_chat",
+      "global": 33,
+      "index": 33,
+      "text": "m33",
+      "signature": 50
+     },
+     {
+      "kind": "player_chat",
+      "global": 34,
+      "index": 34,
+      "text": "m34",
+      "signature": 51
+     },
+     {
+      "kind": "player_chat",
+      "global": 35,
+      "index": 35,
+      "text": "m35",
+      "signature": 52
+     },
+     {
+      "kind": "player_chat",
+      "global": 36,
+      "index": 36,
+      "text": "m36",
+      "signature": 53
+     },
+     {
+      "kind": "player_chat",
+      "global": 37,
+      "index": 37,
+      "text": "m37",
+      "signature": 54
+     },
+     {
+      "kind": "player_chat",
+      "global": 38,
+      "index": 38,
+      "text": "m38",
+      "signature": 55
+     },
+     {
+      "kind": "player_chat",
+      "global": 39,
+      "index": 39,
+      "text": "m39",
+      "signature": 56
+     }
+    ]
+   },
+   {
+    "at": 3500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 40,
+      "index": 40,
+      "text": "m0",
+      "signature": 57
+     },
+     {
+      "kind": "player_chat",
+      "global": 41,
+      "index": 41,
+      "text": "m1",
+      "signature": 58
+     },
+     {
+      "kind": "player_chat",
+      "global": 42,
+      "index": 42,
+      "text": "m2",
+      "signature": 59
+     },
+     {
+      "kind": "player_chat",
+      "global": 43,
+      "index": 43,
+      "text": "m3",
+      "signature": 60
+     },
+     {
+      "kind": "player_chat",
+      "global": 44,
+      "index": 44,
+      "text": "m4",
+      "signature": 61
+     },
+     {
+      "kind": "player_chat",
+      "global": 45,
+      "index": 45,
+      "text": "m5",
+      "signature": 62
+     },
+     {
+      "kind": "player_chat",
+      "global": 46,
+      "index": 46,
+      "text": "m6",
+      "signature": 63
+     },
+     {
+      "kind": "player_chat",
+      "global": 47,
+      "index": 47,
+      "text": "m7",
+      "signature": 64
+     },
+     {
+      "kind": "player_chat",
+      "global": 48,
+      "index": 48,
+      "text": "m8",
+      "signature": 65
+     },
+     {
+      "kind": "player_chat",
+      "global": 49,
+      "index": 49,
+      "text": "m9",
+      "signature": 66
+     },
+     {
+      "kind": "player_chat",
+      "global": 50,
+      "index": 50,
+      "text": "m10",
+      "signature": 67
+     },
+     {
+      "kind": "player_chat",
+      "global": 51,
+      "index": 51,
+      "text": "m11",
+      "signature": 68
+     },
+     {
+      "kind": "player_chat",
+      "global": 52,
+      "index": 52,
+      "text": "m12",
+      "signature": 69
+     },
+     {
+      "kind": "player_chat",
+      "global": 53,
+      "index": 53,
+      "text": "m13",
+      "signature": 70
+     },
+     {
+      "kind": "player_chat",
+      "global": 54,
+      "index": 54,
+      "text": "m14",
+      "signature": 71
+     },
+     {
+      "kind": "player_chat",
+      "global": 55,
+      "index": 55,
+      "text": "m15",
+      "signature": 72
+     },
+     {
+      "kind": "player_chat",
+      "global": 56,
+      "index": 56,
+      "text": "m16",
+      "signature": 73
+     },
+     {
+      "kind": "player_chat",
+      "global": 57,
+      "index": 57,
+      "text": "m17",
+      "signature": 74
+     },
+     {
+      "kind": "player_chat",
+      "global": 58,
+      "index": 58,
+      "text": "m18",
+      "signature": 75
+     },
+     {
+      "kind": "player_chat",
+      "global": 59,
+      "index": 59,
+      "text": "m19",
+      "signature": 76
+     },
+     {
+      "kind": "player_chat",
+      "global": 60,
+      "index": 60,
+      "text": "m20",
+      "signature": 77
+     },
+     {
+      "kind": "player_chat",
+      "global": 61,
+      "index": 61,
+      "text": "m21",
+      "signature": 78
+     },
+     {
+      "kind": "player_chat",
+      "global": 62,
+      "index": 62,
+      "text": "m22",
+      "signature": 79
+     },
+     {
+      "kind": "player_chat",
+      "global": 63,
+      "index": 63,
+      "text": "m23",
+      "signature": 80
+     },
+     {
+      "kind": "player_chat",
+      "global": 64,
+      "index": 64,
+      "text": "m24",
+      "signature": 81
+     },
+     {
+      "kind": "player_chat",
+      "global": 65,
+      "index": 65,
+      "text": "m25",
+      "signature": 82
+     },
+     {
+      "kind": "player_chat",
+      "global": 66,
+      "index": 66,
+      "text": "m26",
+      "signature": 83
+     },
+     {
+      "kind": "player_chat",
+      "global": 67,
+      "index": 67,
+      "text": "m27",
+      "signature": 84
+     },
+     {
+      "kind": "player_chat",
+      "global": 68,
+      "index": 68,
+      "text": "m28",
+      "signature": 85
+     },
+     {
+      "kind": "player_chat",
+      "global": 69,
+      "index": 69,
+      "text": "m29",
+      "signature": 86
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "seen_rejoin",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "m0",
+      "signature": 17
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "m1",
+      "signature": 18
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "m2",
+      "signature": 19
+     },
+     {
+      "kind": "player_chat",
+      "global": 3,
+      "index": 3,
+      "text": "m3",
+      "signature": 20
+     },
+     {
+      "kind": "player_chat",
+      "global": 4,
+      "index": 4,
+      "text": "m4",
+      "signature": 21
+     },
+     {
+      "kind": "player_chat",
+      "global": 5,
+      "index": 5,
+      "text": "m5",
+      "signature": 22
+     },
+     {
+      "kind": "player_chat",
+      "global": 6,
+      "index": 6,
+      "text": "m6",
+      "signature": 23
+     },
+     {
+      "kind": "player_chat",
+      "global": 7,
+      "index": 7,
+      "text": "m7",
+      "signature": 24
+     },
+     {
+      "kind": "player_chat",
+      "global": 8,
+      "index": 8,
+      "text": "m8",
+      "signature": 25
+     },
+     {
+      "kind": "player_chat",
+      "global": 9,
+      "index": 9,
+      "text": "m9",
+      "signature": 26
+     },
+     {
+      "kind": "player_chat",
+      "global": 10,
+      "index": 10,
+      "text": "m10",
+      "signature": 27
+     },
+     {
+      "kind": "player_chat",
+      "global": 11,
+      "index": 11,
+      "text": "m11",
+      "signature": 28
+     },
+     {
+      "kind": "player_chat",
+      "global": 12,
+      "index": 12,
+      "text": "m12",
+      "signature": 29
+     },
+     {
+      "kind": "player_chat",
+      "global": 13,
+      "index": 13,
+      "text": "m13",
+      "signature": 30
+     },
+     {
+      "kind": "player_chat",
+      "global": 14,
+      "index": 14,
+      "text": "m14",
+      "signature": 31
+     },
+     {
+      "kind": "player_chat",
+      "global": 15,
+      "index": 15,
+      "text": "m15",
+      "signature": 32
+     },
+     {
+      "kind": "player_chat",
+      "global": 16,
+      "index": 16,
+      "text": "m16",
+      "signature": 33
+     },
+     {
+      "kind": "player_chat",
+      "global": 17,
+      "index": 17,
+      "text": "m17",
+      "signature": 34
+     },
+     {
+      "kind": "player_chat",
+      "global": 18,
+      "index": 18,
+      "text": "m18",
+      "signature": 35
+     },
+     {
+      "kind": "player_chat",
+      "global": 19,
+      "index": 19,
+      "text": "m19",
+      "signature": 36
+     },
+     {
+      "kind": "player_chat",
+      "global": 20,
+      "index": 20,
+      "text": "m20",
+      "signature": 37
+     },
+     {
+      "kind": "player_chat",
+      "global": 21,
+      "index": 21,
+      "text": "m21",
+      "signature": 38
+     },
+     {
+      "kind": "player_chat",
+      "global": 22,
+      "index": 22,
+      "text": "m22",
+      "signature": 39
+     },
+     {
+      "kind": "player_chat",
+      "global": 23,
+      "index": 23,
+      "text": "m23",
+      "signature": 40
+     },
+     {
+      "kind": "player_chat",
+      "global": 24,
+      "index": 24,
+      "text": "m24",
+      "signature": 41
+     },
+     {
+      "kind": "player_chat",
+      "global": 25,
+      "index": 25,
+      "text": "m25",
+      "signature": 42
+     },
+     {
+      "kind": "player_chat",
+      "global": 26,
+      "index": 26,
+      "text": "m26",
+      "signature": 43
+     },
+     {
+      "kind": "player_chat",
+      "global": 27,
+      "index": 27,
+      "text": "m27",
+      "signature": 44
+     },
+     {
+      "kind": "player_chat",
+      "global": 28,
+      "index": 28,
+      "text": "m28",
+      "signature": 45
+     },
+     {
+      "kind": "player_chat",
+      "global": 29,
+      "index": 29,
+      "text": "m29",
+      "signature": 46
+     },
+     {
+      "kind": "player_chat",
+      "global": 30,
+      "index": 30,
+      "text": "m30",
+      "signature": 47
+     },
+     {
+      "kind": "player_chat",
+      "global": 31,
+      "index": 31,
+      "text": "m31",
+      "signature": 48
+     },
+     {
+      "kind": "player_chat",
+      "global": 32,
+      "index": 32,
+      "text": "m32",
+      "signature": 49
+     },
+     {
+      "kind": "player_chat",
+      "global": 33,
+      "index": 33,
+      "text": "m33",
+      "signature": 50
+     },
+     {
+      "kind": "player_chat",
+      "global": 34,
+      "index": 34,
+      "text": "m34",
+      "signature": 51
+     },
+     {
+      "kind": "player_chat",
+      "global": 35,
+      "index": 35,
+      "text": "m35",
+      "signature": 52
+     },
+     {
+      "kind": "player_chat",
+      "global": 36,
+      "index": 36,
+      "text": "m36",
+      "signature": 53
+     },
+     {
+      "kind": "player_chat",
+      "global": 37,
+      "index": 37,
+      "text": "m37",
+      "signature": 54
+     },
+     {
+      "kind": "player_chat",
+      "global": 38,
+      "index": 38,
+      "text": "m38",
+      "signature": 55
+     },
+     {
+      "kind": "player_chat",
+      "global": 39,
+      "index": 39,
+      "text": "m39",
+      "signature": 56
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "m0",
+      "signature": 17
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "m1",
+      "signature": 18
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "m2",
+      "signature": 19
+     },
+     {
+      "kind": "player_chat",
+      "global": 3,
+      "index": 3,
+      "text": "m3",
+      "signature": 20
+     },
+     {
+      "kind": "player_chat",
+      "global": 4,
+      "index": 4,
+      "text": "m4",
+      "signature": 21
+     },
+     {
+      "kind": "player_chat",
+      "global": 5,
+      "index": 5,
+      "text": "m5",
+      "signature": 22
+     },
+     {
+      "kind": "player_chat",
+      "global": 6,
+      "index": 6,
+      "text": "m6",
+      "signature": 23
+     },
+     {
+      "kind": "player_chat",
+      "global": 7,
+      "index": 7,
+      "text": "m7",
+      "signature": 24
+     },
+     {
+      "kind": "player_chat",
+      "global": 8,
+      "index": 8,
+      "text": "m8",
+      "signature": 25
+     },
+     {
+      "kind": "player_chat",
+      "global": 9,
+      "index": 9,
+      "text": "m9",
+      "signature": 26
+     },
+     {
+      "kind": "player_chat",
+      "global": 10,
+      "index": 10,
+      "text": "m10",
+      "signature": 27
+     },
+     {
+      "kind": "player_chat",
+      "global": 11,
+      "index": 11,
+      "text": "m11",
+      "signature": 28
+     },
+     {
+      "kind": "player_chat",
+      "global": 12,
+      "index": 12,
+      "text": "m12",
+      "signature": 29
+     },
+     {
+      "kind": "player_chat",
+      "global": 13,
+      "index": 13,
+      "text": "m13",
+      "signature": 30
+     },
+     {
+      "kind": "player_chat",
+      "global": 14,
+      "index": 14,
+      "text": "m14",
+      "signature": 31
+     },
+     {
+      "kind": "player_chat",
+      "global": 15,
+      "index": 15,
+      "text": "m15",
+      "signature": 32
+     },
+     {
+      "kind": "player_chat",
+      "global": 16,
+      "index": 16,
+      "text": "m16",
+      "signature": 33
+     },
+     {
+      "kind": "player_chat",
+      "global": 17,
+      "index": 17,
+      "text": "m17",
+      "signature": 34
+     },
+     {
+      "kind": "player_chat",
+      "global": 18,
+      "index": 18,
+      "text": "m18",
+      "signature": 35
+     },
+     {
+      "kind": "player_chat",
+      "global": 19,
+      "index": 19,
+      "text": "m19",
+      "signature": 36
+     },
+     {
+      "kind": "player_chat",
+      "global": 20,
+      "index": 20,
+      "text": "m20",
+      "signature": 37
+     },
+     {
+      "kind": "player_chat",
+      "global": 21,
+      "index": 21,
+      "text": "m21",
+      "signature": 38
+     },
+     {
+      "kind": "player_chat",
+      "global": 22,
+      "index": 22,
+      "text": "m22",
+      "signature": 39
+     },
+     {
+      "kind": "player_chat",
+      "global": 23,
+      "index": 23,
+      "text": "m23",
+      "signature": 40
+     },
+     {
+      "kind": "player_chat",
+      "global": 24,
+      "index": 24,
+      "text": "m24",
+      "signature": 41
+     },
+     {
+      "kind": "player_chat",
+      "global": 25,
+      "index": 25,
+      "text": "m25",
+      "signature": 42
+     },
+     {
+      "kind": "player_chat",
+      "global": 26,
+      "index": 26,
+      "text": "m26",
+      "signature": 43
+     },
+     {
+      "kind": "player_chat",
+      "global": 27,
+      "index": 27,
+      "text": "m27",
+      "signature": 44
+     },
+     {
+      "kind": "player_chat",
+      "global": 28,
+      "index": 28,
+      "text": "m28",
+      "signature": 45
+     },
+     {
+      "kind": "player_chat",
+      "global": 29,
+      "index": 29,
+      "text": "m29",
+      "signature": 46
+     },
+     {
+      "kind": "player_chat",
+      "global": 30,
+      "index": 30,
+      "text": "m30",
+      "signature": 47
+     },
+     {
+      "kind": "player_chat",
+      "global": 31,
+      "index": 31,
+      "text": "m31",
+      "signature": 48
+     },
+     {
+      "kind": "player_chat",
+      "global": 32,
+      "index": 32,
+      "text": "m32",
+      "signature": 49
+     },
+     {
+      "kind": "player_chat",
+      "global": 33,
+      "index": 33,
+      "text": "m33",
+      "signature": 50
+     },
+     {
+      "kind": "player_chat",
+      "global": 34,
+      "index": 34,
+      "text": "m34",
+      "signature": 51
+     },
+     {
+      "kind": "player_chat",
+      "global": 35,
+      "index": 35,
+      "text": "m35",
+      "signature": 52
+     },
+     {
+      "kind": "player_chat",
+      "global": 36,
+      "index": 36,
+      "text": "m36",
+      "signature": 53
+     },
+     {
+      "kind": "player_chat",
+      "global": 37,
+      "index": 37,
+      "text": "m37",
+      "signature": 54
+     },
+     {
+      "kind": "player_chat",
+      "global": 38,
+      "index": 38,
+      "text": "m38",
+      "signature": 55
+     },
+     {
+      "kind": "player_chat",
+      "global": 39,
+      "index": 39,
+      "text": "m39",
+      "signature": 56
+     }
+    ]
+   },
+   {
+    "at": 3500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "player_chat",
+      "global": 40,
+      "index": 40,
+      "text": "m0",
+      "signature": 57
+     },
+     {
+      "kind": "player_chat",
+      "global": 41,
+      "index": 41,
+      "text": "m1",
+      "signature": 58
+     },
+     {
+      "kind": "player_chat",
+      "global": 42,
+      "index": 42,
+      "text": "m2",
+      "signature": 59
+     },
+     {
+      "kind": "player_chat",
+      "global": 43,
+      "index": 43,
+      "text": "m3",
+      "signature": 60
+     },
+     {
+      "kind": "player_chat",
+      "global": 44,
+      "index": 44,
+      "text": "m4",
+      "signature": 61
+     },
+     {
+      "kind": "player_chat",
+      "global": 45,
+      "index": 45,
+      "text": "m5",
+      "signature": 62
+     },
+     {
+      "kind": "player_chat",
+      "global": 46,
+      "index": 46,
+      "text": "m6",
+      "signature": 63
+     },
+     {
+      "kind": "player_chat",
+      "global": 47,
+      "index": 47,
+      "text": "m7",
+      "signature": 64
+     },
+     {
+      "kind": "player_chat",
+      "global": 48,
+      "index": 48,
+      "text": "m8",
+      "signature": 65
+     },
+     {
+      "kind": "player_chat",
+      "global": 49,
+      "index": 49,
+      "text": "m9",
+      "signature": 66
+     },
+     {
+      "kind": "player_chat",
+      "global": 50,
+      "index": 50,
+      "text": "m10",
+      "signature": 67
+     },
+     {
+      "kind": "player_chat",
+      "global": 51,
+      "index": 51,
+      "text": "m11",
+      "signature": 68
+     },
+     {
+      "kind": "player_chat",
+      "global": 52,
+      "index": 52,
+      "text": "m12",
+      "signature": 69
+     },
+     {
+      "kind": "player_chat",
+      "global": 53,
+      "index": 53,
+      "text": "m13",
+      "signature": 70
+     },
+     {
+      "kind": "player_chat",
+      "global": 54,
+      "index": 54,
+      "text": "m14",
+      "signature": 71
+     },
+     {
+      "kind": "player_chat",
+      "global": 55,
+      "index": 55,
+      "text": "m15",
+      "signature": 72
+     },
+     {
+      "kind": "player_chat",
+      "global": 56,
+      "index": 56,
+      "text": "m16",
+      "signature": 73
+     },
+     {
+      "kind": "player_chat",
+      "global": 57,
+      "index": 57,
+      "text": "m17",
+      "signature": 74
+     },
+     {
+      "kind": "player_chat",
+      "global": 58,
+      "index": 58,
+      "text": "m18",
+      "signature": 75
+     },
+     {
+      "kind": "player_chat",
+      "global": 59,
+      "index": 59,
+      "text": "m19",
+      "signature": 76
+     },
+     {
+      "kind": "player_chat",
+      "global": 60,
+      "index": 60,
+      "text": "m20",
+      "signature": 77
+     },
+     {
+      "kind": "player_chat",
+      "global": 61,
+      "index": 61,
+      "text": "m21",
+      "signature": 78
+     },
+     {
+      "kind": "player_chat",
+      "global": 62,
+      "index": 62,
+      "text": "m22",
+      "signature": 79
+     },
+     {
+      "kind": "player_chat",
+      "global": 63,
+      "index": 63,
+      "text": "m23",
+      "signature": 80
+     },
+     {
+      "kind": "player_chat",
+      "global": 64,
+      "index": 64,
+      "text": "m24",
+      "signature": 81
+     },
+     {
+      "kind": "player_chat",
+      "global": 65,
+      "index": 65,
+      "text": "m25",
+      "signature": 82
+     },
+     {
+      "kind": "player_chat",
+      "global": 66,
+      "index": 66,
+      "text": "m26",
+      "signature": 83
+     },
+     {
+      "kind": "player_chat",
+      "global": 67,
+      "index": 67,
+      "text": "m27",
+      "signature": 84
+     },
+     {
+      "kind": "player_chat",
+      "global": 68,
+      "index": 68,
+      "text": "m28",
+      "signature": 85
+     },
+     {
+      "kind": "player_chat",
+      "global": 69,
+      "index": 69,
+      "text": "m29",
+      "signature": 86
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "seen_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 300,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "raw",
+      "id": 68,
+      "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+     },
+     {
+      "kind": "player_chat",
+      "global": 0,
+      "index": 0,
+      "text": "m0",
+      "signature": 17
+     },
+     {
+      "kind": "player_chat",
+      "global": 1,
+      "index": 1,
+      "text": "m1",
+      "signature": 18
+     },
+     {
+      "kind": "player_chat",
+      "global": 2,
+      "index": 2,
+      "text": "m2",
+      "signature": 19
+     },
+     {
+      "kind": "player_chat",
+      "global": 3,
+      "index": 3,
+      "text": "m3",
+      "signature": 20
+     },
+     {
+      "kind": "player_chat",
+      "global": 4,
+      "index": 4,
+      "text": "m4",
+      "signature": 21
+     },
+     {
+      "kind": "player_chat",
+      "global": 5,
+      "index": 5,
+      "text": "m5",
+      "signature": 22
+     },
+     {
+      "kind": "player_chat",
+      "global": 6,
+      "index": 6,
+      "text": "m6",
+      "signature": 23
+     },
+     {
+      "kind": "player_chat",
+      "global": 7,
+      "index": 7,
+      "text": "m7",
+      "signature": 24
+     },
+     {
+      "kind": "player_chat",
+      "global": 8,
+      "index": 8,
+      "text": "m8",
+      "signature": 25
+     },
+     {
+      "kind": "player_chat",
+      "global": 9,
+      "index": 9,
+      "text": "m9",
+      "signature": 26
+     },
+     {
+      "kind": "player_chat",
+      "global": 10,
+      "index": 10,
+      "text": "m10",
+      "signature": 27
+     },
+     {
+      "kind": "player_chat",
+      "global": 11,
+      "index": 11,
+      "text": "m11",
+      "signature": 28
+     },
+     {
+      "kind": "player_chat",
+      "global": 12,
+      "index": 12,
+      "text": "m12",
+      "signature": 29
+     },
+     {
+      "kind": "player_chat",
+      "global": 13,
+      "index": 13,
+      "text": "m13",
+      "signature": 30
+     },
+     {
+      "kind": "player_chat",
+      "global": 14,
+      "index": 14,
+      "text": "m14",
+      "signature": 31
+     },
+     {
+      "kind": "player_chat",
+      "global": 15,
+      "index": 15,
+      "text": "m15",
+      "signature": 32
+     },
+     {
+      "kind": "player_chat",
+      "global": 16,
+      "index": 16,
+      "text": "m16",
+      "signature": 33
+     },
+     {
+      "kind": "player_chat",
+      "global": 17,
+      "index": 17,
+      "text": "m17",
+      "signature": 34
+     },
+     {
+      "kind": "player_chat",
+      "global": 18,
+      "index": 18,
+      "text": "m18",
+      "signature": 35
+     },
+     {
+      "kind": "player_chat",
+      "global": 19,
+      "index": 19,
+      "text": "m19",
+      "signature": 36
+     },
+     {
+      "kind": "player_chat",
+      "global": 20,
+      "index": 20,
+      "text": "m20",
+      "signature": 37
+     },
+     {
+      "kind": "player_chat",
+      "global": 21,
+      "index": 21,
+      "text": "m21",
+      "signature": 38
+     },
+     {
+      "kind": "player_chat",
+      "global": 22,
+      "index": 22,
+      "text": "m22",
+      "signature": 39
+     },
+     {
+      "kind": "player_chat",
+      "global": 23,
+      "index": 23,
+      "text": "m23",
+      "signature": 40
+     },
+     {
+      "kind": "player_chat",
+      "global": 24,
+      "index": 24,
+      "text": "m24",
+      "signature": 41
+     },
+     {
+      "kind": "player_chat",
+      "global": 25,
+      "index": 25,
+      "text": "m25",
+      "signature": 42
+     },
+     {
+      "kind": "player_chat",
+      "global": 26,
+      "index": 26,
+      "text": "m26",
+      "signature": 43
+     },
+     {
+      "kind": "player_chat",
+      "global": 27,
+      "index": 27,
+      "text": "m27",
+      "signature": 44
+     },
+     {
+      "kind": "player_chat",
+      "global": 28,
+      "index": 28,
+      "text": "m28",
+      "signature": 45
+     },
+     {
+      "kind": "player_chat",
+      "global": 29,
+      "index": 29,
+      "text": "m29",
+      "signature": 46
+     },
+     {
+      "kind": "player_chat",
+      "global": 30,
+      "index": 30,
+      "text": "m30",
+      "signature": 47
+     },
+     {
+      "kind": "player_chat",
+      "global": 31,
+      "index": 31,
+      "text": "m31",
+      "signature": 48
+     },
+     {
+      "kind": "player_chat",
+      "global": 32,
+      "index": 32,
+      "text": "m32",
+      "signature": 49
+     },
+     {
+      "kind": "player_chat",
+      "global": 33,
+      "index": 33,
+      "text": "m33",
+      "signature": 50
+     },
+     {
+      "kind": "player_chat",
+      "global": 34,
+      "index": 34,
+      "text": "m34",
+      "signature": 51
+     },
+     {
+      "kind": "player_chat",
+      "global": 35,
+      "index": 35,
+      "text": "m35",
+      "signature": 52
+     },
+     {
+      "kind": "player_chat",
+      "global": 36,
+      "index": 36,
+      "text": "m36",
+      "signature": 53
+     },
+     {
+      "kind": "player_chat",
+      "global": 37,
+      "index": 37,
+      "text": "m37",
+      "signature": 54
+     },
+     {
+      "kind": "player_chat",
+      "global": 38,
+      "index": 38,
+      "text": "m38",
+      "signature": 55
+     },
+     {
+      "kind": "player_chat",
+      "global": 39,
+      "index": 39,
+      "text": "m39",
+      "signature": 56
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 3000,
+    "script": [
+     {
+      "at": 500,
+      "kind": "many",
+      "events": [
+       {
+        "kind": "raw",
+        "id": 68,
+        "hex": "0901000102030405060708090a0b0c0d0e0f07536f6d656f6e650001"
+       },
+       {
+        "kind": "player_chat",
+        "global": 0,
+        "index": 0,
+        "text": "m0",
+        "signature": 17
+       },
+       {
+        "kind": "player_chat",
+        "global": 1,
+        "index": 1,
+        "text": "m1",
+        "signature": 18
+       },
+       {
+        "kind": "player_chat",
+        "global": 2,
+        "index": 2,
+        "text": "m2",
+        "signature": 19
+       },
+       {
+        "kind": "player_chat",
+        "global": 3,
+        "index": 3,
+        "text": "m3",
+        "signature": 20
+       },
+       {
+        "kind": "player_chat",
+        "global": 4,
+        "index": 4,
+        "text": "m4",
+        "signature": 21
+       },
+       {
+        "kind": "player_chat",
+        "global": 5,
+        "index": 5,
+        "text": "m5",
+        "signature": 22
+       },
+       {
+        "kind": "player_chat",
+        "global": 6,
+        "index": 6,
+        "text": "m6",
+        "signature": 23
+       },
+       {
+        "kind": "player_chat",
+        "global": 7,
+        "index": 7,
+        "text": "m7",
+        "signature": 24
+       },
+       {
+        "kind": "player_chat",
+        "global": 8,
+        "index": 8,
+        "text": "m8",
+        "signature": 25
+       },
+       {
+        "kind": "player_chat",
+        "global": 9,
+        "index": 9,
+        "text": "m9",
+        "signature": 26
+       },
+       {
+        "kind": "player_chat",
+        "global": 10,
+        "index": 10,
+        "text": "m10",
+        "signature": 27
+       },
+       {
+        "kind": "player_chat",
+        "global": 11,
+        "index": 11,
+        "text": "m11",
+        "signature": 28
+       },
+       {
+        "kind": "player_chat",
+        "global": 12,
+        "index": 12,
+        "text": "m12",
+        "signature": 29
+       },
+       {
+        "kind": "player_chat",
+        "global": 13,
+        "index": 13,
+        "text": "m13",
+        "signature": 30
+       },
+       {
+        "kind": "player_chat",
+        "global": 14,
+        "index": 14,
+        "text": "m14",
+        "signature": 31
+       },
+       {
+        "kind": "player_chat",
+        "global": 15,
+        "index": 15,
+        "text": "m15",
+        "signature": 32
+       },
+       {
+        "kind": "player_chat",
+        "global": 16,
+        "index": 16,
+        "text": "m16",
+        "signature": 33
+       },
+       {
+        "kind": "player_chat",
+        "global": 17,
+        "index": 17,
+        "text": "m17",
+        "signature": 34
+       },
+       {
+        "kind": "player_chat",
+        "global": 18,
+        "index": 18,
+        "text": "m18",
+        "signature": 35
+       },
+       {
+        "kind": "player_chat",
+        "global": 19,
+        "index": 19,
+        "text": "m19",
+        "signature": 36
+       },
+       {
+        "kind": "player_chat",
+        "global": 20,
+        "index": 20,
+        "text": "m20",
+        "signature": 37
+       },
+       {
+        "kind": "player_chat",
+        "global": 21,
+        "index": 21,
+        "text": "m21",
+        "signature": 38
+       },
+       {
+        "kind": "player_chat",
+        "global": 22,
+        "index": 22,
+        "text": "m22",
+        "signature": 39
+       },
+       {
+        "kind": "player_chat",
+        "global": 23,
+        "index": 23,
+        "text": "m23",
+        "signature": 40
+       },
+       {
+        "kind": "player_chat",
+        "global": 24,
+        "index": 24,
+        "text": "m24",
+        "signature": 41
+       },
+       {
+        "kind": "player_chat",
+        "global": 25,
+        "index": 25,
+        "text": "m25",
+        "signature": 42
+       },
+       {
+        "kind": "player_chat",
+        "global": 26,
+        "index": 26,
+        "text": "m26",
+        "signature": 43
+       },
+       {
+        "kind": "player_chat",
+        "global": 27,
+        "index": 27,
+        "text": "m27",
+        "signature": 44
+       },
+       {
+        "kind": "player_chat",
+        "global": 28,
+        "index": 28,
+        "text": "m28",
+        "signature": 45
+       },
+       {
+        "kind": "player_chat",
+        "global": 29,
+        "index": 29,
+        "text": "m29",
+        "signature": 46
+       },
+       {
+        "kind": "player_chat",
+        "global": 30,
+        "index": 30,
+        "text": "m30",
+        "signature": 47
+       },
+       {
+        "kind": "player_chat",
+        "global": 31,
+        "index": 31,
+        "text": "m31",
+        "signature": 48
+       },
+       {
+        "kind": "player_chat",
+        "global": 32,
+        "index": 32,
+        "text": "m32",
+        "signature": 49
+       },
+       {
+        "kind": "player_chat",
+        "global": 33,
+        "index": 33,
+        "text": "m33",
+        "signature": 50
+       },
+       {
+        "kind": "player_chat",
+        "global": 34,
+        "index": 34,
+        "text": "m34",
+        "signature": 51
+       },
+       {
+        "kind": "player_chat",
+        "global": 35,
+        "index": 35,
+        "text": "m35",
+        "signature": 52
+       },
+       {
+        "kind": "player_chat",
+        "global": 36,
+        "index": 36,
+        "text": "m36",
+        "signature": 53
+       },
+       {
+        "kind": "player_chat",
+        "global": 37,
+        "index": 37,
+        "text": "m37",
+        "signature": 54
+       },
+       {
+        "kind": "player_chat",
+        "global": 38,
+        "index": 38,
+        "text": "m38",
+        "signature": 55
+       },
+       {
+        "kind": "player_chat",
+        "global": 39,
+        "index": 39,
+        "text": "m39",
+        "signature": 56
+       }
+      ]
+     },
+     {
+      "at": 1500,
+      "kind": "many",
+      "events": [
+       {
+        "kind": "player_chat",
+        "global": 40,
+        "index": 40,
+        "text": "m0",
+        "signature": 57
+       },
+       {
+        "kind": "player_chat",
+        "global": 41,
+        "index": 41,
+        "text": "m1",
+        "signature": 58
+       },
+       {
+        "kind": "player_chat",
+        "global": 42,
+        "index": 42,
+        "text": "m2",
+        "signature": 59
+       },
+       {
+        "kind": "player_chat",
+        "global": 43,
+        "index": 43,
+        "text": "m3",
+        "signature": 60
+       },
+       {
+        "kind": "player_chat",
+        "global": 44,
+        "index": 44,
+        "text": "m4",
+        "signature": 61
+       },
+       {
+        "kind": "player_chat",
+        "global": 45,
+        "index": 45,
+        "text": "m5",
+        "signature": 62
+       },
+       {
+        "kind": "player_chat",
+        "global": 46,
+        "index": 46,
+        "text": "m6",
+        "signature": 63
+       },
+       {
+        "kind": "player_chat",
+        "global": 47,
+        "index": 47,
+        "text": "m7",
+        "signature": 64
+       },
+       {
+        "kind": "player_chat",
+        "global": 48,
+        "index": 48,
+        "text": "m8",
+        "signature": 65
+       },
+       {
+        "kind": "player_chat",
+        "global": 49,
+        "index": 49,
+        "text": "m9",
+        "signature": 66
+       },
+       {
+        "kind": "player_chat",
+        "global": 50,
+        "index": 50,
+        "text": "m10",
+        "signature": 67
+       },
+       {
+        "kind": "player_chat",
+        "global": 51,
+        "index": 51,
+        "text": "m11",
+        "signature": 68
+       },
+       {
+        "kind": "player_chat",
+        "global": 52,
+        "index": 52,
+        "text": "m12",
+        "signature": 69
+       },
+       {
+        "kind": "player_chat",
+        "global": 53,
+        "index": 53,
+        "text": "m13",
+        "signature": 70
+       },
+       {
+        "kind": "player_chat",
+        "global": 54,
+        "index": 54,
+        "text": "m14",
+        "signature": 71
+       },
+       {
+        "kind": "player_chat",
+        "global": 55,
+        "index": 55,
+        "text": "m15",
+        "signature": 72
+       },
+       {
+        "kind": "player_chat",
+        "global": 56,
+        "index": 56,
+        "text": "m16",
+        "signature": 73
+       },
+       {
+        "kind": "player_chat",
+        "global": 57,
+        "index": 57,
+        "text": "m17",
+        "signature": 74
+       },
+       {
+        "kind": "player_chat",
+        "global": 58,
+        "index": 58,
+        "text": "m18",
+        "signature": 75
+       },
+       {
+        "kind": "player_chat",
+        "global": 59,
+        "index": 59,
+        "text": "m19",
+        "signature": 76
+       },
+       {
+        "kind": "player_chat",
+        "global": 60,
+        "index": 60,
+        "text": "m20",
+        "signature": 77
+       },
+       {
+        "kind": "player_chat",
+        "global": 61,
+        "index": 61,
+        "text": "m21",
+        "signature": 78
+       },
+       {
+        "kind": "player_chat",
+        "global": 62,
+        "index": 62,
+        "text": "m22",
+        "signature": 79
+       },
+       {
+        "kind": "player_chat",
+        "global": 63,
+        "index": 63,
+        "text": "m23",
+        "signature": 80
+       },
+       {
+        "kind": "player_chat",
+        "global": 64,
+        "index": 64,
+        "text": "m24",
+        "signature": 81
+       },
+       {
+        "kind": "player_chat",
+        "global": 65,
+        "index": 65,
+        "text": "m25",
+        "signature": 82
+       },
+       {
+        "kind": "player_chat",
+        "global": 66,
+        "index": 66,
+        "text": "m26",
+        "signature": 83
+       },
+       {
+        "kind": "player_chat",
+        "global": 67,
+        "index": 67,
+        "text": "m27",
+        "signature": 84
+       },
+       {
+        "kind": "player_chat",
+        "global": 68,
+        "index": 68,
+        "text": "m28",
+        "signature": 85
+       },
+       {
+        "kind": "player_chat",
+        "global": 69,
+        "index": 69,
+        "text": "m29",
+        "signature": 86
+       }
+      ]
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "rejoin_chunks",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "script": [
+   {
+    "at": 500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2000,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "rejoin_in_batch",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "script": [
+   {
+    "at": 500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "reconfigure",
+    "quiet": 0.2,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "chunk_batch_end",
+    "size": 10
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 580,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 7000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 9000,
+    "script": [
+     {
+      "at": 500,
+      "kind": "pack",
+      "id": 2,
+      "prompt": "Use it?"
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_transfer_same",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 580,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 7000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 9000,
+    "script": [
+     {
+      "at": 500,
+      "kind": "pack",
+      "id": 1,
+      "prompt": "Use it?"
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 18000,
+  "end_ticks": 760,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 7000,
+    "kind": "reconfigure",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 9000,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer_waits",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 60,
+  "script": [
+   {
+    "at": 1000,
+    "kind": "transfer",
+    "host": "192.0.2.1",
+    "port": 25599
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Connect",
+    "press": null,
+    "after": 40,
+    "shot": "transfer-0"
+   },
+   {
+    "screen": "Connect",
+    "press": null,
+    "after": 20,
+    "shot": "transfer-1"
+   },
+   {
+    "screen": "Connect",
+    "press": null,
+    "after": 60,
+    "shot": "transfer-2"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "late_chunk_ping",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     24.5,
+     14.0,
+     0.5
+    ]
+   },
+   {
+    "at": 900,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "one_chunk",
+      "x": 1,
+      "z": 0,
+      "floor": true
+     },
+     {
+      "kind": "ping",
+      "id": 1
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "late_chunk_late_ping",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     24.5,
+     14.0,
+     0.5
+    ]
+   },
+   {
+    "at": 900,
+    "kind": "one_chunk",
+    "x": 1,
+    "z": 0,
+    "floor": true
+   },
+   {
+    "at": 1300,
+    "kind": "ping",
+    "id": 1
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "late_chunk_no_ping",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     24.5,
+     14.0,
+     0.5
+    ]
+   },
+   {
+    "at": 900,
+    "kind": "one_chunk",
+    "x": 1,
+    "z": 0,
+    "floor": true
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

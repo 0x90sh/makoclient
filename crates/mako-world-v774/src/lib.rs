@@ -588,6 +588,15 @@ impl World {
         self.inventory.open_container = None;
     }
 
+    /// The player left the server, or the server configures the client again: the players, the
+    /// scoreboard, the boss bars, the border and the inventory are gone (`state_reconfigure`,
+    /// `state_transfer` in `scenarios/1.21.11-network`). The registries stay.
+    pub fn leave_server(&mut self) {
+        self.players.clear();
+        self.ui.clear();
+        self.inventory = InventoryState::default();
+    }
+
     pub fn load_chunk(&mut self, chunk: &ChunkData) -> Result<(), WorldError> {
         let proto_sections = chunk
             .sections(self.dimension.sections())

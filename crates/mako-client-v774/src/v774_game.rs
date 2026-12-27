@@ -2202,23 +2202,8 @@ pub fn spawn_network(
                 if let Some(ready) = ready.take() {
                     let _ = ready.send(Ready::Playing);
                 }
-                match &event {
-                    PlayEvent::PlayerChat(chat) if !chat_order.accept(chat.sender, chat.index) => {
-                        break ORDER_ERROR.to_string();
-                    }
-                    PlayEvent::PlayerInfoUpdate(update) => {
-                        for entry in &update.entries {
-                            if entry.chat_session.is_some() {
-                                chat_order.reset(entry.uuid);
-                            }
-                        }
-                    }
-                    PlayEvent::PlayerInfoRemove(remove) => {
-                        for uuid in &remove.players {
-                            chat_order.reset(*uuid);
-                        }
-                    }
-                    _ => {}
+                if !chat_order.accept(&event) {
+                    break ORDER_ERROR.to_string();
                 }
                 let dimension_type = match &event {
                     PlayEvent::Joined(login) => Some(login.spawn.dimension_type),
@@ -7211,9 +7196,21 @@ impl Game {
         // No container is left to close after the next respawn.
         self.death.take_window();
         self.pack_screen = None;
+        self.world.leave_server();
         self.reset_world(self.world.dimension);
         self.particles.clear();
         self.effects.clear();
+        self.level_events.clear();
+        self.sounds.stop_all_records();
+        self.titles = Default::default();
+        self.elder = Default::default();
+        self.advancements = Default::default();
+        self.op_level = 0;
+        self.spawn = None;
+        self.game_ticks = 0.0;
+        self.world_day = None;
+        self.day = DayClock::default();
+        self.chat.leave_server();
         self.server_packs.enter_configuration();
         self.wait_for_server(Label::Reconfiguring);
     }

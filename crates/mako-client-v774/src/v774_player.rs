@@ -435,11 +435,23 @@ struct DigEffects {
     mining_fatigue: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VitalSigns {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+}
+
+impl Default for VitalSigns {
+    /// What the real client shows until the server says otherwise: full hearts and hunger
+    /// (`state_reconfigure` in `scenarios/1.21.11-network`), saturation 5 (Minecraft Wiki, Hunger).
+    fn default() -> Self {
+        Self {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        }
+    }
 }
 
 /// The wire placed at `at` and the wires around it, which turn their arms to it at once.
@@ -1634,20 +1646,20 @@ impl LocalPlayer {
     }
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
-        let dig_data = self.dig_data.clone();
-        let entity_names = std::mem::take(&mut self.entity_names);
-        *self = Self::new();
-        self.dig_data = dig_data;
-        self.entity_names = entity_names;
+        self.leave_world();
         self.entity_id = entity_id;
         self.game_mode = game_mode;
         self.hardcore = hardcore;
     }
 
-    /// The server took the player out of the world: nothing ticks until the next Join Game.
+    /// The server took the player out of the world. Like a player that never joined one, it does
+    /// nothing until the next Join Game, and nothing of the old world is left on it.
     pub fn leave_world(&mut self) {
-        self.positioned = false;
-        self.riding = None;
+        let dig_data = self.dig_data.clone();
+        let entity_names = std::mem::take(&mut self.entity_names);
+        *self = Self::new();
+        self.dig_data = dig_data;
+        self.entity_names = entity_names;
     }
 
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
@@ -5275,6 +5287,38 @@ mod tests {
         assert_eq!(local.player().velocity, [0.0; 3]);
         local.apply_velocity(5, [1.0, 2.0, 3.0]);
         assert_eq!(local.player().velocity, [1.0, 2.0, 3.0]);
+    }
+
+    /// `state_reconfigure` in `scenarios/1.21.11-network`: not even a Client Tick End goes out
+    /// between the acknowledgement and the next Join Game.
+    #[test]
+    fn a_player_taken_out_of_the_world_is_silent_until_the_next_join() {
+        let (mut local, mut out) = joined();
+        let world = world();
+        local.apply_experience(&SetExperience {
+            progress: 0.5,
+            level: 12,
+            total: 200,
+        });
+        local.advance(0.05, Input::default(), &world, &mut out);
+        out.clear();
+        local.apply_event(&PlayEvent::StartConfiguration, &mut out);
+        assert!(matches!(
+            out.as_slice(),
+            [Outgoing::AcknowledgeConfiguration]
+        ));
+        out.clear();
+        for _ in 0..40 {
+            local.advance(0.05, Input::default(), &world, &mut out);
+        }
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(local.velocity(), [0.0; 3]);
+        assert_eq!(local.xp_level(), 0);
+        local.join(1, 0, false);
+        local.apply_position(&sync([0.5, 64.0, 0.5]), &mut out);
+        out.clear();
+        local.advance(0.05, Input::default(), &world, &mut out);
+        assert!(matches!(out.last(), Some(Outgoing::TickEnd(_))));
     }
 
     #[test]
