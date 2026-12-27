@@ -14,6 +14,8 @@ final class Input {
 	final boolean useHeld;
 	final boolean useClick;
 	final boolean pick;
+	final int attackClicks;
+	final int useClicks;
 	final Float yaw;
 	final Float pitch;
 	final double[] velocity;
@@ -55,10 +57,12 @@ final class Input {
 		sneak = (bits & 32) != 0;
 		sprint = (bits & 64) != 0;
 		attackHeld = keys.indexOf('L') >= 0;
-		click = keys.indexOf('C') >= 0 || attackHeld && first;
+		click = keys.indexOf('C') >= 0 || attackHeld && first && !step.still_held;
 		useHeld = keys.indexOf('U') >= 0;
-		useClick = keys.indexOf('V') >= 0 || useHeld && first;
+		useClick = keys.indexOf('V') >= 0 || useHeld && first && !step.still_held;
 		pick = keys.indexOf('M') >= 0 && first;
+		attackClicks = (click ? 1 : 0) + (first ? step.attack_clicks : 0);
+		useClicks = (useClick ? 1 : 0) + (first ? step.use_clicks : 0);
 		f5 = first ? step.f5 : 0;
 		f1 = first && step.f1;
 		tab = step.tab;
