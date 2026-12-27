@@ -3858,6 +3858,76 @@ mod tests {
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
     }
 
+    /// A camel, a sniffer and an armadillo, grown up and as babies, walk in circles
+    /// (`1.21.11-model-animals/06_walks`, oracle run 52182148409): our motion gets their recorded places,
+    /// and their legs must swing as much and as far.
+    #[test]
+    fn legs_walk_as_far_as_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-animals/06_walks.json"
+        ))
+        .unwrap();
+        let mut walkers = std::collections::BTreeMap::<i64, (String, bool, Vec<[f64; 5]>)>::new();
+        let ticks = trace["ticks"].as_array().unwrap().iter();
+        for frame in ticks.flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let (kind, state) = (frame["type"].as_str().unwrap(), &frame["state"]);
+            if kind == "minecraft:player" {
+                continue;
+            }
+            let keys = [
+                "ageInTicks",
+                "x",
+                "z",
+                "walkAnimationSpeed",
+                "walkAnimationPos",
+            ];
+            let baby = state["isBaby"].as_bool().unwrap();
+            let walker = walkers.entry(frame["id"].as_i64().unwrap());
+            let (.., frames) = walker.or_insert((kind.to_string(), baby, Vec::new()));
+            frames.push(keys.map(|key| state[key].as_f64().unwrap()));
+        }
+        assert_eq!(walkers.len(), 6);
+        for (kind, baby, frames) in walkers.values() {
+            let mut at = [frames[0][1], frames[0][2]];
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0, at[0], 64.0, at[1]));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| MotionRules {
+                exact: true,
+                ..motion_rules(kind)
+            });
+            let mut compared = 0;
+            for start in 1..60 {
+                let start = f64::from(start);
+                let inside = |f: &&[f64; 5]| f[0] >= start && f[0] < start + 1.0;
+                // The place at the end of the tick, from the straight line its frames lie on.
+                if let Some(last) = frames.iter().rfind(inside) {
+                    let first = frames.iter().find(inside).unwrap();
+                    let whole = if last[0] - first[0] > 0.4 {
+                        [first[0], first[1], first[2]]
+                    } else {
+                        [start, at[0], at[1]]
+                    };
+                    let share = (start + 1.0 - whole[0]) / (last[0] - whole[0]).max(0.2);
+                    at = [1, 2].map(|i| whole[i] + (last[i] - whole[i]) * share);
+                }
+                store.get_mut(7).unwrap().position = [at[0], 64.0, at[1]];
+                motions.advance(0.05, &store);
+                for frame in frames.iter().filter(inside) {
+                    let pose = motions.get(7).unwrap().sample((frame[0] - start) as f32);
+                    let swing = f64::from(pose.limb_amount) - frame[3];
+                    let steps = f64::from(pose.steps(*baby)) - frame[4];
+                    assert!(
+                        swing.abs() < 0.001 && steps.abs() < 0.01,
+                        "{kind} {baby} {frame:?}: {swing}, {steps}"
+                    );
+                    compared += 1;
+                }
+            }
+            assert!(compared > 90, "{compared}");
+        }
+    }
+
     #[test]
     fn a_shadow_darkens_with_strength_and_fades_with_height_and_distance() {
         let alpha = |strength, height| shadow_alpha(shadow_weight(strength, 40.0), height);

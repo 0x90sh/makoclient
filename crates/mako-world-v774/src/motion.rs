@@ -290,31 +290,40 @@ pub struct MotionRules {
     pub stride: Stride,
 }
 
-/// How much its legs swing for a block a tick, and the most they do. Past 1 they only step faster.
+/// How much its legs swing for a block a tick, the most they do, and the share of the way to that they
+/// go in a tick. Past 1 they only step faster.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stride {
     pub rate: f32,
     pub most: f32,
+    pub ease: f32,
 }
 
 impl Stride {
     const DEFAULT: Self = Self {
         rate: 4.0,
         most: 1.0,
+        ease: 0.4,
     };
 
-    /// 4 for 54 kinds of mob, measured at an even pace; a camel's legs swing more, and a creaking
-    /// steps up to three times as fast (`1.21.11-model-mobs` and `1.21.11-model-walks`, oracle runs
-    /// 52117287179 and 52176242891).
+    /// 4 for 54 kinds of mob, measured at an even pace; the legs of a camel, a frog and a
+    /// creaking swing more, and a creaking steps up to three times as fast (`1.21.11-model-mobs` and
+    /// `1.21.11-model-walks`, oracle runs 52117287179, 52176242891 and 52181683457).
     fn of(name: &str) -> Self {
         match name {
             "minecraft:camel" | "minecraft:camel_husk" => Self {
                 rate: 6.0,
-                most: 1.0,
+                ease: 0.2,
+                ..Self::DEFAULT
+            },
+            "minecraft:frog" => Self {
+                rate: 25.0,
+                ..Self::DEFAULT
             },
             "minecraft:creaking" => Self {
                 rate: 25.0,
                 most: 3.0,
+                ..Self::DEFAULT
             },
             _ => Self::DEFAULT,
         }
@@ -1362,7 +1371,7 @@ impl Motion {
 
         let speed = (moved_sq.sqrt() * f64::from(self.stride.rate)) as f32;
         let speed = speed.min(self.stride.most);
-        self.limb_amount += (speed - self.limb_amount) * 0.4;
+        self.limb_amount += (speed - self.limb_amount) * self.stride.ease;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
         if is_dead(entity) {
@@ -1882,8 +1891,7 @@ mod tests {
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
     }
 
-    /// At an even pace the real camel swings its legs by 0.36 at 0.06 blocks a tick and by 0.78 at 0.13,
-    /// a sniffer by 0.52; a creaking takes 2 steps at 0.08 and 3 at 0.2.
+    /// The recorded swing of the legs at an even pace, and how far they walk in a tick.
     #[test]
     fn every_kind_has_its_own_stride() {
         for (name, pace, swing, steps) in [
@@ -1891,7 +1899,11 @@ mod tests {
             ("minecraft:camel_husk", 0.13, 0.78, 0.78),
             ("minecraft:sniffer", 0.13, 0.52, 0.52),
             ("minecraft:sniffer", 0.26, 1.0, 1.0),
-            ("minecraft:creaking", 0.08, 1.0, 2.0),
+            ("minecraft:frog", 0.01, 0.25, 0.25),
+            ("minecraft:frog", 0.03, 0.75, 0.75),
+            ("minecraft:frog", 0.05, 1.0, 1.0),
+            ("minecraft:creaking", 0.02, 0.5, 0.5),
+            ("minecraft:creaking", 0.05, 1.0, 1.25),
             ("minecraft:creaking", 0.2, 1.0, 3.0),
         ] {
             let mut store = EntityStore::new();
@@ -1902,7 +1914,7 @@ mod tests {
                 ..motion_rules(name)
             });
             let mut before = 0.0;
-            for tick in 1..40 {
+            for tick in 1..80 {
                 store.get_mut(7).unwrap().position[0] = pace * f64::from(tick);
                 before = motions.get(7).unwrap().sample(1.0).limb_swing;
                 motions.advance(0.05, &store);
