@@ -45,8 +45,12 @@ struct Rim {
 /// Where the cells of a padded row come from.
 enum Source<'a> {
     Rim(&'a Rim),
-    /// The sections before, at and after the section on x, and the cell the row starts at.
-    Line(&'a [Option<Section>; 3], usize),
+    /// The sections before, at and after the section on x, and the row inside them.
+    Line {
+        sections: &'a [Option<Section>; 3],
+        y: usize,
+        z: usize,
+    },
 }
 
 #[derive(Clone)]
@@ -79,7 +83,16 @@ const fn line_of(sy: usize, sz: usize) -> Option<usize> {
 const LINE_AT: [[usize; 2]; 5] = [[1, 1], [0, 1], [2, 1], [1, 0], [1, 2]];
 const RIM_AT: [[usize; 2]; 4] = [[0, 0], [0, 2], [2, 0], [2, 2]];
 
-fn level_at(section: &Section, cell: usize) -> u16 {
+/// The one place that reads whole rows of blocks.
+fn row(section: &Section, y: usize, z: usize) -> [BlockState; SECTION_SIZE] {
+    let start = Section::index(0, y, z);
+    let mut out = [BlockState::AIR; SECTION_SIZE];
+    out.copy_from_slice(&section.blocks()[start..start + SECTION_SIZE]);
+    out
+}
+
+fn level_at(section: &Section, x: usize, y: usize, z: usize) -> u16 {
+    let cell = Section::index(x, y, z);
     u16::from(section.sky_light().get(cell))
         | u16::from(section.block_light().get(cell)) << BLOCK_LEVEL_SHIFT
 }
@@ -88,62 +101,63 @@ impl SectionSnapshot {
     fn source(&self, py: usize, pz: usize) -> Source<'_> {
         let ((sy, ly), (sz, lz)) = (split(py), split(pz));
         match line_of(sy, sz) {
-            Some(line) => Source::Line(&self.lines[line], Section::index(0, ly, lz)),
+            Some(line) => Source::Line {
+                sections: &self.lines[line],
+                y: ly,
+                z: lz,
+            },
             None => Source::Rim(&self.rims[sy + sz / 2]),
         }
     }
 
     /// The blocks of a padded row. False when it is known to hold only air.
     pub(super) fn copy_states(&self, py: usize, pz: usize, out: &mut [BlockState; PAD]) -> bool {
-        let ([west, own, east], from) = match self.source(py, pz) {
+        let ([west, own, east], y, z) = match self.source(py, pz) {
             Source::Rim(rim) => {
                 *out = rim.states;
                 return true;
             }
-            Source::Line(sections, from) => (sections, from),
+            Source::Line { sections, y, z } => (sections, y, z),
         };
         let filled = |section: &Option<Section>| section.as_ref().is_some_and(|s| !s.is_empty());
         if !filled(west) && !filled(own) && !filled(east) {
             out.fill(BlockState::AIR);
             return false;
         }
-        let single = |section: &Option<Section>, cell: usize| {
-            section
-                .as_ref()
-                .map_or(BlockState::AIR, |s| s.blocks()[cell])
+        let single = |section: &Option<Section>, x: usize| {
+            section.as_ref().map_or(BlockState::AIR, |s| s.get(x, y, z))
         };
-        out[0] = single(west, from + SECTION_SIZE - 1);
+        out[0] = single(west, SECTION_SIZE - 1);
         match own {
-            Some(section) => {
-                out[1..=SECTION_SIZE].copy_from_slice(&section.blocks()[from..from + SECTION_SIZE])
-            }
+            Some(section) => out[1..=SECTION_SIZE].copy_from_slice(&row(section, y, z)),
             None => out[1..=SECTION_SIZE].fill(BlockState::AIR),
         }
-        out[PAD - 1] = single(east, from);
+        out[PAD - 1] = single(east, 0);
         true
     }
 
     /// The light levels of a padded row.
     pub(super) fn copy_levels(&self, py: usize, pz: usize, out: &mut [u16; PAD]) {
-        let ([west, own, east], from) = match self.source(py, pz) {
+        let ([west, own, east], y, z) = match self.source(py, pz) {
             Source::Rim(rim) => {
                 *out = rim.levels;
                 return;
             }
-            Source::Line(sections, from) => (sections, from),
+            Source::Line { sections, y, z } => (sections, y, z),
         };
         let shaded = self.shaded[split(py).0][pz];
-        let single = |section: &Option<Section>, cell: usize, px: usize| match section {
-            Some(section) => level_at(section, cell),
+        let single = |section: &Option<Section>, x: usize, px: usize| match section {
+            Some(section) => level_at(section, x, y, z),
             None => absent_level(self.outside, shaded, px),
         };
-        out[0] = single(west, from + SECTION_SIZE - 1, 0);
-        out[PAD - 1] = single(east, from, PAD - 1);
+        out[0] = single(west, SECTION_SIZE - 1, 0);
+        out[PAD - 1] = single(east, 0, PAD - 1);
         let middle = &mut out[1..=SECTION_SIZE];
         match own {
             Some(section) => {
-                let sky = section.sky_light().row(from);
-                let block = section.block_light().row(from);
+                let start = Section::index(0, y, z);
+                let sky = section.sky_light().row(start);
+                let block = section.block_light().row(start);
                 for ((level, sky), block) in middle.iter_mut().zip(sky).zip(block) {
                     *level = u16::from(sky) | u16::from(block) << BLOCK_LEVEL_SHIFT;
                 }
@@ -226,7 +240,7 @@ impl<'a> Around<'a> {
 
     fn rim(&self, [sy, sz]: [usize; 2], outside: u16, shaded: &[[u32; PAD]; 3]) -> Rim {
         let (py, pz) = (PARTS[sy].start, PARTS[sz].start);
-        let from = Section::index(0, split(py).1, split(pz).1);
+        let (y, z) = (split(py).1, split(pz).1);
         let mut rim = Rim {
             states: [BlockState::AIR; PAD],
             levels: std::array::from_fn(|px| absent_level(outside, shaded[sy][pz], px)),
@@ -236,9 +250,9 @@ impl<'a> Around<'a> {
                 continue;
             };
             for px in part {
-                let cell = from + split(px).1;
-                rim.states[px] = section.blocks()[cell];
-                rim.levels[px] = level_at(section, cell);
+                let x = split(px).1;
+                rim.states[px] = section.get(x, y, z);
+                rim.levels[px] = level_at(section, x, y, z);
             }
         }
         rim
@@ -264,18 +278,15 @@ impl<'a> Around<'a> {
 fn find_open_cells(above: &[Option<Section>], open: &mut [u16; SECTION_SIZE]) {
     let tables = light_tables();
     for section in above.iter().flatten().filter(|s| !s.is_empty()) {
-        for layer in section
-            .blocks()
-            .as_chunks::<{ SECTION_SIZE * SECTION_SIZE }>()
-            .0
-        {
+        for y in 0..SECTION_SIZE {
             let mut left = 0;
-            for (open, row) in open.iter_mut().zip(layer.as_chunks::<SECTION_SIZE>().0) {
+            for (z, open) in open.iter_mut().enumerate().filter(|(_, open)| **open != 0) {
+                let states = row(section, y, z);
                 let mut cells = *open;
                 while cells != 0 {
                     let x = cells.trailing_zeros() as usize;
                     cells &= cells - 1;
-                    if tables.opacity(row[x]) > 0 {
+                    if tables.opacity(states[x]) > 0 {
                         *open &= !(1 << x);
                     }
                 }
@@ -289,16 +300,11 @@ fn find_open_cells(above: &[Option<Section>], open: &mut [u16; SECTION_SIZE]) {
 }
 
 fn holds_a_pot(section: &Section) -> bool {
-    section
-        .blocks()
-        .as_chunks::<{ SECTION_SIZE * SECTION_SIZE }>()
-        .0
-        .iter()
-        .any(|layer| {
-            layer
-                .iter()
-                .fold(false, |found, state| found | (state.id() == FLOWER_POT))
-        })
+    (0..SECTION_SIZE * SECTION_SIZE).any(|at| {
+        row(section, at / SECTION_SIZE, at % SECTION_SIZE)
+            .iter()
+            .fold(false, |found, state| found | (state.id() == FLOWER_POT))
+    })
 }
 
 fn pots(world: &World, pos: SectionPos, own: &Section) -> Vec<(u16, u8)> {
