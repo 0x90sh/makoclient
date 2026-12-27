@@ -6,7 +6,7 @@ use mako_assets::{Image, VersionJar};
 use super::swim_stroke;
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
-use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
+use crate::player_model::{FACE_POINTS, Joint, PIXEL, PartKind, SkinBox, box_points, box_uvs};
 
 const HALF_PI: f32 = FRAC_PI_2;
 const FRAC_PI_9: f32 = PI / 9.0;
@@ -1162,32 +1162,38 @@ pub(crate) fn push_cube(
     if cube.size == [0.0; 3] {
         return;
     }
-    for face in box_faces(&cube_box(cube)) {
-        let corners = face
-            .corners
-            .map(|corner| m.transform_point3(corner * PIXEL));
-        let [u0, mut v0, u1, mut v1] = face.uv;
+    let shape = cube_box(cube);
+    // The faces share eight corners and three axes, so nothing is transformed twice.
+    let points = box_points(&shape).map(|point| m.transform_point3(point * PIXEL));
+    let [x, y, z] = [m.x_axis, m.y_axis, m.z_axis].map(|axis| axis.truncate().normalize_or_zero());
+    let normals = [-z, z, -x, x, -y, y];
+    let uvs = box_uvs(&shape);
+    out.extend((0..FACE_POINTS.len()).map(|face| {
+        let [u0, mut v0, u1, mut v1] = uvs[face];
         // A box's underside runs the same way up as its top: the cow's net has a pink row in
         // the underside's square next to the udder, and the real client shows it there
         // (`1.21.11-shots-crystal/53_cow_top`).
-        if face.normal == Vec3::Y {
+        if face == UNDERSIDE {
             std::mem::swap(&mut v0, &mut v1);
         }
-        out.push(MobQuad {
-            corners,
+        MobQuad {
+            corners: FACE_POINTS[face].map(|point| points[point]),
             uvs: [
                 [u0 * u_inv, v0 * v_inv],
                 [u1 * u_inv, v0 * v_inv],
                 [u1 * u_inv, v1 * v_inv],
                 [u0 * u_inv, v1 * v_inv],
             ],
-            normal: m.transform_vector3(face.normal).normalize_or_zero(),
+            normal: normals[face],
             part: name,
             overlay,
             translucent,
-        });
-    }
+        }
+    }));
 }
+
+/// The face of [`FACE_POINTS`] towards +y, which is down in a model.
+const UNDERSIDE: usize = 5;
 
 /// The four armour slots of Set Equipment, in slot order 2 to 5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2930,6 +2936,41 @@ static CREAKING_PARTS: [MobPart; 6] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player_model::box_faces;
+
+    #[test]
+    fn a_cubes_shared_corners_are_those_of_its_faces() {
+        let m = Mat4::from_translation(Vec3::new(3.0, -2.0, 0.5))
+            * Mat4::from_rotation_y(0.7)
+            * Mat4::from_rotation_x(-1.1)
+            * Mat4::from_scale(Vec3::new(-0.9, -0.9, 0.9));
+        let cube = c([4.0, 8.0], [-1.0, 2.0, -3.0], [2.0, 5.0, 4.0]).grow(0.25);
+        for cube in [cube, cube.flip()] {
+            let mut quads = Vec::new();
+            push_cube(&mut quads, m, &cube, [1.0; 2], "part", true, false);
+            assert_eq!(quads.len(), 6);
+            for (face, quad) in box_faces(&cube_box(&cube)).iter().zip(&quads) {
+                assert_eq!(
+                    quad.corners,
+                    face.corners
+                        .map(|corner| m.transform_point3(corner * PIXEL))
+                );
+                assert_eq!(
+                    quad.normal,
+                    m.transform_vector3(face.normal).normalize_or_zero()
+                );
+                let [u0, v0, u1, v1] = face.uv;
+                let (top, bottom) = if face.normal == Vec3::Y {
+                    (v1, v0)
+                } else {
+                    (v0, v1)
+                };
+                assert_eq!(quad.uvs[0], [u0, top]);
+                assert_eq!(quad.uvs[2], [u1, bottom]);
+                assert!(quad.overlay && !quad.translucent && quad.part == "part");
+            }
+        }
+    }
 
     fn pose() -> MobPose {
         MobPose {
