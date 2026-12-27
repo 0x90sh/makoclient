@@ -9,6 +9,7 @@ pub(crate) mod falling;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
+mod shadow_size;
 mod trims;
 pub(super) mod vehicles;
 pub mod visibility;
@@ -604,6 +605,11 @@ struct Shadow {
     strength: f32,
 }
 
+/// How much nearer to the eye than its block a shadow is drawn, as a part of its distance: enough
+/// to win against the block, too little to reach the soles of a creaking a thousandth of a block
+/// above it, which the real client draws over the shadow (`1.21.11-model-mobs/g2_front`).
+const SHADOW_NEARER: f64 = 1.0 / 4096.0;
+
 /// The strength left of a shadow of strength `strength` seen from `distance_squared` away
 /// (gone at 16 blocks).
 fn shadow_weight(strength: f32, distance_squared: f32) -> f32 {
@@ -658,7 +664,11 @@ fn push_shadow(
         if alpha <= 0.0 {
             return;
         }
-        let corner = |x: f64, z: f64| (DVec3::new(x, surface + 0.01, z) - origin).as_vec3();
+        // On the block's face, a hair nearer to the eye: what stands on the block covers it.
+        let corner = |x: f64, z: f64| {
+            let place = DVec3::new(x, surface, z);
+            (place + (camera.eye() - place) * SHADOW_NEARER - origin).as_vec3()
+        };
         let uv = |x: f64, z: f64| {
             [
                 ((x - x0) / (2.0 * radius)) as f32,
@@ -705,10 +715,10 @@ fn push_shadow(
 /// How far a shadow reaches from the feet, in blocks.
 fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    if let Some(radius) = shadow_size::recorded(short, baby) {
+        return radius;
+    }
     let base = match short {
-        "pig" | "cow" | "sheep" | "iron_golem" | "goat" | "mooshroom" | "wolf" => 0.7,
-        "chicken" | "silverfish" | "endermite" | "bat" | "rabbit" => 0.3,
-        "spider" | "cave_spider" => 1.0,
         "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
         "armor_stand" | "item" | "item_frame" => 0.0,
