@@ -1041,24 +1041,55 @@ pub(crate) fn pack_lists(lists: &[[Vec<PackedVertex>; FACE_SLOTS]; 3]) -> Option
     Some((vertices, counts, face_counts))
 }
 
+/// The whole blocks that hold everything drawn so far, relative to the section.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    lo: [i32; 3],
+    hi: [i32; 3],
+}
+
+impl Bounds {
+    const NOTHING: Self = Self {
+        lo: [i32::MAX; 3],
+        hi: [i32::MIN; 3],
+    };
+
+    fn add(&mut self, lo: [i32; 3], hi: [i32; 3]) {
+        for axis in 0..3 {
+            self.lo[axis] = self.lo[axis].min(lo[axis]);
+            self.hi[axis] = self.hi[axis].max(hi[axis]);
+        }
+    }
+
+    fn add_vertices(&mut self, vertices: &[PackedVertex]) {
+        for v in vertices {
+            let (at, shift) = if v.is_model() {
+                let f = v.unpack_model();
+                let at = [f.x, f.y, f.z].map(|c| c as i32 - MODEL_BIAS as i32);
+                (at, MODEL_UNITS.trailing_zeros())
+            } else {
+                let f = v.unpack();
+                let bias = if f.face == FACE_CROSS { FULL as i32 } else { 0 };
+                let at = [f.x as i32 - bias, f.y as i32, f.z as i32 - bias];
+                (at, FULL.trailing_zeros())
+            };
+            let rest = (1 << shift) - 1;
+            self.add(at.map(|c| c >> shift), at.map(|c| (c + rest) >> shift));
+        }
+    }
+
+    fn blocks(self) -> [[i8; 3]; 2] {
+        [self.lo.map(|c| c as i8), self.hi.map(|c| c as i8)]
+    }
+}
+
 pub(crate) fn vertex_bounds(vertices: &[PackedVertex]) -> [[i8; 3]; 2] {
     if vertices.is_empty() {
         return SECTION_BOUNDS;
     }
-    let mut lo = [f32::MAX; 3];
-    let mut hi = [f32::MIN; 3];
-    for v in vertices {
-        let p = if v.is_model() {
-            v.model_position()
-        } else {
-            v.local_position()
-        };
-        for ((lo, hi), p) in lo.iter_mut().zip(&mut hi).zip(p) {
-            *lo = lo.min(p);
-            *hi = hi.max(p);
-        }
-    }
-    [lo.map(|v| v.floor() as i8), hi.map(|v| v.ceil() as i8)]
+    let mut bounds = Bounds::NOTHING;
+    bounds.add_vertices(vertices);
+    bounds.blocks()
 }
 
 fn face_slot(face: usize, tops: &[[u32; 2]; 2]) -> usize {
@@ -1469,6 +1500,53 @@ mod tests {
             }
         }
         assert_eq!(mesh(&world(), 0, 0, 0).bounds, SECTION_BOUNDS);
+    }
+
+    #[test]
+    fn whole_block_bounds_match_the_rounded_vertex_positions() {
+        let by_position = |v: PackedVertex| {
+            let p = if v.is_model() {
+                v.model_position()
+            } else {
+                v.local_position()
+            };
+            [p.map(|c| c.floor() as i8), p.map(|c| c.ceil() as i8)]
+        };
+        for at in 0..=511 {
+            for face in [0, 3, FACE_CROSS] {
+                let v = PackedVertex::pack(VertexFields {
+                    x: at,
+                    y: 511 - at,
+                    z: at / 2,
+                    corner: 0,
+                    face,
+                    tile: 0,
+                    overlay: 0,
+                    tint: 0,
+                    rotation: 0,
+                    sky: 0,
+                    block: 0,
+                    ao: 0,
+                });
+                assert_eq!(vertex_bounds(&[v]), by_position(v), "{at} {face}");
+            }
+        }
+        for at in 0..4096 {
+            let v = PackedVertex::pack_model(ModelVertexFields {
+                x: at,
+                y: 4095 - at,
+                z: at / 2,
+                u: 0,
+                v: 0,
+                tile: 0,
+                tint: 0,
+                shade: 0,
+                sky: 0,
+                block: 0,
+                ao: 0,
+            });
+            assert_eq!(vertex_bounds(&[v]), by_position(v), "model {at}");
+        }
     }
 
     #[test]
