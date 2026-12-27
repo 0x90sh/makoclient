@@ -1374,6 +1374,8 @@ pub struct OwnView<'a> {
     pub skin_parts: u8,
     /// The hand an item is in use in (`true`: the off hand).
     pub using: Option<bool>,
+    /// The spin of a riptide launch.
+    pub spinning: bool,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1446,6 +1448,7 @@ impl Default for LightingState {
 const AVATAR_MAIN_HAND: u8 = 15;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
+const LIVING_FLAG_SPIN: u8 = 4;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;
 
@@ -1680,7 +1683,8 @@ impl EntitiesV774Client {
             META_PLAYER_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
-        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1));
+        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1))
+            | (u8::from(view.spinning) * LIVING_FLAG_SPIN);
         entity
             .metadata
             .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
@@ -3062,6 +3066,11 @@ impl EntitiesV774Client {
             glide_lean: pose
                 .gliding
                 .map_or(0.0, |ticks| (ticks * ticks / 100.0).clamp(0.0, 1.0)),
+            spinning: matches!(
+                entity.metadata.get(&LIVING_FLAGS),
+                Some(EntityDataValue::Byte(flags))
+                    if humanoid && *flags as u8 & LIVING_FLAG_SPIN != 0
+            ),
             glide_roll: if gliding {
                 glide::roll(pose.body_yaw + pose.head_yaw, pose.velocity)
             } else {
@@ -3452,6 +3461,7 @@ mod tests {
             burning: false,
             invisible: false,
             left_handed: false,
+            spinning: false,
             using: None,
             skin_parts: 0x7e,
             equipment: [&empty; 6],
