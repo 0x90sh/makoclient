@@ -1,0 +1,302 @@
+{
+ "name": "bn_night",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 14.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -8
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    4
+   ],
+   "to": [
+    -6,
+    4,
+    4
+   ],
+   "state": "minecraft:red_banner[rotation=8]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:skeleton_skull[rotation=8]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:decorated_pot[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=north]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    4
+   ],
+   "to": [
+    2,
+    4,
+    4
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    4
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    6,
+    4,
+    4
+   ],
+   "to": [
+    6,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_sign[rotation=8]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -4
+   ],
+   "to": [
+    -6,
+    4,
+    -4
+   ],
+   "state": "minecraft:white_banner[rotation=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    4,
+    -4
+   ],
+   "state": "minecraft:zombie_head[rotation=0]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -4
+   ],
+   "to": [
+    -2,
+    4,
+    -4
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=east]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -4
+   ],
+   "to": [
+    0,
+    4,
+    -4
+   ],
+   "state": "minecraft:lectern[facing=south,has_book=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -4
+   ],
+   "to": [
+    2,
+    4,
+    -4
+   ],
+   "state": "minecraft:ender_chest[facing=south]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    4,
+    -4
+   ],
+   "state": "minecraft:conduit[waterlogged=false]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -4
+   ],
+   "to": [
+    6,
+    4,
+    -4
+   ],
+   "state": "minecraft:white_shulker_box[facing=up]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "setblock 0 4 1 minecraft:torch",
+    "setblock -4 4 -2 minecraft:torch",
+    "setblock 4 4 -2 minecraft:torch"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "time set 6000",
+    "weather thunder 1000000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 196,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 14.0,
+   "screenshot": "day_s"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "day_n",
+   "pitch": 14.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "night_n",
+   "yaw": 180.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "night_s",
+   "pitch": 14.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "torch_s",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "torch_n",
+   "pitch": 14.0
+  },
+  {
+   "ticks": 130,
+   "keys": "",
+   "screenshot": "storm_n",
+   "yaw": 180.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "storm_s",
+   "pitch": 14.0
+  }
+ ]
+}

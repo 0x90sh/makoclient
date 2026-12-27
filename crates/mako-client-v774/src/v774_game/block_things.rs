@@ -299,7 +299,7 @@ impl BlockThings {
             );
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let brightness = f32::from(sky.max(block_light)) / 15.0;
+            let light = [sky, block_light];
             match name {
                 "decorated_pot" => {
                     let Some(slot) = self.pot_cell(read) else {
@@ -321,7 +321,7 @@ impl BlockThings {
                             CELL as f32,
                         ));
                     }
-                    mesh.push(&self.quads, false, slot, [CELL; 2], brightness, false);
+                    mesh.push_in_cell(&self.quads, slot, [CELL; 2], light);
                 }
                 "bell" => {
                     let Some(slot) = self.png_cell(
@@ -348,7 +348,7 @@ impl BlockThings {
                         }
                         self.quads.push(quad);
                     }
-                    mesh.push(&self.quads, false, slot, [32, 32], brightness, false);
+                    mesh.push_in_cell(&self.quads, slot, [32, 32], light);
                 }
                 "conduit" => {
                     let Some(slot) = self.png_cell(
@@ -365,7 +365,7 @@ impl BlockThings {
                         quad.uvs = quad.uvs.map(|[u, v]| [u / 32.0, v / 16.0]);
                         quad
                     }));
-                    mesh.push(&self.quads, false, slot, [32, 16], brightness, false);
+                    mesh.push_in_cell(&self.quads, slot, [32, 16], light);
                 }
                 "enchanting_table" => self.tables.push(pos),
                 "end_portal" => {
@@ -384,7 +384,7 @@ impl BlockThings {
                         * Mat4::from_rotation_y(-turn.to_radians())
                         * Mat4::from_rotation_z(LECTERN_TILT.to_radians())
                         * Mat4::from_translation(Vec3::new(0.0, LECTERN_SHIFT, 0.0));
-                    self.book(base, &LECTERN_OPEN, brightness, mesh, read);
+                    self.book(base, &LECTERN_OPEN, light, mesh, read);
                 }
                 _ => {}
             }
@@ -407,9 +407,9 @@ impl BlockThings {
             // The book floats above the table, so it takes the light there.
             let sky = world.sky_light(pos[0], pos[1] + 1, pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1] + 1, pos[2]).unwrap_or(0);
-            let brightness = f32::from(sky.max(block_light)) / 15.0;
+            let light = [sky, block_light];
             let base = table_book_base(corner, yaw, pose.time);
-            self.book(base, &pose, brightness, mesh, read);
+            self.book(base, &pose, light, mesh, read);
         }
         self.tables = tables;
     }
@@ -564,7 +564,7 @@ impl BlockThings {
         &mut self,
         base: Mat4,
         pose: &BookPose,
-        brightness: f32,
+        light: [u8; 2],
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
@@ -590,7 +590,7 @@ impl BlockThings {
                 translucent: false,
             }
         }));
-        mesh.push(&self.quads, false, slot, BOOK_SIZE, brightness, false);
+        mesh.push_in_cell(&self.quads, slot, BOOK_SIZE, light);
     }
 
     /// The sheet cell holding the jar's texture at `path`, loaded on first use.

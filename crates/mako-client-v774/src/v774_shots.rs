@@ -672,6 +672,7 @@ pub struct Shots {
     /// `harness_unverified_toast`: the join shows the unverified chat toast (the harness's own
     /// world is singleplayer).
     unverified_toast: bool,
+    dimension: Option<String>,
     book_click_shift: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
@@ -870,6 +871,11 @@ fn camera_overlay_component(components: &str) -> Option<DataComponent> {
 }
 
 impl Shots {
+    /// The dimension the oracle runs the scenario in (its `dimension` field).
+    pub fn dimension(&self) -> Option<&str> {
+        self.dimension.as_deref()
+    }
+
     pub fn unverified_toast(&self) -> bool {
         self.unverified_toast
     }
@@ -1517,6 +1523,7 @@ impl Shots {
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
+            dimension: json["dimension"].as_str().map(String::from),
             window_opened: false,
             recipe_book: None,
             panel_hover: None,
