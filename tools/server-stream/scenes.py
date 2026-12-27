@@ -19,9 +19,12 @@ DYES = "white orange magenta light_blue yellow lime pink gray light_gray cyan pu
 
 
 class View:
-    def __init__(self, name, build, *, eye=(0.5, 0, -2.5), look=(0, 0), then=(), at=(3.0,), stay=STAY, world="minecraft:overworld", wall=True, before=()):
+    """`keys` are held while the picture is taken, `click` is a right click while recording."""
+
+    def __init__(self, name, build, *, eye=(0.5, 0, -2.5), look=(0, 0), then=(), at=(3.0,), stay=STAY, world="minecraft:overworld", wall=True, before=(), keys=None, click=None):
         self.name, self.build, self.eye, self.look, self.then = name, build, eye, look, then
         self.at, self.stay, self.world, self.wall, self.before = at, stay, world, wall, before
+        self.keys, self.click = keys, click
 
 
 def row(kinds, step=2.0, z=4.0, y=0, extra=""):
@@ -249,7 +252,102 @@ VIEWS = [
     View("back", ["setblock ~0 ~ ~4 sunflower[half=lower]", "setblock ~0 ~1 ~4 sunflower[half=upper]"], stay=6.0, at=(5.5,)),
 ]
 
-FLOOR = {"minecraft:overworld": -60, "mako:strange": -28, "mako:cave": 4, "minecraft:the_nether": 40, "minecraft:the_end": 70}
+# The same skin with a cape.
+CAPE = (
+    "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvM2I2MGEx"
+    "ZjZkNTYyZjUyYWFlYmJmMTQzNGYxZGUxNDc5MzNhM2FmZmUwZTc2NGZhNDllYTA1NzUzNjYyM2NkMyIsIm1ldGFkYXRhIjp7"
+    "Im1vZGVsIjoic2xpbSJ9fSwiQ0FQRSI6eyJ1cmwiOiJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzIz"
+    "NDBjMGUwM2RkMjRhMTFiMTVhOGIzM2MyYTdlOWUzMmFiYjIwNTFiMjQ4MWQwYmE3ZGVmZDYzNWNhN2E5MzMifX19"
+)
+
+# Other players: headless clients of ours with a route each. They do the same thing all the time.
+BOTS = {
+    "Walker": "repeat 20000\n4 forward turn=9\nend",
+    "Runner": "repeat 20000\n4 forward sprint turn=7\nend",
+    "Sneaker": "80000 sneak",
+    "Swimmer": "repeat 20000\n4 forward sprint turn=6\nend",
+    "Blocker": "80000 rhold slot=0",
+    "Archer": "80000 rhold slot=0",
+    "Fighter": "80000 aim=player lclick=12",
+    "Rival": "80000 aim=player lclick=15",
+}
+
+
+def dress(name, material, **slots):
+    pieces = {"head": "helmet", "chest": "chestplate", "legs": "leggings", "feet": "boots"}
+    out = [f"item replace entity {name} armor.{slot} with {material}_{piece}" for slot, piece in pieces.items() if slot not in slots]
+    return out + [f"item replace entity {name} {'weapon.mainhand' if slot == 'hand' else 'weapon.offhand' if slot == 'off' else 'armor.' + slot} with {item}" for slot, item in slots.items()]
+
+
+def crowd():
+    """Two hundred mobs of forty kinds in twenty rows."""
+    kinds = ("pig cow sheep chicken wolf cat fox rabbit goat frog horse donkey mule llama camel parrot turtle panda polar_bear armadillo "
+             "villager wandering_trader iron_golem snow_golem copper_golem zombie husk skeleton stray creeper spider cave_spider witch "
+             "pillager vindicator evoker piglin_brute blaze slime enderman").split()
+    out = []
+    for i in range(200):
+        kind = kinds[(i * 7) % len(kinds)]
+        out.append(f"summon {kind} ~{(i % 20) * 1.4 - 13.0:.1f} ~ ~{4 + i // 20 * 1.6:.1f} {{{STILL}}}")
+    return out
+
+
+def named(slot, item, name, color, count=1, more=""):
+    return f'{{Slot:{slot}b,id:"{item}",count:{count},components:{{custom_name:{{text:"{name}",color:"{color}",italic:0b}}{more}}}}}'
+
+
+MENU = ",".join([
+    named(0, "diamond_sword", "SkyWars", "aqua", more=',lore:[{text:"1234 players",color:"gray",italic:0b}],enchantments:{sharpness:5}'),
+    named(2, "red_bed", "BedWars", "red", 16), named(4, "nether_star", "Lobby", "yellow"), named(6, "player_head", "Profile", "green"),
+    named(13, "lime_dye", "On", "green", 64), named(22, "barrier", "Close", "dark_red"), named(26, "arrow", "Next", "white"),
+])
+
+
+def lines(*parts):
+    return [f"summon armor_stand ~{x} ~{y} ~{z} {{Marker:1b,Invisible:1b,NoGravity:1b,CustomNameVisible:1b,CustomName:{text}}}" for x, y, z, text in parts]
+
+
+PLAYERS = [
+    View("players_walk", [], before=["tp Walker 0.5 -60 3.5", "tp Runner 5.5 -60 3.5", *dress("Walker", "iron", hand="iron_sword"), *dress("Runner", "diamond", off="shield")], stay=4.5, at=(3.0, 4.0)),
+    View("players_still", [], before=[*dress("Sneaker", "golden", chest="elytra", hand="torch"), *dress("Blocker", "netherite", hand="shield"), *dress("Archer", "chainmail", hand="bow"), "give Archer arrow 64",
+                                      "tp Sneaker 28.5 -60 3.5 180 0", "tp Blocker 32.5 -60 3.5 180 0", "tp Archer 36.5 -60 3.5 180 0"]),
+    View("players_swim", ["fill ~-7 ~ ~1 ~7 ~4 ~6 glass", "fill ~-6 ~ ~2 ~6 ~4 ~6 water"], before=["tp Swimmer 64.5 -59 4.5 90 0", *dress("Swimmer", "leather")], stay=6.0, at=(5.0,)),
+    View("players_fight", [], before=["gamemode survival Fighter", "gamemode survival Rival", "effect give Fighter regeneration infinite 4", "effect give Rival regeneration infinite 4", "effect give Fighter resistance infinite 2", "effect give Rival resistance infinite 2",
+                                      *dress("Fighter", "diamond", hand="diamond_sword"), *dress("Rival", "iron", hand="stone_axe"), "tp Fighter 94.5 -60 3.5 270 0", "tp Rival 97.5 -60 3.5 90 0"], stay=4.5, at=(3.0, 4.0)),
+    View("skins", [
+        f'summon mannequin ~-4 ~ ~4 {{Rotation:[180f,0f],profile:{{properties:[{{name:"textures",value:"{{skin}}"}}]}},CustomName:"Skin"}}',
+        f'summon mannequin ~-1 ~ ~4 {{Rotation:[0f,0f],profile:{{properties:[{{name:"textures",value:"{{cape}}"}}]}}}}',
+        f'summon mannequin ~2 ~ ~4 {{Rotation:[0f,0f],profile:{{properties:[{{name:"textures",value:"{{cape}}"}}]}},equipment:{{chest:{{id:"elytra"}}}}}}',
+        f'summon mannequin ~5 ~ ~4 {{Rotation:[150f,0f],pose:"crouching",main_hand:"left",profile:{{properties:[{{name:"textures",value:"{{cape}}"}}]}},equipment:{{mainhand:{{id:"bow"}}}}}}',
+    ], stay=5.0, at=(4.5,)),
+    View("tab_list", [], before=['team add red {text:"Red"}', "team modify red color red", 'team modify red prefix {text:"[Admin] ",color:"dark_red"}', "team join red Walker", "team join red Runner",
+                                 'team add blue {text:"Blue"}', "team modify blue color blue", 'team modify blue suffix {text:" *",color:"gold"}', "team join blue Sneaker", "team join blue Archer",
+                                 "scoreboard objectives add kills dummy", "scoreboard players set Walker kills 12", "scoreboard players set Sneaker kills 3", "scoreboard objectives setdisplay list kills"], keys="Tab"),
+    View("maps", [f'summon item_frame ~{2 - i % 3 * 1 - 1} ~{3 - i // 3} ~{WALL - 1} {{Facing:2b,Fixed:1b,Item:{{id:"filled_map",components:{{map_id:{i}}}}}}}' for i in range(6)]
+         + [f'summon glow_item_frame ~-4 ~2 ~{WALL - 1} {{Facing:2b,ItemRotation:1b,Item:{{id:"filled_map",components:{{map_id:0}}}}}}'], stay=5.0, at=(4.5,)),
+    View("coloured_bars", [], before=['bossbar add mako:one {text:"Next game in 10",color:"gold",bold:1b}', "bossbar set mako:one players {player}", "bossbar set mako:one color yellow", "bossbar set mako:one value 70",
+                                      'bossbar add mako:two [{text:"Red ",color:"red"},{text:"against"},{text:" Blue",color:"blue"}]', "bossbar set mako:two players {player}", "bossbar set mako:two color blue", "bossbar set mako:two style notched_10", "bossbar set mako:two value 35",
+                                      'scoreboard objectives add board dummy {text:"MY SERVER",color:"yellow",bold:1b}', "scoreboard objectives setdisplay sidebar board", "scoreboard objectives modify board numberformat blank",
+                                      *(f'scoreboard players set line{i} board {9 - i}' for i in range(6)),
+                                      'scoreboard players display name line0 board {text:"28.12.2026",color:"gray"}', 'scoreboard players display name line1 board {text:""}', 'scoreboard players display name line2 board [{text:"Kills: "},{text:"12",color:"green"}]',
+                                      'scoreboard players display name line3 board [{text:"Team: "},{text:"Red",color:"red",bold:1b}]', 'scoreboard players display name line4 board {text:""}', 'scoreboard players display name line5 board {text:"play.example.org",color:"yellow"}',
+                                      'title {player} times 0 100 0', 'title {player} actionbar {text:"+5 coins",color:"gold"}']),
+    View("menu", [f'setblock ~0 ~ ~2 chest[facing=north]{{CustomName:{{text:"Choose a game",color:"dark_blue"}},Items:[{MENU}]}}'], eye=(0.5, 0, 0.5), look=(0, 45), click=1.0, stay=4.0),
+    View("holograms", lines((0, 2.6, 4, '{text:"Welcome",color:"gold",bold:1b}'), (0, 2.3, 4, '{text:"to the lobby",color:"gray"}'), (0, 2.0, 4, '[{text:"Click ",color:"white"},{text:"here",color:"green",underlined:1b}]'))
+         + ['summon villager ~0 ~ ~4 {' + STILL + '}',
+            'summon text_display ~-5 ~2 ~4 {billboard:"center",text:[{text:"Top 3\\n",color:"yellow",bold:1b},{text:"1. Anna 120\\n2. Ben 98\\n3. Cem 77"}]}',
+            'summon text_display ~5 ~2 ~4 {billboard:"vertical",background:0,shadow:1b,alignment:"center",text:{text:"no background",color:"aqua"}}',
+            'summon item_display ~5 ~1 ~4 {billboard:"vertical",item:{id:"diamond"}}', 'summon interaction ~5 ~ ~4 {width:1f,height:2f}']),
+    View("crowd", ["setblock ~0 ~4 ~-6 barrier", *crowd()], eye=(0.5, 5, -5.5), look=(0, 28), wall=False, stay=6.0, at=(5.0,)),
+    View("thunder", [], before=["weather thunder 100000"], stay=9.0, at=(8.0,), look=(0, -5)),
+    View("strange_night", ["setblock ~-4 ~ ~4 oak_leaves[persistent=true]", "setblock ~0 ~ ~4 torch"], before=["weather clear 100000", "time set 18000"], world="mako:strange", stay=8.0, at=(7.5,), look=(30, -15)),
+    View("bare", ["setblock ~0 ~ ~4 torch", "setblock ~-3 ~ ~4 oak_leaves[persistent=true]"] + row([("sheep", "")], 2, 5), before=["time set 6000"], world="mako:bare", stay=6.0, at=(5.5,)),
+    View("bare_sky", [], world="mako:bare", look=(40, -25), wall=False),
+    View("bare_night", [], before=["time set 18000"], world="mako:bare", look=(40, -15), wall=False, stay=6.0, at=(5.5,)),
+]
+
+SETS = {"world": VIEWS, "players": PLAYERS}
+
+FLOOR = {"minecraft:overworld": -60, "mako:strange": -28, "mako:cave": 4, "mako:bare": 4, "minecraft:the_nether": 40, "minecraft:the_end": 70}
 SETUP = [
     "gamerule advance_time false", "gamerule advance_weather false", "gamerule spawn_mobs false", "gamerule spawn_monsters false",
     "gamerule random_tick_speed 0", "gamerule send_command_feedback false", "gamerule show_advancement_messages false", "gamerule respawn_radius 0",
@@ -272,6 +370,7 @@ def build(number, view):
     if view.wall:
         out.append(inside + f"fill ~-11 ~ ~{WALL} ~11 ~9 ~{WALL} white_concrete")
     for command in view.build:
+        command = command.replace("{skin}", SKIN).replace("{cape}", CAPE)
         for dx in (-5, 0, 5):
             command = command.replace(f"{{x{dx}}}", str(x + dx))
         for dz in (4, 5):

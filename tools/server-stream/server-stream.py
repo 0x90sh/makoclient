@@ -10,6 +10,9 @@ through the server's console, waits for the client, moves the player from view t
 followed, in play at their recorded times.
 
 Both take a picture of the client's window at each noted moment, when DISPLAY is set and xdotool and xwd are there.
+
+There are two sets of views (`--set`): `world`, and `players` with other players. Those are headless clients of ours,
+which `record` starts with `--bots PATH_OF_MAKO_CLIENT`; their packets reach the recorded client from the server.
 """
 
 import argparse
@@ -27,6 +30,8 @@ import time
 import scenes
 
 SETTLE = 12.0
+# How long before a picture its key goes down.
+KEY_LEAD = 1.0
 SERVERBOUND_MOVES = (0x1D, 0x1E, 0x1F, 0x20)
 # What the server waits for before it goes on: state and packet id.
 ANSWERS = {("handshake", 0), ("login", 0), ("login", 3), ("config", 3), ("config", 7)}
@@ -144,6 +149,11 @@ class Camera:
             print("window", self.window, "was", size)
         return self.window
 
+    def press(self, *action):
+        if self.find():
+            subprocess.run(["xdotool", "windowfocus", self.window])
+            subprocess.run(["xdotool", *action])
+
     def shoot(self, name):
         if not self.find():
             return
@@ -183,14 +193,16 @@ def record(args):
             problems.append([command, answer])
             print("PROBLEM", command[:200], "=>", answer[:300], flush=True)
 
+    views = scenes.SETS[args.set]
     for command in scenes.SETUP:
         run(command)
-    for number, view in enumerate(scenes.VIEWS):
+    for number, view in enumerate(views):
         commands = scenes.build(number, view)
         run(commands[0])
         time.sleep(0.5)
         for command in commands[1:]:
             run(command)
+    bots = start_bots(args) if args.bots and args.set == "players" else []
     listener = socket.create_server(("127.0.0.1", args.listen))
     print("built, waiting for the client", flush=True)
     client, client_frames, state, first = accept(listener)
@@ -226,7 +238,7 @@ def record(args):
     camera = Camera(args.shots)
     over.wait(SETTLE)
     camera.find()
-    for number, view in enumerate(scenes.VIEWS):
+    for number, view in enumerate(views):
         if over.is_set():
             print("the client left before", view.name)
             break
@@ -236,21 +248,50 @@ def record(args):
         run(scenes.camera(number, view, args.player))
         due = [(at, "run", command) for at, command in scenes.during(number, view, args.player)]
         due += [(at, "shoot", view.name + (f"-{i}" if len(view.at) > 1 else "")) for i, at in enumerate(view.at)]
+        if view.click is not None:
+            due.append((view.click, "press", ("click", "3")))
+        if view.keys:
+            due.append((min(view.at) - KEY_LEAD, "hold", view.keys))
         for at, what, value in sorted(due, key=lambda entry: entry[0]):
             time.sleep(max(0, began + at - time.monotonic()))
             if what == "run":
                 run(value)
+            elif what == "press":
+                camera.press(*value)
+            elif what == "hold":
+                marks.append({"hold": value, "ms": now()})
+                camera.press("keydown", value)
             else:
-                marks.append({"name": value, "ms": now(), "camera": scenes.camera(number, view, args.player)})
+                marks.append({"name": value, "ms": now(), "camera": scenes.camera(number, view, args.player), "release": view.keys})
                 camera.shoot(value)
+                if view.keys:
+                    camera.press("keyup", view.keys)
         time.sleep(max(0, began + view.stay - time.monotonic()))
     end = now()
     for sock in (client, server):
         sock.close()
+    for bot in bots:
+        bot.kill()
     camera.finish()
     with gzip.open(args.stream, "wt") as out:
         json.dump({"version": "1.21.11", "player": args.player, "end": end, "marks": marks, "events": events}, out)
     print(len(events), "packets,", len(marks), "pictures,", len(problems), "problems,", os.path.getsize(args.stream), "bytes")
+
+
+def start_bots(args):
+    """Other players on the server itself, each with its route."""
+    bots = []
+    for name, route in scenes.BOTS.items():
+        path = os.path.join(args.shots, name)
+        with open(path + ".route", "w") as out:
+            out.write(route + "\n")
+        with open(path + ".log", "w") as log:
+            command = [args.bots, "--connect", f"127.0.0.1:{args.server}", "--game-version", "1.21.11", "--name", name,
+                       "--headless", "--bot-route", path + ".route", "--seconds", "1200"]
+            bots.append(subprocess.Popen(command, stdout=log, stderr=log))
+        time.sleep(1.5)
+    time.sleep(8)
+    return bots
 
 
 def replay(args):
@@ -284,6 +325,16 @@ def replay(args):
             answers.remove(answer)
 
     play, marks, first = None, list(recorded["marks"]), None
+
+    def take(mark):
+        time.sleep(max(0, play + (mark["ms"] - first) / 1000 - time.monotonic()))
+        if "hold" in mark:
+            camera.press("keydown", mark["hold"])
+            return
+        camera.shoot(mark["name"])
+        if mark.get("release"):
+            camera.press("keyup", mark["release"])
+
     try:
         for ms, way, before, data in recorded["events"]:
             packet = base64.b64decode(data)
@@ -297,14 +348,11 @@ def replay(args):
                     play, first = time.monotonic(), ms
                     threading.Timer(SETTLE - 2, camera.find).start()
                 while marks and marks[0]["ms"] <= ms:
-                    mark = marks.pop(0)
-                    time.sleep(max(0, play + (mark["ms"] - first) / 1000 - time.monotonic()))
-                    camera.shoot(mark["name"])
+                    take(marks.pop(0))
                 time.sleep(max(0, play + (ms - first) / 1000 - time.monotonic()))
             client.sendall(varint(len(packet)) + packet)
         for mark in marks:
-            time.sleep(max(0, play + (mark["ms"] - first) / 1000 - time.monotonic()))
-            camera.shoot(mark["name"])
+            take(mark)
         print("played to the end")
     except OSError as error:
         print("the client left:", error)
@@ -317,6 +365,8 @@ def replay(args):
 parser = argparse.ArgumentParser()
 parser.add_argument("mode", choices=("record", "replay"))
 parser.add_argument("--stream", required=True)
+parser.add_argument("--set", choices=tuple(scenes.SETS), default="world")
+parser.add_argument("--bots", default="")
 parser.add_argument("--shots", required=True)
 parser.add_argument("--listen", type=int, default=25599)
 parser.add_argument("--server", type=int, default=25565)

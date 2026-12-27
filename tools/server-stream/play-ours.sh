@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Plays the recorded streams to our client and takes its pictures.
+# Usage: play-ours.sh CLIENT STREAMS OUT SET...   Needs a DISPLAY, MAKO_MINECRAFT_DIR and MAKO_CONFIG_DIR.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+client="$1"; streams="$2"; out="$3"; shift 3
+mkdir -p "$out" "$MAKO_CONFIG_DIR"
+failed=0
+for set in "$@"; do
+  cp "$here/options.txt" "$MAKO_CONFIG_DIR/options.txt"
+  python3 "$here/server-stream.py" replay --stream "$streams/$set.json.gz" --shots "$out" > "$out/$set-replay.txt" 2>&1 &
+  replay=$!
+  sleep 1
+  timeout 900 "$client" --connect 127.0.0.1:25599 --game-version 1.21.11 --name MakoOracle > "$out/$set-client.log" 2>&1 &
+  game=$!
+  wait "$replay" || failed=1
+  sleep 2; kill "$game" 2>/dev/null
+  cat "$out/$set-replay.txt"; tail -n 5 "$out/$set-client.log"
+done
+ls "$out" | grep -c png
+exit "$failed"

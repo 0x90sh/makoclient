@@ -8,6 +8,7 @@ mkdir -p "$2/world/datapacks"
 cd "$2"
 echo "eula=true" > eula.txt
 cp -r "$here/pack" world/datapacks/mako
+python3 "$here/maps.py" world
 cat > server.properties <<P
 server-ip=127.0.0.1
 server-port=25565
