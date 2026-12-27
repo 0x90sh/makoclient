@@ -152,4 +152,27 @@ mod tests {
         }
         assert!(heads.named.len() <= MAX_HEADS);
     }
+
+    /// A menu may change its heads every tick.
+    #[test]
+    fn nothing_new_is_asked_for_while_the_limit_waits() {
+        let mut heads = HeadIcons::default();
+        let (jobs, asked) = channel();
+        heads.jobs = Some(jobs);
+        let head = |n: usize| property(&format!("http://textures.minecraft.net/texture/{n:x}"));
+        for n in 0..MAX_HEADS * 3 {
+            assert!(heads.skin(&head(n)).is_none());
+        }
+        assert_eq!(asked.try_iter().count(), MAX_HEADS);
+        assert_eq!(heads.states.len(), MAX_HEADS);
+        let loaded = Done {
+            hash: "0".into(),
+            image: None,
+            cape: false,
+        };
+        heads.done_tx.send(loaded).unwrap();
+        assert!(heads.skin(&head(MAX_HEADS * 3)).is_none());
+        assert_eq!(asked.try_iter().count(), 1);
+        assert_eq!(heads.states.len(), MAX_HEADS);
+    }
 }

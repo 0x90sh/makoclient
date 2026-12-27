@@ -2960,6 +2960,57 @@ mod tests {
         }
     }
 
+    /// Oracle runs 52172422578 (`heads_both`) and 52142511949 (`heads`).
+    #[test]
+    fn a_head_wears_its_own_texture_before_the_skin_of_its_profile() {
+        use mako_protocol::v774::login::ProfileProperty;
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ProfileKind, ResolvableProfile};
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:player_head": {}}"#).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &["minecraft:player_head".to_string()]);
+        let asked = |body: Option<&str>, value: Option<&str>, uuid| {
+            let property = |value: &str| ProfileProperty {
+                name: "textures".into(),
+                value: value.into(),
+                signature: None,
+            };
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: value.map(property).into_iter().collect(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let slot = Slot {
+                count: 1,
+                item_id: 0,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                removed: Vec::new(),
+            };
+            let mut asked = String::new();
+            let _ = slot_icon(&slot, &lookups, &items, &mut |name: &str| {
+                asked = name.to_string();
+                None
+            });
+            asked.trim_start_matches("minecraft:player_head").to_string()
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(asked(alex, Some("dmFsdWU="), Some(5)), "|skin:0");
+        assert_eq!(asked(alex, None, Some(5)), "|skin:0");
+        assert_eq!(
+            asked(Some("minecraft:block/gold_block"), Some("dmFsdWU="), Some(5)),
+            "|texture:minecraft:block/gold_block"
+        );
+        assert_eq!(asked(None, Some("dmFsdWU="), Some(5)), "|head:5:dmFsdWU=");
+        assert_eq!(asked(None, Some("dmFsdWU="), None), "|head:15:dmFsdWU=");
+        assert_eq!(asked(None, None, Some(5)), "|skin:5");
+        assert_eq!(asked(None, None, None), "");
+    }
+
     #[test]
     fn icons_resolve_names_from_the_network_then_the_items_report() {
         let report = br#"{"minecraft:stone": {}, "minecraft:dirt": {}, "minecraft:snowball": {}}"#;
