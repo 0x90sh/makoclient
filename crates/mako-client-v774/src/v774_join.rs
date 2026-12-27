@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use mako_auth::{Auth, AuthError, Endpoints, GameSession, PlayerCertificates};
 use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession};
 
+use crate::connect_error::ConnectionEnded;
 use crate::net_types::{Target, parse_uuid, recording_file};
 
 const RETRY_AFTER_FAILURE_MS: i64 = 5 * 60 * 1000;
@@ -183,8 +184,12 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
             options,
         ),
     }
-    .with_context(|| format!("cannot configure {}:{}", target.host, target.port))?;
-    let mut play = configured.play().context("cannot enter the play state")?;
+    .with_context(|| {
+        ConnectionEnded(format!("cannot configure {}:{}", target.host, target.port))
+    })?;
+    let mut play = configured
+        .play()
+        .context(ConnectionEnded("cannot enter the play state".into()))?;
     if target.record_packets {
         start_recording(&mut play, target);
     }
@@ -222,7 +227,7 @@ pub fn run(target: &Target, seconds: u64) -> Result<()> {
             Ok(PlayEvent::PlayerChat(chat)) => log::info!("chat: {}", chat.plain_text()),
             Ok(_) => {}
             Err(error) => {
-                result = Err(error).context("the 1.21.11 connection ended");
+                result = Err(error).context(ConnectionEnded("the 1.21.11 connection ended".into()));
                 break;
             }
         }
