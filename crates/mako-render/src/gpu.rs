@@ -206,6 +206,8 @@ pub struct Renderer {
     starfield_ticks: f64,
     /// The starfield covers the whole screen.
     starfield_backdrop: bool,
+    /// The End's sky is drawn over the flat one.
+    end_sky: bool,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -1146,6 +1148,7 @@ impl Renderer {
             starfield: None,
             starfield_ticks: 0.0,
             starfield_backdrop: false,
+            end_sky: false,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1667,6 +1670,11 @@ impl Renderer {
     /// Whether the starfield covers the world.
     pub fn set_starfield_backdrop(&mut self, active: bool) {
         self.starfield_backdrop = active;
+    }
+
+    /// Whether the End's textured sky is drawn (a blind player sees the flat fog instead).
+    pub fn set_end_sky(&mut self, shown: bool) {
+        self.end_sky = shown;
     }
 
     /// Something other than the world fills the screen under the interface.
@@ -2300,6 +2308,7 @@ impl Renderer {
             &self.entities_v774,
         );
         if let Some(field) = &mut self.starfield {
+            let look = camera.sky_view_proj_with(aspect, SKY_NEAR, SKY_FAR, bob);
             field.prepare(
                 &mut self.frame_arena,
                 self.entities_v774.starfield(),
@@ -2307,6 +2316,7 @@ impl Renderer {
                 self.frame_uniforms.offset(self.entities_v774.origin()),
                 &fog,
                 self.starfield_ticks,
+                (self.end_sky && !environment.bodies_hidden).then_some(&look),
             );
         }
         self.entities_v774_renderer.prepare_hand(
@@ -2492,6 +2502,9 @@ impl Renderer {
             }
             if !lod_draw {
                 self.sky.draw_behind(&mut pass);
+                if let Some(field) = &self.starfield {
+                    field.draw_sky(&mut pass);
+                }
                 timer.mark(&mut pass, Section::Sky);
             }
             self.box_renderer.draw(&mut pass);
