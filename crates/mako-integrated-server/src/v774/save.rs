@@ -1526,6 +1526,29 @@ mod tests {
         );
     }
 
+    /// A Mako without hardcore worlds reads format 1 only. It would let the dead player go on and
+    /// write the world back without the mark.
+    #[test]
+    fn a_hardcore_world_is_too_new_for_an_older_version() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Hard", 7, GameMode::Survival, WorldTypeV774::Flat, 500)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let format = || {
+            let text = std::fs::read(dir.join("world.json")).expect("file");
+            let file: serde_json::Value = serde_json::from_slice(&text).expect("json");
+            file["format"].as_u64()
+        };
+        assert_eq!(format(), Some(1), "other worlds stay readable");
+        saves.set_hardcore(&folder).expect("hardcore");
+        assert_eq!(format(), Some(2));
+        saves.rename(&folder, "Harder").expect("rename");
+        assert_eq!(format(), Some(2));
+        let meta = read_meta(&dir).expect("this version reads it");
+        assert!(meta.hardcore);
+    }
+
     #[test]
     fn meta_round_trip_and_version_guards() {
         let (_guard, saves) = saves();

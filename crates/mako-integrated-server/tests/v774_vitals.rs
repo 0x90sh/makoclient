@@ -98,6 +98,10 @@ impl Client {
     }
 
     fn connect(server: &LocalServer, name: &str) -> Self {
+        Self::connect_as(server, name, UUID)
+    }
+
+    fn connect_as(server: &LocalServer, name: &str, uuid: u128) -> Self {
         let connection = server.connect().unwrap();
         let mut client = Self {
             connection,
@@ -114,7 +118,7 @@ impl Client {
         });
         client.send(&LoginStart {
             name: name.into(),
-            uuid: UUID,
+            uuid,
         });
         let success: LoginSuccess = client.expect();
         assert_eq!(success.name, name);
@@ -291,6 +295,58 @@ fn death_and_respawn_reset_the_survivor() {
     let spawn = client.spawn.unwrap();
     assert_eq!(spawn.position, [0.5, -60.0, 0.5]);
     assert_eq!(client.world.len(), 17 * 17);
+    server.shutdown().unwrap();
+}
+
+/// One world has one player in the real singleplayer: `level.dat` holds them, whatever the account
+/// (Minecraft Wiki, "Java Edition level format", before 26.1).
+#[test]
+fn another_account_goes_on_as_the_player_of_the_world() {
+    let temp = tempfile::tempdir().unwrap();
+    let (saves, folder) = create_world(temp.path(), GameMode::Survival);
+    {
+        let server = open_server(&saves, &folder);
+        let mut client = Client::connect(&server, "Builder");
+        client.fall(-50.0, -60.0, 1.0);
+        assert_eq!(client.pump_until_health().health, 13.0);
+        client.move_to(10.5, -60.0, 3.5, true);
+        drop(client);
+        server.shutdown().unwrap();
+    }
+    let server = open_server(&saves, &folder);
+    let client = Client::connect_as(&server, "Renamed", 43);
+    assert_eq!(client.health.unwrap().health, 13.0);
+    assert_eq!(client.spawn.unwrap().position, [10.5, -60.0, 3.5]);
+    server.shutdown().unwrap();
+}
+
+#[test]
+fn nobody_gets_a_second_life_in_a_hardcore_world() {
+    let temp = tempfile::tempdir().unwrap();
+    let (saves, folder) = create_world(temp.path(), GameMode::Survival);
+    saves.set_hardcore(&folder).unwrap();
+    {
+        let server = open_server(&saves, &folder);
+        let mut client = Client::connect(&server, "Doomed");
+        client.fall(-30.0, -60.0, 1.5);
+        assert_eq!(client.pump_until_health().health, 0.0);
+        drop(client);
+        server.shutdown().unwrap();
+    }
+    {
+        let server = open_server(&saves, &folder);
+        let client = Client::connect_as(&server, "Renamed", 43);
+        assert_eq!(client.health.unwrap().health, 0.0, "another account");
+        drop(client);
+        server.shutdown().unwrap();
+    }
+    let players = saves.dir(&folder).unwrap().join("players");
+    for file in std::fs::read_dir(&players).unwrap() {
+        std::fs::write(file.unwrap().path(), "damaged").unwrap();
+    }
+    let server = open_server(&saves, &folder);
+    let client = Client::connect(&server, "Doomed");
+    assert_eq!(client.health.unwrap().health, 0.0, "a damaged player file");
     server.shutdown().unwrap();
 }
 
