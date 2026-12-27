@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use mako_client_v774::v774_chat::{ChatOverlay, Send};
+use mako_client_v774::v774_chat::{ChatLook, ChatOverlay, Send};
 use mako_protocol::Packet;
 use mako_protocol::codec::read_var_int;
 use mako_protocol::v774::configuration::clientbound::UpdateTags;
@@ -32,7 +32,8 @@ fn folder(kind: &str, set: &str) -> PathBuf {
 }
 
 fn read(path: &Path) -> Result<Value> {
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
+    let text = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(serde_json::from_slice(&text)?)
 }
 
 fn packet<P: Packet>(trace: &Value, name: &str) -> Result<P> {
@@ -181,12 +182,8 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
     let mut failures = Vec::new();
     let mut wrong_lines = Vec::new();
     let mut files: Vec<PathBuf> = fs::read_dir(folder("scenarios", SET))?
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| {
-            let name = path.file_name().unwrap_or_default();
-            folder("traces", SET).join(name).exists()
-        })
-        .collect();
+        .map(|entry| Ok(entry?.path()))
+        .collect::<Result<_>>()?;
     files.sort();
     let first = read(&folder("traces", SET).join("01_players.json"))?;
     for path in files {
@@ -209,9 +206,19 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
             players.push("Alex".into());
         }
         chat.set_players(players);
+        chat.set_look(ChatLook {
+            suggest: scenario["options"]["autoSuggestions"] != 0,
+            ..ChatLook::default()
+        });
         chat.set_teams(vec!["reds".into()]);
         chat.set_levels(vec!["minecraft:overworld".into()]);
-        chat.open("", Instant::now());
+        // The scene before it had left this in the box: Tab had completed the name.
+        let draft = match name {
+            "14_keys_off" => "/tp @s MakoOracle",
+            _ => "",
+        };
+        chat.open(draft, Instant::now());
+        while chat.take_request().is_some() {}
         let questions = questions(&trace)?;
         let mut shown: HashMap<i64, Value> = HashMap::new();
         let mut last = Value::Null;
@@ -228,7 +235,7 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
             .filter(|event| event["ui"].is_object())
             .filter_map(|event| Some((event["tick"].as_i64()?, &event["ui"])))
             .collect();
-        let mut line = String::new();
+        let mut line = draft.to_owned();
         let mut tabbed = false;
         for (index, &(tick, ui)) in events.iter().enumerate() {
             while let Some((_, mut answer)) = answers.next_if(|(at, _)| *at < tick) {

@@ -32,7 +32,8 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
-use crate::v774_command_line::{CommandLine, Doubt, Hint, KnownNames};
+pub use crate::v774_command_line::Doubt;
+use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
 use crate::v774_suggest::{CommandTree, SuggestList};
 
@@ -1465,9 +1466,11 @@ impl ChatOverlay {
         self.names.levels = names;
     }
 
-    /// The entries offered for the typed line and what they replace, in UTF-16 units.
+    /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
+    /// their list waits for Tab.
     pub fn offered(&self) -> Option<(usize, usize, &[String])> {
-        let list = self.input.as_ref()?.list.as_ref()?;
+        let input = self.input.as_ref()?;
+        let list = input.list.as_ref().or(input.closed.as_ref())?;
         Some((list.start, list.length, &list.items))
     }
 
@@ -1832,7 +1835,12 @@ impl ChatOverlay {
 
     /// What the real client asks before it runs this command for a click, if anything.
     pub fn doubt(&self, command: &str) -> Option<Doubt> {
-        self.tree.as_ref()?.doubt(&self.known, command)
+        // Without a command tree every command is an unknown one (`no_tree_*` in
+        // `scenarios/1.21.11-network/camera_more.json`).
+        match &self.tree {
+            Some(tree) => tree.doubt(&self.known, command),
+            None => Some(Doubt::Unknown),
+        }
     }
 
     fn wrap(&mut self, ui: &mut Ui, now: Instant) {
@@ -3623,7 +3631,8 @@ mod tests {
         assert!(overlay.hover.is_none());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
         let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y), false);
-        assert_eq!(outcome.send, Some(Send::Command("go".into())));
+        // No command tree, so it asks.
+        assert_eq!(outcome.ask_command, Some((Doubt::Unknown, "go".into())));
     }
 
     #[test]
