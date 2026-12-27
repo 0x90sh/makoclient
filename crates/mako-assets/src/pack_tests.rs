@@ -262,3 +262,87 @@ fn one_very_large_texture_does_not_refuse_the_pack() {
     assert!(atlas.image.width <= MAX_ATLAS_SIZE);
     assert_eq!(block_colour(&atlas, "stone"), PACK);
 }
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+
+    fn damage(&mut self, bytes: &mut Vec<u8>) {
+        for _ in 0..=self.below(3) {
+            let at = self.below(bytes.len());
+            match self.below(4) {
+                0 => bytes[at] ^= 1 << self.below(8),
+                1 => bytes[at] = self.below(256) as u8,
+                2 => bytes[at] = 0xff,
+                _ => bytes.truncate(at.max(1)),
+            }
+        }
+    }
+}
+
+/// A server chooses the bytes of its pack.
+#[test]
+fn damaged_packs_never_panic() {
+    let whole: &[u8] = include_bytes!("../../mako-client-base/tests/fixtures/resource-pack.zip");
+    assert!(ResourcePack::from_zip("whole".into(), whole.to_vec()).is_ok());
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..3000 {
+        let mut bytes = whole.to_vec();
+        rng.damage(&mut bytes);
+        let Ok(pack) = ResourcePack::from_zip("damaged".into(), bytes) else {
+            continue;
+        };
+        for name in pack.names() {
+            let _ = pack.read(name);
+        }
+    }
+}
+
+fn png_crc(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(!0u32, |crc, &byte| {
+        (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg())
+        })
+    })
+}
+
+/// Chunks with a wrong checksum are refused before they are read, so the checksums are mended.
+fn mend_png(bytes: &mut [u8]) {
+    let mut at = 8;
+    while let Some(head) = bytes.get(at..at + 4) {
+        let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let end = at.saturating_add(8).saturating_add(length);
+        if end.saturating_add(4) > bytes.len() {
+            return;
+        }
+        let crc = png_crc(&bytes[at + 4..end]);
+        bytes[end..end + 4].copy_from_slice(&crc.to_be_bytes());
+        at = end + 4;
+    }
+}
+
+#[test]
+fn damaged_pictures_never_panic() {
+    let rgba = (0..16 * 16 * 4).map(|i| (i * 7) as u8).collect();
+    let whole = crate::encode_png(&Image {
+        width: 16,
+        height: 16,
+        rgba,
+    })
+    .unwrap();
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..3000 {
+        let mut bytes = whole.clone();
+        rng.damage(&mut bytes);
+        mend_png(&mut bytes);
+        let _ = crate::decode_png(&bytes);
+        let _ = crate::player_skin(&bytes);
+        let _ = crate::player_cape(&bytes);
+    }
+}

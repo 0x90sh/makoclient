@@ -53,6 +53,10 @@ fi
 command -v cargo-tauri >/dev/null || { echo "Install the Tauri CLI first: cargo install tauri-cli --version '^2' --locked" >&2; exit 1; }
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD-}"
 
+# The client build runs the build scripts of all its dependencies and, with --pgo, the client itself. None of that
+# needs the signing key, so it does not see it.
+keyless=(env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+
 cd "$root"
 target="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
 version="$(python3 - "$extra" <<'PY'
@@ -72,11 +76,11 @@ if [ "$v3" = 1 ] || [ "$pgo" = 1 ]; then
   fast=(--out "$work/client-fast")
   [ "$v3" = 1 ] && fast+=(--v3)
   [ "$pgo" = 1 ] && fast+=(--pgo)
-  python3 "$root/tools/build-client-fast.py" "${fast[@]}"
+  "${keyless[@]}" python3 "$root/tools/build-client-fast.py" "${fast[@]}"
   client="$work/client-fast/mako-client"
   client_v3="$work/client-fast/mako-client-v3"
 else
-  cargo build --release -p mako-client
+  "${keyless[@]}" cargo build --release -p mako-client
   client="$target/release/mako-client"
   client_v3=""
 fi
