@@ -6708,7 +6708,11 @@ impl Game {
                     let open = lookups
                         .item_name(stack.item_id)
                         .zip(lookups.item_name(picked.item_id))
-                        .and_then(|(bag, item)| resolve.icon(&format!("open|{bag}|{item}")));
+                        .and_then(|(bag, item)| {
+                            let tint = crate::v774_hand::stack_colour(item, picked, lookups)
+                                .map_or_else(String::new, |color| format!("|tint:{color:06x}"));
+                            resolve.icon(&format!("open|{bag}|{item}{tint}"))
+                        });
                     if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {
                         if container {
                             self.containers.set_icon(menu, open);
