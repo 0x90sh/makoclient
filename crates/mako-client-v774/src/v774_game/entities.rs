@@ -2545,7 +2545,7 @@ impl EntitiesV774Client {
                         && !shot_objects::hidden(position, eye, age)
                     {
                         self.dropped.draw_display_item(
-                            item,
+                            &item,
                             shot_objects::GROUND,
                             shot_objects::thrown_pose(position, camera, 1.0, false),
                             brightness,
