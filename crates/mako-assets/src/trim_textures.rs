@@ -145,6 +145,28 @@ mod tests {
         assert_eq!(picture("nothing"), None);
     }
 
+    /// Comparing every texel of a pattern with a key palette of millions froze the game.
+    #[test]
+    fn only_the_start_of_a_huge_key_palette_counts() {
+        let colour = |i: u32| [i as u8, (i >> 8) as u8, 7, 255];
+        let key: Vec<[u8; 4]> = (0..2048).map(colour).collect();
+        let red = vec![[255, 0, 0, 255]; 2048];
+        let mut read = |path: &str| {
+            if path.ends_with("trim_palette.png") {
+                Some(dots(&key))
+            } else {
+                path.ends_with("huge.png").then(|| dots(&red))
+            }
+        };
+        let mut pattern = Image {
+            width: 2,
+            height: 1,
+            rgba: [colour(3), colour(2047)].concat(),
+        };
+        paint_trim(&mut pattern, &mut read, "items", "huge").unwrap();
+        assert_eq!(pattern.rgba, [[255, 0, 0, 255], colour(2047)].concat());
+    }
+
     #[test]
     fn a_definition_picks_its_model_by_the_trim() {
         let definition = serde_json::json!({"model": {

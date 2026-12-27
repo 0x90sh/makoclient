@@ -265,6 +265,22 @@ mod tests {
         heads.quads
     }
 
+    /// Helmets are drawn as armour, whatever the look name says about them; they must not take a cell
+    /// from the held items.
+    #[test]
+    fn a_trimmed_or_dyed_helmet_is_no_item_on_the_head() {
+        for name in [
+            "minecraft:iron_helmet",
+            "minecraft:iron_helmet|trim:minecraft:quartz",
+            "minecraft:leather_helmet|tint:0000ff",
+            "minecraft:leather_helmet|trim:minecraft:quartz|tint:0000ff",
+            "minecraft:player_head",
+        ] {
+            assert!(!is_item_head(name), "{name}");
+        }
+        assert!(is_item_head("minecraft:carved_pumpkin"));
+    }
+
     #[test]
     fn a_worn_skull_sits_on_the_neck_a_hair_wider_than_the_head() {
         let quads = drawn(HeadKind::Zombie);

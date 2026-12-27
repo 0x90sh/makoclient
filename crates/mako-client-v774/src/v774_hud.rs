@@ -3055,6 +3055,13 @@ mod tests {
                 "leather_boots|trim:minecraft:quartz|tint:0000ff",
             ),
             ("shield", Vec::new(), "shield"),
+            // Only armour has pictures of a trim; a server may put one on anything.
+            ("spyglass", trim(), "spyglass"),
+            (
+                "crossbow",
+                [trim(), charge(Some("arrow"))].concat(),
+                "crossbow_arrow",
+            ),
             ("trident", vec![DataComponent::Damage(249)], "trident"),
             ("spyglass", Vec::new(), "spyglass"),
         ] {
