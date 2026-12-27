@@ -395,6 +395,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         | NetMessage::DimensionLight(_)
         | NetMessage::DimensionAir(_)
         | NetMessage::ChatTypes(_)
+        | NetMessage::Server(..)
         | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
