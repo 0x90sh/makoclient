@@ -19,6 +19,7 @@ use crate::bot::route::{Frame, Route};
 use crate::net::Target;
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
+use crate::v774_loading::{GAME_EVENT_WAIT_FOR_CHUNKS, LoadingBackdrop, LoadingScreen};
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -83,8 +84,8 @@ struct Bot {
     use_down: bool,
     ready_ticks: u32,
     chunks: usize,
-    /// Ticks since the last Respawn while the column under the player is still missing.
-    terrain_wait: Option<u32>,
+    /// The loading screen nobody sees: the bot starts to move when the game would.
+    loading: LoadingScreen,
     trace: bool,
     /// The player steers a mount of its own (logged once, so a route can expect it).
     steering: bool,
@@ -104,11 +105,26 @@ impl Bot {
             use_down: false,
             ready_ticks: 0,
             chunks: 0,
-            terrain_wait: None,
+            loading: LoadingScreen::default(),
             trace: false,
             steering: false,
             ride_ticks: 0,
             ultrawarm: false,
+        }
+    }
+
+    fn begin_loading(&mut self) {
+        self.local.begin_loading();
+        self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+    }
+
+    fn update_loading(&mut self, now: Instant) {
+        let ready = self
+            .loading
+            .terrain_in(&self.world, &self.local, |_, _| true);
+        if let Some(open) = self.loading.update(now, ready) {
+            log::info!("terrain loaded after {} ms", open.as_millis());
+            self.local.finish_loading(&mut self.outgoing);
         }
     }
 
@@ -225,6 +241,12 @@ impl Bot {
                 sync.motion,
                 sync.relative
             );
+            self.loading.place(&self.world, sync.position);
+        }
+        if let PlayEvent::GameEvent(event) = &event
+            && event.reason == GAME_EVENT_WAIT_FOR_CHUNKS
+        {
+            self.loading.chunks_coming(Instant::now());
         }
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
         self.local.commit_spent(&mut self.world);
@@ -237,8 +259,7 @@ impl Bot {
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 self.local.set_ultrawarm(self.ultrawarm);
-                self.local.begin_loading();
-                self.terrain_wait = Some(0);
+                self.begin_loading();
             }
             PlayEvent::Respawn(respawn) => {
                 log::info!(
@@ -249,7 +270,6 @@ impl Bot {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
-                self.terrain_wait = Some(0);
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
                 self.local.respawn(
@@ -259,7 +279,7 @@ impl Bot {
                     respawn.copy_metadata,
                 );
                 self.local.set_ultrawarm(self.ultrawarm);
-                self.local.begin_loading();
+                self.begin_loading();
             }
             PlayEvent::Chunk(chunk) => {
                 if self.world.load_chunk(&chunk).is_ok() {
@@ -465,27 +485,13 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         if next_tick + TICK * 5 < Instant::now() {
             next_tick = Instant::now() + TICK;
         }
-        let at = bot.local.position();
-        let loaded = bot
-            .world
-            .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
-            .is_some();
-        // Like the windowed game, tick as soon as the server has placed the player, loaded
-        // chunks or not: ticks without chunks still send Client Tick End.
-        let _ = loaded;
-        if !bot.local.is_positioned() {
+        // Like the windowed game, tick as soon as Join Game has come, placed and loaded or not:
+        // these ticks still send Client Tick End.
+        if !bot.local.in_world() {
             bot.ready_ticks = 0;
             continue;
         }
-        if let Some(waited) = bot.terrain_wait {
-            if loaded {
-                log::info!("terrain loaded {waited} ticks after the respawn");
-                bot.terrain_wait = None;
-                bot.local.finish_loading(&mut bot.outgoing);
-            } else {
-                bot.terrain_wait = Some(waited.saturating_add(1));
-            }
-        }
+        bot.update_loading(now);
         if bot.ready_ticks < SETTLE_TICKS {
             bot.ready_ticks += 1;
         }
@@ -658,6 +664,10 @@ fn run_tick(
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::packet::Packet;
+    use mako_protocol::v774::play::clientbound::{GameEvent, SyncPosition};
+    use mako_protocol::v774::play::serverbound::PlayerLoaded;
+
     use super::*;
 
     #[test]
@@ -676,5 +686,90 @@ mod tests {
 
         drop(tx);
         assert!(receive_within(&rx, &mut bot, Duration::from_secs(30)).is_err());
+    }
+
+    /// The real client joined a Grim server eight times, on the ground and in the air (Oracle
+    /// traces run 52153000446): it moves only once the eight chunks around it are in. A bot that
+    /// moved as soon as it had its own chunk was set back, and flagged where it fell.
+    #[test]
+    fn the_bot_starts_to_move_when_the_real_client_does() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-network/grim-joins.json"
+        );
+        let joins: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let joins = joins.as_array().unwrap();
+        assert_eq!(joins.len(), 8);
+        for join in joins {
+            let mut bot = Bot::new("Bot".into());
+            bot.local.join(1, 0, false);
+            bot.begin_loading();
+            let mut chunks = std::collections::HashSet::new();
+            let mut moves_with = None;
+            for event in join["events"].as_array().unwrap() {
+                let hex = event[4].as_str().unwrap();
+                let body: Vec<u8> = (0..hex.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                    .collect();
+                let id = event[2].as_i64().unwrap() as i32;
+                if event[1] == "out" {
+                    if id == PlayerLoaded::ID {
+                        break;
+                    }
+                    continue;
+                }
+                match id {
+                    SyncPosition::ID => {
+                        let sync = SyncPosition::decode_body(&mut body.as_slice()).unwrap();
+                        bot.apply(PlayEvent::Position(sync));
+                    }
+                    GameEvent::ID => {
+                        let event = GameEvent::decode_body(&mut body.as_slice()).unwrap();
+                        bot.apply(PlayEvent::GameEvent(event));
+                    }
+                    CHUNK_DATA => {
+                        let at = |i: usize| i32::from_be_bytes(body[i..i + 4].try_into().unwrap());
+                        chunks.insert((at(0), at(4)));
+                        bot.world.insert_column(at(0), at(4), empty_column());
+                    }
+                    _ => {}
+                }
+                bot.update_loading(Instant::now());
+                if !bot.local.is_loading() && moves_with.is_none() {
+                    moves_with = Some(chunks.clone());
+                }
+            }
+            let place = &join["place"];
+            let chunks = moves_with.unwrap_or_else(|| panic!("still loading at {place}"));
+            let [x, _, z] = bot.local.position();
+            let (x, z) = ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            for (dx, dz) in [
+                (-1, -1),
+                (-1, 0),
+                (-1, 1),
+                (0, -1),
+                (0, 1),
+                (1, -1),
+                (1, 0),
+                (1, 1),
+            ] {
+                assert!(chunks.contains(&(x + dx, z + dz)), "{place}: {dx} {dz}");
+            }
+        }
+    }
+
+    /// Level Chunk with Light (protocol wiki); the recording has only its first bytes.
+    const CHUNK_DATA: i32 = 0x2c;
+
+    fn empty_column() -> mako_world_v774::Column {
+        mako_world_v774::Column {
+            sections: Vec::new(),
+            biomes: Vec::new(),
+            sky_light: Vec::new(),
+            block_light: Vec::new(),
+            block_entities: Default::default(),
+        }
     }
 }
