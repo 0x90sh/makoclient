@@ -15,6 +15,7 @@ struct TerrainOutput {
     @location(2) rel: vec3<f32>,
     // The corner of the tile, then its side (16 bits), its smallest copy (8) and the atlas side (8).
     @location(3) @interpolate(flat) tile: vec2<u32>,
+    @location(4) @interpolate(flat) shown: f32,
 };
 
 @vertex
@@ -30,6 +31,7 @@ fn vs_v774(in: VertexInput) -> TerrainOutput {
     out.texel = base.uv0;
     out.light = base.shade * base.tint;
     out.rel = base.rel;
+    out.shown = base.shown;
     out.tile = vec2<u32>(tile.x | (tile.y << 16u), side | (last << 16u) | (info.x << 24u));
     return out;
 }
@@ -70,7 +72,7 @@ fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
 @fragment
 fn fs_v774_opaque(in: TerrainOutput) -> @location(0) vec4<f32> {
     let c = block_texel(in.texel, in.tile);
-    return vec4<f32>(apply_fog(c.rgb * in.light, in.rel), 1.0);
+    return vec4<f32>(apply_fog(faded(c.rgb * in.light, in.shown), in.rel), 1.0);
 }
 
 // Every 1.21.11 face is one-sided: the pipeline leaves out the backs.
@@ -80,11 +82,11 @@ fn fs_v774_cutout(in: TerrainOutput) -> @location(0) vec4<f32> {
     if c.a < 0.5 {
         discard;
     }
-    return vec4<f32>(apply_fog(c.rgb * in.light, in.rel), 1.0);
+    return vec4<f32>(apply_fog(faded(c.rgb * in.light, in.shown), in.rel), 1.0);
 }
 
 @fragment
 fn fs_v774_translucent(in: TerrainOutput) -> @location(0) vec4<f32> {
     let c = block_texel(in.texel, in.tile);
-    return vec4<f32>(apply_fog(c.rgb * in.light, in.rel), c.a);
+    return vec4<f32>(apply_fog(faded(c.rgb * in.light, in.shown), in.rel), c.a);
 }
