@@ -9293,7 +9293,7 @@ impl Game {
     fn saved_hotbar(&mut self, toolbar: Toolbar, row: u8) {
         match toolbar {
             Toolbar::Save => {
-                self.saved_hotbars.save(
+                let saved = self.saved_hotbars.save(
                     usize::from(row),
                     &self.world.inventory,
                     &self.world.registries,
@@ -9302,12 +9302,18 @@ impl Game {
                     self.options.modern.bind(ModernBind::LoadToolbar),
                     self.options.keys.get(Action::Hotbar(row)),
                 ];
-                let text = hotbar_text(
-                    self.chat.lang(),
-                    "inventory.hotbarSaved",
-                    "Item hotbar saved (restore with %1$s + %2$s)",
-                    keys,
-                );
+                let text = match saved {
+                    Ok(()) => hotbar_text(
+                        self.chat.lang(),
+                        "inventory.hotbarSaved",
+                        "Item hotbar saved (restore with %1$s + %2$s)",
+                        keys,
+                    ),
+                    Err(error) => {
+                        log::warn!("cannot save the hotbar: {error}");
+                        "Item hotbar could not be saved".into()
+                    }
+                };
                 self.chat.set_action_bar(&Nbt::String(text), Instant::now());
             }
             Toolbar::Load => {
