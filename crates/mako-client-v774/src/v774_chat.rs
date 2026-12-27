@@ -3627,7 +3627,8 @@ mod tests {
         assert!(overlay.hover.is_none());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
         let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y), false);
-        assert_eq!(outcome.send, Some(Send::Command("go".into())));
+        // No command tree, so it asks.
+        assert_eq!(outcome.ask_command, Some((Doubt::Unknown, "go".into())));
     }
 
     #[test]
