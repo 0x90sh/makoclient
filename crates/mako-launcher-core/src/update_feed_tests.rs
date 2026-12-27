@@ -443,6 +443,11 @@ fn an_unreachable_server_is_offline_and_missing_manifests_are_not() {
         .expect_err("nothing served");
     assert!(matches!(empty, FeedError::ReleaseNotFound));
     assert!(!empty.is_offline());
+    server.put("/stable/latest.json", 503, b"", true);
+    let down = feed(&server, &keys, "0.1.0", InstallKind::Nsis)
+        .check(Channel::Stable)
+        .expect_err("server error");
+    assert!(down.is_offline());
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     drop(listener);
@@ -703,6 +708,20 @@ fn replacing_through_a_link_updates_the_real_file_and_keeps_the_link() {
     replace_file(&link, b"new").expect("replace");
     assert_eq!(fs::read(&real).expect("read"), b"new");
     assert!(fs::symlink_metadata(&link).expect("meta").is_symlink());
+}
+
+#[test]
+fn a_missing_feed_means_no_update_on_macos_and_a_failure_elsewhere() {
+    let keys = Keys::new();
+    let server = Server::start();
+    let updates = updates_for(&server, &keys, true);
+    run_check(&updates, InstallKind::Other, Channel::Stable, true, true);
+    let phase = updates.view().phase;
+    if cfg!(target_os = "macos") {
+        assert_eq!(phase, Phase::UpToDate);
+    } else {
+        assert!(matches!(phase, Phase::Failed { .. }));
+    }
 }
 
 fn updates_for(server: &Server, keys: &Keys, can_install: bool) -> Arc<Updates> {

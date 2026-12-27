@@ -369,6 +369,10 @@ impl Feed {
                     continue;
                 }
             };
+            if response.status().is_server_error() {
+                last_error = Some(FeedError::Network);
+                continue;
+            }
             if !response.status().is_success() {
                 continue;
             }
@@ -707,6 +711,11 @@ fn check_and_download(
         }
         Err(error) if error.is_offline() => {
             updates.set_phase(Phase::Offline);
+            return Ok(());
+        }
+        // The macOS feed is a file of the newest release, and a release may have no signed app yet.
+        Err(FeedError::ReleaseNotFound) if feed.target().os() == "darwin" => {
+            updates.set_phase(Phase::UpToDate);
             return Ok(());
         }
         Err(error) => {
