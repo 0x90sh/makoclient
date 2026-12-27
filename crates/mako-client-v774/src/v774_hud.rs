@@ -2169,25 +2169,6 @@ mod tests {
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
 
-    fn stack(item_id: i32, count: i32) -> Slot {
-        Slot {
-            count,
-            item_id,
-            added: Vec::new(),
-            removed: Vec::new(),
-        }
-    }
-
-    fn span(text: &str) -> Vec<FlatSpan> {
-        vec![FlatSpan {
-            text: text.to_string(),
-            color: 0xffffff,
-            bold: false,
-            marks: 0,
-            events: None,
-        }]
-    }
-
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
         // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
