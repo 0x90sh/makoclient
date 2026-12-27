@@ -584,6 +584,7 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
 
 impl Menu {
     pub fn new(username: &str) -> Self {
+        mako_protocol::v774::server_list::start_clock();
         let path = config_dir().map(|d| d.join("servers.json"));
         let servers = load_servers(path.as_deref());
         let (sender, results) = channel();

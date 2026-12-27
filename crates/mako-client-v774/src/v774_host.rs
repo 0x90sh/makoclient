@@ -6,6 +6,7 @@ use mako_assets::MinecraftDir;
 use mako_integrated_server::v774::{
     FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig, TcpHost, item_blocks,
 };
+use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 
 const VERSION_ID: &str = "1.21.11";
@@ -71,8 +72,9 @@ pub fn saves() -> SavesV774 {
     )
 }
 
-/// Opens a saved world and serves it on `config`. Dropping the result saves it.
-pub fn open_world(folder: &str, config: HostConfig) -> Result<Hosted> {
+/// Opens a saved world and serves it on `config`. Dropping the result saves it. `nameless` is the
+/// name of an owner without an account.
+pub fn open_world(folder: &str, config: HostConfig, nameless: Option<&str>) -> Result<Hosted> {
     let (blocks, items) =
         read_registries().context("the 1.21.11 block and item lists are missing")?;
     let blocks = Arc::new(blocks);
@@ -84,6 +86,9 @@ pub fn open_world(folder: &str, config: HostConfig) -> Result<Hosted> {
     let target = saves()
         .open_locked(folder, blocks.clone(), items)
         .with_context(|| format!("cannot open the world {folder}"))?;
+    if let Some(name) = nameless {
+        target.hand_over_nameless_player(offline_uuid(name));
+    }
     let flat = FlatBlocks::from_registry(&blocks);
     let server = LocalServer::spawn_saved(config_with_recipes, flat, target)
         .context("cannot start the server")?;
