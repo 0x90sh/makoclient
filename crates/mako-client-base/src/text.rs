@@ -1,3 +1,4 @@
+use std::fmt::{self, Write};
 use std::ops::Range;
 
 use mako_render::{Color, LabelLine, Ui};
@@ -6,6 +7,39 @@ use crate::chat::{Span, Styled};
 use crate::font::{BitmapFont, Format};
 
 const MAX_WRAPPED_CHARS: usize = 8192;
+
+/// Text formatted on the stack, for numbers the HUD writes every frame. A piece that does not
+/// fit is left out, so size it for the longest value.
+#[derive(Debug, Clone, Copy)]
+pub struct StackText<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> StackText<N> {
+    pub fn of(args: fmt::Arguments<'_>) -> Self {
+        let mut text = Self {
+            bytes: [0; N],
+            len: 0,
+        };
+        let _ = text.write_fmt(args);
+        text
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
+    }
+}
+
+impl<const N: usize> Write for StackText<N> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.len + s.len();
+        let room = self.bytes.get_mut(self.len..end).ok_or(fmt::Error)?;
+        room.copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
 
 pub fn with_alpha(color: Color, alpha: f32) -> Color {
     [color[0], color[1], color[2], color[3] * alpha]
@@ -306,6 +340,18 @@ mod tests {
 
     fn texts(lines: &[Vec<Span>]) -> Vec<String> {
         lines.iter().map(|l| crate::chat::plain(l)).collect()
+    }
+
+    #[test]
+    fn stack_text_formats_and_leaves_out_what_does_not_fit() {
+        assert_eq!(
+            StackText::<8>::of(format_args!("{:.2}", 5.6)).as_str(),
+            "5.60"
+        );
+        assert_eq!(
+            StackText::<3>::of(format_args!("ab{}", "cd")).as_str(),
+            "ab"
+        );
     }
 
     #[test]
