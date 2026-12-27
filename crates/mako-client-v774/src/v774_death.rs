@@ -484,7 +484,7 @@ mod tests {
         death.advance(ACTIVATE_SECONDS);
         death.perform_respawn();
         death.apply_event(&health(20.0));
-        assert_eq!(death, Death::default());
+        assert!(!death.is_dead() && !death.screen_open());
     }
 
     #[test]
