@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use mako_inventory::text_edit::{Clipboard, TextEdit};
 use mako_protocol::Error;
-use mako_protocol::v774::PlaySender;
+use mako_protocol::v774::{PlayEvent, PlaySender};
 use mako_protocol::v774::configuration::Registry;
 use mako_protocol::v774::hud::ChatTypeBound;
 use mako_protocol::v774::hud::clientbound::{
@@ -620,30 +620,27 @@ fn decorate(
     out
 }
 
-/// The message index each sender has reached. The real client disconnects with
-/// [`ORDER_ERROR`] when a player's message arrives with an index other than the next one
-/// (oracle run 50614914693: the first message of a player with index 5).
+/// The number of the next player message. The server counts them all together, from 0 with every
+/// Login (also after a new configuration and on the server of a transfer), and the real client
+/// leaves with [`ORDER_ERROR`] when one is missing or comes twice. It does not mind the number a
+/// message has among those of its sender (`chat_*` in `scenarios/1.21.11-network`).
 #[derive(Debug, Default)]
 pub struct ChatOrder {
-    next: HashMap<u128, i32>,
+    next: i32,
 }
 
 pub const ORDER_ERROR: &str = "Detected a missed or reordered chat message from the server";
 
 impl ChatOrder {
-    /// False when `index` is not the one expected from `sender`.
-    pub fn accept(&mut self, sender: u128, index: i32) -> bool {
-        let expected = self.next.entry(sender).or_insert(0);
-        if *expected != index {
-            return false;
+    /// False when the event is a player message out of order.
+    pub fn accept(&mut self, event: &PlayEvent) -> bool {
+        match event {
+            PlayEvent::Joined(_) => self.next = 0,
+            PlayEvent::PlayerChat(chat) if chat.global_index != self.next => return false,
+            PlayEvent::PlayerChat(_) => self.next = self.next.wrapping_add(1),
+            _ => {}
         }
-        *expected = index.wrapping_add(1);
         true
-    }
-
-    /// The player's chain starts again (new chat session, or the player left).
-    pub fn reset(&mut self, sender: u128) {
-        self.next.remove(&sender);
     }
 }
 
@@ -3828,18 +3825,6 @@ mod tests {
         draw(&mut overlay, &mut ui, now);
         overlay.delete(&delete_packet(3));
         assert_eq!(line_texts(&overlay), vec!["<Steve> stays".to_string()]);
-    }
-
-    #[test]
-    fn a_senders_messages_must_arrive_without_a_gap() {
-        let mut order = ChatOrder::default();
-        assert!(order.accept(1, 0));
-        assert!(order.accept(1, 1));
-        assert!(order.accept(2, 0), "another sender has its own count");
-        assert!(!order.accept(1, 3));
-        order.reset(1);
-        assert!(order.accept(1, 0));
-        assert!(!ChatOrder::default().accept(9, 5));
     }
 
     #[test]
