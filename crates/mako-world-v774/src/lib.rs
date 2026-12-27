@@ -9,6 +9,7 @@ pub mod inventory;
 pub mod lectern_ui;
 pub mod lid;
 pub mod light;
+mod light_section;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
@@ -17,6 +18,7 @@ pub mod merchant_ui;
 pub mod motion;
 pub mod position;
 pub mod registry;
+mod section;
 mod section_decode;
 pub mod sizes;
 pub mod tool;
@@ -24,8 +26,8 @@ pub mod ui_state;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
-    ChunkData, ChunkSection, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, Palette, SECTION_BIOMES,
-    SECTION_BLOCKS,
+    BlockEntity, ChunkData, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, PalettedContainer,
+    SECTION_BIOMES, SECTION_BLOCKS,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::{
@@ -33,6 +35,8 @@ use mako_protocol::v774::play::clientbound::{
 };
 use rustc_hash::FxHashMap;
 
+use light_section::repeat_layer;
+use section::cell;
 use section_decode::section_from_container;
 
 pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo, PlayerList};
@@ -40,6 +44,7 @@ pub use inventory::{
     CLICK_LEFT, CLICK_RIGHT, DEFAULT_MAX_STACK, InventoryState, OpenContainer, PLAYER_MENU_SLOTS,
     max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
 };
+pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
@@ -51,6 +56,7 @@ pub use registry::{
     EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
     SoundEventRegistry, placed_block_name,
 };
+pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
     BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
@@ -62,7 +68,8 @@ pub type BlockState = u32;
 pub type BiomeId = u32;
 
 pub const AIR: BlockState = 0;
-const SMALL_PALETTE: usize = 256;
+/// From this many changes on a section is taken apart and packed again once, not at every change.
+const MANY_CHANGES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dimension {
@@ -142,230 +149,41 @@ impl Dimension {
     }
 }
 
-/// A section's blocks. `Uniform` is used whenever all cells hold one state
-/// and a palette never keeps a state no cell uses, but the palette order may
-/// differ between equal sections: equality compares the blocks.
-#[derive(Debug, Clone)]
-pub enum Section {
-    Uniform(BlockState),
-    Palette {
-        palette: Vec<BlockState>,
-        indices: Box<[u8; SECTION_BLOCKS]>,
-    },
-    Direct(Box<[BlockState; SECTION_BLOCKS]>),
-}
-
-fn cell(x: usize, y: usize, z: usize) -> usize {
-    (y << 8) | (z << 4) | x
-}
-
-impl Section {
-    pub fn from_states(states: &[BlockState; SECTION_BLOCKS]) -> Self {
-        let first = states[0];
-        if states.iter().all(|&s| s == first) {
-            return Self::Uniform(first);
-        }
-        let mut lookup: FxHashMap<BlockState, u8> = FxHashMap::default();
-        let mut palette = Vec::new();
-        let mut indices = Box::new([0u8; SECTION_BLOCKS]);
-        for (slot, &state) in indices.iter_mut().zip(states) {
-            let index = match lookup.get(&state) {
-                Some(&i) => i,
-                None => {
-                    if palette.len() == SMALL_PALETTE {
-                        return Self::Direct(Box::new(*states));
-                    }
-                    let i = palette.len() as u8;
-                    palette.push(state);
-                    lookup.insert(state, i);
-                    i
-                }
-            };
-            *slot = index;
-        }
-        Self::Palette { palette, indices }
-    }
-
-    pub fn get(&self, x: usize, y: usize, z: usize) -> BlockState {
-        let i = cell(x & 15, y & 15, z & 15);
-        match self {
-            Self::Uniform(state) => *state,
-            Self::Palette { palette, indices } => palette[usize::from(indices[i])],
-            Self::Direct(states) => states[i],
-        }
-    }
-
-    /// Whether any cell can hold one of `states` (a quick no from the palette).
-    fn may_hold(&self, states: &rustc_hash::FxHashSet<BlockState>) -> bool {
-        match self {
-            Self::Uniform(state) => states.contains(state),
-            Self::Palette { palette, .. } => palette.iter().any(|s| states.contains(s)),
-            Self::Direct(_) => true,
-        }
-    }
-
-    pub fn set(&mut self, x: usize, y: usize, z: usize, state: BlockState) {
-        let i = cell(x & 15, y & 15, z & 15);
-        if self.get(x, y, z) == state {
-            return;
-        }
-        match self {
-            Self::Uniform(old) => {
-                let old = *old;
-                let mut indices = Box::new([0u8; SECTION_BLOCKS]);
-                let palette = if i == 0 {
-                    indices[1..].fill(1);
-                    vec![state, old]
-                } else {
-                    indices[i] = 1;
-                    vec![old, state]
-                };
-                *self = Self::Palette { palette, indices };
-                return;
-            }
-            Self::Palette { palette, indices } => {
-                let old = indices[i];
-                let still_used = indices[..i].contains(&old) || indices[i + 1..].contains(&old);
-                match palette.iter().position(|&s| s == state) {
-                    Some(new) => {
-                        indices[i] = new as u8;
-                        if !still_used {
-                            palette.remove(usize::from(old));
-                            for index in indices.iter_mut() {
-                                if *index > old {
-                                    *index -= 1;
-                                }
-                            }
-                            if let [only] = palette[..] {
-                                *self = Self::Uniform(only);
-                            }
-                        }
-                        return;
-                    }
-                    None if !still_used => {
-                        palette[usize::from(old)] = state;
-                        return;
-                    }
-                    None if palette.len() < SMALL_PALETTE => {
-                        indices[i] = palette.len() as u8;
-                        palette.push(state);
-                        return;
-                    }
-                    None => {}
-                }
-            }
-            Self::Direct(_) => {}
-        }
-        let mut states = Box::new([AIR; SECTION_BLOCKS]);
-        for yy in 0..16 {
-            for zz in 0..16 {
-                for xx in 0..16 {
-                    states[cell(xx, yy, zz)] = self.get(xx, yy, zz);
-                }
-            }
-        }
-        states[i] = state;
-        *self = Self::from_states(&states);
-    }
-}
-
-impl PartialEq for Section {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Uniform(a), Self::Uniform(b)) => a == b,
-            _ => (0..16)
-                .all(|y| (0..16).all(|z| (0..16).all(|x| self.get(x, y, z) == other.get(x, y, z)))),
-        }
-    }
-}
-
-impl Eq for Section {}
-
+/// The biomes of a section, one for every four blocks each way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BiomeSection {
     Uniform(BiomeId),
+    /// Every id is below 256, as all of vanilla's are.
+    Small(Box<[u8; SECTION_BIOMES]>),
     Direct(Box<[BiomeId; SECTION_BIOMES]>),
 }
 
 impl BiomeSection {
-    fn from_protocol(section: &ChunkSection) -> Option<Self> {
-        Self::from_container(&section.biomes)
-    }
-
-    fn from_container(container: &mako_protocol::v774::chunk::PalettedContainer) -> Option<Self> {
-        if let Palette::Single(id) = container.palette {
-            return Some(Self::Uniform(BiomeId::try_from(id).ok()?));
-        }
+    fn from_container(container: &PalettedContainer) -> Option<Self> {
         let mut biomes = [0; SECTION_BIOMES];
         for (i, slot) in biomes.iter_mut().enumerate() {
             *slot = BiomeId::try_from(container.get(i)?).ok()?;
         }
+        Some(Self::from_ids(&biomes))
+    }
+
+    pub(crate) fn from_ids(biomes: &[BiomeId; SECTION_BIOMES]) -> Self {
         let first = biomes[0];
         if biomes.iter().all(|&b| b == first) {
-            Some(Self::Uniform(first))
+            Self::Uniform(first)
+        } else if biomes.iter().all(|&b| b <= u32::from(u8::MAX)) {
+            Self::Small(Box::new(biomes.map(|b| b as u8)))
         } else {
-            Some(Self::Direct(Box::new(biomes)))
+            Self::Direct(Box::new(*biomes))
         }
     }
 
     pub fn get(&self, qx: usize, qy: usize, qz: usize) -> BiomeId {
+        let i = ((qy & 3) << 4) | ((qz & 3) << 2) | (qx & 3);
         match self {
             Self::Uniform(id) => *id,
-            Self::Direct(biomes) => biomes[((qy & 3) << 4) | ((qz & 3) << 2) | (qx & 3)],
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LightSection {
-    /// The server has sent nothing for this section; `World::sky_source` says what it holds.
-    Absent,
-    Uniform(u8),
-    Array(Box<[u8; LIGHT_ARRAY_BYTES]>),
-}
-
-impl LightSection {
-    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let arr: &[u8; LIGHT_ARRAY_BYTES] = bytes.try_into().ok()?;
-        let first = arr[0];
-        if (first & 15) == (first >> 4) && arr.iter().all(|&b| b == first) {
-            return Some(Self::Uniform(first & 15));
-        }
-        Some(Self::Array(Box::new(*arr)))
-    }
-
-    pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
-        match self {
-            Self::Absent => 0,
-            Self::Uniform(v) => *v,
-            Self::Array(arr) => {
-                let i = cell(x & 15, y & 15, z & 15);
-                let byte = arr[i >> 1];
-                if i & 1 == 0 { byte & 0x0f } else { byte >> 4 }
-            }
-        }
-    }
-
-    /// Sets one cell, turning a uniform section into an array first.
-    pub fn set(&mut self, x: usize, y: usize, z: usize, level: u8) {
-        let level = level & 15;
-        if let Self::Absent = *self {
-            *self = Self::Uniform(0);
-        }
-        if let Self::Uniform(v) = *self {
-            if v == level {
-                return;
-            }
-            *self = Self::Array(Box::new([v * 0x11; LIGHT_ARRAY_BYTES]));
-        }
-        if let Self::Array(arr) = self {
-            let i = cell(x & 15, y & 15, z & 15);
-            let byte = &mut arr[i >> 1];
-            *byte = if i & 1 == 0 {
-                (*byte & 0xf0) | level
-            } else {
-                (*byte & 0x0f) | (level << 4)
-            };
+            Self::Small(biomes) => u32::from(biomes[i]),
+            Self::Direct(biomes) => biomes[i],
         }
     }
 }
@@ -388,6 +206,74 @@ pub struct Column {
     pub block_entities: FxHashMap<(u8, i32, u8), BlockEntityEntry>,
 }
 
+/// A chunk packet taken apart for [`World::insert_chunk`]. That is nearly all of the work of
+/// loading a chunk and needs no world, so it can be done away from the game's thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecodedChunk {
+    pub x: i32,
+    pub z: i32,
+    dimension: Dimension,
+    column: Column,
+}
+
+impl DecodedChunk {
+    pub fn decode(chunk: &ChunkData, dimension: Dimension) -> Result<Self, WorldError> {
+        Self::build(chunk, chunk.block_entities.iter().cloned(), dimension)
+    }
+
+    /// [`Self::decode`] for a packet nobody needs afterwards: the data of its block entities is
+    /// moved instead of copied.
+    pub fn decode_owned(mut chunk: ChunkData, dimension: Dimension) -> Result<Self, WorldError> {
+        let listed = std::mem::take(&mut chunk.block_entities);
+        Self::build(&chunk, listed.into_iter(), dimension)
+    }
+
+    fn build(
+        chunk: &ChunkData,
+        listed: impl Iterator<Item = BlockEntity>,
+        dimension: Dimension,
+    ) -> Result<Self, WorldError> {
+        let (sections, biomes) = decode_sections(chunk, dimension.sections())?;
+        let light_len = dimension.light_sections();
+        let mut sky_light = vec![LightSection::Absent; light_len];
+        let mut block_light = vec![LightSection::Uniform(0); light_len];
+        apply_light_layer(
+            &mut sky_light,
+            &chunk.light.sky_mask,
+            &chunk.light.empty_sky_mask,
+            &chunk.light.sky,
+        )?;
+        apply_light_layer(
+            &mut block_light,
+            &chunk.light.block_mask,
+            &chunk.light.empty_block_mask,
+            &chunk.light.block,
+        )?;
+        let mut block_entities = FxHashMap::default();
+        for entity in listed {
+            block_entities.insert(
+                (entity.x & 15, i32::from(entity.y), entity.z & 15),
+                BlockEntityEntry {
+                    kind: entity.kind,
+                    data: entity.data,
+                },
+            );
+        }
+        Ok(Self {
+            x: chunk.x,
+            z: chunk.z,
+            dimension,
+            column: Column {
+                sections,
+                biomes,
+                sky_light,
+                block_light,
+                block_entities,
+            },
+        })
+    }
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum WorldError {
     #[error("chunk sections: {0}")]
@@ -398,6 +284,37 @@ pub enum WorldError {
     BadBiome,
     #[error("invalid chunk light mask or array count")]
     BadLight,
+}
+
+fn decode_sections(
+    chunk: &ChunkData,
+    count: usize,
+) -> Result<(Vec<Section>, Vec<BiomeSection>), WorldError> {
+    if let Some(decoded) = section_decode::read_sections(&chunk.data, count) {
+        return Ok(decoded);
+    }
+    // Only packets with something wrong in them come here. One that cannot be read to its end is
+    // reported as that, whatever its blocks are.
+    let unreadable = |error: mako_protocol::Error| WorldError::Sections(error.to_string());
+    let (mut sections, mut biomes) = (Vec::new(), Vec::new());
+    let (mut bad_state, mut bad_biome) = (false, false);
+    for section in &chunk.sections(count).map_err(unreadable)? {
+        match section_from_container(&section.blocks) {
+            Some(blocks) => sections.push(blocks),
+            None => bad_state = true,
+        }
+        match BiomeSection::from_container(&section.biomes) {
+            Some(ids) => biomes.push(ids),
+            None => bad_biome = true,
+        }
+    }
+    if bad_state {
+        return Err(WorldError::BadState);
+    }
+    if bad_biome {
+        return Err(WorldError::BadBiome);
+    }
+    Ok((sections, biomes))
 }
 
 fn mask_bit(mask: &[i64], bit: usize) -> bool {
@@ -589,76 +506,43 @@ impl World {
     }
 
     pub fn load_chunk(&mut self, chunk: &ChunkData) -> Result<(), WorldError> {
-        let proto_sections = chunk
-            .sections(self.dimension.sections())
-            .map_err(|e| WorldError::Sections(e.to_string()))?;
-        let sections = proto_sections
-            .iter()
-            .map(|section| section_from_container(&section.blocks))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(WorldError::BadState)?;
-        let biomes = proto_sections
-            .iter()
-            .map(BiomeSection::from_protocol)
-            .collect::<Option<Vec<_>>>()
-            .ok_or(WorldError::BadBiome)?;
-        let light_len = self.dimension.light_sections();
-        let mut sky_light = vec![LightSection::Absent; light_len];
-        let mut block_light = vec![LightSection::Uniform(0); light_len];
-        apply_light_layer(
-            &mut sky_light,
-            &chunk.light.sky_mask,
-            &chunk.light.empty_sky_mask,
-            &chunk.light.sky,
-        )?;
-        apply_light_layer(
-            &mut block_light,
-            &chunk.light.block_mask,
-            &chunk.light.empty_block_mask,
-            &chunk.light.block,
-        )?;
-        let mut block_entities = FxHashMap::default();
-        for entity in &chunk.block_entities {
-            block_entities.insert(
-                (entity.x & 15, i32::from(entity.y), entity.z & 15),
-                BlockEntityEntry {
-                    kind: entity.kind,
-                    data: entity.data.clone(),
-                },
-            );
+        self.insert_chunk(DecodedChunk::decode(chunk, self.dimension)?);
+        Ok(())
+    }
+
+    /// Loads a decoded chunk. False, with nothing changed, when it was decoded for another
+    /// dimension than the world's.
+    pub fn insert_chunk(&mut self, chunk: DecodedChunk) -> bool {
+        if chunk.dimension != self.dimension {
+            return false;
         }
+        let (x, z, mut column) = (chunk.x, chunk.z, chunk.column);
+        let Column {
+            sections,
+            block_entities,
+            ..
+        } = &mut column;
         // Our own integrated server lists no block entities, so the tracked ones are found here.
         for (index, section) in sections.iter().enumerate() {
-            if self.tracked.is_empty() || !section.may_hold(&self.tracked) {
-                continue;
-            }
             let base = self.dimension.min_y + 16 * index as i32;
-            for i in 0..SECTION_BLOCKS {
-                let (x, y, z) = (i & 15, i >> 8, (i >> 4) & 15);
-                if self.tracked.contains(&section.get(x, y, z)) {
-                    block_entities
-                        .entry((x as u8, base + y as i32, z as u8))
-                        .or_insert(BlockEntityEntry {
-                            kind: 0,
-                            data: None,
-                        });
-                }
-            }
+            section.cells_holding(&self.tracked, |i| {
+                block_entities
+                    .entry((
+                        (i & 15) as u8,
+                        base + (i >> 8) as i32,
+                        ((i >> 4) & 15) as u8,
+                    ))
+                    .or_insert(BlockEntityEntry {
+                        kind: 0,
+                        data: None,
+                    });
+            });
         }
         // The chunk's own light is newer than what was still to be worked out for it.
         self.light_changes
-            .retain(|p| (p[0] >> 4, p[2] >> 4) != (chunk.x, chunk.z));
-        self.columns.insert(
-            (chunk.x, chunk.z),
-            Column {
-                sections,
-                biomes,
-                sky_light,
-                block_light,
-                block_entities,
-            },
-        );
-        Ok(())
+            .retain(|p| (p[0] >> 4, p[2] >> 4) != (x, z));
+        self.columns.insert((x, z), column);
+        true
     }
 
     /// Applies a Chunk Biomes packet to the columns that are loaded. Returns their positions.
@@ -734,7 +618,9 @@ impl World {
         let old = s.get(lx, local_y, lz);
         s.set(lx, local_y, lz, state);
         Self::track(&self.tracked, column, (lx as u8, y, lz as u8), old, state);
-        self.note_light_change([x, y, z], old, state);
+        if self.light_tracking && light::matters(old, state) {
+            self.light_changes.push([x, y, z]);
+        }
         true
     }
 
@@ -768,18 +654,16 @@ impl World {
         let Some(column) = self.columns.get(&key) else {
             return;
         };
-        if column.sky_light.get(section) != Some(&LightSection::Absent) {
+        if !matches!(column.sky_light.get(section), Some(LightSection::Absent)) {
             return;
         }
         let (source, layer) = self.sky_source(column, section);
-        let mut filled = LightSection::Uniform(source.get(0, layer.unwrap_or(0), 0));
-        for y in 0..16 {
-            for z in 0..16 {
-                for x in 0..16 {
-                    filled.set(x, y, z, source.get(x, layer.unwrap_or(y), z));
-                }
-            }
+        let mut levels = [0; SECTION_BLOCKS];
+        source.levels(&mut levels);
+        if let Some(layer) = layer {
+            repeat_layer(&mut levels, layer);
         }
+        let filled = LightSection::from_levels(&levels);
         if let Some(column) = self.columns.get_mut(&key) {
             column.sky_light[section] = filled;
         }
@@ -864,21 +748,50 @@ impl World {
     }
 
     pub fn apply_section_blocks_update(&mut self, update: &SectionBlocksUpdate) -> usize {
-        let Some(section_y_base) = update.section.y.checked_mul(16) else {
+        let Some(base) = update.section.y.checked_mul(16) else {
             return 0;
         };
-        if self.dimension.section_index(section_y_base).is_none()
-            || self.column(update.section.x, update.section.z).is_none()
-        {
+        let Some(index) = self.dimension.section_index(base) else {
             return 0;
-        }
+        };
+        let Some(column) = self.columns.get_mut(&(update.section.x, update.section.z)) else {
+            return 0;
+        };
+        let origin = [
+            update.section.x.wrapping_mul(16),
+            base,
+            update.section.z.wrapping_mul(16),
+        ];
+        let mut states = match column.sections.get(index) {
+            Some(section) if update.records.len() >= MANY_CHANGES => Some(section.states()),
+            _ => None,
+        };
         for change in &update.records {
-            self.set_block(
-                update.section.x.wrapping_mul(16) + i32::from(change.x & 15),
-                section_y_base + i32::from(change.y & 15),
-                update.section.z.wrapping_mul(16) + i32::from(change.z & 15),
-                change.state,
-            );
+            let [x, y, z] = [change.x & 15, change.y & 15, change.z & 15];
+            let i = cell(usize::from(x), usize::from(y), usize::from(z));
+            let old = if let Some(states) = &mut states {
+                std::mem::replace(&mut states[i], change.state)
+            } else if let Some(section) = column.sections.get_mut(index) {
+                let old = section.at(i);
+                section.set(usize::from(x), usize::from(y), usize::from(z), change.state);
+                old
+            } else {
+                break;
+            };
+            let at = [
+                origin[0] + i32::from(x),
+                origin[1] + i32::from(y),
+                origin[2] + i32::from(z),
+            ];
+            Self::track(&self.tracked, column, (x, at[1], z), old, change.state);
+            if self.light_tracking && light::matters(old, change.state) {
+                self.light_changes.push(at);
+            }
+        }
+        if let Some(states) = states
+            && let Some(section) = column.sections.get_mut(index)
+        {
+            *section = Section::from_states(&states);
         }
         update.records.len()
     }
@@ -915,10 +828,10 @@ impl World {
 mod tests {
     use mako_protocol::Packet;
     use mako_protocol::codec::{write_i16, write_i32, write_i64, write_u8, write_var_int};
-    use mako_protocol::v774::chunk::LightData;
     use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
 
     use super::*;
+    use crate::section::SMALL_PALETTE;
 
     fn single(out: &mut Vec<u8>, count: i16, state: i32) {
         write_i16(out, count);
@@ -1095,11 +1008,10 @@ mod tests {
         distinct.dedup();
         match section {
             Section::Uniform(state) => assert_eq!(distinct, vec![*state]),
-            Section::Palette { palette, indices } => {
-                let mut sorted = palette.clone();
+            Section::Palette { palette, .. } => {
+                let mut sorted = palette.to_vec();
                 sorted.sort_unstable();
                 assert_eq!(sorted, distinct, "no missing or unused palette entries");
-                assert!(indices.iter().all(|&i| usize::from(i) < palette.len()));
             }
             Section::Direct(_) => assert!(distinct.len() > SMALL_PALETTE),
         }
@@ -1156,6 +1068,51 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_decoded_elsewhere_loads_like_its_packet() {
+        let packet = flat_chunk(3, -2);
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.track_block_entities([9].into_iter().collect());
+        world.load_chunk(&packet).unwrap();
+        let mut other = World::new(Dimension::OVERWORLD);
+        other.track_block_entities([9].into_iter().collect());
+        let decoded = DecodedChunk::decode(&packet, Dimension::OVERWORLD).unwrap();
+        assert_eq!((decoded.x, decoded.z), (3, -2));
+        assert!(other.insert_chunk(decoded.clone()));
+        assert_eq!(other.column(3, -2), world.column(3, -2));
+        // A whole layer of tracked blocks, and the block entity the packet lists.
+        assert_eq!(other.column(3, -2).unwrap().block_entities.len(), 257);
+        assert_eq!(
+            DecodedChunk::decode_owned(packet, Dimension::OVERWORLD).as_ref(),
+            Ok(&decoded)
+        );
+
+        let mut nether = World::new(Dimension::NETHER);
+        assert!(!nether.insert_chunk(decoded));
+        assert!(nether.is_empty());
+    }
+
+    #[test]
+    fn broken_section_data_is_named_before_bad_states_and_biomes() {
+        let sections = Dimension::OVERWORLD.sections();
+        let load = |blocks: i32, biome: i32, cut: usize| {
+            let mut chunk = flat_chunk(0, 0);
+            chunk.data.clear();
+            for _ in 0..sections {
+                chunk.data.extend([0, 0, 0]);
+                write_var_int(&mut chunk.data, blocks);
+                chunk.data.push(0);
+                write_var_int(&mut chunk.data, biome);
+            }
+            chunk.data.truncate(chunk.data.len() - cut);
+            World::new(Dimension::OVERWORLD).load_chunk(&chunk)
+        };
+        assert_eq!(load(1, 2, 0), Ok(()));
+        assert_eq!(load(-1, -1, 0), Err(WorldError::BadState));
+        assert_eq!(load(1, -1, 0), Err(WorldError::BadBiome));
+        assert!(matches!(load(-1, -1, 1), Err(WorldError::Sections(_))));
+    }
+
+    #[test]
     fn a_chunk_with_the_wrong_height_is_refused() {
         let mut world = World::new(Dimension::NETHER);
         assert!(matches!(
@@ -1169,6 +1126,40 @@ mod tests {
         );
         assert_eq!(Dimension::from_min_y_height(-3, 256), None);
         assert_eq!(Dimension::from_min_y_height(0, 0), None);
+    }
+
+    #[test]
+    fn many_changes_at_once_do_what_single_ones_do() {
+        for count in [1, MANY_CHANGES - 1, MANY_CHANGES, 1500] {
+            let mut together = World::new(Dimension::OVERWORLD);
+            together.track_light_changes();
+            together.track_block_entities([77].into_iter().collect());
+            together.load_chunk(&flat_chunk(-1, 2)).unwrap();
+            let mut single = together.clone();
+            let records: Vec<SectionBlockChange> = (0..count as u32)
+                .map(|i| SectionBlockChange {
+                    x: (i * 7 % 16) as u8,
+                    y: (i * 5 % 16) as u8,
+                    z: (i / 3 % 16) as u8,
+                    state: [77, 1, 0, 3, 20, 85][i as usize * 11 % 6],
+                })
+                .collect();
+            for change in &records {
+                assert!(single.set_block(
+                    -16 + i32::from(change.x),
+                    -64 + i32::from(change.y),
+                    32 + i32::from(change.z),
+                    change.state,
+                ));
+            }
+            let updated = together.apply_section_blocks_update(&SectionBlocksUpdate {
+                section: SectionPos { x: -1, y: -4, z: 2 },
+                records,
+            });
+            assert_eq!(updated, count);
+            assert_eq!(together.column(-1, 2), single.column(-1, 2));
+            assert_eq!(together.light_changes, single.light_changes);
+        }
     }
 
     #[test]
