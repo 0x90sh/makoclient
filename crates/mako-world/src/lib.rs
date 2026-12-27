@@ -1,12 +1,13 @@
 use std::sync::{Arc, OnceLock};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 pub mod banner_look;
 pub mod biome;
 pub mod blocks;
 pub mod border;
 pub mod breaks;
+mod columns;
 pub mod dragon;
 pub mod entities;
 pub mod flow;
@@ -27,6 +28,7 @@ pub mod tiles;
 pub use banner_look::{BannerLook, MAX_BANNER_LAYERS};
 pub use border::{Border, BorderMotion};
 pub use breaks::BlockBreaks;
+use columns::Columns;
 pub use dragon::{DragonTrail, MOB_ENDER_DRAGON};
 pub use entities::{
     EQUIPMENT_SLOTS, Entities, Entity, EntityKind, FLAG_BURNING, FixedPos, META_SLOTS, MetaValue,
@@ -193,7 +195,7 @@ pub enum Medium {
 
 #[derive(Debug, Default)]
 pub struct World {
-    columns: FxHashMap<ColumnPos, Column>,
+    columns: Columns,
     pub entities: Entities,
     pub players: PlayerList,
     pub inventory: Inventory,
@@ -207,8 +209,11 @@ pub struct World {
     pub border: Border,
     edited: FxHashSet<ColumnPos>,
     changes: Option<Vec<[i32; 3]>>,
-    revisions: FxHashMap<ColumnPos, u32>,
     revision_clock: u32,
+}
+
+fn next_revision(clock: u32) -> u32 {
+    clock.checked_add(1).unwrap_or(1)
 }
 
 impl World {
@@ -225,33 +230,22 @@ impl World {
             }
         }
         self.tiles.restore_data(kept);
-        self.columns.insert(pos, column);
-        self.bump_revision(pos);
-    }
-
-    fn bump_revision(&mut self, pos: ColumnPos) {
-        self.revision_clock = self.revision_clock.checked_add(1).unwrap_or(1);
-        self.revisions.insert(pos, self.revision_clock);
+        self.revision_clock = next_revision(self.revision_clock);
+        self.columns.insert(pos, self.revision_clock, column);
     }
 
     pub fn column_revision(&self, pos: ColumnPos) -> u32 {
-        if self.columns.contains_key(&pos) {
-            self.revisions.get(&pos).copied().unwrap_or(1)
-        } else {
-            0
-        }
+        self.columns.loaded(pos).map_or(0, |loaded| loaded.revision)
     }
 
     pub fn take_column(&mut self, pos: ColumnPos) -> Option<Column> {
-        self.revisions.remove(&pos);
-        self.columns.remove(&pos)
+        self.columns.remove(pos)
     }
 
     pub fn remove_column(&mut self, pos: ColumnPos) -> Option<Column> {
         self.edited.remove(&pos);
         self.tiles.remove_column(pos);
-        self.revisions.remove(&pos);
-        self.columns.remove(&pos)
+        self.columns.remove(pos)
     }
 
     pub fn is_edited(&self, pos: ColumnPos) -> bool {
@@ -272,24 +266,24 @@ impl World {
         }
     }
 
+    #[inline]
     pub fn column(&self, pos: ColumnPos) -> Option<&Column> {
-        self.columns.get(&pos)
+        self.columns.get(pos)
     }
 
     pub fn columns(&self) -> impl Iterator<Item = (&ColumnPos, &Column)> {
         self.columns.iter()
     }
 
+    #[inline]
     pub fn section(&self, pos: SectionPos) -> Option<&Section> {
         if !(0..SECTIONS_PER_COLUMN as i32).contains(&pos.y) {
             return None;
         }
-        self.columns
-            .get(&ColumnPos { x: pos.x, z: pos.z })?
-            .sections[pos.y as usize]
-            .as_ref()
+        self.columns.get(ColumnPos { x: pos.x, z: pos.z })?.sections[pos.y as usize].as_ref()
     }
 
+    #[inline]
     pub fn block(&self, x: i32, y: i32, z: i32) -> BlockState {
         if !(0..WORLD_HEIGHT).contains(&y) {
             return BlockState::AIR;
@@ -309,12 +303,15 @@ impl World {
             return None;
         }
         let sky = self.default_sky_light();
-        let column = self.columns.get_mut(&ColumnPos {
+        let pos = ColumnPos {
             x: x >> 4,
             z: z >> 4,
-        })?;
-        let section =
-            column.sections[(y >> 4) as usize].get_or_insert_with(|| Section::empty_lit(sky));
+        };
+        let loaded = self.columns.loaded_mut(pos)?;
+        self.revision_clock = next_revision(self.revision_clock);
+        loaded.revision = self.revision_clock;
+        let section = loaded.column.sections[(y >> 4) as usize]
+            .get_or_insert_with(|| Section::empty_lit(sky));
         let (lx, ly, lz) = ((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
         let old = section.get(lx, ly, lz);
         section.set(lx, ly, lz, state);
@@ -324,14 +321,7 @@ impl World {
         if let Some(changes) = &mut self.changes {
             changes.push([x, y, z]);
         }
-        self.edited.insert(ColumnPos {
-            x: x >> 4,
-            z: z >> 4,
-        });
-        self.bump_revision(ColumnPos {
-            x: x >> 4,
-            z: z >> 4,
-        });
+        self.edited.insert(pos);
         Some(SectionPos {
             x: x >> 4,
             y: y >> 4,

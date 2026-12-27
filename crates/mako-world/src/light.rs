@@ -257,7 +257,7 @@ impl World {
         if p[1] >= WORLD_HEIGHT {
             return Some(self.default_light(layer));
         }
-        let column = self.columns.get(&ColumnPos {
+        let column = self.columns.get(ColumnPos {
             x: p[0] >> 4,
             z: p[2] >> 4,
         })?;
@@ -272,7 +272,7 @@ impl World {
     }
 
     fn uniform_light(&self, layer: Layer, pos: ColumnPos, sy: i32) -> Option<u8> {
-        let column = self.columns.get(&pos)?;
+        let column = self.columns.get(pos)?;
         match column.sections.get(usize::try_from(sy).ok()?)? {
             Some(section) => match section.layer(layer) {
                 LightData::Uniform(level) => Some(*level),
@@ -288,7 +288,7 @@ impl World {
         }
         let default = self.default_light(layer);
         let sky = self.default_sky_light();
-        let Some(column) = self.columns.get_mut(&ColumnPos {
+        let Some(column) = self.columns.get_mut(ColumnPos {
             x: p[0] >> 4,
             z: p[2] >> 4,
         }) else {
@@ -329,7 +329,7 @@ impl World {
         if self.skyless || !(0..WORLD_HEIGHT).contains(&y) {
             return None;
         }
-        let column = self.columns.get(&ColumnPos {
+        let column = self.columns.get(ColumnPos {
             x: x >> 4,
             z: z >> 4,
         })?;
@@ -363,7 +363,7 @@ impl World {
         if y >= WORLD_HEIGHT {
             return (self.default_sky_light(), 0);
         }
-        let Some(column) = self.columns.get(&ColumnPos {
+        let Some(column) = self.columns.get(ColumnPos {
             x: x >> 4,
             z: z >> 4,
         }) else {
@@ -437,7 +437,7 @@ impl World {
                 x: pos.x + dx,
                 z: pos.z + dz,
             };
-            let Some(column) = self.columns.get(&at) else {
+            let Some(column) = self.columns.get(at) else {
                 continue;
             };
             for (y, section) in column.sections.iter().enumerate() {
@@ -462,7 +462,7 @@ impl World {
                     x: pos.x + dx,
                     z: pos.z + dz,
                 };
-                if !relight.world.columns.contains_key(&neighbour) {
+                if !relight.world.columns.contains(neighbour) {
                     continue;
                 }
                 for sy in 0..WORLD_HEIGHT / SECTION_SIZE as i32 {
@@ -508,15 +508,16 @@ impl World {
         let mut sky_seeds: VecDeque<[i32; 3]> = VecDeque::new();
         let mut block_seeds: VecDeque<[i32; 3]> = VecDeque::new();
         let mut tops: FxHashMap<ColumnPos, Box<[i16; 256]>> = FxHashMap::default();
-        for (pos, column) in &mut self.columns {
+        for loaded in self.columns.all_mut() {
+            let (pos, column) = (loaded.pos, &mut loaded.column);
             for section in column.sections.iter_mut().flatten() {
                 section.block_light = LightData::Uniform(0);
                 section.sky_light = LightData::Uniform(if sky_enabled { 0 } else { default_sky });
             }
-            scan_block_light(column, *pos, tables, &mut block_seeds);
+            scan_block_light(column, pos, tables, &mut block_seeds);
             if sky_enabled {
-                let top = scan_sky_light(column, *pos, tables, &mut sky_seeds);
-                tops.insert(*pos, top);
+                let top = scan_sky_light(column, pos, tables, &mut sky_seeds);
+                tops.insert(pos, top);
             }
         }
         for (pos, top) in &tops {
@@ -549,8 +550,8 @@ impl World {
         relight.spread(Layer::Block);
         relight.queue = sky_seeds;
         relight.spread(Layer::Sky);
-        for column in self.columns.values_mut() {
-            for section in column.sections.iter_mut().flatten() {
+        for loaded in self.columns.all_mut() {
+            for section in loaded.column.sections.iter_mut().flatten() {
                 section.block_light.compact();
                 section.sky_light.compact();
             }
