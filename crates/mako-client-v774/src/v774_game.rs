@@ -8,6 +8,9 @@ use glam::{DVec3, Vec3};
 use mako_assets::{
     AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
 };
+use mako_client_base::auto_quality::Quality;
+use mako_client_base::hardware::{FirstStart, Machine};
+use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
@@ -1136,6 +1139,8 @@ pub struct Game {
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
+    first_start: Option<FirstStart>,
+    quality: QualityControl,
 }
 
 static ACTIVITY_HOOK: std::sync::OnceLock<fn(u8)> = std::sync::OnceLock::new();
@@ -1170,6 +1175,7 @@ impl Game {
         assets: Assets,
         frame_stats: Option<FrameStats>,
     ) -> Result<Self> {
+        let first_start = FirstStart::probe(crate::wheel::options_path().as_deref());
         #[allow(unused_mut)]
         let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
         #[cfg(feature = "dev")]
@@ -1194,6 +1200,11 @@ impl Game {
             Ok(None) => None,
             Err(error) => bail!("shot harness: {error:#}"),
         };
+        // A run that measures or takes pictures keeps the settings it was given.
+        let measured = frame_stats.is_some();
+        #[cfg(feature = "dev")]
+        let measured = measured || shots.is_some();
+        let first_start = first_start.filter(|_| !measured);
         let (net, player, target_name, worlds) = match start {
             Start::Connect(target) => {
                 let net = connect(&target, &options)?;
@@ -1447,6 +1458,8 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
+            first_start,
+            quality: QualityControl::new(measured),
             shell: false,
             exit: None,
         };
@@ -1501,10 +1514,10 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
     }
 }
 
-fn cloud_settings(options: &GameOptions) -> CloudSettings {
+fn cloud_settings(clouds: Clouds) -> CloudSettings {
     CloudSettings {
-        enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy,
+        enabled: clouds != Clouds::Off,
+        fancy: clouds == Clouds::Fancy,
     }
 }
 
@@ -2456,6 +2469,14 @@ pub fn hashed(slot: &Slot) -> Option<HashedSlot> {
     })
 }
 
+fn monitor_size(window: &Window) -> Option<(u32, u32)> {
+    let size = window
+        .current_monitor()
+        .or_else(|| window.available_monitors().next())?
+        .size();
+    Some((size.width, size.height))
+}
+
 fn refresh_millihertz(window: &Window) -> Option<u32> {
     window
         .current_monitor()
@@ -2477,8 +2498,28 @@ impl Game {
                 .context("cannot create window")?,
         );
         let mut renderer = self.open_renderer(&window)?;
+        self.fit_first_start(&renderer, &window);
+        // The title screen's renderer comes with the render scale already set.
+        if !self.quality.is_measured() {
+            renderer.set_render_scale(self.options.render_scale);
+        }
         self.install(&mut renderer);
         Ok(Gfx { window, renderer })
+    }
+
+    /// On a first start, gives the options the player has not chosen the values that suit this
+    /// machine.
+    fn fit_first_start(&mut self, renderer: &Renderer, window: &Window) {
+        let Some(first) = self.first_start.take() else {
+            return;
+        };
+        let machine = Machine::detect(renderer.adapter_info(), monitor_size(window));
+        let before = self.options.clone();
+        let tier = first.apply(&mut self.options, &machine);
+        log::info!("first start: {tier:?} settings for {machine:?}");
+        if self.options != before {
+            self.apply_options(false);
+        }
     }
 
     /// Opens the GPU on the first backend that starts, with the 1.21.11
@@ -2533,7 +2574,7 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
-        renderer.set_cloud_settings(cloud_settings(&self.options));
+        renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -3382,9 +3423,70 @@ impl Game {
         self.apply_render_distance();
     }
 
+    /// The settings the player chose, within what the server sends. There is no far terrain here.
+    fn base_quality(&self) -> Quality {
+        let option = v774_settings::render_distance(&self.options);
+        let sent = u8::try_from(self.server_distance).unwrap_or(u8::MAX);
+        Quality {
+            far_distance: 0,
+            ..Quality::of(&self.options, sent.min(option))
+        }
+    }
+
+    /// The settings the world is drawn with: the player's, lowered by the automatic quality mode.
+    /// The server and the options file only ever see the player's.
+    fn drawn_quality(&self) -> Quality {
+        self.quality.drawn(self.base_quality())
+    }
+
+    /// Tells the automatic quality mode about the frame that begins now, and the renderer what the
+    /// mode changed.
+    fn judge_quality(&mut self, now: Instant, interval: Duration) {
+        let window = self.window_activity.state();
+        let frame = GameFrame {
+            now,
+            interval,
+            setting_fps: self.options.auto_quality_fps,
+            fps_limit: self.options.fps_limit(),
+            vsync: self.gfx.as_ref().is_some_and(|gfx| gfx.renderer.vsync()),
+            in_world: self.net.is_some() && self.worlds.is_none(),
+            playing: self.playing()
+                && !self.loading.is_open()
+                && self.reload.is_none()
+                && !window.unfocused
+                && !window.hidden
+                && self.inactivity_cap(now).is_none(),
+            meshes_done: self.meshes_done(),
+        };
+        let base = self.base_quality();
+        let before = self.quality.drawn(base);
+        let gfx = self.gfx.as_ref();
+        self.quality.frame(base, frame, || {
+            gfx.and_then(|gfx| refresh_millihertz(&gfx.window))
+        });
+        let drawn = self.quality.drawn(base);
+        if drawn == before {
+            return;
+        }
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_render_scale(drawn.render_scale);
+            gfx.renderer
+                .set_cloud_settings(cloud_settings(drawn.clouds));
+        }
+        self.apply_render_distance();
+    }
+
+    /// The cap of the "Reduce FPS when" option now, if it has one.
+    fn inactivity_cap(&self, now: Instant) -> Option<u32> {
+        vanilla_inactivity_cap(
+            self.options.modern.int(Setting::InactivityFpsLimit) == 1,
+            self.window_activity.state().hidden,
+            now.saturating_duration_since(self.last_input),
+        )
+    }
+
     fn apply_render_distance(&mut self) {
-        let option = u32::from(v774_settings::render_distance(&self.options));
-        let chunks = self.server_distance.min(option);
+        let chunks = u32::from(self.drawn_quality().render_distance);
         if chunks == self.render_distance {
             return;
         }
@@ -4312,7 +4414,7 @@ impl Game {
     }
 
     fn effect_setting(&self) -> mako_particles::Setting {
-        mako_particles::Setting::from_option(self.options.particles as u8)
+        mako_particles::Setting::from_option(self.drawn_quality().particles as u8)
     }
 
     fn crit_effect(&mut self, entity_id: i32, magic: bool) {
@@ -5209,7 +5311,9 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let interval = now - self.last_frame;
+        self.judge_quality(now, interval);
+        let raw_dt = interval.as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
         self.frame_ms = raw_dt * 1000.0;
@@ -7203,6 +7307,11 @@ impl Game {
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
             let rendered = gfx.renderer.render(&self.view_cam);
+            if rendered {
+                let timings = gfx.renderer.last_timings();
+                let waited = timings.acquire + timings.wait;
+                self.quality.worked(now.elapsed().saturating_sub(waited));
+            }
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
                 s.phase(2, stats_phase.unwrap_or_default());
                 if Self::stats_finish(s, &mut gfx.renderer) {
@@ -8804,6 +8913,7 @@ impl Game {
         if let Err(error) = renderer.set_block_atlas(&self.assets.atlas) {
             return Err(Box::new((error.into(), renderer)));
         }
+        self.fit_first_start(&renderer, &window);
         self.install(&mut renderer);
         self.last_frame = Instant::now();
         self.gfx = Some(Gfx { window, renderer });
@@ -9331,12 +9441,12 @@ impl Game {
         self.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&self.options));
         self.sounds.set_volumes(&self.options);
+        let clouds = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_vsync(self.options.vsync);
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
-            gfx.renderer
-                .set_cloud_settings(cloud_settings(&self.options));
+            gfx.renderer.set_cloud_settings(clouds);
         }
         self.limiter.reset();
         self.apply_render_distance();
@@ -9842,6 +9952,7 @@ impl ApplicationHandler for Game {
         match event {
             WindowEvent::CloseRequested => self.finish(event_loop, Exit::Quit),
             WindowEvent::Resized(size) => {
+                self.quality.interrupt();
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);
                 }
@@ -10386,12 +10497,7 @@ impl ApplicationHandler for Game {
             self.window_activity
                 .set_minimized(gfx.window.is_minimized());
         }
-        let afk_mode = self.options.modern.int(Setting::InactivityFpsLimit) == 1;
-        let cap = vanilla_inactivity_cap(
-            afk_mode,
-            self.window_activity.state().hidden,
-            now.saturating_duration_since(self.last_input),
-        );
+        let cap = self.inactivity_cap(now);
         let limit = match &self.frame_stats {
             Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
             None => lower_cap(self.options.fps_limit(), cap),
@@ -10824,7 +10930,7 @@ mod cloud_option_tests {
         let of = |line: &str| {
             let mut options = GameOptions::default();
             options.apply_lines(line);
-            let settings = cloud_settings(&options);
+            let settings = cloud_settings(options.clouds);
             (settings.enabled, settings.fancy)
         };
         assert!(!of("renderClouds:false").0);

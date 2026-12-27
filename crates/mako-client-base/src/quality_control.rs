@@ -53,6 +53,10 @@ impl QualityControl {
         }
     }
 
+    pub fn is_measured(&self) -> bool {
+        self.measured
+    }
+
     /// Takes in the frame that begins now. `refresh_millihertz` asks the window for its monitor's
     /// refresh rate, and is called rarely.
     pub fn frame(
