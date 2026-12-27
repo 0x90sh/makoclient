@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use crate::border_view;
 use crate::chat::{Click, Span, Styled, Translations};
 use crate::chat_view::{ChatSettings, ChatView};
 use crate::crosshair::{Crosshair, CrosshairContext};
-use crate::debug_screen::{self, DebugInfo};
+use crate::debug_screen::{DebugInfo, DebugLines};
 use crate::font::{BitmapFont, LINE};
 use crate::held_name::{self, HeldName};
 use crate::items::ItemIcons;
@@ -263,6 +264,7 @@ pub struct Hud {
     held_title: Vec<Span>,
     held_seen: Option<(usize, u64)>,
     vitals: Vitals,
+    debug_lines: RefCell<DebugLines>,
 }
 
 pub fn icon(u: f32, v: f32, w: f32, h: f32) -> [f32; 4] {
@@ -351,6 +353,7 @@ impl Hud {
             held_title: Vec::new(),
             held_seen: None,
             vitals: Vitals::default(),
+            debug_lines: RefCell::default(),
         }
     }
 
@@ -1119,41 +1122,29 @@ impl Hud {
 
     fn debug_screen(&self, ui: &mut Ui, (w, _): (f32, f32), info: &HudInfo) {
         let background = rgba(0x505050, 0.56);
-        let left = debug_screen::left(info);
-        let left_width = left
-            .iter()
-            .map(|line| self.font.width(line))
-            .fold(0.0, f32::max);
-        let room = (w - left_width - 16.0).max(0.0);
-        for (i, line) in left.iter().enumerate() {
+        let Ok(mut lines) = self.debug_lines.try_borrow_mut() else {
+            return;
+        };
+        lines.update_left(&self.font, info);
+        let room = (w - lines.left_width() - 16.0).max(0.0);
+        lines.update_right(&self.font, info, room, |line| {
+            self.fit_debug_line(line, room)
+        });
+        for (i, (line, width)) in lines.left().iter().enumerate() {
             if line.is_empty() {
                 continue;
             }
             let y = 2.0 + i as f32 * LINE;
-            ui.rect(
-                1.0,
-                y - 1.0,
-                self.font.width(line) + 1.0,
-                LINE,
-                background,
-                0.0,
-            );
+            ui.rect(1.0, y - 1.0, width + 1.0, LINE, background, 0.0);
             self.font.draw_flat(ui, 2.0, y, line, rgb(0xe0e0e0));
         }
-        for (i, line) in debug_screen::right(info).iter().enumerate() {
-            if line.is_empty() {
+        for (i, (spans, width)) in lines.right().iter().enumerate() {
+            if spans.is_empty() {
                 continue;
             }
             let y = 2.0 + i as f32 * LINE;
-            let base = rgb(0xe0e0e0);
-            let mut spans = crate::chat::legacy(line, base);
-            let plain = crate::chat::plain(&spans);
-            if self.font.width(&plain) > room {
-                spans = crate::chat::legacy(&self.fit_debug_line(&plain, room), base);
-            }
-            let lw = crate::text::spans_width(&self.font, &spans);
-            ui.rect(w - lw - 3.0, y - 1.0, lw + 1.0, LINE, background, 0.0);
-            crate::text::draw_spans(&self.font, ui, (w - lw - 2.0, y), &spans, 1.0, false);
+            ui.rect(w - width - 3.0, y - 1.0, width + 1.0, LINE, background, 0.0);
+            crate::text::draw_spans(&self.font, ui, (w - width - 2.0, y), spans, 1.0, false);
         }
     }
 
@@ -1171,16 +1162,17 @@ impl Hud {
                 .draw_flat(ui, x + 2.0, y, label, rgba(0xe0e0e0, 0.8));
         }
         if let Some(line) = self.frames.summary_line() {
+            let line = line.as_str();
             let y = bottom - crate::frame_graph::MAX_HEIGHT_PX - LINE;
             ui.rect(
                 x - 1.0,
                 y - 1.0,
-                self.font.width(&line) + 2.0,
+                self.font.width(line) + 2.0,
                 LINE,
                 rgba(0x505050, 0.56),
                 0.0,
             );
-            self.font.draw_flat(ui, x, y, &line, rgb(0xe0e0e0));
+            self.font.draw_flat(ui, x, y, line, rgb(0xe0e0e0));
         }
     }
 
