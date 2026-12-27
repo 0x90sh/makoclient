@@ -11,11 +11,11 @@ struct Params {
 
 struct Record {
     min: vec3<f32>,
-    page: u32,
     offset: u32,
-    counts: array<u32, 3>,
-    faces: array<u32, 21>,
     bounds: array<u32, 2>,
+    opaque_len: u32,
+    solid_len: u32,
+    faces: array<u32, 7>,
     pad: u32,
 };
 
@@ -36,6 +36,7 @@ override phase: u32 = 0u;
 @group(0) @binding(6) var hiz: texture_2d<f32>;
 @group(0) @binding(7) var<storage, read_write> entries: array<vec4<u32>>;
 @group(0) @binding(8) var<storage, read_write> blocks: array<vec4<u32>>;
+@group(0) @binding(9) var<storage, read> listed: array<u32>;
 
 const STAT_VISIBLE: u32 = 0u;
 const STAT_OCCLUDED: u32 = 1u;
@@ -160,11 +161,15 @@ fn shown_at(kind: u32, mask: u32, position: u32) -> bool {
     return ((mask >> slot) & 1u) != 0u;
 }
 
+fn quads_of(slot: u32, kind: u32, face: u32) -> u32 {
+    return (records[slot].faces[face] >> (16u * kind)) & 0xFFFFu;
+}
+
 fn runs(slot: u32, kind: u32, mask: u32) -> u32 {
     var count = 0u;
     var open = false;
     for (var face = 0u; face < 7u; face++) {
-        if records[slot].faces[kind * 7u + face] != 0u {
+        if quads_of(slot, kind, face) != 0u {
             let shown = shown_at(kind, mask, face);
             count += select(0u, 1u, shown && !open);
             open = shown;
@@ -176,7 +181,7 @@ fn runs(slot: u32, kind: u32, mask: u32) -> u32 {
 fn write_runs(slot: u32, kind: u32, mask: u32, first: u32, end: u32) -> u32 {
     var base = records[slot].offset;
     if kind == 1u {
-        base += records[slot].counts[0];
+        base += records[slot].opaque_len;
     }
     var at = first;
     var position = 0u;
@@ -187,20 +192,20 @@ fn write_runs(slot: u32, kind: u32, mask: u32, first: u32, end: u32) -> u32 {
         var count = 0u;
         var shown = false;
         if face < 7u {
-            count = records[slot].faces[kind * 7u + face];
+            count = quads_of(slot, kind, face);
             shown = shown_at(kind, mask, face);
         }
         if face == 7u || (count != 0u && !shown) {
             if len > 0u && at < end {
                 let i = at * 5u;
-                commands[i] = len / 4u * 6u;
+                commands[i] = len * 6u;
                 commands[i + 1u] = 1u;
                 commands[i + 2u] = 0u;
-                commands[i + 3u] = base + start;
+                commands[i + 3u] = base + start * 4u;
                 commands[i + 4u] = slot;
             }
             at += select(0u, 1u, len > 0u);
-            quads += len / 4u;
+            quads += len;
             len = 0u;
         } else if count != 0u {
             if len == 0u {
@@ -227,8 +232,8 @@ fn test(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
     let i = block * GROUP + lane;
     var want = 0u;
     if entry_page(block, i) != NO_PAGE {
-        let slot = entries[i].x;
-        if records[slot].counts[0] + records[slot].counts[1] != 0u {
+        let slot = listed[i];
+        if records[slot].solid_len != 0u {
             let mn = bound(slot, 0u);
             let mx = bound(slot, 1u);
             let inside = in_distance(records[slot].min) && in_frustum(mn, mx);
@@ -309,7 +314,7 @@ fn write(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     if entry.y == 0u {
         return;
     }
-    let slot = entry.x;
+    let slot = listed[i];
     let info = pages[page];
     let base = (phase & 1u) * params.pages.z;
     let mask = masks(slot);

@@ -1549,14 +1549,14 @@ impl WorldRenderer {
     }
 
     fn record(s: &GpuSection) -> Record {
-        let faces: [u32; 3 * FACE_SLOTS] = bytemuck::cast(s.face_counts);
+        let [opaque, cutout, _] = s.face_counts;
         Record {
             min: s.min.to_array(),
-            page: s.page,
             offset: s.offset,
-            counts: s.counts,
-            faces,
             bounds: s.bounds.map(pack_bounds),
+            opaque_len: s.counts[0],
+            solid_len: s.counts[0] + s.counts[CUTOUT],
+            faces: std::array::from_fn(|face| (opaque[face] / 4) | ((cutout[face] / 4) << 16)),
             pad: 0,
         }
     }

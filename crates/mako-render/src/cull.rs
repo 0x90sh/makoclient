@@ -9,11 +9,15 @@ use rayon::prelude::*;
 use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::gpu_timing::Readback;
+use crate::mesher::FACE_SLOTS;
 use crate::queue_gate::GatedQueue;
 
-pub const RECORD_BYTES: u64 = 128;
+pub const RECORD_BYTES: u64 = size_of::<Record>() as u64;
 const COMMAND_BYTES: u64 = 20;
 const ENTRY_BYTES: u64 = 16;
+const ORDER_BYTES: u64 = 4;
+/// Fewer listed sections than this are sorted without waking other threads.
+const SORT_TOGETHER: usize = 1 << 12;
 const STAT_WORDS: u64 = 4;
 const GROUP: u32 = 256;
 const PAGE_GROUP: u32 = 64;
@@ -66,11 +70,13 @@ fn pack_level_sizes(sizes: &[(u32, u32)]) -> LevelSizes {
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 pub struct Record {
     pub min: [f32; 3],
-    pub page: u32,
     pub offset: u32,
-    pub counts: [u32; 3],
-    pub faces: [u32; 21],
     pub bounds: [u32; 2],
+    /// The opaque vertices. The cutout ones follow them.
+    pub opaque_len: u32,
+    pub solid_len: u32,
+    /// The opaque quads of each face in the low half, the cutout quads in the high half.
+    pub faces: [u32; FACE_SLOTS],
     pub pad: u32,
 }
 
@@ -176,6 +182,8 @@ pub struct GpuCull {
     places: wgpu::Buffer,
     pub(crate) commands: wgpu::Buffer,
     pub(crate) counts: wgpu::Buffer,
+    /// The listed slots, page by page. The GPU keeps its notes for each in `entries`.
+    order: wgpu::Buffer,
     entries: wgpu::Buffer,
     blocks: wgpu::Buffer,
     slot_cap: u32,
@@ -200,7 +208,6 @@ pub struct GpuCull {
     last_eye: Vec3,
     sort_now: bool,
     sorted_at: Instant,
-    sort_entries: Vec<[u32; 4]>,
     info: Vec<[u32; 8]>,
     /// The depth buffer and its size.
     depth: Option<(wgpu::TextureView, (u32, u32))>,
@@ -325,6 +332,21 @@ fn distance_key(min: Vec3, eye: Vec3) -> u32 {
     (min + Vec3::splat(8.0) - eye).length_squared().to_bits()
 }
 
+/// Sections equally far stay in the order of their slots. The distances are worked out once, not
+/// for every comparison.
+fn sort_near_first(list: &mut [u32], mins: &[Vec3], eye: Vec3, keys: &mut Vec<u64>) {
+    keys.clear();
+    keys.extend(
+        list.iter().map(|&slot| {
+            (u64::from(distance_key(mins[slot as usize], eye)) << 32) | u64::from(slot)
+        }),
+    );
+    keys.sort_unstable();
+    for (slot, &key) in list.iter_mut().zip(keys.iter()) {
+        *slot = key as u32;
+    }
+}
+
 fn section_of(eye: Vec3) -> IVec3 {
     (eye / 16.0).floor().as_ivec3()
 }
@@ -354,6 +376,7 @@ impl GpuCull {
                 texture_entry(6, wgpu::TextureSampleType::Float { filterable: false }),
                 storage_entry(7, false),
                 storage_entry(8, false),
+                storage_entry(9, true),
             ],
         });
         let phased = |entry| {
@@ -420,6 +443,7 @@ impl GpuCull {
             places: storage(device, "cull pages", 16, wgpu::BufferUsages::empty()),
             commands: storage(device, "cull draws", 16, wgpu::BufferUsages::INDIRECT),
             counts: storage(device, "cull counts", 16, wgpu::BufferUsages::INDIRECT),
+            order: storage(device, "cull order", 16, wgpu::BufferUsages::empty()),
             entries: storage(device, "cull entries", 16, wgpu::BufferUsages::empty()),
             blocks: storage(device, "cull blocks", 16, wgpu::BufferUsages::empty()),
             slot_cap: 0,
@@ -443,7 +467,6 @@ impl GpuCull {
             last_eye: Vec3::NAN,
             sort_now: true,
             sorted_at: Instant::now(),
-            sort_entries: Vec::new(),
             info: Vec::new(),
             depth: None,
             hiz: None,
@@ -567,9 +590,9 @@ impl GpuCull {
         self.list_at = Vec::new();
         self.list_place = Vec::new();
         self.mins = Vec::new();
-        self.sort_entries = Vec::new();
         self.info = Vec::new();
         self.commands = self.empty("cull draws", wgpu::BufferUsages::INDIRECT);
+        self.order = self.empty("cull order", wgpu::BufferUsages::empty());
         self.entries = self.empty("cull entries", wgpu::BufferUsages::empty());
         self.blocks = self.empty("cull blocks", wgpu::BufferUsages::empty());
         self.grow_pages(MIN_PAGES);
@@ -669,28 +692,22 @@ impl GpuCull {
             let [start, room] = self.list_place[page];
             let to = to.min(self.lists[page].len() as u32).min(room);
             if from < to {
-                self.write_entries(queue, page, start, from..to);
+                self.write_order(queue, page, start, from..to);
             }
         }
     }
 
-    fn write_entries(
-        &mut self,
+    fn write_order(
+        &self,
         queue: &GatedQueue,
         page: usize,
         start: u32,
         range: std::ops::Range<u32>,
     ) {
-        self.sort_entries.clear();
-        self.sort_entries.extend(
-            self.lists[page][range.start as usize..range.end as usize]
-                .iter()
-                .map(|&slot| [slot, 0, 0, 0]),
-        );
         queue.write_buffer(
-            &self.entries,
-            u64::from(start + range.start) * ENTRY_BYTES,
-            bytemuck::cast_slice(&self.sort_entries),
+            &self.order,
+            u64::from(start + range.start) * ORDER_BYTES,
+            bytemuck::cast_slice(&self.lists[page][range.start as usize..range.end as usize]),
         );
     }
 
@@ -713,15 +730,21 @@ impl GpuCull {
         self.changed();
         let key_eye = self.sort_eye;
         let mins = &self.mins;
-        self.lists
-            .par_iter_mut()
-            .zip(self.unsorted.par_iter())
-            .filter(|(list, unsorted)| **unsorted && list.len() > 1)
-            .for_each(|(list, _)| {
-                list.sort_unstable_by_key(|&slot| {
-                    (distance_key(mins[slot as usize], key_eye), slot)
+        let listed: usize = self.lists.iter().map(Vec::len).sum();
+        if listed < SORT_TOGETHER {
+            let mut keys = Vec::with_capacity(listed);
+            for (list, _) in self.lists.iter_mut().zip(&self.unsorted).filter(|l| *l.1) {
+                sort_near_first(list, mins, key_eye, &mut keys);
+            }
+        } else {
+            self.lists
+                .par_iter_mut()
+                .zip(self.unsorted.par_iter())
+                .filter(|(_, unsorted)| **unsorted)
+                .for_each_init(Vec::new, |keys, (list, _)| {
+                    sort_near_first(list, mins, key_eye, keys);
                 });
-            });
+        }
         for page in 0..self.lists.len() {
             if !std::mem::replace(&mut self.unsorted[page], false) {
                 continue;
@@ -734,7 +757,7 @@ impl GpuCull {
             let len = list.len() as u32;
             let [start, _] = self.list_place[page];
             if len > 0 {
-                self.write_entries(queue, page, start, 0..len);
+                self.write_order(queue, page, start, 0..len);
             }
         }
     }
@@ -783,6 +806,12 @@ impl GpuCull {
             }
             if start > self.entry_cap {
                 self.entry_cap = start.next_power_of_two().max(GROUP);
+                self.order = storage(
+                    &self.device,
+                    "cull order",
+                    u64::from(self.entry_cap) * ORDER_BYTES,
+                    wgpu::BufferUsages::empty(),
+                );
                 self.entries = storage(
                     &self.device,
                     "cull entries",
@@ -976,6 +1005,7 @@ impl GpuCull {
                     },
                     buffer(7, &self.entries),
                     buffer(8, &self.blocks),
+                    buffer(9, &self.order),
                 ],
             }));
         }
@@ -1218,6 +1248,28 @@ mod tests {
         gate.measured(sample(300, 2), probe + PROBE_EVERY * 5);
         assert!(!gate.wanted(probe + PROBE_EVERY * 5));
         assert!(gate.wanted(probe + PROBE_EVERY * 6));
+    }
+
+    #[test]
+    fn lists_are_sorted_near_first_and_then_by_slot() {
+        let mins: Vec<Vec3> = (0..300)
+            .map(|i| Vec3::new((i * 37 % 19) as f32, 0.0, (i * 53 % 7) as f32) * 16.0)
+            .collect();
+        let eye = Vec3::new(70.0, 20.0, 33.0);
+        let mut list: Vec<u32> = (0..300)
+            .rev()
+            .filter(|slot: &u32| !slot.is_multiple_of(5))
+            .collect();
+        let mut expected = list.clone();
+        expected.sort_by_key(|&slot| (distance_key(mins[slot as usize], eye), slot));
+        sort_near_first(&mut list, &mins, eye, &mut Vec::new());
+        assert_eq!(list, expected);
+    }
+
+    #[test]
+    fn records_have_the_size_the_shader_reads() {
+        assert_eq!(RECORD_BYTES, 64);
+        assert!(crate::world_renderer::MAX_QUADS_PER_SECTION <= 0xFFFF);
     }
 
     #[test]
