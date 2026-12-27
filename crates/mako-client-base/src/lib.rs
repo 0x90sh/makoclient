@@ -29,6 +29,7 @@ pub mod frame_graph;
 pub mod framestats;
 pub mod game_options;
 pub mod hand;
+pub mod hardware;
 pub mod heads;
 pub mod held_name;
 pub mod hitbox;
