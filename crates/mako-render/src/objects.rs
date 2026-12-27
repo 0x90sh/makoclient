@@ -15,6 +15,8 @@ use crate::player_model::{
 use mako_physics::{copy_offsets, orb_color, stack_copies};
 use mako_world::SkinModel;
 
+const FRAMED_ITEM_SIZE: f32 = 0.5;
+const FRAMED_SKULL_SIZE: f32 = 0.25;
 const HURT_TINT: f32 = 0.3;
 const ITEM_LIFT: f32 = 0.25;
 const FLAT_ITEM_SIZE: f32 = 0.5;
@@ -437,7 +439,12 @@ impl EntityMesh {
                     * Mat4::from_translation(Vec3::new(-size / 2.0, -size / 2.0, 0.0));
                 self.framed_map_card(m, map, lamp);
             }
-            FrameContent::Item(held) => {
+            FrameContent::Item(held) | FrameContent::Skull(held) => {
+                let size = if matches!(content, FrameContent::Skull(_)) {
+                    FRAMED_SKULL_SIZE
+                } else {
+                    FRAMED_ITEM_SIZE
+                };
                 let spin = Mat4::from_rotation_z(-(f32::from(rotation & 7)) * PI / 4.0);
                 let basis = Mat4::from_cols(
                     r.extend(0.0),
@@ -453,7 +460,7 @@ impl EntityMesh {
                 let m = basis
                     * spin
                     * front
-                    * Mat4::from_scale(Vec3::splat(0.5))
+                    * Mat4::from_scale(Vec3::splat(size))
                     * Mat4::from_translation(Vec3::splat(-0.5));
                 self.held_lit(m, held, lamp, 0.0);
             }
@@ -1293,6 +1300,34 @@ mod tests {
         assert!((frame_size.x - 1.0).abs() < 1e-3, "{frame_size}");
         assert!(map_front > frame_front, "the map is in front of the frame");
         assert!(frame_front - frame_back <= 1.0 / 16.0 + 1e-4);
+    }
+
+    #[test]
+    fn a_framed_skull_is_half_as_wide_as_a_framed_block() {
+        let model = unit_model(true);
+        let held = HeldItem {
+            model: &model,
+            enchanted: false,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[1.0; 4]; 5],
+        };
+        let width = |content| {
+            let mut empty = EntityMesh::default();
+            empty.item_frame(Vec3::ZERO, 2, FrameContent::Empty, 0, [1.0; 3]);
+            let mut mesh = EntityMesh::default();
+            mesh.item_frame(Vec3::ZERO, 2, content, 0, [1.0; 3]);
+            let (low, high) = mesh
+                .positions()
+                .skip(empty.positions().count())
+                .fold((f32::MAX, f32::MIN), |(low, high), p| {
+                    (low.min(p.x), high.max(p.x))
+                });
+            high - low
+        };
+        let block = width(FrameContent::Item(&held));
+        let skull = width(FrameContent::Skull(&held));
+        assert!((skull * 2.0 - block).abs() < 1e-5, "{skull} {block}");
     }
 
     #[test]
