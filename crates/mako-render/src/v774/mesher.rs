@@ -1178,6 +1178,43 @@ fn emit_fluid(
         }));
     };
 
+    let top_visible =
+        !above_same && !(solid(at(0, 1, 0)) && tops.iter().flatten().all(|&h| h >= FLUID_FULL));
+    if top_visible {
+        let moving = flow[0] != 0.0 || flow[1] != 0.0;
+        let (tile, (sin, cos)) = if moving {
+            (
+                flowing,
+                (flow[1].atan2(flow[0]) - std::f32::consts::FRAC_PI_2).sin_cos(),
+            )
+        } else {
+            (still, (0.0, 1.0))
+        };
+        let scale = if moving { 4.0 } else { 8.0 };
+        let corners = FACE_CORNERS[0];
+        let mut quad = [([0u32; 3], [0.0f32; 2]); 4];
+        for (slot, c) in quad.iter_mut().zip(corners) {
+            let ox = if c[0] == 0 { -1.0 } else { 1.0 };
+            let oz = if c[2] == 0 { -1.0 } else { 1.0 };
+            let h = tops[c[0] as usize][c[2] as usize];
+            *slot = (
+                [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
+                [
+                    8.0 + scale * (ox * cos + oz * sin),
+                    8.0 + scale * (oz * cos - ox * sin),
+                ],
+            );
+        }
+        let list = &mut lists[FACE_CROSS as usize];
+        for (pos, uv) in quad {
+            push(list, pos, uv, tile, 0, light);
+        }
+        // Seen from inside the fluid too.
+        for (pos, uv) in quad.into_iter().rev() {
+            push(list, pos, uv, tile, 0, light);
+        }
+    }
+
     let below = at(0, -1, 0);
     if same(below).is_none() && !solid(below) {
         let below_light = cells.flat_light(below);
@@ -1231,49 +1268,11 @@ fn emit_fluid(
         if !fluid.lava && !still {
             // One step in front of the block's own face, which lies in the same plane.
             let across = if face < 4 { 2 } else { 0 };
-            let inside = &mut lists[FACE_CROSS as usize];
+            let inside = &mut lists[face ^ 1];
             for (mut pos, uv) in quad.into_iter().rev() {
                 pos[across] = pos[across].clamp(1, MODEL_UNITS - 1);
                 push(inside, pos, uv, tile, face as u32, light);
             }
-        }
-    }
-
-    // After the sides: from above, the surface lies in front of their inner faces.
-    let top_visible =
-        !above_same && !(solid(at(0, 1, 0)) && tops.iter().flatten().all(|&h| h >= FLUID_FULL));
-    if top_visible {
-        let moving = flow[0] != 0.0 || flow[1] != 0.0;
-        let (tile, (sin, cos)) = if moving {
-            (
-                flowing,
-                (flow[1].atan2(flow[0]) - std::f32::consts::FRAC_PI_2).sin_cos(),
-            )
-        } else {
-            (still, (0.0, 1.0))
-        };
-        let scale = if moving { 4.0 } else { 8.0 };
-        let corners = FACE_CORNERS[0];
-        let mut quad = [([0u32; 3], [0.0f32; 2]); 4];
-        for (slot, c) in quad.iter_mut().zip(corners) {
-            let ox = if c[0] == 0 { -1.0 } else { 1.0 };
-            let oz = if c[2] == 0 { -1.0 } else { 1.0 };
-            let h = tops[c[0] as usize][c[2] as usize];
-            *slot = (
-                [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
-                [
-                    8.0 + scale * (ox * cos + oz * sin),
-                    8.0 + scale * (oz * cos - ox * sin),
-                ],
-            );
-        }
-        let list = &mut lists[FACE_CROSS as usize];
-        for (pos, uv) in quad {
-            push(list, pos, uv, tile, 0, light);
-        }
-        // Seen from inside the fluid too.
-        for (pos, uv) in quad.into_iter().rev() {
-            push(list, pos, uv, tile, 0, light);
         }
     }
 }
