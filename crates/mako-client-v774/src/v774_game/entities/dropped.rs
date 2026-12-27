@@ -991,7 +991,8 @@ mod tests {
         );
     }
 
-    /// A server that shows ever new things neither fills the memory nor makes anything flicker.
+    /// A server that shows ever new things neither fills the memory nor makes anything flicker,
+    /// also when they come before what was there.
     #[test]
     fn what_is_in_view_stays_and_the_longest_unused_makes_room() {
         let mut items = DroppedItems::default();
@@ -1001,29 +1002,45 @@ mod tests {
         for name in &kept {
             items.ensure(name, &mut bake);
         }
-        let places: Vec<_> = kept.iter().map(|name| items.icon_origin(name)).collect();
+        let place = |items: &DroppedItems, name: &String| items.icon_origin(name);
+        let places: Vec<_> = kept.iter().map(|name| place(&items, name)).collect();
+        assert!(places.iter().all(Option::is_some));
         for frame in 2..60 {
             items.frame = frame;
+            for n in 0..200 {
+                items.ensure(&format!("minecraft:new_{}_{n}", frame.min(57)), &mut bake);
+            }
             for name in &kept {
                 items.ensure(name, &mut bake);
             }
-            for n in 0..200 {
-                items.ensure(&format!("minecraft:new_{frame}_{n}"), &mut bake);
-            }
+            let now: Vec<_> = kept.iter().map(|name| place(&items, name)).collect();
+            assert!(now == places, "frame {frame}");
             assert!(items.items.len() <= MAX_BAKED);
         }
-        let after: Vec<_> = kept.iter().map(|name| items.icon_origin(name)).collect();
-        assert!(places == after && places.iter().all(Option::is_some));
-        let newest = (0..200).filter(|n| {
-            items
-                .icon_origin(&format!("minecraft:new_59_{n}"))
-                .is_some()
-        });
+        let new = (0..200).filter(|n| place(&items, &format!("minecraft:new_57_{n}")).is_some());
         assert_eq!(
-            newest.count(),
+            new.count(),
             686 - 600,
-            "the rest of the room goes to the newest"
+            "the rest of the room goes to the new ones"
         );
+    }
+
+    /// Chests on block displays fill the sheet: there is still room for an apple between them.
+    #[test]
+    fn a_large_kind_without_room_does_not_keep_small_ones_out() {
+        let mut items = DroppedItems::default();
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [64.0, 0.0], [64.0, 64.0], [0.0, 64.0]];
+        }
+        items.frame = 1;
+        for n in 0..60 {
+            let bake = &mut |_: &str| Bake::done(Some(large.clone()));
+            items.ensure(&format!("state:{n}"), bake);
+        }
+        assert_eq!(items.icon_origin("state:59"), None);
+        items.ensure("minecraft:apple", &mut |_| Bake::done(Some(sprite(false))));
+        assert!(items.icon_origin("minecraft:apple").is_some());
     }
 
     #[test]
