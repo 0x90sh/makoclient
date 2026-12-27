@@ -6,6 +6,7 @@ pub mod end_crystal;
 pub mod entities;
 pub mod flames;
 pub mod glide;
+pub mod golem_statue;
 pub mod hand;
 pub mod hanging;
 pub mod mesher;
