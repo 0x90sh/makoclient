@@ -344,6 +344,8 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
 pub struct Frame {
     pub events: Vec<PlayEvent>,
     pub tab: bool,
+    /// The key that marks the players for a spectator is held.
+    pub highlights: bool,
     /// Hold the chat input open.
     pub chat: bool,
     /// The scenario sends whole chat packets: use the vanilla chat types in registry order.
@@ -793,6 +795,10 @@ pub struct Shots {
     bobber: Option<i32>,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
+    /// The flags byte of each entity that `effect give` made glow or vanish.
+    shared_flags: HashMap<i32, u8>,
+    /// A `ui` event holds a key: only the one that marks the players is ever held.
+    highlights: bool,
     /// The team each named member joined, for `team leave`.
     team_of: HashMap<String, String>,
     /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
@@ -1073,6 +1079,11 @@ impl Shots {
                     text("tag"),
                     text("value")
                 ));
+            }
+            for (key, held) in [("hold_keys", "down"), ("release_keys", "up")] {
+                if event["ui"][key].is_array() {
+                    commands.push(format!("highlight_key {held}"));
+                }
             }
             if event["server_fake_player"].is_object() {
                 commands.push(format!("fake {}", event["server_fake_player"]));
@@ -1779,6 +1790,8 @@ impl Shots {
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
             bobber: None,
             fakes: Vec::new(),
+            shared_flags: HashMap::new(),
+            highlights: false,
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
         })
@@ -1951,6 +1964,7 @@ impl Shots {
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
+            frame.highlights = self.highlights;
             frame.chat = self.step < self.steps.len() && self.steps[self.step].chat;
             return frame;
         }
@@ -2145,6 +2159,7 @@ impl Shots {
             return frame;
         };
         frame.tab = step.tab;
+        frame.highlights = self.highlights;
         frame.chat = step.chat;
         frame.attack = step.attack;
         frame.use_key = step.use_key;
@@ -3544,18 +3559,11 @@ impl Shots {
             // The server tells the client of another player's effect only through its flags.
             ("effect", "give") if self.fakes.iter().any(|f| f.name == word(2)) => {
                 let entity = self.fakes.iter().find(|f| f.name == word(2));
-                if let Some(entity_id) = entity.and_then(|f| f.entity)
-                    && word(3) == "minecraft:invisibility"
-                {
-                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
-                        entity_id,
-                        entries: vec![EntityDataEntry {
-                            index: 0,
-                            value: EntityDataValue::Byte(0x20),
-                        }],
-                    }));
+                if let Some(entity_id) = entity.and_then(|f| f.entity) {
+                    out.extend(self.flag_effect(entity_id, word(3)));
                 }
             }
+            ("highlight_key", held) => self.highlights = held == "down",
             ("effect", "give") => {
                 let ticks = match word(4) {
                     "infinite" => -1,
@@ -3575,6 +3583,9 @@ impl Shots {
                     }));
                 }
                 out.extend(self.effect_event(entity_id, word(3), amplifier, ticks, flags));
+                if word(3) == "minecraft:glowing" {
+                    out.extend(self.flag_effect(entity_id, word(3)));
+                }
             }
             // `xp set @p <n> levels` empties the bar, `... points` fills it.
             ("xp", "set") => {
@@ -5124,6 +5135,9 @@ impl Shots {
                 if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {
                     flags |= 0x20;
                 }
+                if own_line.contains("Glowing:1b") {
+                    flags |= 0x40;
+                }
                 if flags != 0 {
                     meta.push(EntityDataEntry {
                         index: 0,
@@ -5181,6 +5195,9 @@ impl Shots {
                     }
                     if line.contains("NoBasePlate:1b") {
                         flags |= 0x08;
+                    }
+                    if line.contains("Marker:1b") {
+                        flags |= 0x10;
                     }
                     if flags != 0 {
                         meta.push(EntityDataEntry {
@@ -5562,6 +5579,25 @@ impl Shots {
     }
 
     /// `server_fake_player`: add, change or remove second players the way the oracle's server does.
+    /// The entity data by which a server shows one of the two effects that change how an entity
+    /// looks.
+    fn flag_effect(&mut self, entity_id: i32, effect: &str) -> Option<PlayEvent> {
+        let flag = match effect {
+            "minecraft:invisibility" => 0x20,
+            "minecraft:glowing" => 0x40,
+            _ => return None,
+        };
+        let flags = self.shared_flags.entry(entity_id).or_default();
+        *flags |= flag;
+        Some(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+            entity_id,
+            entries: vec![EntityDataEntry {
+                index: 0,
+                value: EntityDataValue::Byte(*flags as i8),
+            }],
+        }))
+    }
+
     fn fake(&mut self, spec: &str, out: &mut Vec<PlayEvent>) -> Result<()> {
         use base64::Engine as _;
         let json: Value = serde_json::from_str(spec).context("fake player JSON")?;
@@ -6544,6 +6580,9 @@ fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         if let Some(value) = value {
             out.push(entry(index, EntityDataValue::Float(value)));
         }
+    }
+    if let Some(color) = nbt_number(line, "glow_color_override:") {
+        out.push(entry(d::META_GLOW_COLOR, EntityDataValue::Int(color)));
     }
     if let Some(ticks) = nbt_number(line, "teleport_duration:") {
         out.push(entry(

@@ -9,6 +9,7 @@ pub(crate) mod falling;
 mod fishing;
 mod hanging;
 mod leash;
+mod outline;
 mod passive;
 pub(crate) mod projectiles;
 mod shadow_size;
@@ -1402,6 +1403,7 @@ pub struct OwnView<'a> {
     pub pose: mako_physics_v774::Pose,
     pub burning: bool,
     pub invisible: bool,
+    pub glowing: bool,
     pub left_handed: bool,
     /// The displayed skin parts of the options, as the client information packet sends them.
     pub skin_parts: u8,
@@ -1793,6 +1795,7 @@ impl EntitiesV774Client {
         entity.head_yaw = view.yaw;
         let flags = u8::from(view.burning)
             | (u8::from(view.invisible) << 5)
+            | (u8::from(view.glowing) << 6)
             | (u8::from(view.pose == mako_physics_v774::Pose::FallFlying) << 7);
         entity
             .metadata
@@ -2397,9 +2400,11 @@ impl EntitiesV774Client {
             -forward,
             &mut self.flame_quads,
         );
-        for (index, quads) in self.flame_quads.iter().enumerate() {
-            mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
-        }
+        mesh.without_outline(|mesh| {
+            for (index, quads) in self.flame_quads.iter().enumerate() {
+                mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
+            }
+        });
     }
 
     /// The maps in item frames the last `fill` met.
@@ -2465,6 +2470,7 @@ impl EntitiesV774Client {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
+            mesh.set_outline(outline::color_of(world, entity, name, scene.viewer, false));
             let reach = self.draw_reach(world, entity, name);
             if DVec3::from_array(entity.position).distance_squared(view) >= reach * reach
                 && display::kind_of(name).is_none()
@@ -2683,6 +2689,7 @@ impl EntitiesV774Client {
             );
             mesh.set_light_tint(None);
         }
+        mesh.set_outline(None);
         self.draw_leashes(scene, &frustum, max_distance, mesh);
     }
 
@@ -2819,7 +2826,9 @@ impl EntitiesV774Client {
         match kind {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity) {
-                    self.dropped.draw_state(state, pose, brightness, mesh);
+                    mesh.with_block_outline(|mesh| {
+                        self.dropped.draw_state(state, pose, brightness, mesh);
+                    });
                 }
             }
             display::Kind::Item => {
@@ -2882,10 +2891,18 @@ impl EntitiesV774Client {
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
             let position = (absolute - origin).as_vec3();
+            let name = "minecraft:player";
+            mesh.set_outline(outline::color_of(
+                scene.world,
+                entity,
+                name,
+                scene.viewer,
+                true,
+            ));
             self.draw_living(
                 scene,
                 entity,
-                "minecraft:player",
+                name,
                 mob_model("minecraft:player"),
                 None,
                 false,
@@ -2895,6 +2912,7 @@ impl EntitiesV774Client {
                 mesh,
             );
             mesh.set_light_tint(None);
+            mesh.set_outline(None);
         }
         self.own = own;
     }
@@ -3436,14 +3454,27 @@ impl EntitiesV774Client {
                 camera.eye_offset(),
             );
         }
+        if only_head && body == Body::SeeThrough {
+            self.quads.retain(|quad| quad.part == "head");
+        }
+        if body != Body::Shown && !outline::leaves_out_body(entity, name) {
+            mesh.push_outline_only(&self.quads, false, slot, tex_size);
+            // The wool of an invisible sheep has its part in the outline, the clothes of a stray,
+            // bogged or drowned have not (`1.21.11-shots-glow/18_hidden_layers`).
+            if let Some(wool) = mob_overlay_slot(index).filter(|_| name == "minecraft:sheep") {
+                mesh.push_outline_only(&self.quads, true, wool, tex_size);
+            }
+        }
         match body {
+            Body::Shown if outline::leaves_out_body(entity, name) => {
+                mesh.without_outline(|mesh| {
+                    mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
+                });
+            }
             Body::Shown => {
                 mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             }
             Body::SeeThrough => {
-                if only_head {
-                    self.quads.retain(|quad| quad.part == "head");
-                }
                 mesh.push_see_through(&self.quads, slot, tex_size, brightness);
                 if only_head {
                     return;
@@ -3463,6 +3494,11 @@ impl EntitiesV774Client {
                 for slot in layers.into_iter().flatten() {
                     mesh.push(&self.quads, true, slot, tex_size, brightness, pose.hurt);
                 }
+            } else if model.name == BREEZE {
+                // The wind around it.
+                mesh.without_outline(|mesh| {
+                    mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+                });
             } else {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
             }
@@ -3774,6 +3810,7 @@ mod tests {
             pose: mako_physics_v774::Pose::FallFlying,
             burning: false,
             invisible: false,
+            glowing: false,
             left_handed: false,
             using: None,
             stuck: [0; 2],
@@ -3807,6 +3844,7 @@ mod tests {
                     pose: mako_physics_v774::Pose::Swimming,
                     burning: false,
                     invisible: false,
+                    glowing: false,
                     left_handed: false,
                     using: None,
                     skin_parts: 0x7e,
@@ -3819,6 +3857,7 @@ mod tests {
                     dt: 0.05,
                     local_id: 7,
                     render_distance: 8,
+                    viewer: Viewer::default(),
                     water: None,
                 };
                 client.fill(&scene, &mut mesh);
@@ -4228,6 +4267,7 @@ mod tests {
         let me = Viewer {
             name: "me",
             spectator: false,
+            highlights: false,
         };
         let spectator = Viewer {
             spectator: true,
@@ -4258,6 +4298,7 @@ mod tests {
         let stranger = Viewer {
             name: "other",
             spectator: false,
+            highlights: false,
         };
         assert_eq!(body(&world, zombie, stranger), Body::Hidden);
     }

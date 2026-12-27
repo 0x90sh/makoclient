@@ -3,6 +3,7 @@
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
 use std::sync::Arc;
+pub(crate) mod glow;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
@@ -207,6 +208,7 @@ pub struct EntityMeshV774 {
     lighting: Option<Lighting>,
     nether: bool,
     shadows_hidden: bool,
+    glow: glow::GlowMesh,
 }
 
 impl EntityMeshV774 {
@@ -273,6 +275,7 @@ impl EntityMeshV774 {
         self.mask_vertices.clear();
         self.mask_indices.clear();
         self.starfield.clear();
+        self.glow.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -284,6 +287,7 @@ impl EntityMeshV774 {
             && self.glint_indices.is_empty()
             && self.charge_indices.is_empty()
             && self.mask_indices.is_empty()
+            && self.glow.indices.is_empty()
     }
 
     /// The moment and the options the next glint is drawn with; [`Self::clear`] keeps them.
@@ -469,6 +473,7 @@ impl EntityMeshV774 {
     pub fn toggle_worn(&mut self) {
         std::mem::swap(&mut self.vertices, &mut self.worn_vertices);
         std::mem::swap(&mut self.indices, &mut self.worn_indices);
+        self.glow.toggle_worn();
     }
 
     pub fn push(
@@ -695,21 +700,23 @@ impl EntityMeshV774 {
 
     /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
     pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
-        for triangle in triangles {
-            if !triangle.iter().all(|v| v.pos.is_finite()) {
-                continue;
+        self.without_outline(|mesh| {
+            for triangle in triangles {
+                if !triangle.iter().all(|v| v.pos.is_finite()) {
+                    continue;
+                }
+                let base = mesh.vertices.len() as u32;
+                for v in triangle {
+                    mesh.vertices.push(EntityVertex {
+                        pos: v.pos.to_array(),
+                        uv: sheet_uv(slot, tex_size, v.uv),
+                        color: [v.shade, v.shade, v.shade, 1.0],
+                        hurt: [0; 4],
+                    });
+                }
+                mesh.indices.extend_from_slice(&[base, base + 1, base + 2]);
             }
-            let base = self.vertices.len() as u32;
-            for v in triangle {
-                self.vertices.push(EntityVertex {
-                    pos: v.pos.to_array(),
-                    uv: sheet_uv(slot, tex_size, v.uv),
-                    color: [v.shade, v.shade, v.shade, 1.0],
-                    hurt: [0; 4],
-                });
-            }
-            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
-        }
+        });
     }
 
     /// A glowing layer (the eyes of a spider, enderman or phantom): the model's base quads again
@@ -771,11 +778,13 @@ impl EntityMeshV774 {
         if self.shadows_hidden {
             return;
         }
-        let first = self.translucent_vertices.len();
-        self.push_glow(quads, slot, tex_size, alpha);
-        for vertex in &mut self.translucent_vertices[first..] {
-            vertex.color[..3].fill(0.0);
-        }
+        self.without_outline(|mesh| {
+            let first = mesh.translucent_vertices.len();
+            mesh.push_glow(quads, slot, tex_size, alpha);
+            for vertex in &mut mesh.translucent_vertices[first..] {
+                vertex.color[..3].fill(0.0);
+            }
+        });
     }
 
     #[cfg(test)]
@@ -835,6 +844,7 @@ struct Pipelines {
     glint: wgpu::RenderPipeline,
     charge: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
+    glowing: wgpu::RenderPipeline,
 }
 
 pub struct EntitiesV774 {
@@ -855,6 +865,7 @@ pub struct EntitiesV774 {
     hand_glint: Batch,
     hand: Batch,
     gui: Batch,
+    glowing: Batch,
 }
 
 impl EntitiesV774 {
@@ -972,12 +983,14 @@ impl EntitiesV774 {
             let device = device.clone();
             Deferred::after_first_frame(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-                let pipeline = |cull_mode: Option<wgpu::Face>,
-                                depth_write: bool,
-                                fragment: &'static str,
-                                blend: wgpu::BlendState,
-                                write_mask: wgpu::ColorWrites| {
-                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                let pipeline_onto =
+                    |color_format: wgpu::TextureFormat,
+                     cull_mode: Option<wgpu::Face>,
+                     depth_write: bool,
+                     fragment: &'static str,
+                     blend: wgpu::BlendState,
+                     write_mask: wgpu::ColorWrites| {
+                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("v774 entities"),
                         layout: Some(&pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -1022,6 +1035,9 @@ impl EntitiesV774 {
                         multiview_mask: None,
                         cache: None,
                     })
+                    };
+                let pipeline = |cull, depth_write, fragment, blend, write_mask| {
+                    pipeline_onto(color_format, cull, depth_write, fragment, blend, write_mask)
                 };
                 let alpha = wgpu::BlendState::ALPHA_BLENDING;
                 let all = wgpu::ColorWrites::ALL;
@@ -1042,6 +1058,14 @@ impl EntitiesV774 {
                     glint: pipeline(None, false, "fs_glint", adding, all),
                     charge: pipeline(None, false, "fs_charge", adding, all),
                     mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
+                    glowing: pipeline_onto(
+                        glow::MASK_FORMAT,
+                        None,
+                        true,
+                        "fs_glowing",
+                        wgpu::BlendState::REPLACE,
+                        all,
+                    ),
                 }
             })
         };
@@ -1063,6 +1087,7 @@ impl EntitiesV774 {
             layers: Batch::EMPTY,
             hand: Batch::EMPTY,
             gui: Batch::EMPTY,
+            glowing: Batch::EMPTY,
         }
     }
 
@@ -1129,6 +1154,7 @@ impl EntitiesV774 {
         self.glint = Batch::EMPTY;
         self.charge = Batch::EMPTY;
         self.mask = Batch::EMPTY;
+        self.glowing = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
@@ -1138,6 +1164,7 @@ impl EntitiesV774 {
             uniforms.offset(mesh.origin()),
         );
         self.world.prepare(arena, &mesh.vertices, &mesh.indices);
+        self.glowing = mesh.glow.batch(arena);
         self.see_through
             .prepare(arena, &mesh.see_through_vertices, &mesh.see_through_indices);
         self.worn

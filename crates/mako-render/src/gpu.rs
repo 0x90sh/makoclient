@@ -174,6 +174,7 @@ pub struct Renderer {
     hand_entities: EntityMesh,
     entity_renderer: EntityRenderer,
     entities_v774_renderer: crate::v774::EntitiesV774,
+    glow_outline: crate::v774::GlowOutline,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
     outline_block: IVec3,
@@ -1110,6 +1111,7 @@ impl Renderer {
         };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
+        let glow_outline = crate::v774::GlowOutline::new(&device, format);
         let depth_view = create_depth_view(&device, config.width, config.height);
         world.set_depth(&depth_view, config.width, config.height);
         log::info!("renderer ready, format {:?}", config.format);
@@ -1132,6 +1134,7 @@ impl Renderer {
             box_renderer,
             entities: EntityMesh::with_box_instances(),
             entities_v774: crate::v774::EntityMeshV774::default(),
+            glow_outline,
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
@@ -2478,6 +2481,12 @@ impl Renderer {
                 * hand_bob_correction(self.view_bobbing, self.view_bob)),
             &self.hand_entities,
         );
+        let glowing = self.entities_v774_renderer.has_glowing();
+        if glowing {
+            self.glow_outline.prepare(&self.device, scene_size);
+        } else {
+            self.glow_outline.rest();
+        }
         let gui_layer = self.entity_renderer.has_gui()
             || self.entities_v774_renderer.has_gui()
             || self.sky.has_preview();
@@ -2485,6 +2494,7 @@ impl Renderer {
         let merge_overlay = blur.is_none()
             && motion.is_none()
             && scaled.is_none()
+            && !glowing
             // The panorama is a post pass: without one it was never drawn.
             && !self.backdrop_active();
         self.ui_renderer.prepare(
@@ -2690,6 +2700,14 @@ impl Renderer {
             self.water_overlay.draw(&mut pass);
             self.screen_overlay.draw(&mut pass);
             timer.mark(&mut pass, Section::Hand);
+        }
+        if glowing {
+            self.glow_outline.draw(
+                &mut encoder,
+                &self.entities_v774_renderer,
+                world_view,
+                world_depth,
+            );
         }
         let motion_reads_scaled = motion.is_some()
             && self
