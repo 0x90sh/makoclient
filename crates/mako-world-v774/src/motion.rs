@@ -946,6 +946,9 @@ pub struct Motion {
     flight: bool,
     /// The last tick ended in a swimming pose.
     swam: bool,
+    /// The section it is in, and when it came there: the tick and its place among the arrivals.
+    section: i64,
+    entered: (u64, u64),
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -1018,6 +1021,8 @@ impl Motion {
             body_locked: false,
             exact: false,
             flight: false,
+            section: section_number(entity.position),
+            entered: (0, 0),
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1118,6 +1123,20 @@ impl Motion {
     /// Where the entity is after the last tick.
     pub fn position(&self) -> [f64; 3] {
         self.pos
+    }
+
+    /// Its place in the order in which the real client goes through its entities: section by
+    /// section, and in one section who came there first (`1.21.11-eye-inside`).
+    pub fn order(&self) -> (i64, u64, u64) {
+        (self.section, self.entered.0, self.entered.1)
+    }
+
+    fn change_section(&mut self, tick: u64, arrival: u64) {
+        let section = section_number(self.pos);
+        if section != self.section {
+            self.section = section;
+            self.entered = (tick, arrival);
+        }
     }
 
     pub fn event(&mut self, event: MotionEvent) {
@@ -1455,9 +1474,17 @@ impl Motion {
     }
 }
 
+/// The number of the 16-block section around a place, as the protocol packs it into a long
+/// (Minecraft Wiki, Update Section Blocks): x above z above y.
+fn section_number(position: [f64; 3]) -> i64 {
+    let [x, y, z] = position.map(|v| (v.floor() as i64) >> 4);
+    (x & 0x3F_FFFF) << 42 | (z & 0x3F_FFFF) << 20 | y & 0xF_FFFF
+}
+
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    ticks: u64,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
@@ -1502,6 +1529,7 @@ impl Motions {
             let rules = rules(entity);
             let mut motion = Motion::new(entity);
             motion.apply_rules(rules);
+            motion.entered = (self.ticks, entities.arrival(entity.id));
             self.motions.insert(entity.id, motion);
             if rules.flight {
                 self.flights.insert(entity.id, Flight::default());
@@ -1549,6 +1577,7 @@ impl Motions {
                 self.accumulator = 0.0;
                 break;
             }
+            self.ticks += 1;
             for (id, motion) in &mut self.motions {
                 if let Some(entity) = entities.get(*id) {
                     motion.tick(entity);
@@ -1565,8 +1594,9 @@ impl Motions {
                     moods.tick(entity);
                 }
             }
-            for motion in self.motions.values_mut() {
+            for (id, motion) in &mut self.motions {
                 motion.follow_cape();
+                motion.change_section(self.ticks, entities.arrival(*id));
             }
         }
     }

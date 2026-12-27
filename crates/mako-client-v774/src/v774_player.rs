@@ -3234,6 +3234,7 @@ impl LocalPlayer {
     where
         T: Fn() -> I,
         I: IntoIterator<Item = PickTarget>,
+        I::IntoIter: Clone,
     {
         if !self.positioned
             || self.attack_strength() < 1.0
@@ -3309,7 +3310,7 @@ impl LocalPlayer {
     pub fn pick_targets<'a>(
         &'a self,
         world: &'a World,
-    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+    ) -> impl Iterator<Item = PickTarget> + Clone + use<'a> {
         let scale_attribute = self.scale_attribute_id();
         let eye = self.eye_array();
         let ranges = &self.player.attributes;
@@ -3349,7 +3350,12 @@ impl LocalPlayer {
             } else {
                 place
             };
-            PickTarget::from_entity(name, entity, place, scale_attribute)
+            let target = PickTarget::from_entity(name, entity, place, scale_attribute)?;
+            let order = self.others.get(entity.id).map(|motion| motion.order());
+            Some(PickTarget {
+                order: order.unwrap_or_default(),
+                ..target
+            })
         })
     }
 
@@ -3428,11 +3434,11 @@ impl LocalPlayer {
 
     /// The entity under the crosshair: nearer than the block under it and within the
     /// entity interaction range. The own player is never a target.
-    fn crosshair_entity(
-        &self,
-        block: Option<&BlockHit>,
-        targets: impl IntoIterator<Item = PickTarget>,
-    ) -> Option<EntityHit> {
+    fn crosshair_entity<T>(&self, block: Option<&BlockHit>, targets: T) -> Option<EntityHit>
+    where
+        T: IntoIterator<Item = PickTarget>,
+        T::IntoIter: Clone,
+    {
         let (eye, direction) = self.view_ray();
         let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
@@ -3444,6 +3450,7 @@ impl LocalPlayer {
         let body = seen.then(|| PickTarget {
             id: own,
             bounds: self.player.aabb(),
+            order: (0, 0, 0),
         });
         pick_entity(
             eye,

@@ -1,0 +1,28 @@
+{
+ "name": "wall_behind",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-2, 4, 3], "to": [2, 6, 3], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "commands": ["summon minecraft:interaction 0.5 4 0.5 {width:2.0f,height:3f,Tags:[\"i\"]}"]}
+ ],
+ "cleanup": ["effect clear @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "tp @p 0.5 4 0.5"],
+ "steps": [
+  {"ticks": 16, "keys": ""},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 6, "keys": "L"},
+  {"ticks": 4, "keys": ""}
+ ]
+}

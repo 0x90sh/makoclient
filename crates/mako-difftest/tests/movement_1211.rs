@@ -1001,6 +1001,7 @@ impl Combat {
                     size.width,
                     size.height,
                 ),
+                order: (0, 0, 0),
             });
         }
         let mut hotbar = HashMap::new();
