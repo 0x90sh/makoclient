@@ -1,0 +1,69 @@
+{
+ "name": "02_arrows",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    10,
+    5
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:arrow -1.5 5 3.5 {NoGravity:1b,Rotation:[60f,0f],item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}",
+    "summon minecraft:arrow -0.5 5 3.5 {NoGravity:1b,Rotation:[60f,0f],item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}}}",
+    "summon minecraft:arrow 0.5 5 3.5 {NoGravity:1b,Rotation:[60f,0f],item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}}}",
+    "summon minecraft:arrow 1.5 5 3.5 {NoGravity:1b,Rotation:[60f,0f],item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{custom_color:16711935}}}}",
+    "summon minecraft:arrow 2.5 5 3.5 {NoGravity:1b,Rotation:[60f,0f],item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:strong_swiftness\"}}}}",
+    "summon minecraft:ominous_item_spawner 0.5 6.5 3.5 {spawn_item_after_ticks:200L,item:{id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
