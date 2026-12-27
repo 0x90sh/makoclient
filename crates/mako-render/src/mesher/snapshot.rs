@@ -306,7 +306,7 @@ fn pots(world: &World, pos: SectionPos) -> Vec<(u16, u8)> {
 }
 
 pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapshot> {
-    let own = world.section(pos).filter(|s| !s.is_empty())?;
+    world.section(pos).filter(|s| !s.is_empty())?;
     let around = Around::new(world, pos);
     let outside = u16::from(world.default_sky_light());
     let shaded = if world.has_sky_light() {

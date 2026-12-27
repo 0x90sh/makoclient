@@ -1272,6 +1272,13 @@ impl Game {
         // The harness compares single frames: a mesh may not come in a frame later.
         #[cfg(feature = "dev")]
         let threads = threads && shots.is_none();
+        #[cfg(feature = "dev")]
+        let spread_icons = shots.is_none();
+        #[cfg(not(feature = "dev"))]
+        let spread_icons = true;
+        if spread_icons {
+            assets.icons.spread_builds();
+        }
         let pool = threads.then(MeshPool::start).flatten();
         let mut game = Game {
             target_name,
@@ -7419,6 +7426,13 @@ impl Game {
     fn adopt_assets(&mut self, mut assets: Assets, stack: Vec<mako_assets::ResourcePack>) {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
+        #[cfg(feature = "dev")]
+        let spread_icons = self.shots.is_none();
+        #[cfg(not(feature = "dev"))]
+        let spread_icons = true;
+        if spread_icons {
+            assets.icons.spread_builds();
+        }
         self.assets = assets;
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();

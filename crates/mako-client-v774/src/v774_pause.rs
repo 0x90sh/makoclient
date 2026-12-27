@@ -414,7 +414,7 @@ impl Pause {
         }
         for item in self.stat_items.iter_mut().filter(|item| !item.resolved) {
             item.slot = resolve(&item.full_name);
-            item.resolved = true;
+            item.resolved = item.slot.is_some();
         }
     }
 
