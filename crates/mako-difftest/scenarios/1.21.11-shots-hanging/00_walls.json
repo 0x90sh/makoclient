@@ -1,0 +1,38 @@
+{
+ "name": "00_walls",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "wire": true,
+ "all_packets": true,
+ "remote_motion": true,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 0.5, "y": 6.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-13, 3, -13], "to": [13, 3, 13], "state": "minecraft:white_concrete"},
+  {"from": [-13, 16, -13], "to": [13, 16, 13], "state": "minecraft:white_concrete"},
+  {"from": [-13, 4, 13], "to": [13, 16, 13], "state": "minecraft:white_concrete"},
+  {"from": [-13, 4, -13], "to": [13, 16, -13], "state": "minecraft:white_concrete"},
+  {"from": [13, 4, -13], "to": [13, 16, 13], "state": "minecraft:white_concrete"},
+  {"from": [-13, 4, -13], "to": [-13, 16, 13], "state": "minecraft:white_concrete"},
+  {"from": [-12, 15, -12], "to": [12, 15, 12], "state": "minecraft:light[level=15]"},
+  {"from": [0, 5, 0], "to": [0, 5, 0], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["summon minecraft:painting -11 5 12 {facing:2b,variant:\"minecraft:kebab\"}", "summon minecraft:painting -8 5 12 {facing:2b,variant:\"minecraft:courbet\"}", "summon minecraft:painting -5 5 12 {facing:2b,variant:\"minecraft:graham\"}", "summon minecraft:painting -2 5 12 {facing:2b,variant:\"minecraft:match\"}", "summon minecraft:painting 2 5 12 {facing:2b,variant:\"minecraft:fighters\"}", "summon minecraft:painting -9 10 12 {facing:2b,variant:\"minecraft:bouquet\"}", "summon minecraft:painting -4 10 12 {facing:2b,variant:\"minecraft:backyard\"}", "summon minecraft:painting 2 10 12 {facing:2b,variant:\"minecraft:donkey_kong\"}", "summon minecraft:painting 8 10 12 {facing:2b,variant:\"minecraft:orb\"}", "summon minecraft:item_frame 6 5 12 {Facing:2b,Item:{id:\"minecraft:oak_stairs\",count:1}}", "summon minecraft:glow_item_frame 8 5 12 {Facing:2b,Item:{id:\"minecraft:iron_ingot\",count:1}}", "summon minecraft:item_frame 10 5 12 {Facing:2b}", "summon minecraft:painting -11 5 -12 {facing:3b,variant:\"minecraft:kebab\"}", "summon minecraft:painting -8 5 -12 {facing:3b,variant:\"minecraft:courbet\"}", "summon minecraft:painting -5 5 -12 {facing:3b,variant:\"minecraft:graham\"}", "summon minecraft:painting -2 5 -12 {facing:3b,variant:\"minecraft:match\"}", "summon minecraft:painting 2 5 -12 {facing:3b,variant:\"minecraft:fighters\"}", "summon minecraft:painting -9 10 -12 {facing:3b,variant:\"minecraft:bouquet\"}", "summon minecraft:painting -4 10 -12 {facing:3b,variant:\"minecraft:backyard\"}", "summon minecraft:painting 2 10 -12 {facing:3b,variant:\"minecraft:donkey_kong\"}", "summon minecraft:painting 8 10 -12 {facing:3b,variant:\"minecraft:orb\"}", "summon minecraft:item_frame 6 5 -12 {Facing:3b,Item:{id:\"minecraft:oak_stairs\",count:1}}", "summon minecraft:glow_item_frame 8 5 -12 {Facing:3b,Item:{id:\"minecraft:iron_ingot\",count:1}}", "summon minecraft:item_frame 10 5 -12 {Facing:3b}", "summon minecraft:painting 12 5 -11 {facing:4b,variant:\"minecraft:kebab\"}", "summon minecraft:painting 12 5 -8 {facing:4b,variant:\"minecraft:courbet\"}", "summon minecraft:painting 12 5 -5 {facing:4b,variant:\"minecraft:graham\"}", "summon minecraft:painting 12 5 -2 {facing:4b,variant:\"minecraft:match\"}", "summon minecraft:painting 12 5 2 {facing:4b,variant:\"minecraft:fighters\"}", "summon minecraft:painting 12 10 -9 {facing:4b,variant:\"minecraft:bouquet\"}", "summon minecraft:painting 12 10 -4 {facing:4b,variant:\"minecraft:backyard\"}", "summon minecraft:painting 12 10 2 {facing:4b,variant:\"minecraft:donkey_kong\"}", "summon minecraft:painting 12 10 8 {facing:4b,variant:\"minecraft:orb\"}", "summon minecraft:item_frame 12 5 6 {Facing:4b,Item:{id:\"minecraft:oak_stairs\",count:1}}", "summon minecraft:glow_item_frame 12 5 8 {Facing:4b,Item:{id:\"minecraft:iron_ingot\",count:1}}", "summon minecraft:item_frame 12 5 10 {Facing:4b}", "summon minecraft:painting -12 5 -11 {facing:5b,variant:\"minecraft:kebab\"}", "summon minecraft:painting -12 5 -8 {facing:5b,variant:\"minecraft:courbet\"}", "summon minecraft:painting -12 5 -5 {facing:5b,variant:\"minecraft:graham\"}", "summon minecraft:painting -12 5 -2 {facing:5b,variant:\"minecraft:match\"}", "summon minecraft:painting -12 5 2 {facing:5b,variant:\"minecraft:fighters\"}", "summon minecraft:painting -12 10 -9 {facing:5b,variant:\"minecraft:bouquet\"}", "summon minecraft:painting -12 10 -4 {facing:5b,variant:\"minecraft:backyard\"}", "summon minecraft:painting -12 10 2 {facing:5b,variant:\"minecraft:donkey_kong\"}", "summon minecraft:painting -12 10 8 {facing:5b,variant:\"minecraft:orb\"}", "summon minecraft:item_frame -12 5 6 {Facing:5b,Item:{id:\"minecraft:oak_stairs\",count:1}}", "summon minecraft:glow_item_frame -12 5 8 {Facing:5b,Item:{id:\"minecraft:iron_ingot\",count:1}}", "summon minecraft:item_frame -12 5 10 {Facing:5b}"]},
+  {"tick": 138, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "n"},
+  {"ticks": 6, "keys": "", "yaw": -90.0, "pitch": 0.0, "screenshot": "e"},
+  {"ticks": 6, "keys": "", "yaw": 180.0, "pitch": 0.0, "screenshot": "s"},
+  {"ticks": 6, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "w"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0}
+ ]
+}
