@@ -320,7 +320,7 @@ pub struct WorldRenderer {
     /// Seconds since the renderer began, for the fades.
     fade_clock: f64,
     /// The sections that are coming out of the fog, and since when.
-    fading: Vec<(SectionPos, f64)>,
+    fading: HashMap<SectionPos, f64>,
     fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region>,
     resident_vertices: u64,
@@ -907,7 +907,7 @@ impl WorldRenderer {
             lookup: HashMap::new(),
             fade_seconds: 0.0,
             fade_clock: 0.0,
-            fading: Vec::new(),
+            fading: HashMap::new(),
             fade_eye: Vec3::ZERO,
             regions: HashMap::new(),
             resident_vertices: 0,
@@ -1101,7 +1101,7 @@ impl WorldRenderer {
                 self.lookup.insert(pos, slot);
                 let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
                 if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
-                    self.fading.push((pos, self.fade_clock));
+                    self.fading.insert(pos, self.fade_clock);
                 }
                 let region = self.regions.entry(region_of(pos)).or_insert(Region {
                     slots: Vec::new(),
@@ -1146,8 +1146,7 @@ impl WorldRenderer {
                 bytemuck::cast_slice(plain),
             );
         }
-        let since = self.fading.iter().find(|(fading, _)| *fading == pos);
-        let stamp = since.map_or(0, |(_, from)| fade_stamp(*from));
+        let stamp = self.fading.get(&pos).map_or(0, |&from| fade_stamp(from));
         self.write_origin(pos, slot, tint_base, stamp);
         self.queue.write_buffer(
             &self.palette_buffer,
@@ -1177,6 +1176,12 @@ impl WorldRenderer {
         );
     }
 
+    /// Forgets every fade: from now on sections show at once.
+    pub fn reset_fades(&mut self) {
+        self.fade_seconds = 0.0;
+        self.fading.clear();
+    }
+
     /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
     /// fade from the stamp; a finished one loses it before the clock comes round.
     pub fn advance_fades(&mut self, seconds: f32, eye: Vec3, dt: f32) {
@@ -1184,14 +1189,14 @@ impl WorldRenderer {
         self.fade_eye = eye;
         self.fade_clock += f64::from(dt.max(0.0));
         let mut fading = std::mem::take(&mut self.fading);
-        fading.retain(|(pos, from)| {
+        fading.retain(|pos, from| {
             let Some(&slot) = self.lookup.get(pos) else {
                 return false;
             };
             let Some(section) = &self.slots[slot as usize] else {
                 return false;
             };
-            let going = self.fade_clock - from < f64::from(seconds);
+            let going = self.fade_clock - *from < f64::from(seconds);
             if !going {
                 self.write_origin(*pos, slot, section.palette.0, 0);
             }
@@ -1673,6 +1678,7 @@ impl WorldRenderer {
         let Some(slot) = self.lookup.remove(&pos) else {
             return;
         };
+        self.fading.remove(&pos);
         self.release_allocation(slot);
         self.slots[slot as usize] = None;
         self.free_slots.push(slot);
@@ -2294,6 +2300,50 @@ mod tests {
         let two_seconds = (2.0 * FADE_STEPS) as u32;
         assert!(two_seconds < 255);
         const { assert!(PALETTE_ENTRIES <= 1 << 24) };
+    }
+
+    #[test]
+    fn sections_do_not_fade_after_a_reset() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1);
+        r.clear();
+        r.reset_fades();
+        assert_eq!(r.fading.len(), 0);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 0);
+    }
+
+    #[test]
+    fn a_section_that_comes_back_fades_from_its_new_start() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        r.remove_section(far);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1);
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        assert_eq!(r.fading.len(), 1);
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        assert_eq!(r.fading.len(), 0);
+    }
+
+    /// Without `faded` the Chunk Fade Time option would do nothing to that pass.
+    #[test]
+    fn every_terrain_pass_fades() {
+        for source in [
+            include_str!("shader.wgsl"),
+            include_str!("v774/terrain.wgsl"),
+        ] {
+            for pass in source.split("@fragment").skip(1) {
+                let body = pass.split("\n}").next().unwrap_or_default();
+                assert!(body.contains("faded("), "{body}");
+            }
+        }
     }
 
     #[test]
