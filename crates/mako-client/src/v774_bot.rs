@@ -562,6 +562,7 @@ fn run_tick(
         bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
+    bot.local.set_charts(frame.tps_chart, frame.ping_chart);
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
@@ -627,6 +628,13 @@ fn run_tick(
             && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
         {
             log::info!("mount jump sent {}", command.jump_boost);
+        }
+        match &packet {
+            Outgoing::PingRequest(ping) if trace => {
+                log::info!("ping {} sent in tick {number}", ping.payload);
+            }
+            Outgoing::TickTimes(on) => log::info!("tick times asked {on} in tick {number}"),
+            _ => {}
         }
         if trace && let Outgoing::Interact(InteractionPacket::Action(action)) = &packet {
             let at = action.location;

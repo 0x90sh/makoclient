@@ -17,6 +17,7 @@ bubble-column 21
 cobweb 13
 crawl 17
 creative-flight 22
+debug-charts 20
 dimension-travel 37
 drink-potion-moving 23
 eat-gapple-moving 27

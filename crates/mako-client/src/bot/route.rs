@@ -20,6 +20,10 @@ pub struct Frame {
     pub right_held: bool,
     pub slot: Option<u8>,
     pub chat: Option<String>,
+    /// The debug charts on screen, which only the 1.21.11 bot has: the server's tick times and the
+    /// ping.
+    pub tps_chart: bool,
+    pub ping_chart: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -142,6 +146,8 @@ struct Segment {
     right_click: Option<u64>,
     right_held: bool,
     slot: Option<u8>,
+    tps_chart: bool,
+    ping_chart: bool,
 }
 
 impl Segment {
@@ -162,6 +168,8 @@ impl Segment {
                 ("sprint", None) => segment.input.sprint = true,
                 ("lhold", None) => segment.left_held = true,
                 ("rhold", None) => segment.right_held = true,
+                ("tps", None) => segment.tps_chart = true,
+                ("ping", None) => segment.ping_chart = true,
                 ("lclick", period) => segment.left_click = Some(period_of(period)?),
                 ("rclick", period) => segment.right_click = Some(period_of(period)?),
                 ("yaw", Some(v)) => segment.yaw = Some(number(key, v)?),
@@ -196,6 +204,8 @@ impl Segment {
             right_held: self.right_held,
             slot: self.slot.filter(|_| first),
             chat: None,
+            tps_chart: self.tps_chart,
+            ping_chart: self.ping_chart,
         }
     }
 }
@@ -328,6 +338,19 @@ mod tests {
             Some("/tp Bot 1 2 3")
         );
         assert!(route.frame(1).unwrap().chat.is_none());
+    }
+
+    #[test]
+    fn charts_stay_open_for_their_segment() {
+        let route = Route::parse("2 forward ping tps\n2 ping\n1 forward").unwrap();
+        let charts: Vec<_> = (0..5)
+            .filter_map(|t| route.frame(t))
+            .map(|frame| (frame.tps_chart, frame.ping_chart))
+            .collect();
+        let both = (true, true);
+        let ping = (false, true);
+        assert_eq!(charts, [both, both, ping, ping, (false, false)]);
+        assert!(Route::parse("2 ping=1").is_err());
     }
 
     #[test]
