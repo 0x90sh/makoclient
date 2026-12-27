@@ -1197,6 +1197,15 @@ impl Effects {
     /// Advances every particle one game tick. `light` gives the sky and block
     /// light at a block position.
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
+        self.tick_in(light, |_, _, _| false);
+    }
+
+    /// A tick with the light and the water of the world: bubbles last only in water.
+    pub fn tick_in(
+        &mut self,
+        light: impl Fn(i32, i32, i32) -> [u8; 2],
+        water: impl Fn(i32, i32, i32) -> bool,
+    ) {
         self.debris = 0;
         self.curses.retain_mut(|age| {
             *age += 1;
@@ -1204,7 +1213,7 @@ impl Effects {
         });
         self.tick_stars();
         self.tick_emitters();
-        self.system.tick_with_light(&self.world, light);
+        self.system.tick_with(&self.world, light, water);
         self.system.take_requests(&mut self.requests);
         while let Some(request) = self.requests.pop() {
             if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
@@ -1273,6 +1282,9 @@ fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Part
         CRIT | CRIT_MAGIC => {
             particle.behaviour = Behaviour::Crit121;
             particle.collides = false;
+            // The first time the real client has one it is a tick old: moved, slowed and yellower
+            // (every recorded track of the three kinds of crit).
+            mako_particles::step(&mut particle, &World::new(), &mut Vec::new(), rng);
         }
         SMOKE => {
             particle.scale *= 0.75;

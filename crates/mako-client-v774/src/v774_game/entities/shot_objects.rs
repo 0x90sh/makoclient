@@ -17,6 +17,7 @@ use rustc_hash::FxHashMap;
 
 use super::dropped::stack_of;
 use super::{EntitiesV774Client, EntityScene};
+use crate::v774_shot_trails::Trail;
 
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// Half the size of the box that culls an object, the largest being a fireball of 3 blocks.
@@ -31,6 +32,12 @@ const ANGLED_INDEX: u8 = 10;
 /// the eye. The recordings show one at 3.55 blocks and none at 3.45.
 const HIDDEN_TICKS: f32 = 2.0;
 const HIDDEN_REACH: f32 = 3.5;
+/// The tick of a bite that throws the sparks: tick 18 of `fangs`, where the bite began in tick 11.
+const BITE_SPARKS: u32 = 8;
+/// Ticks between two bursts of an item spawner's stars.
+const SPAWNER_BURST: u32 = 5;
+/// The most trails kept for a game that does not take them.
+const MAX_TRAILS: usize = 256;
 /// The display context of an item lying on the ground.
 pub const GROUND: u8 = 7;
 
@@ -121,6 +128,8 @@ pub struct ShotObjects {
     accumulator: f64,
     scratch: Vec<Aabb>,
     quads: Vec<MobQuad>,
+    /// What the objects left since the game last took the list.
+    trails: Vec<Trail>,
 }
 
 /// The item an object of type `kind` is drawn as: the one the server names or the default one.
@@ -137,6 +146,33 @@ pub fn item<'a>(world: &'a World, entity: &Entity, kind: &str) -> Option<&'a str
     }
     let id = world.registries.item_id(default)?;
     world.item_name(i32::try_from(id).ok()?)
+}
+
+/// What a shot leaves in the tick it just ran. `start` is its place and speed before it.
+fn shot_trail(shot: &Shot, was_wet: bool, start: ([f64; 3], [f64; 3]), ticks: u32) -> Trail {
+    let first = ticks == 1;
+    let spits = shot.kind() == ShotKind::LlamaSpit;
+    Trail::Shot {
+        kind: shot.kind(),
+        from: shot.before(),
+        to: shot.position(),
+        motion: if spits { start.1 } else { shot.velocity() },
+        // An eye looks before its move, what pushes itself after it.
+        wet: if shot.kind() == ShotKind::EyeOfEnder {
+            shot.is_wet()
+        } else {
+            was_wet
+        },
+        first,
+    }
+}
+
+/// The glider a rocket pushes.
+pub fn boosted_by(entity: &Entity) -> Option<i32> {
+    match entity.metadata.get(&BOOSTED_INDEX) {
+        Some(EntityDataValue::OptionalUnsignedInt(glider)) => *glider,
+        _ => None,
+    }
 }
 
 fn flag(entity: &Entity, index: u8) -> bool {
@@ -226,13 +262,39 @@ impl ShotObjects {
                     continue;
                 };
                 tracked.ticks = tracked.ticks.saturating_add(1);
-                match &mut tracked.object {
-                    Object::Shot(shot) => shot.tick(entity, blocks, &mut self.scratch),
-                    Object::Fangs { bite: Some(bite) } => *bite = bite.saturating_add(1),
-                    Object::Fangs { bite: None } | Object::ItemSpawner => {}
+                let trail =
+                    match &mut tracked.object {
+                        Object::Shot(shot) => {
+                            let was_wet = shot.is_wet();
+                            let spit = (shot.position(), shot.velocity());
+                            shot.tick(entity, blocks, &mut self.scratch);
+                            // What boosts a player leaves its sparks at the player.
+                            boosted_by(entity)
+                                .is_none()
+                                .then(|| shot_trail(shot, was_wet, spit, tracked.ticks))
+                        }
+                        Object::Fangs { bite } => {
+                            *bite = bite.map(|ticks| ticks.saturating_add(1));
+                            (*bite == Some(BITE_SPARKS)).then_some(Trail::Bite {
+                                at: entity.position,
+                            })
+                        }
+                        Object::ItemSpawner => tracked
+                            .ticks
+                            .is_multiple_of(SPAWNER_BURST)
+                            .then_some(Trail::ItemSpawner {
+                                at: entity.position,
+                            }),
+                    };
+                if self.trails.len() < MAX_TRAILS {
+                    self.trails.extend(trail);
                 }
             }
         }
+    }
+
+    pub fn drain_trails(&mut self) -> std::vec::Drain<'_, Trail> {
+        self.trails.drain(..)
     }
 
     fn partial(&self) -> f32 {
@@ -366,11 +428,7 @@ impl EntitiesV774Client {
                     own.push(SPIT, brightness, 1.0, mesh);
                 }
                 ShotKind::Rocket => {
-                    let boosts = matches!(
-                        entity.metadata.get(&BOOSTED_INDEX),
-                        Some(EntityDataValue::OptionalUnsignedInt(Some(_)))
-                    );
-                    if !boosts {
+                    if boosted_by(entity).is_none() {
                         let angled = flag(entity, ANGLED_INDEX);
                         let pose = thrown_pose(position, camera, 1.0, angled);
                         self.draw_shot_item(scene.world, entity, name, pose, brightness, mesh);

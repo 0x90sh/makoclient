@@ -282,7 +282,20 @@ fn animate(p: &mut Particle, anim: Anim) {
     p.set_index(first + if reverse { frames - 1 - step } else { step });
 }
 
-pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: &mut Rng) -> bool {
+pub(crate) fn tick(
+    p: &mut Particle,
+    world: &World,
+    water: Option<&dyn Fn(i32, i32, i32) -> bool>,
+    boxes: &mut Vec<Aabb>,
+    rng: &mut Rng,
+) -> bool {
+    let floats = |pos: [f64; 3]| match water {
+        Some(water) => {
+            let [x, y, z] = pos.map(|v| v.floor() as i32);
+            water(x, y, z)
+        }
+        None => water_at(world, pos),
+    };
     match p.behaviour {
         Behaviour::Fade { friction, from, to } => {
             let dead = aged_out(p);
@@ -549,7 +562,7 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] -= 0.04 * f64::from(p.gravity);
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(friction));
-            !dead && water_at(world, p.pos)
+            !dead && floats(p.pos)
         }
         Behaviour::Current => {
             let dead = aged_out(p);
@@ -558,7 +571,7 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[2] = 0.07 * p.vel[2] + 0.042 * f64::from(mako_physics::sin(angle));
             p.vel[1] = -0.05;
             move_by(p, world, boxes);
-            !dead && water_at(world, p.pos)
+            !dead && floats(p.pos)
         }
         Behaviour::Still { anim } => {
             let dead = aged_out(p);
@@ -740,12 +753,12 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] += 0.002;
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(0.85f32));
-            let alive = water_at(world, p.pos);
+            let alive = floats(p.pos);
             !counted_out(p) && alive
         }
         Behaviour::Suspended => {
             move_by(p, world, boxes);
-            let alive = water_at(world, p.pos);
+            let alive = floats(p.pos);
             !counted_out(p) && alive
         }
         Behaviour::Drip { lava, hang } => {
