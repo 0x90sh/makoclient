@@ -45,7 +45,10 @@ fn entities_are_drawn_as_far_as_in_the_real_client() -> Result<(), Box<dyn Error
                 None => ours.is_infinite(),
             };
             if !same {
-                wrong.push(format!("{entry} at {chunks}, {option}: {ours}, real {}", real["range"]));
+                wrong.push(format!(
+                    "{entry} at {chunks}, {option}: {ours}, real {}",
+                    real["range"]
+                ));
             }
             checked += 1;
         }

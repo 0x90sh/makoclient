@@ -8154,6 +8154,13 @@ impl Game {
                 self.death_key(code, event_loop);
                 continue;
             }
+            if self.pause.is_open() && self.pack_screen.is_none() {
+                if !self.pause.typed(code, text.as_deref(), mods) {
+                    let action = self.pause.key(code, &mut self.options);
+                    self.pause_action(action, event_loop);
+                }
+                continue;
+            }
             let input = self.menu_input(Bind::Key(code));
             let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             if self.inventory_open {
@@ -9885,7 +9892,11 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.pause.is_open() {
-                    if pressed {
+                    let mods = Mods {
+                        ctrl: self.ctrl,
+                        shift: self.shift,
+                    };
+                    if pressed && !self.pause.typed(code, event.text.as_deref(), mods) {
                         let action = self.pause.key(code, &mut self.options);
                         self.pause_action(action, event_loop);
                     }

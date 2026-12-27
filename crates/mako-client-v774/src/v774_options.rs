@@ -24,12 +24,15 @@ use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
 use crate::keybinds::{Action, Bind, write_key_label};
+use crate::v774_edit::{Field, Mods};
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
 
 pub type Lang = HashMap<String, String>;
 
 const TEXT_SIZE: f32 = 8.0;
+/// The most characters the Language page's search box takes.
+const SEARCH_MAX: usize = 32;
 const HEADER: f32 = 33.0;
 const FOOTER: f32 = 33.0;
 const ROW: f32 = 25.0;
@@ -1365,8 +1368,11 @@ pub struct OptionsScreen {
     dragging: Option<Opt>,
     capture: Option<BindRef>,
     binds: Vec<BindRow>,
+    /// The languages the search box leaves, and all of them.
     languages: Vec<(String, String)>,
-    selected_language: Option<usize>,
+    every_language: Vec<(String, String)>,
+    search: Field,
+    selected_language: Option<String>,
     lang: Lang,
     texts: Texts,
     /// A hosted (single player) game: the Options page leaves out Online.
@@ -1389,6 +1395,8 @@ impl Default for OptionsScreen {
             capture: None,
             binds: Vec::new(),
             languages: Vec::new(),
+            every_language: Vec::new(),
+            search: Field::new(SEARCH_MAX),
             selected_language: None,
             lang: Lang::new(),
             texts: Texts::default(),
@@ -1516,12 +1524,16 @@ impl OptionsScreen {
         match page {
             Page::KeyBinds => self.binds = bind_rows(&self.lang),
             Page::Language => {
-                self.languages = available_languages();
+                self.every_language = available_languages();
+                self.languages.clone_from(&self.every_language);
+                self.search.clear();
                 let current = v774_settings::locale(options);
                 self.selected_language = self
                     .languages
                     .iter()
-                    .position(|(code, _)| code.eq_ignore_ascii_case(&current));
+                    .map(|(code, _)| code)
+                    .find(|code| code.eq_ignore_ascii_case(&current))
+                    .cloned();
                 self.center_language = true;
             }
             Page::Roll => self.roll = Some(crate::v774_credits::CreditsRoll::open()),
@@ -1758,7 +1770,7 @@ impl OptionsScreen {
                 Outcome::Changed
             }
             Hit::Language(index) => {
-                self.selected_language = Some(index);
+                self.selected_language = self.languages.get(index).map(|(code, _)| code.clone());
                 Outcome::None
             }
             Hit::Item(Item::Link(page), _) => {
@@ -1858,11 +1870,52 @@ impl OptionsScreen {
         Outcome::None
     }
 
+    /// Typing on the Language page goes into its search box: the list keeps the languages whose
+    /// shown name has the text in it (`1.21.11-screens-tips/language`). True when it took the key.
+    pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        if self.page != Page::Language || code == KeyCode::Escape {
+            return false;
+        }
+        if self.search.key(code, text, mods) {
+            let wanted = self.search.text().to_lowercase();
+            self.languages = self
+                .every_language
+                .iter()
+                .filter(|(_, name)| name.to_lowercase().contains(&wanted))
+                .cloned()
+                .collect();
+            self.scroll = 0.0;
+        }
+        true
+    }
+
+    /// The explanation of what the mouse is on, with that widget's place.
+    fn tooltip(
+        &self,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        options: &GameOptions,
+    ) -> Option<(String, Rect)> {
+        let Some(Hit::Item(item, rect)) = self.hit(cursor, size) else {
+            return None;
+        };
+        let text = match item {
+            Item::Opt(Opt::M(setting)) => {
+                crate::v774_option_tips::text(setting, options, &self.lang)?
+            }
+            Item::Off("options.telemetry", _) => tr(
+                &self.lang,
+                "options.telemetry.disabled",
+                "Telemetry is disabled.",
+            )
+            .to_owned(),
+            _ => return None,
+        };
+        Some((text, rect))
+    }
+
     fn apply_language(&mut self, options: &mut GameOptions) -> Outcome {
-        let Some((code, _)) = self
-            .selected_language
-            .and_then(|index| self.languages.get(index))
-        else {
+        let Some(code) = &self.selected_language else {
             return Outcome::None;
         };
         if code.eq_ignore_ascii_case(&options.lang) {
@@ -1904,7 +1957,10 @@ impl OptionsScreen {
         let (top, bottom) = list_bounds(self.page, h);
         let max = self.max_scroll(h);
         if std::mem::take(&mut self.center_language)
-            && let Some(index) = self.selected_language
+            && let Some(index) = self
+                .languages
+                .iter()
+                .position(|(code, _)| Some(code) == self.selected_language.as_ref())
         {
             // The real list shows the chosen language with its row top 3.5 below the middle
             // (row 106 of a list from 36 to 187).
@@ -1925,6 +1981,8 @@ impl OptionsScreen {
             // The search box: a 1 px white frame round black, 200 by 15, below the title.
             ui.rect(x - 100.0, 17.0, 200.0, 15.0, rgb(WHITE), 0.0);
             ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
+            self.search
+                .draw(ui, (x - 96.0, 21.0, 192.0, 11.0), TEXT, 0, true);
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
         if !matches!(self.page, Page::Options | Page::Credits) {
@@ -1997,6 +2055,9 @@ impl OptionsScreen {
                 enabled && rect.contains(cursor),
                 color,
             );
+        }
+        if let Some((text, widget)) = self.tooltip(cursor, (w, h), options) {
+            crate::v774_option_tips::draw(ui, &text, cursor, widget);
         }
     }
 
@@ -2192,7 +2253,7 @@ impl OptionsScreen {
         in_list: bool,
     ) {
         let rect = language_rect(x, y);
-        if self.selected_language == Some(index) {
+        if self.selected_language.as_ref() == Some(&self.languages[index].0) {
             ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x808080), 0.0);
             ui.rect(
                 rect.x + 1.0,

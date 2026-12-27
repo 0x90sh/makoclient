@@ -672,7 +672,9 @@ fn preset(index: u8) -> Preset {
 
 /// Applies a graphics preset (0 Fast, 1 Fancy, 2 Fabulous!). Custom changes nothing but its name.
 pub fn apply_graphics_preset(options: &mut GameOptions, index: u8) {
-    options.modern.set(Setting::GraphicsPreset, f32::from(index));
+    options
+        .modern
+        .set(Setting::GraphicsPreset, f32::from(index));
     if index > 2 {
         return;
     }
@@ -1099,8 +1101,9 @@ mod tests {
 
     #[test]
     fn choices_are_read_with_the_quotes_of_the_real_client() {
-        let options =
-            GameOptions::parse("mainHand:\"left\"\ngraphicsPreset:\"fabulous\"\nrenderClouds:\"fast\"\n");
+        let options = GameOptions::parse(
+            "mainHand:\"left\"\ngraphicsPreset:\"fabulous\"\nrenderClouds:\"fast\"\n",
+        );
         assert_eq!(options.modern.int(Setting::MainHand), 0);
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
         assert_eq!(options.clouds, Clouds::Fast);

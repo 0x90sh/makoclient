@@ -10,6 +10,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use crate::game_options::GameOptions;
+use crate::v774_edit::Mods;
 use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
@@ -471,6 +472,11 @@ impl Pause {
     pub fn close(&mut self) {
         self.page = Page::Closed;
         self.options.release();
+    }
+
+    /// Text for a search box of the open page; true when it took the key.
+    pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        self.page == Page::Options && self.options.typed(code, text, mods)
     }
 
     /// A key press while the menu is open: Esc goes back one page (the main

@@ -64,6 +64,7 @@ pub mod v774_mod_menu;
 pub mod v774_more_particles;
 pub mod v774_motion_sounds;
 pub mod v774_music;
+pub mod v774_option_tips;
 pub mod v774_options;
 pub mod v774_overlay;
 pub mod v774_pack_screen;
