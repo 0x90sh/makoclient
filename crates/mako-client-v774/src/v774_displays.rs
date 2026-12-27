@@ -460,7 +460,8 @@ impl Displays {
             } else {
                 style.background
             };
-            if background >> 24 != 0 {
+            // Without a text there is no background either (`1.21.11-shots-shadow`, oracle run 52188320839).
+            if background >> 24 != 0 && layout.width > 0.0 {
                 mesh.display_rect(
                     &m,
                     style.see_through,
@@ -645,13 +646,19 @@ mod tests {
         // No text yet: nothing to draw.
         displays.fill(&scene(&world, &camera, &lang, &light), &mut mesh);
         assert!(mesh.is_empty());
-        world.entities.apply_metadata(&SetEntityData {
-            entity_id: 7,
-            entries: vec![EntityDataEntry {
-                index: display::META_TEXT,
-                value: EntityDataValue::Component(Box::new(Nbt::String("Hi".into()))),
-            }],
-        });
+        let say = |world: &mut World, text: &str| {
+            world.entities.apply_metadata(&SetEntityData {
+                entity_id: 7,
+                entries: vec![EntityDataEntry {
+                    index: display::META_TEXT,
+                    value: EntityDataValue::Component(Box::new(Nbt::String(text.into()))),
+                }],
+            });
+        };
+        say(&mut world, "");
+        displays.fill(&scene(&world, &camera, &lang, &light), &mut mesh);
+        assert!(mesh.is_empty());
+        say(&mut world, "Hi");
         displays.fill(&scene(&world, &camera, &lang, &light), &mut mesh);
         assert!(!mesh.is_empty());
         // Beyond view range 1 (64 blocks) it is gone.

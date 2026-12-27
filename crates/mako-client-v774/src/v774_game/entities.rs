@@ -2621,10 +2621,7 @@ impl EntitiesV774Client {
                 continue;
             }
             if let Some(kind) = display::kind_of(name) {
-                // Text displays are drawn with the labels (`v774_displays`).
-                if kind != display::Kind::Text {
-                    self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
-                }
+                self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
                 continue;
             }
             if name == END_CRYSTAL {
@@ -2850,7 +2847,8 @@ impl EntitiesV774Client {
     }
 
     /// Draws a block or item display: its model under the entity's position, billboard,
-    /// interpolated transformation and (items) display context.
+    /// interpolated transformation and (items) display context. Of a text display only the shadow is
+    /// drawn here, its text comes with the labels (`v774_displays`).
     fn draw_display(
         &mut self,
         scene: &EntityScene<'_>,
