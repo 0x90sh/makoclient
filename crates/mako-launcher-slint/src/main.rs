@@ -5,6 +5,8 @@ mod contrast;
 mod file_pick;
 mod focus;
 mod launcher;
+#[cfg(target_os = "macos")]
+mod macos;
 mod pages;
 mod picture_clean;
 mod release_notes;
@@ -62,11 +64,17 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    let list: Vec<String> = std::env::args().skip(1).collect();
+    // The Finder of some macOS versions adds its own `-psn_…` argument.
+    let list: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|arg| !(cfg!(target_os = "macos") && arg.starts_with("-psn_")))
+        .collect();
     if let Some(theme) = studio_window::parse(&list)? {
         if !studio_window::AVAILABLE {
             bail!("the Theme Studio is not available in this build");
         }
+        #[cfg(target_os = "macos")]
+        macos::select_backend()?;
         return studio_window::run(theme);
     }
     match parse_args(list.into_iter())? {
@@ -76,11 +84,17 @@ fn main() -> Result<()> {
 }
 
 fn run_window() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    macos::select_backend()?;
     let app = new_app()?;
     // A second launcher asks the first one to show its window, also when it is hidden for the game.
     let shower = app.as_weak();
     let primary = match single_instance::acquire(move |Message::Show| {
-        let _ = shower.upgrade_in_event_loop(|app| pages::show_window(&app));
+        let _ = shower.upgrade_in_event_loop(|app| {
+            pages::show_window(&app);
+            #[cfg(target_os = "macos")]
+            macos::activate(&app);
+        });
     })
     .context("check for a running launcher")?
     {
@@ -107,11 +121,17 @@ fn run_window() -> Result<()> {
     pages::attach(&app, launcher.clone(), appearance);
     release_notes::attach(&app, &folders.config, VERSION);
     updates::attach(&app, launcher.clone());
+    #[cfg(target_os = "macos")]
+    macos::attach(&app, launcher.clone());
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {
         let running = launcher::lock(&launcher).is_ok_and(|mut launcher| launcher.running());
         if !running {
             let _ = slint::quit_event_loop();
+        }
+        #[cfg(target_os = "macos")]
+        if running {
+            macos::hide_app();
         }
         slint::CloseRequestResponse::HideWindow
     });
