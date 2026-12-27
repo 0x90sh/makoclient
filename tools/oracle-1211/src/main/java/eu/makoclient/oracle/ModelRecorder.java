@@ -91,6 +91,30 @@ public final class ModelRecorder {
 		}
 	}
 
+	/** A cape or the swirl of a riptide launch: where it is drawn and how its parts are turned. */
+	@SuppressWarnings("unchecked")
+	public static void worn(Model<?> model, Object state, PoseStack pose) {
+		String name = on ? model.getClass().getSimpleName() : "";
+		if (!name.contains("Cape") && !name.contains("Spin")) {
+			return;
+		}
+		model.resetPose();
+		((Model<Object>) model).setupAnim(state);
+		Map<String, Object> out = new TreeMap<>();
+		Map<String, Object> parts = new TreeMap<>();
+		Map<String, Object> scales = new TreeMap<>();
+		parts(model.root(), "", parts, scales);
+		out.put("model", name);
+		out.put("parts", parts);
+		out.put("scales", scales);
+		if (state instanceof EntityRenderState entity) {
+			Seen seen = STATES.get(entity);
+			out.put("id", seen == null ? -1 : seen.id);
+			out.put("age", round(entity.ageInTicks));
+		}
+		submitted("worn", out, pose);
+	}
+
 	public static void movingBlock(MovingBlockRenderState state, PoseStack pose) {
 		if (on) {
 			Map<String, Object> out = new TreeMap<>();

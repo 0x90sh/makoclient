@@ -41,7 +41,8 @@ public abstract class SubmitNodeCollectionMixin {
 
 	@Inject(method = "submitModel", at = @At("HEAD"))
 	private void makoOracleModel(CallbackInfo ci, @Local(argsOnly = true) PoseStack pose,
-			@Local(argsOnly = true) Model<?> model) {
+			@Local(argsOnly = true) Model<?> model, @Local(argsOnly = true) Object state) {
 		ModelRecorder.stuck(model, pose);
+		ModelRecorder.worn(model, state, pose);
 	}
 }

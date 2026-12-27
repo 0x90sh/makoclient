@@ -1,0 +1,98 @@
+{
+ "name": "03_wither_plain",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    12
+   ],
+   "to": [
+    14,
+    14,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:wither 0.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Health:300f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t34"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t40"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "t53"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

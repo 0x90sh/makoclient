@@ -1,0 +1,82 @@
+{
+ "name": "05_brush_sand_wall",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 30.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    1
+   ],
+   "to": [
+    1,
+    3,
+    2
+   ],
+   "state": "minecraft:suspicious_sand"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    6,
+    2
+   ],
+   "state": "minecraft:suspicious_sand"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:brush"
+  }
+ ],
+ "record_particles": true,
+ "record_hand": true,
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "U",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 28,
+   "keys": "U",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}
