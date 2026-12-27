@@ -10,7 +10,7 @@ use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 use super::biome_tint::{
     BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
 };
-use super::models::{Fluid, ModelSetV774, TintKind};
+use super::models::{Fluid, Joined, ModelSetV774, TintKind};
 
 const SECTION_SIZE: usize = 16;
 const PAD: usize = SECTION_SIZE + 2;
@@ -827,6 +827,14 @@ impl MesherV774 {
                                     {
                                         continue;
                                     }
+                                    let joined = match model.joined {
+                                        Joined::None => false,
+                                        Joined::Stacked => cull < 2,
+                                        Joined::All => true,
+                                    };
+                                    if joined && same_block(registry, state, n_state) {
+                                        continue;
+                                    }
                                     if model.is_translucent && !model.is_liquid && n_state == state
                                     {
                                         continue;
@@ -850,8 +858,16 @@ impl MesherV774 {
                             // Light sources are lit flat.
                             let smooth_lights = (model.ambient_occlusion && smooth > 0 && !emits)
                                 .then(|| {
-                                    let slot = face * 2 + usize::from(flush);
+                                    // The core of a slime block is lit like its sides: a full
+                                    // block does not shade itself.
+                                    let front = flush || model.shades;
+                                    let slot = face * 2 + usize::from(front);
                                     if known & (1 << slot) == 0 {
+                                        let cell = if front {
+                                            i.wrapping_add_signed(FACE_OFFSETS[face])
+                                        } else {
+                                            i
+                                        };
                                         lit[slot] = cells.face_lights(cell, face, smooth);
                                         known |= 1 << slot;
                                     }
@@ -1524,6 +1540,50 @@ mod tests {
         let columns = mesh_column(&mut mesher, &world, &reg, &models, 0, 0);
         assert_eq!(columns.len(), 1);
         assert_eq!(columns[0].0, bottom);
+    }
+
+    /// How many faces a pair of blocks of these states shows, beside or on top of each other.
+    fn pair_faces(first: u32, second: u32, on_top: bool) -> u32 {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 1, "default": true}]},
+            "minecraft:copper_grate": {"states": [
+                {"id": 2, "default": true, "properties": {"waterlogged": "false"}},
+                {"id": 3, "properties": {"waterlogged": "true"}}
+            ]},
+            "minecraft:mangrove_roots": {"states": [{"id": 4, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 5, "default": true}]},
+            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut assets = sample_assets();
+        for name in ["glass", "copper_grate", "mangrove_roots"] {
+            assets.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec(),
+            );
+        }
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        assert!(world.set_block(5, -62, 5, first));
+        let [x, y] = if on_top { [5, -61] } else { [6, -62] };
+        assert!(world.set_block(x, y, 5, second));
+        let mut mesher = MesherV774::with_settings(TerrainSettings::default());
+        let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
+        mesh.counts[PASS_CUTOUT] / 4
+    }
+
+    #[test]
+    fn some_see_through_blocks_leave_out_the_faces_between_them() {
+        for on_top in [false, true] {
+            assert_eq!(pair_faces(1, 1, on_top), 10);
+            assert_eq!(pair_faces(2, 3, on_top), 10);
+            assert_eq!(pair_faces(5, 5, on_top), 12);
+            assert_eq!(pair_faces(1, 5, on_top), 12);
+        }
+        assert_eq!(pair_faces(4, 4, true), 10);
+        assert_eq!(pair_faces(4, 4, false), 12);
     }
 
     const FLUID_REPORT: &[u8] = br#"{
