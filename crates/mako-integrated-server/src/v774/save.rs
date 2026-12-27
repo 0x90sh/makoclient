@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +14,8 @@ use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 use crate::save::{now_ms, write_atomic};
+
+use super::world::first_use_order;
 
 pub const FORMAT_VERSION: u32 = 1;
 pub const PLAYER_FORMAT: u32 = 1;
@@ -413,14 +416,17 @@ impl ChunkStoreV774 {
     }
 
     pub fn encode(&self, registry: &BlockRegistry) -> Result<Vec<u8>, SaveError> {
-        let mut raw = Vec::new();
+        let sections: usize = self.chunks.values().map(|c| c.sections.len()).sum();
+        let mut raw =
+            Vec::with_capacity(4 + self.chunks.len() * 9 + sections * (2 * SECTION_BLOCKS + 256));
+        let mut names = HashMap::new();
         raw.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
         for ((cx, cz), chunk) in &self.chunks {
             raw.extend_from_slice(&cx.to_le_bytes());
             raw.extend_from_slice(&cz.to_le_bytes());
             raw.push(chunk.sections.len() as u8);
             for (y, section) in &chunk.sections {
-                write_section(&mut raw, *y, section, registry)?;
+                write_section(&mut raw, *y, section, registry, &mut names)?;
             }
         }
         let mut out = Vec::with_capacity(raw.len() / 4 + 8);
@@ -505,16 +511,30 @@ impl ChunkStoreV774 {
     }
 }
 
-fn section_states(section: &Section) -> [BlockState; SECTION_BLOCKS] {
-    let mut states = [0; SECTION_BLOCKS];
-    for y in 0..16 {
-        for z in 0..16 {
-            for x in 0..16 {
-                states[(y << 8) | (z << 4) | x] = section.get(x, y, z);
+/// The section's states in the order its cells first use them, and each cell's place in that list.
+fn section_palette(section: &Section) -> (Vec<BlockState>, [u16; SECTION_BLOCKS]) {
+    let mut cells = [0u16; SECTION_BLOCKS];
+    match section {
+        Section::Uniform(state) => (vec![*state], cells),
+        Section::Palette { palette, indices } => {
+            let (order, remap) = first_use_order(palette, indices);
+            for (cell, &index) in cells.iter_mut().zip(indices.iter()) {
+                *cell = remap[usize::from(index)];
             }
+            (order, cells)
+        }
+        Section::Direct(states) => {
+            let mut palette = Vec::new();
+            let mut lookup: HashMap<BlockState, u16> = HashMap::new();
+            for (cell, &state) in cells.iter_mut().zip(states.iter()) {
+                *cell = *lookup.entry(state).or_insert_with(|| {
+                    palette.push(state);
+                    (palette.len() - 1) as u16
+                });
+            }
+            (palette, cells)
         }
     }
-    states
 }
 
 fn write_section(
@@ -522,38 +542,30 @@ fn write_section(
     y: u8,
     section: &Section,
     registry: &BlockRegistry,
+    names: &mut HashMap<BlockState, String>,
 ) -> Result<(), SaveError> {
-    let states = section_states(section);
-    let mut palette: Vec<BlockState> = Vec::new();
-    let mut lookup: HashMap<BlockState, u16> = HashMap::new();
-    let mut indices = [0u16; SECTION_BLOCKS];
-    for (slot, &state) in indices.iter_mut().zip(states.iter()) {
-        let index = match lookup.get(&state) {
-            Some(&i) => i,
-            None => {
-                palette.push(state);
-                let i = (palette.len() - 1) as u16;
-                lookup.insert(state, i);
-                i
-            }
-        };
-        *slot = index;
-    }
+    let (palette, indices) = section_palette(section);
     raw.push(y);
     raw.extend_from_slice(&(palette.len() as u16).to_le_bytes());
-    for &state in &palette {
-        let Some(name) = registry.state_name(state) else {
-            return Err(SaveError::damaged(
-                "chunk file",
-                "a block state has no name",
-            ));
+    for state in palette {
+        let name = match names.entry(state) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let Some(name) = registry.state_name(state) else {
+                    return Err(SaveError::damaged(
+                        "chunk file",
+                        "a block state has no name",
+                    ));
+                };
+                if !valid_state_name(&name) || name.len() > u16::MAX as usize {
+                    return Err(SaveError::damaged(
+                        "chunk file",
+                        "a block state name is not valid",
+                    ));
+                }
+                entry.insert(name)
+            }
         };
-        if !valid_state_name(&name) || name.len() > u16::MAX as usize {
-            return Err(SaveError::damaged(
-                "chunk file",
-                "a block state name is not valid",
-            ));
-        }
         raw.extend_from_slice(&(name.len() as u16).to_le_bytes());
         raw.extend_from_slice(name.as_bytes());
     }
