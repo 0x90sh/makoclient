@@ -2577,6 +2577,7 @@ impl Game {
                 window.clone(),
                 (size.width, size.height),
                 self.options.vsync,
+                self.options.low_latency,
                 refresh_millihertz(window),
             ) {
                 Ok(gpu) => return Ok(Renderer::from_opened(gpu, &self.assets.atlas)?),

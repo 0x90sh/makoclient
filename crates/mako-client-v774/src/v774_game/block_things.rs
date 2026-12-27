@@ -382,9 +382,10 @@ impl BlockThings {
                 "conduit" => {
                     let (cell, uploads) = (start() + CONDUIT_CELL, &mut self.uploads);
                     let quads = &mut self.quads;
-                    if self.conduits.draw(
-                        pos, corner, view, cell, brightness, quads, mesh, uploads, read,
-                    ) {
+                    if self
+                        .conduits
+                        .draw(pos, corner, view, cell, light, quads, mesh, uploads, read)
+                    {
                         self.loaded[usize::from(CONDUIT_CELL)] = true;
                         continue;
                     }

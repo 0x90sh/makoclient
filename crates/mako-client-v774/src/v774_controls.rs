@@ -5,6 +5,8 @@
 // between versions. Movement keys are held state; everything else is reported
 // back to the game loop as the actions a press or release triggered.
 
+use std::time::Instant;
+
 use mako_physics_v774::Input;
 use mako_render::MoveInput;
 
