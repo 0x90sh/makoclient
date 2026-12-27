@@ -2039,13 +2039,13 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         0.75,
     )
     .with_baby(Baby::Whole),
-    model("minecraft:llama", 1.0, &LLAMA_PARTS, llama_layers, 0.75).with_baby(Baby::Whole),
+    model("minecraft:llama", 1.0, &LLAMA_PARTS, llama_layers, 0.7).with_baby(Baby::Whole),
     model(
         "minecraft:trader_llama",
         1.0,
         &LLAMA_PARTS,
         trader_llama_layers,
-        0.75,
+        0.7,
     )
     .with_baby(Baby::Whole),
     model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 1.0).with_baby(Baby::Bear),
