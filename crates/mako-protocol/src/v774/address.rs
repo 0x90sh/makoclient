@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 
-use crate::resolve::{DEFAULT_PORT, Endpoint, SrvLookup, SystemDns};
+use crate::resolve::{DEFAULT_PORT, Endpoint, FirstRecord, SrvLookup, name_of};
 
 /// A server address after the lookup.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub struct Address {
     /// Where to connect.
     pub endpoint: Endpoint,
     /// The name a join puts into its handshake: the target of the SRV record as DNS has it, with
-    /// the dot at its end, or the typed name.
+    /// the dot at its end, or the typed name; for a typed IP address the name it has.
     pub announced: String,
 }
 
@@ -43,8 +43,24 @@ pub fn find_with(lookup: &impl SrvLookup, host: &str, port: Option<u16>) -> Addr
     }
 }
 
+/// Where a server list ping goes.
 pub fn find(host: &str, port: Option<u16>) -> Address {
-    find_with(&SystemDns, host, port)
+    find_with(&FirstRecord, host, port)
+}
+
+/// The address a join goes to and what it announces.
+pub fn find_for_join(host: &str, port: Option<u16>) -> Address {
+    named(find(host, port), name_of)
+}
+
+/// Puts the name of a typed IP address into the handshake, when it has one.
+pub fn named(mut address: Address, name_of: impl FnOnce(IpAddr) -> Option<String>) -> Address {
+    if let Ok(ip) = address.announced.parse()
+        && let Some(name) = name_of(ip)
+    {
+        address.announced = name;
+    }
+    address
 }
 
 /// The id a player without an account goes by: the version 3 UUID of `OfflinePlayer:<name>`
