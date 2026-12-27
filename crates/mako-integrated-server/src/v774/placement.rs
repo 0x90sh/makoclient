@@ -554,6 +554,22 @@ fn door(
     all_free(registry, world, vec![(target, lower), (above, upper)])
 }
 
+// support_soil_b: both halves of a tall plant are there at once.
+fn tall_plant(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    target: BlockPos,
+) -> Option<Placement> {
+    let lower = state_with(registry, base, &[("half", "lower")])?;
+    let upper = state_with(registry, base, &[("half", "upper")])?;
+    let above = BlockPos {
+        y: target.y + 1,
+        ..target
+    };
+    all_free(registry, world, vec![(target, lower), (above, upper)])
+}
+
 // beds_player_facings pins foot at the target cell and head one cell along
 // the player-facing direction, matching the Bed minecraft.wiki placement text.
 fn bed(
@@ -1052,6 +1068,17 @@ fn resolve_family(
         "rail" | "powered_rail" | "detector_rail" | "activator_rail"
     ) {
         rail(registry, world, base, target, yaw)
+    } else if matches!(
+        name,
+        "tall_grass"
+            | "large_fern"
+            | "sunflower"
+            | "lilac"
+            | "rose_bush"
+            | "peony"
+            | "pitcher_plant"
+    ) {
+        tall_plant(registry, world, base, target)
     } else {
         single(registry, world, target, base)
     }
