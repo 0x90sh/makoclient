@@ -100,6 +100,8 @@ const WORLD_TYPES: [(&str, &str, Option<WorldTypeV774>); 5] = [
 ];
 
 const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
+/// "Hardcore Mode" in the list (`w1_list`, run 52142243787).
+const HARDCORE: u32 = 0xff0000;
 const UNSUPPORTED: &str = "Not supported by this client yet";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -922,6 +924,7 @@ impl WorldScreen {
                 let played = fit(ui, &played, room);
                 draw_dated(ui, x, rect.y + 14.0, &played);
                 let mode = match meta.game_mode {
+                    _ if meta.hardcore => tr(lang, "gameMode.hardcore", "Hardcore Mode"),
                     GameMode::Survival => tr(lang, "gameMode.survival", "Survival Mode"),
                     GameMode::Creative => tr(lang, "gameMode.creative", "Creative Mode"),
                 };
@@ -931,7 +934,15 @@ impl WorldScreen {
                     GAME_VERSION,
                 );
                 let line = fit(ui, &line, room);
-                shadowed(ui, x, rect.y + 23.0, &line, GREY);
+                let red = if meta.hardcore && line.starts_with(mode) {
+                    mode.len()
+                } else {
+                    0
+                };
+                let (red, rest) = line.split_at(red);
+                shadowed(ui, x, rect.y + 23.0, red, HARDCORE);
+                let after = x + ui.text_width(red, TEXT_SIZE, Weight::Regular);
+                shadowed(ui, after, rect.y + 23.0, rest, GREY);
             }
             Err(error) => {
                 shadowed(ui, x, rect.y + 14.0, &entry.folder, GREY);
@@ -1474,13 +1485,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         screen.press(centre_of(&screen, Button::Mode), SIZE);
-        assert!(!screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
-        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
-        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        assert!(screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
         screen.press(tab_centre(1), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         assert!(!screen.enabled(Button::Confirm));
+        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
     }
 
     #[test]
