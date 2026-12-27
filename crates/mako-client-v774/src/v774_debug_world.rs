@@ -2,11 +2,13 @@
 //! 1.21.11 frame.
 
 use glam::{DVec3, IVec3, Vec3};
+use mako_physics_v774::combat::PickTarget;
+use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::{
     boxes::{Boxes, LineView},
     rgba,
 };
-use mako_world_v774::World;
+use mako_world_v774::Entity;
 use mako_world_v774::sizes::{entity_size, eye_fraction, is_living};
 
 use crate::v774_server_hud::entity_height;
@@ -91,37 +93,96 @@ pub fn chunk_borders(boxes: &mut Boxes, view: &LineView, feet: [f64; 3], floor: 
     }
 }
 
-/// A white box around every entity but `own`, a red one at the eyes of the living ones, and
-/// a blue arrow along the look.
-pub fn hitboxes(boxes: &mut Boxes, view: &LineView, world: &World, own: i32) {
-    let origin = boxes.origin().as_dvec3();
-    for entity in world.entities.iter().filter(|entity| entity.id != own) {
-        let Some(kind) = world.entity_name(entity.id) else {
-            continue;
-        };
-        let width = entity_size(kind).map_or(0.6, |size| f64::from(size.width));
-        let height = entity_height(kind, entity);
-        let feet = DVec3::from_array(entity.position) - origin;
+/// Whether the real client draws the box of `entity`, which is `distance` blocks from the eye and
+/// drawn up to `range`. An invisible one has no box for anybody: not for its own team, not for a
+/// spectator, not when it glows or wears armour (oracle run 52171251439,
+/// `1.21.11-shots-hitboxes`).
+pub fn box_shown(entity: &Entity, distance: f64, range: f64) -> bool {
+    !entity.is_invisible() && distance < range
+}
+
+/// The box of `entity` from its feet, `None` for one without a size (a display, a marker stand),
+/// of which only the arrow shows.
+fn extent(kind: &str, entity: &Entity, painting: (f32, f32)) -> Option<(DVec3, DVec3)> {
+    let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
+    let around = |width: f64, height: f64| {
         let half = DVec3::new(width / 2.0, 0.0, width / 2.0);
-        let (min, max) = (
-            (feet - half).as_vec3(),
-            (feet + half + DVec3::Y * height).as_vec3(),
-        );
+        (-half, half + DVec3::Y * height)
+    };
+    match short {
+        "block_display" | "item_display" | "text_display" => None,
+        "interaction" | "item_frame" | "glow_item_frame" => {
+            let target = PickTarget::from_entity(kind, entity, [0.0; 3], None)?;
+            let b = target.bounds;
+            Some((
+                DVec3::new(b.min_x, b.min_y, b.min_z),
+                DVec3::new(b.max_x, b.max_y, b.max_z),
+            ))
+        }
+        "painting" => {
+            let (width, height) = (f64::from(painting.0), f64::from(painting.1));
+            let sideways = matches!(
+                entity.metadata.get(&8),
+                Some(EntityDataValue::Direction(4 | 5))
+            );
+            let half = if sideways {
+                DVec3::new(0.0625, height, width) / 2.0
+            } else {
+                DVec3::new(width, height, 0.0625) / 2.0
+            };
+            Some((-half, half))
+        }
+        "area_effect_cloud" => {
+            let radius = match entity.metadata.get(&8) {
+                Some(EntityDataValue::Float(radius)) => f64::from(radius.clamp(0.0, 32.0)),
+                _ => 3.0,
+            };
+            Some(around(radius * 2.0, 0.5))
+        }
+        _ => {
+            let height = entity_height(kind, entity);
+            let width = entity_size(kind).map_or(0.6, |size| f64::from(size.width));
+            (height > 0.0).then(|| around(width, height))
+        }
+    }
+}
+
+/// A white box around an entity, a red one at the eyes of a living one, and a blue arrow along the
+/// look.
+#[derive(Debug, Clone, Copy)]
+pub struct Boxed<'a> {
+    pub kind: &'a str,
+    pub entity: &'a Entity,
+    pub feet: [f64; 3],
+    /// Width and height of a painting.
+    pub painting: (f32, f32),
+}
+
+pub fn hitboxes<'a>(boxes: &mut Boxes, view: &LineView, shown: impl Iterator<Item = Boxed<'a>>) {
+    let origin = boxes.origin().as_dvec3();
+    for boxed in shown {
+        let Boxed { kind, entity, .. } = boxed;
+        let feet = DVec3::from_array(boxed.feet) - origin;
+        let extent = extent(kind, entity, boxed.painting);
+        let height = extent.map_or(0.0, |(low, high)| high.y - low.y);
         let eye = (feet + DVec3::Y * eyes(kind, height)).as_vec3();
-        for level in [min.y, max.y] {
-            square(boxes, view, min, max, level, WHITE);
-        }
-        for (x, z) in [
-            (min.x, min.z),
-            (max.x, min.z),
-            (max.x, max.z),
-            (min.x, max.z),
-        ] {
-            let (a, b) = (Vec3::new(x, min.y, z), Vec3::new(x, max.y, z));
-            boxes.stroke(a, b, view, HITBOX, rgba(WHITE, 1.0));
-        }
-        if is_living(kind) {
-            square(boxes, view, min, max, eye.y, RED);
+        if let Some((low, high)) = extent {
+            let (min, max) = ((feet + low).as_vec3(), (feet + high).as_vec3());
+            for level in [min.y, max.y] {
+                square(boxes, view, min, max, level, WHITE);
+            }
+            for (x, z) in [
+                (min.x, min.z),
+                (max.x, min.z),
+                (max.x, max.z),
+                (min.x, max.z),
+            ] {
+                let (a, b) = (Vec3::new(x, min.y, z), Vec3::new(x, max.y, z));
+                boxes.stroke(a, b, view, HITBOX, rgba(WHITE, 1.0));
+            }
+            if is_living(kind) {
+                square(boxes, view, min, max, eye.y, RED);
+            }
         }
         let (yaw, pitch) = (entity.head_yaw.to_radians(), entity.pitch.to_radians());
         let look = Vec3::new(
@@ -176,6 +237,9 @@ pub fn begin(boxes: &mut Boxes, origin: IVec3) {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+    use mako_world_v774::entities::EntityStore;
+
     use super::*;
 
     #[test]
@@ -185,5 +249,68 @@ mod tests {
             [-16, -8, 4, 8, 16].map(level_colour),
             [BLUE, CYAN, YELLOW, CYAN, BLUE]
         );
+    }
+
+    fn entity(metadata: Vec<(u8, EntityDataValue)>) -> Entity {
+        let mut store = EntityStore::default();
+        store.spawn(&SpawnEntity {
+            entity_id: 7,
+            uuid: 7,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut entity = store.get(7).unwrap().clone();
+        entity.metadata.extend(metadata);
+        entity
+    }
+
+    /// Players of the own team, glowing ones, ones in armour and spectators have the flag as well
+    /// (`players`, `team`, `mobs` and the same as a spectator).
+    #[test]
+    fn an_invisible_entity_has_no_box() {
+        let flags = |flags| entity(vec![(0, EntityDataValue::Byte(flags))]);
+        assert!(box_shown(&entity(vec![]), 5.0, 64.0));
+        assert!(box_shown(&flags(0x40), 5.0, 64.0));
+        assert!(!box_shown(&flags(0x20), 5.0, 64.0));
+        assert!(!box_shown(&flags(0x60), 5.0, 64.0));
+    }
+
+    #[test]
+    fn an_entity_too_far_to_be_drawn_has_no_box() {
+        assert!(box_shown(&entity(vec![]), 63.9, 64.0));
+        assert!(!box_shown(&entity(vec![]), 64.0, 64.0));
+    }
+
+    #[test]
+    fn only_the_arrow_shows_of_things_without_a_size() {
+        let none = (0.0, 0.0);
+        let plain = entity(vec![]);
+        for kind in ["text_display", "item_display", "block_display"] {
+            assert!(extent(&format!("minecraft:{kind}"), &plain, none).is_none());
+        }
+        let marker = entity(vec![(15, EntityDataValue::Byte(0x10))]);
+        assert!(extent("minecraft:armor_stand", &marker, none).is_none());
+        assert!(extent("minecraft:armor_stand", &plain, none).is_some());
+    }
+
+    #[test]
+    fn interactions_and_hanging_things_have_their_own_boxes() {
+        let sides = vec![
+            (8, EntityDataValue::Float(1.0)),
+            (9, EntityDataValue::Float(1.5)),
+        ];
+        let (low, high) = extent("minecraft:interaction", &entity(sides), (0.0, 0.0)).unwrap();
+        assert_eq!(
+            (low, high),
+            (DVec3::new(-0.5, 0.0, -0.5), DVec3::new(0.5, 1.5, 0.5))
+        );
+        let west = entity(vec![(8, EntityDataValue::Direction(4))]);
+        let (low, high) = extent("minecraft:painting", &west, (2.0, 1.0)).unwrap();
+        assert_eq!(high - low, DVec3::new(0.0625, 1.0, 2.0));
     }
 }
