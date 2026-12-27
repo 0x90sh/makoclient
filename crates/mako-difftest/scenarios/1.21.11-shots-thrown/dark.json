@@ -68,7 +68,8 @@
   {
    "ticks": 45,
    "keys": "",
-   "screenshot": "a"
+   "screenshot": "a",
+   "harness_partial": -0.14
   }
  ],
  "loose": true

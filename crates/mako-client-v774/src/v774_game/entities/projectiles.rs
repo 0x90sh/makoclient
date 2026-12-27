@@ -319,7 +319,7 @@ impl Projectiles {
     }
 
     fn partial(&self) -> f32 {
-        (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
+        super::partial_tick(self.accumulator)
     }
 
     /// The pose of a tracked projectile this frame.

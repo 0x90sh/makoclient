@@ -482,6 +482,9 @@ struct Step {
     tab: bool,
     chat: bool,
     shot: Option<String>,
+    /// How far into its tick the real client drew this step's frame (`harness_partial`), counted
+    /// from our tick: its server answers a tick later, so it may be below 0.
+    partial: f32,
     /// The step turns the player to this yaw and pitch (either may stay as it was).
     look: Option<(Option<f32>, Option<f32>)>,
 }
@@ -1001,6 +1004,7 @@ impl Shots {
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
+                partial: step["harness_partial"].as_f64().unwrap_or(0.0) as f32,
                 look: (step["yaw"].is_number() || step["pitch"].is_number()).then(|| {
                     (
                         step["yaw"].as_f64().map(|v| v as f32),
@@ -1875,6 +1879,9 @@ impl Shots {
             tick
         };
         let tick = tick.min(self.step_end.saturating_sub(1));
+        let partial = self.steps.get(self.step).map_or(0.0, |step| step.partial);
+        crate::v774_game::entities::SHOT_PARTIAL
+            .store(partial.to_bits(), std::sync::atomic::Ordering::Relaxed);
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -3517,17 +3524,6 @@ impl Shots {
                     }
                 }
             }
-            // `entityevent <n> <status>`: the Entity Event packet the real server sent for the n-th
-            // summoned entity (evoker fangs start biting with status 4).
-            ("entityevent", n) => {
-                if let Some(&(id, ..)) = n.parse::<usize>().ok().and_then(|n| self.summoned.get(n))
-                {
-                    out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
-                        entity_id: id,
-                        status: word(2).parse().context("entity event status")?,
-                    }));
-                }
-            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
@@ -4326,6 +4322,13 @@ impl Shots {
                         0
                     },
                 })));
+                // Fangs without a warmup bite at once.
+                if raw_type == "minecraft:evoker_fangs" && line.contains("Warmup:0") {
+                    out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                        entity_id,
+                        status: 4,
+                    }));
+                }
                 if raw_type == "minecraft:end_crystal" {
                     let entries = crystal_data(line);
                     if !entries.is_empty() {
@@ -4576,6 +4579,12 @@ impl Shots {
                 if raw_type == "minecraft:firework_rocket" && line.contains("ShotAtAngle:1b") {
                     meta.push(EntityDataEntry {
                         index: 10,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if raw_type == "minecraft:llama_spit" && line.contains("NoGravity:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 5,
                         value: EntityDataValue::Boolean(true),
                     });
                 }

@@ -52,37 +52,44 @@
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t06"
+   "screenshot": "t06",
+   "harness_partial": -0.24
   },
   {
    "ticks": 4,
    "keys": "",
-   "screenshot": "t10"
+   "screenshot": "t10",
+   "harness_partial": 0.0
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "t20"
+   "screenshot": "t20",
+   "harness_partial": -0.22
   },
   {
    "ticks": 20,
    "keys": "",
-   "screenshot": "t40"
+   "screenshot": "t40",
+   "harness_partial": -0.24
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "t50"
+   "screenshot": "t50",
+   "harness_partial": -0.04
   },
   {
    "ticks": 50,
    "keys": "",
-   "screenshot": "t100"
+   "screenshot": "t100",
+   "harness_partial": -0.1
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t101"
+   "screenshot": "t101",
+   "harness_partial": -0.08
   }
  ],
  "record_particles": true,

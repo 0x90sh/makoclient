@@ -42,17 +42,20 @@
   {
    "ticks": 20,
    "keys": "",
-   "screenshot": "a"
+   "screenshot": "a",
+   "harness_partial": -0.14
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "b"
+   "screenshot": "b",
+   "harness_partial": -0.88
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "c"
+   "screenshot": "c",
+   "harness_partial": -0.2
   }
  ]
 }

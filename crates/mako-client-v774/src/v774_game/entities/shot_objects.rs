@@ -236,7 +236,7 @@ impl ShotObjects {
     }
 
     fn partial(&self) -> f32 {
-        (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
+        super::partial_tick(self.accumulator)
     }
 
     fn get(&self, id: i32) -> Option<(Object, f32)> {

@@ -26,7 +26,8 @@ const TURN: f32 = 0.2;
 const BULLET_TURN: f32 = 0.5;
 const MAX_STEP: f64 = 10.0;
 
-/// Entity data: a charged wither skull (8) and a rocket shot at an angle (10).
+/// Entity data: no gravity (5), a charged wither skull (8), a rocket shot at an angle (10).
+const NO_GRAVITY_INDEX: u8 = 5;
 const CHARGED_INDEX: u8 = 8;
 const ANGLED_INDEX: u8 = 10;
 
@@ -238,7 +239,9 @@ impl Shot {
                 self.advance();
                 self.turn(TURN);
                 self.velocity = self.velocity.map(|v| v * SPIT_DRAG);
-                self.velocity[1] -= SPIT_GRAVITY;
+                if !flag(entity, NO_GRAVITY_INDEX) {
+                    self.velocity[1] -= SPIT_GRAVITY;
+                }
             }
             ShotKind::Rocket => {
                 self.float(world);

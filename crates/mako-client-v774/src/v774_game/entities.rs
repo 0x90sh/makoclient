@@ -135,6 +135,17 @@ pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// Seconds of harness ticks since the last entity pass, as `f32` bits.
 pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The part of a tick a shot shows projectiles and shot objects at, as `f32` bits.
+pub static SHOT_PARTIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The part of the tick that has passed, from the seconds left over in `accumulator`.
+fn partial_tick(accumulator: f64) -> f32 {
+    if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+        f32::from_bits(SHOT_PARTIAL.load(std::sync::atomic::Ordering::Relaxed))
+    } else {
+        (accumulator / mako_world_v774::TICK_SECONDS).clamp(0.0, 1.0) as f32
+    }
+}
 
 /// Shot harness only: how far the harness world lies below a real world that is not flat, 0 for the
 /// flat ones. The sky counts its horizon from the real height.
@@ -1580,6 +1591,12 @@ impl EntitiesV774Client {
         blocks: &impl CollisionWorld,
         local: (i32, [f64; 3]),
     ) {
+        let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // `fill` takes them out later in the frame.
+            f32::from_bits(SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed))
+        } else {
+            dt
+        };
         self.projectiles.advance(dt, world, blocks, local);
         self.shot_objects.advance(dt, world, blocks);
     }

@@ -50,27 +50,32 @@
   {
    "ticks": 12,
    "keys": "",
-   "screenshot": "a"
+   "screenshot": "a",
+   "harness_partial": -0.14
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "b"
+   "screenshot": "b",
+   "harness_partial": -0.24
   },
   {
    "ticks": 3,
    "keys": "",
-   "screenshot": "c"
+   "screenshot": "c",
+   "harness_partial": -0.24
   },
   {
    "ticks": 4,
    "keys": "",
-   "screenshot": "d"
+   "screenshot": "d",
+   "harness_partial": -0.06
   },
   {
    "ticks": 20,
    "keys": "",
-   "screenshot": "e"
+   "screenshot": "e",
+   "harness_partial": -0.06
   }
  ],
  "record_particles": true

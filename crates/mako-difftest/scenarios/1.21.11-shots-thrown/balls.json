@@ -55,7 +55,8 @@
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "b"
+   "screenshot": "b",
+   "harness_partial": -1.82
   },
   {
    "ticks": 1,
@@ -70,7 +71,8 @@
   {
    "ticks": 15,
    "keys": "",
-   "screenshot": "e"
+   "screenshot": "e",
+   "harness_partial": -1.12
   }
  ],
  "record_particles": true

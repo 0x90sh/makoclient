@@ -121,52 +121,62 @@
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s00"
+   "screenshot": "s00",
+   "harness_partial": -0.08
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s01"
+   "screenshot": "s01",
+   "harness_partial": -0.1
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s02"
+   "screenshot": "s02",
+   "harness_partial": -0.32
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s03"
+   "screenshot": "s03",
+   "harness_partial": -0.1
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s04"
+   "screenshot": "s04",
+   "harness_partial": -0.24
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s05"
+   "screenshot": "s05",
+   "harness_partial": -0.08
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s06"
+   "screenshot": "s06",
+   "harness_partial": -0.18
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s07"
+   "screenshot": "s07",
+   "harness_partial": -0.26
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s08"
+   "screenshot": "s08",
+   "harness_partial": -0.28
   },
   {
    "ticks": 22,
    "keys": "",
-   "screenshot": "s09"
+   "screenshot": "s09",
+   "harness_partial": -0.3
   },
   {
    "ticks": 22,
