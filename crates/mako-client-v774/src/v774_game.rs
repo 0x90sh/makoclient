@@ -7883,7 +7883,7 @@ impl Game {
             }
         }
         if let Some(offer) = effects.ask {
-            self.consent = Some(Consent::new(offer));
+            self.consent = Some(Consent::new(offer, &self.assets.language));
             self.set_grab(false);
         }
         if let Some(reason) = effects.disconnect {
@@ -9828,7 +9828,7 @@ impl Game {
             // The pack list over the blurred world (the pause menu stays open under it for the blur).
             self.open_pause();
             if let Ok(dir) = MinecraftDir::locate() {
-                let mut screen = PackScreen::open(&dir, &self.options);
+                let mut screen = PackScreen::open(&dir, &self.options, &self.assets.language);
                 if menu == "packs_prog" {
                     // The search box with "prog" typed into it.
                     for c in ["p", "r", "o", "g"] {
@@ -10084,7 +10084,8 @@ impl Game {
             }
             PauseAction::Packs => {
                 if let Ok(dir) = MinecraftDir::locate() {
-                    self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+                    self.pack_screen =
+                        Some(PackScreen::open(&dir, &self.options, &self.assets.language));
                 }
             }
         }
