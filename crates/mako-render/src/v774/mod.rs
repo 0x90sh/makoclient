@@ -2,6 +2,7 @@ mod animal_poses;
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
+pub mod clouds;
 pub mod dev_pose;
 pub mod dragon;
 pub mod end_crystal;

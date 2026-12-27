@@ -169,8 +169,9 @@ const NOON: i64 = 6000;
 const Y_SHIFT: i32 = -64;
 
 /// The cloud layer in the harness world, which sits lower than the real client's.
-pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
-    let layer = mako_render::clouds::MODERN_LAYER;
+pub fn harness_cloud_layer(
+    layer: mako_render::clouds::CloudLayer,
+) -> mako_render::clouds::CloudLayer {
     mako_render::clouds::CloudLayer {
         height: layer.height + f64::from(Y_SHIFT),
         ..layer
