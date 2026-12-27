@@ -7,6 +7,7 @@ use rustc_hash::FxHashMap;
 use std::f32::consts::PI;
 
 use crate::entities::{Entity, EntityStore};
+use crate::flight::Flight;
 
 pub const TICK_SECONDS: f64 = 0.05;
 
@@ -45,6 +46,15 @@ const WING_EASE: f32 = 0.3;
 const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const WINGS_CROUCHING: [f32; 3] = [PI / 4.5, PI / 36.0, -PI / 4.0];
 const WINGS_GLIDING: [f32; 3] = [PI / 9.0, 0.0, -PI / 2.0];
+
+/// What a dying dragon rises a tick; it no longer goes where the server says
+/// (`1.21.11-model-pose-dragon/dragon_die`).
+const DYING_RISE: f32 = 0.1;
+
+/// A living entity without health.
+pub(crate) fn is_dead(entity: &Entity) -> bool {
+    matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+}
 
 /// The spread of a glider's wings for the step of one tick: full in level and rising flight,
 /// folding as it dives (`1.21.11-model-pose/own_glide.json`).
@@ -251,6 +261,8 @@ pub struct MotionRules {
     /// The entity's own position and angles are exact each tick, not steps toward network
     /// updates: the local player, whose model is drawn where the camera is.
     pub exact: bool,
+    /// It is posed from where it flew (the ender dragon, [`crate::flight`]).
+    pub flight: bool,
 }
 
 impl MotionRules {
@@ -266,6 +278,7 @@ impl MotionRules {
         chest_head_limit: 90.0,
         body_locked: false,
         exact: false,
+        flight: false,
     };
 }
 
@@ -790,6 +803,7 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         chest_head_limit: if name == "minecraft:goat" { 15.0 } else { 90.0 },
         body_locked: name == "minecraft:shulker",
         exact: false,
+        flight: name == "minecraft:ender_dragon",
     }
 }
 
@@ -924,6 +938,7 @@ pub struct Motion {
     free_look: [f32; 2],
     body_locked: bool,
     exact: bool,
+    flight: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -994,6 +1009,7 @@ impl Motion {
             free_look: [0.0; 2],
             body_locked: false,
             exact: false,
+            flight: false,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1017,6 +1033,7 @@ impl Motion {
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
+        self.flight = rules.flight;
     }
 
     /// Whether this tick it sits in a seat with a sideways or forward offset (which the real client
@@ -1182,6 +1199,11 @@ impl Motion {
             self.turn_steps = 0;
             self.head_steps = 0;
         }
+        if self.flight && is_dead(entity) {
+            self.pos[1] += f64::from(DYING_RISE);
+            self.steps = 0;
+            self.turn_steps = 0;
+        }
         if self.steps > 0 {
             let delta = 1.0 / f64::from(self.steps);
             for (p, t) in self.pos.iter_mut().zip(self.target) {
@@ -1263,8 +1285,7 @@ impl Motion {
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             self.limb_amount = 0.0;
             self.limb_swing = 0.0;
         }
@@ -1274,8 +1295,7 @@ impl Motion {
         }
         // A living entity whose health (entity data 9) is zero or less keeps flashing red while
         // the server lets it lie there: the real client counts its death time up every tick.
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             self.death_time = self.death_time.saturating_add(1);
         }
         self.age = self.age.wrapping_add(1);
@@ -1427,6 +1447,7 @@ impl Motion {
 pub struct Motions {
     accumulator: f64,
     motions: FxHashMap<i32, Motion>,
+    flights: FxHashMap<i32, Flight>,
     /// Scratch for `seat_riders`: (vehicle, passenger) pairs of the tick.
     riders: Vec<(i32, i32)>,
 }
@@ -1434,6 +1455,7 @@ pub struct Motions {
 impl Motions {
     pub fn clear(&mut self) {
         self.motions.clear();
+        self.flights.clear();
         self.accumulator = 0.0;
     }
 
@@ -1453,15 +1475,23 @@ impl Motions {
     /// Like `track`, with each entity's rules (`motion_rules` by type name).
     pub fn track_rules(&mut self, entities: &EntityStore, rules: impl Fn(&Entity) -> MotionRules) {
         self.motions.retain(|id, _| entities.get(*id).is_some());
+        self.flights.retain(|id, _| entities.get(*id).is_some());
         for entity in entities.iter() {
-            let motion = self.motions.entry(entity.id).or_insert_with(|| {
-                let mut motion = Motion::new(entity);
-                motion.apply_rules(rules(entity));
-                motion
-            });
-            if motion.uuid != entity.uuid {
-                *motion = Motion::new(entity);
-                motion.apply_rules(rules(entity));
+            if self
+                .motions
+                .get(&entity.id)
+                .is_some_and(|motion| motion.uuid == entity.uuid)
+            {
+                continue;
+            }
+            let rules = rules(entity);
+            let mut motion = Motion::new(entity);
+            motion.apply_rules(rules);
+            self.motions.insert(entity.id, motion);
+            if rules.flight {
+                self.flights.insert(entity.id, Flight::default());
+            } else {
+                self.flights.remove(&entity.id);
             }
         }
     }
@@ -1488,6 +1518,11 @@ impl Motions {
                 }
             }
             self.seat_riders(entities);
+            for (id, flight) in &mut self.flights {
+                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
+                    flight.tick(entity, motion.prev_yaw, motion.prev_pos[1]);
+                }
+            }
             for motion in self.motions.values_mut() {
                 motion.follow_cape();
             }
@@ -1546,6 +1581,17 @@ impl Motions {
 
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
+    }
+
+    /// How many ticks the entity has been dying, `None` while it lives.
+    pub fn dying(&self, id: i32) -> Option<f32> {
+        let ticks = self.motions.get(&id)?.death_time;
+        (ticks > 0).then(|| ticks as f32 + self.partial())
+    }
+
+    /// Where a dragon has been.
+    pub fn flight(&self, id: i32) -> Option<&Flight> {
+        self.flights.get(&id)
     }
 
     /// The entity's own yaw at the partial tick (a boat or a minecart is drawn at it).

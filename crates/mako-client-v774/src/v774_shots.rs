@@ -3513,8 +3513,9 @@ impl Shots {
                     .nth(1)
                     .and_then(|t| t.split([',', ']']).next())
                     .unwrap_or("");
-                for (id, .., tags) in &self.summoned {
-                    if tags.iter().any(|t| t == tag) {
+                let dragon = target.contains("type=minecraft:ender_dragon");
+                for (id, _, kind, tags) in &self.summoned {
+                    if tags.iter().any(|t| t == tag) || dragon && kind == "minecraft:ender_dragon" {
                         out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
                             entity_id: *id,
                             source_type_id: 0,
@@ -3523,6 +3524,26 @@ impl Shots {
                             source_position: None,
                         })));
                     }
+                }
+            }
+            // `data merge entity @e[type=minecraft:ender_dragon,limit=1] {...}`: its phase or its death.
+            ("data", _) if line.contains("type=minecraft:ender_dragon") => {
+                for (id, ..) in self
+                    .summoned
+                    .iter()
+                    .filter(|(_, _, kind, _)| kind == "minecraft:ender_dragon")
+                {
+                    let mut entries = passive_meta("minecraft:ender_dragon", line);
+                    if let Some(health) = nbt_number(line, "Health:") {
+                        entries.push(EntityDataEntry {
+                            index: 9,
+                            value: EntityDataValue::Float(health as f32),
+                        });
+                    }
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id: *id,
+                        entries,
+                    }));
                 }
             }
             // `move <n> x y z yaw pitch`: the n-th summoned entity goes where the real server had
@@ -6351,6 +6372,14 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         "minecraft:camel" | "minecraft:camel_husk" => {
             if let Some(v) = nbt_number(line, "LastPoseTick:") {
                 out.push(entry(19, EntityDataValue::Long(i64::from(v))));
+            }
+        }
+        "minecraft:ender_dragon" => {
+            if let Some(phase) = nbt_number(line, "DragonPhase:") {
+                out.push(entry(16, EntityDataValue::Int(phase)));
+            }
+            if line.contains("NoAI:1b") {
+                out.push(entry(15, EntityDataValue::Byte(1)));
             }
         }
         "minecraft:zombie_nautilus" => {

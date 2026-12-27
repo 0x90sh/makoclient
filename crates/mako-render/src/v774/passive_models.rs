@@ -2079,6 +2079,7 @@ fn models() -> impl Iterator<Item = &'static PModel> {
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())
         .chain(super::ghast_nautilus::GHAST_NAUTILUS_MODELS.iter())
+        .chain([&super::dragon::DRAGON_MODEL])
 }
 
 /// The passive model called `name` (`minecraft:` prefix optional).
