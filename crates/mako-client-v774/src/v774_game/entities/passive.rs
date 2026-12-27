@@ -613,6 +613,10 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 | u8::from(!matches!(meta(19), Some(V::Boolean(false)))) << 1;
         }
         "turtle" => look.flag = flag(17),
+        "dolphin" => {
+            let [x, _, z] = entity.velocity;
+            look.swims = x != 0.0 || z != 0.0;
+        }
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
