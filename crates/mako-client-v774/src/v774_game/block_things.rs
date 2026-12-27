@@ -210,6 +210,9 @@ impl Gateway {
     }
 }
 
+/// The faces of what is drawn at a block, from the block's corner.
+type BlockFaces = ([i32; 3], Vec<[[f32; 3]; 4]>);
+
 #[derive(Default)]
 pub struct BlockThings {
     books: TableBooks,
@@ -220,7 +223,7 @@ pub struct BlockThings {
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
-    book_faces: Vec<([i32; 3], Vec<[[f32; 3]; 4]>)>,
+    book_faces: Vec<BlockFaces>,
 }
 
 impl BlockThings {

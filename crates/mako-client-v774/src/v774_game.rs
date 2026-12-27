@@ -5647,8 +5647,7 @@ impl Game {
                 self.fire_clock,
                 |[x, y, z]| self.world.block(x, y, z),
                 |block| self.block_things.book_faces(block).to_vec(),
-                &self.assets.models,
-                &self.assets.registry,
+                (&self.assets.models, &self.assets.registry),
             );
             if let Some((cubes, faces)) = changed {
                 gfx.renderer.set_cracks(cubes);

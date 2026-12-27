@@ -240,8 +240,7 @@ impl Cracks {
         now: f32,
         state_at: impl Fn([i32; 3]) -> Option<BlockState>,
         moving: impl Fn([i32; 3]) -> Vec<[[f32; 3]; 4]>,
-        models: &ModelSetV774,
-        registry: &BlockRegistry,
+        (models, registry): (&ModelSetV774, &BlockRegistry),
     ) -> Option<(&[Crack], &[FaceCrack])> {
         let swept = (now / BREAKER_SWEEP).floor() * BREAKER_SWEEP;
         self.others
@@ -487,8 +486,7 @@ mod tests {
                     now,
                     |_| Some(2),
                     |_| Vec::new(),
-                    &fx.models,
-                    &fx.registry,
+                    (&fx.models, &fx.registry),
                 )
                 .map(|(cubes, faces)| {
                     assert!(cubes.is_empty());
