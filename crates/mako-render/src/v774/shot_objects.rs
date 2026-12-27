@@ -113,6 +113,25 @@ fn at(position: Vec3) -> Mat4 {
     Mat4::from_translation(position)
 }
 
+/// Turns a quad seen from behind around: the real client draws and shades its back like a front
+/// (the inner sides of the fangs' jaws, `fangs` `t17`).
+fn face(quad: &mut MobQuad, eye: Vec3) {
+    let [a, b, c, d] = quad.corners;
+    if (d - a).cross(c - a).dot(eye - a) < 0.0 {
+        let [ua, ub, uc, ud] = quad.uvs;
+        quad.corners = [b, a, d, c];
+        quad.uvs = [ub, ua, ud, uc];
+        quad.normal = -quad.normal;
+    }
+}
+
+/// [`face`] for a whole model that is seen from both sides.
+pub fn face_all(quads: &mut [MobQuad], eye: Vec3) {
+    for quad in quads {
+        face(quad, eye);
+    }
+}
+
 /// A wind charge at `age` ticks. Its quads are see-through, unshaded and seen from both sides, in the
 /// order the real client blends them: the one with the farthest middle first (drawn part by part
 /// they are 2 to 5 times as far from its frames).
@@ -133,13 +152,8 @@ pub fn wind_charge_quads(position: Vec3, eye: Vec3, age: f32, out: &mut Vec<MobQ
         for corner in &mut quad.uvs {
             corner[0] += scroll;
         }
+        face(quad, eye);
         // Straight up is a fully lit normal, which leaves the light of the place alone.
-        let [a, b, c, d] = quad.corners;
-        if (d - a).cross(c - a).dot(eye - a) < 0.0 {
-            let [ua, ub, uc, ud] = quad.uvs;
-            quad.corners = [b, a, d, c];
-            quad.uvs = [ub, ua, ud, uc];
-        }
         quad.normal = Vec3::Y;
     }
     let distance = |quad: &MobQuad| {

@@ -6,7 +6,8 @@
 //! where the real entity had them. The scenarios are in
 //! `crates/mako-difftest/scenarios/1.21.11-shots-thrown-more` (`c_fly`, oracle run 51203850660),
 //! `-line` (`a_rockets`, `b_water`, run 51205283107), `-edge` (`b_wall`, `c_water`, run
-//! 51206407406) and `-long` (run 52104676347, `b_wind_far` 52105841146).
+//! 51206407406), `-long` (run 52104676347, `b_wind_far` 52105841146) and `-trails` (`a_power`, run
+//! 52107260719).
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -17,6 +18,7 @@ use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Shot, ShotKind,
 };
 use mako_protocol::Packet;
+use mako_protocol::v774::debug::clientbound::ProjectilePower;
 use mako_protocol::v774::entities::clientbound as cb;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_world_v774::EntityStore;
@@ -122,13 +124,36 @@ fn decode<P: Packet>(wire: &[u8]) -> Result<P> {
     Ok(P::decode_body(&mut body)?)
 }
 
-fn receive(store: &mut EntityStore, packet: &Value) -> Result {
-    let Some(wire) = packet["wire"].as_str() else {
+fn bytes(wire: &str) -> Result<Vec<u8>> {
+    Ok((0..wire.len() / 2)
+        .map(|i| u8::from_str_radix(&wire[i * 2..i * 2 + 2], 16))
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+/// The power packet that came in one bundle with each motion packet, by the motion packet's bytes.
+/// Only `a_power` recorded what is in the bundles (`received_wire`).
+fn powers(trace: &Value) -> Result<HashMap<&str, ProjectilePower>> {
+    let traffic = trace["traffic"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut out = HashMap::new();
+    for pair in traffic.windows(2) {
+        if pair[1]["name"] == "minecraft:projectile_power" {
+            let motion = pair[0]["wire"].as_str().ok_or("motion")?;
+            let power = pair[1]["wire"].as_str().ok_or("power")?;
+            out.insert(motion, decode(&bytes(power)?)?);
+        }
+    }
+    Ok(out)
+}
+
+fn receive(
+    store: &mut EntityStore,
+    packet: &Value,
+    powers: &HashMap<&str, ProjectilePower>,
+) -> Result {
+    let Some(text) = packet["wire"].as_str() else {
         return Ok(());
     };
-    let wire: Vec<u8> = (0..wire.len() / 2)
-        .map(|i| u8::from_str_radix(&wire[i * 2..i * 2 + 2], 16))
-        .collect::<std::result::Result<_, _>>()?;
+    let wire = bytes(text)?;
     match packet["class"].as_str().unwrap_or("") {
         "ClientboundAddEntityPacket" => store.spawn(&decode::<cb::SpawnEntity>(&wire)?),
         "ClientboundRemoveEntitiesPacket" => {
@@ -147,7 +172,13 @@ fn receive(store: &mut EntityStore, packet: &Value) -> Result {
             store.sync_position(&decode::<cb::SyncEntityPosition>(&wire)?);
         }
         "ClientboundSetEntityMotionPacket" => {
-            store.set_velocity(&decode::<cb::SetEntityMotion>(&wire)?);
+            let motion = decode::<cb::SetEntityMotion>(&wire)?;
+            store.set_velocity(&motion);
+            // The scenes without the bundles summon what has the usual power.
+            store.set_power(&powers.get(text).copied().unwrap_or(ProjectilePower {
+                entity_id: motion.entity_id,
+                power: 0.1,
+            }));
         }
         "ClientboundSetEntityDataPacket" => {
             store.apply_metadata(&decode::<SetEntityData>(&wire)?);
@@ -164,6 +195,7 @@ fn replay(dir: &str, name: &str) -> Result<HashMap<String, usize>> {
         .join(format!("{name}.json"));
     let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let arena = Arena::load(dir, name)?;
+    let powers = powers(&trace)?;
     let mut store = EntityStore::new();
     let mut shots: HashMap<i64, Shot> = HashMap::new();
     let mut scratch = Vec::new();
@@ -171,7 +203,7 @@ fn replay(dir: &str, name: &str) -> Result<HashMap<String, usize>> {
     let mut wrong = Vec::new();
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         for packet in tick["packets"].as_array().into_iter().flatten() {
-            receive(&mut store, packet)?;
+            receive(&mut store, packet, &powers)?;
         }
         let seen = tick["remote"].as_array().map_or(&[][..], Vec::as_slice);
         shots.retain(|id, _| seen.iter().any(|e| e["id"].as_i64() == Some(*id)));
@@ -236,7 +268,21 @@ fn every_object_flies_like_the_real_one() -> Result {
     Ok(())
 }
 
-/// The server's position syncs leave its speed as it was; only a named speed drives it.
+/// A fireball of power 0.25, a skull of 0.02 and wind charges of 0.1 and none: the client pushes with
+/// its own power until the server names one.
+#[test]
+fn the_server_names_the_power() -> Result {
+    let compared = replay("1.21.11-shots-thrown-trails", "a_power")?;
+    assert_eq!(compared.get("minecraft:fireball"), Some(&52));
+    let trace = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-shots-thrown/a_power.json"),
+    )?;
+    let trace: Value = serde_json::from_str(&trace)?;
+    assert!(powers(&trace)?.values().any(|p| p.power == 0.25));
+    Ok(())
+}
+
+/// A thrown wind charge gets no power, and the server's position syncs leave its speed as it was.
 #[test]
 fn a_thrown_wind_charge_keeps_its_speed() -> Result {
     let compared = replay("1.21.11-shots-thrown-long", "b_wind_far")?;

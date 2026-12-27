@@ -329,6 +329,7 @@ impl EntitiesV774Client {
                 if let Some(ticks) = bite.filter(|ticks| *ticks > 0) {
                     let time = (ticks - 1) as f32 + partial;
                     models::fangs_quads(position, yaw, time, &mut own.quads);
+                    models::face_all(&mut own.quads, eye);
                     own.push(FANGS, brightness, 1.0, mesh);
                 }
             }
@@ -359,6 +360,7 @@ impl EntitiesV774Client {
                 ShotKind::ShulkerBullet => {
                     for (halo, alpha) in [(false, 1.0), (true, models::HALO_ALPHA)] {
                         models::bullet_quads(position, yaw, pitch, age, halo, &mut own.quads);
+                        models::face_all(&mut own.quads, eye);
                         own.push(BULLET, brightness, alpha, mesh);
                     }
                 }
