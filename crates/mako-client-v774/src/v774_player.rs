@@ -7240,13 +7240,12 @@ mod tests {
         assert_eq!(state_at(&world), Some(0));
     }
 
-    #[test]
-    fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
+    fn world_with(kind: &str, position: [f64; 3], data: i32) -> World {
         let mut world = empty_world();
         let kinds = [mako_protocol::v774::configuration::Registry {
             id: "minecraft:entity_type".into(),
             entries: vec![mako_protocol::v774::configuration::RegistryEntry {
-                id: "minecraft:zombie".into(),
+                id: kind.into(),
                 data: None,
             }],
         }];
@@ -7257,13 +7256,19 @@ mod tests {
                 entity_id: 10,
                 uuid: 10,
                 kind: 0,
-                position: [0.0, 0.0, 20.0],
+                position,
                 velocity: Default::default(),
                 pitch: 0,
                 yaw: 0,
                 head_yaw: 0,
-                data: 0,
+                data,
             });
+        world
+    }
+
+    #[test]
+    fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
+        let world = world_with("minecraft:zombie", [0.0, 0.0, 20.0], 0);
         let mut local = LocalPlayer::new();
         assert_eq!(local.pick_targets(&world).count(), 0);
         local.held_attack.range = Some(v774_item_attack::AttackRange {
@@ -7272,6 +7277,47 @@ mod tests {
             margin: 0.0,
         });
         assert_eq!(local.pick_targets(&world).count(), 1);
+    }
+
+    /// Their box is up to a block away from the block the server sends.
+    #[test]
+    fn what_hangs_is_found_up_to_the_full_reach() {
+        for (kind, facing, far_side) in [
+            ("minecraft:leash_knot", 0, 0.6875),
+            ("minecraft:item_frame", 1, 0.875),
+            ("minecraft:glow_item_frame", 0, 0.875),
+            ("minecraft:painting", 4, 1.0),
+        ] {
+            let world = world_with(kind, [0.0, 64.0, 0.0], facing);
+            let mut local = LocalPlayer::new();
+            local.player.attributes.entity_interaction_range = 5.0;
+            for axis in [0, 2] {
+                local.player.position = [0.5, 64.0, 0.5];
+                local.player.position[axis] = far_side + 4.9;
+                assert_eq!(local.pick_targets(&world).count(), 1, "{kind} {axis}");
+            }
+        }
+    }
+
+    #[test]
+    fn sizes_that_are_no_numbers_do_not_catch_every_click() {
+        let place = [0.0, 0.0, 3.0];
+        let mut world = world_with("minecraft:zombie", place, 0);
+        let zombie = world.entities.get_mut(10).unwrap();
+        let bounds = |entity: &mako_world_v774::Entity| {
+            PickTarget::from_entity("minecraft:zombie", entity, place, Some(5)).map(|t| t.bounds)
+        };
+        let plain = bounds(zombie);
+        let broken = AttributeInstance {
+            base: f64::NAN,
+            modifiers: Default::default(),
+        };
+        zombie.attributes.insert(5, broken);
+        assert_eq!(bounds(zombie), plain);
+
+        zombie.metadata.insert(8, EntityDataValue::Float(f32::NAN));
+        let target = PickTarget::from_entity("minecraft:interaction", zombie, place, None);
+        assert_eq!(target, None);
     }
 
     #[test]
