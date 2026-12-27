@@ -15,6 +15,7 @@ use mako_world_v774::Entity;
 use mako_world_v774::World;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::kinds::ById;
 use super::{EntitiesV774Client, EntityScene, entity_in_water};
 use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
 
@@ -59,6 +60,8 @@ struct Placement {
     /// Where the texture starts inside its cell, in texels.
     shift: [u32; 2],
     size: [u32; 2],
+    /// Its place in the list of small or big textures.
+    index: usize,
 }
 
 #[derive(Default)]
@@ -83,23 +86,16 @@ impl Textures {
         }
     }
 
-    fn touch(&mut self, path: &'static str, placement: Placement) {
-        let frame = self.frame;
+    fn touch(&mut self, placement: Placement) {
         let entry = if placement.size == [192, 192] {
             Some(&mut self.sniffer)
         } else if placement.size[0] <= QUARTER && placement.size[1] <= QUARTER {
-            let cell = usize::from(placement.slot - pool_slot(0));
-            let _ = cell;
-            self.small
-                .iter_mut()
-                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
+            self.small.get_mut(placement.index)
         } else {
-            self.big
-                .iter_mut()
-                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
+            self.big.get_mut(placement.index)
         };
         if let Some(Some((_, used))) = entry {
-            *used = frame;
+            *used = self.frame;
         }
     }
 
@@ -114,7 +110,7 @@ impl Textures {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Placement> {
         if let Some(placement) = self.resident.get(path).copied() {
-            self.touch(path, placement);
+            self.touch(placement);
             return Some(placement);
         }
         if self.failed.contains(path) {
@@ -149,6 +145,7 @@ impl Textures {
                 slot: start,
                 shift: [0, 0],
                 size,
+                index: 0,
             };
             self.resident.insert(path, placement);
             return Some(placement);
@@ -193,7 +190,12 @@ impl Textures {
                 },
             ));
             self.small[index] = Some((path, frame));
-            Placement { slot, shift, size }
+            Placement {
+                slot,
+                shift,
+                size,
+                index,
+            }
         } else {
             let index = (0..self.big.len())
                 .filter(|&i| self.big[i].is_none_or(|(_, used)| used < frame))
@@ -208,6 +210,7 @@ impl Textures {
                 slot,
                 shift: [0, 0],
                 size,
+                index,
             }
         };
         self.resident.insert(path, placement);
@@ -313,8 +316,9 @@ fn rail_lean(view: Option<&mako_physics_v774::WorldCollider<'_>>, at: [f64; 3], 
 pub struct Passive {
     rowing: FxHashMap<i32, Rowing>,
     textures: Textures,
-    /// (rider, mount) pairs of this frame.
-    riders: Vec<(i32, i32)>,
+    models: ById<Option<&'static PModel>>,
+    /// The mount of each rider this frame.
+    riders: FxHashMap<i32, i32>,
     quads: Vec<MobQuad>,
     mats: Option<Box<[Mat4; MAX_PARTS]>>,
 }
@@ -325,17 +329,14 @@ impl Passive {
         self.riders.clear();
         for entity in world.entities.iter() {
             for &rider in &entity.passengers {
-                self.riders.push((rider, entity.id));
+                self.riders.entry(rider).or_insert(entity.id);
             }
         }
     }
 
     /// The mount of `rider`, when it has one this frame.
     pub fn mount_of(&self, rider: i32) -> Option<i32> {
-        self.riders
-            .iter()
-            .find(|(r, _)| *r == rider)
-            .map(|&(_, vehicle)| vehicle)
+        self.riders.get(&rider).copied()
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
@@ -581,11 +582,10 @@ impl EntitiesV774Client {
             return;
         }
         self.passive.textures.begin();
+        self.passive.models.begin();
         for entity in world.entities.iter() {
-            let Some(name) = world.entity_name(entity.id) else {
-                continue;
-            };
-            let Some(model) = model_of(name) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;
             };
             let distance: f64 = entity
@@ -597,6 +597,9 @@ impl EntitiesV774Client {
             if distance > range * range {
                 continue;
             }
+            let Some(name) = name() else {
+                continue;
+            };
             let look = look_of(name, world, entity);
             for layer in model.layers_of(&look).as_slice() {
                 let _ = self.passive.textures.ensure(layer.path, read);
@@ -759,7 +762,7 @@ impl EntitiesV774Client {
         }
         let _ = BASE;
         if let Some(vehicle) = &vehicle
-            && let Some(block) = super::vehicles::content(name, entity)
+            && let Some(content) = super::vehicles::content(name, entity)
         {
             let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
             if let Some(left) = self.falling.cart_fuse(entity.id) {
@@ -771,7 +774,7 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_sprite(&block, matrix, brightness, mesh);
+                self.dropped.draw_content(content, matrix, brightness, mesh);
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
@@ -823,5 +826,24 @@ mod tests {
             region_start(),
             region_start() + REGION_SLOTS
         );
+    }
+
+    #[test]
+    fn a_used_texture_is_marked_in_its_own_place() {
+        let mut textures = Textures::default();
+        textures.begin();
+        textures.small[4] = Some(("other.png", 1));
+        textures.small[5] = Some(("cow.png", 1));
+        let placement = Placement {
+            slot: pool_slot(1),
+            shift: [QUARTER, 0],
+            size: [64, 32],
+            index: 5,
+        };
+        textures.resident.insert("cow.png", placement);
+        textures.begin();
+        assert_eq!(textures.ensure("cow.png", &mut |_| None), Some(placement));
+        assert_eq!(textures.small[4], Some(("other.png", 1)));
+        assert_eq!(textures.small[5], Some(("cow.png", 2)));
     }
 }
