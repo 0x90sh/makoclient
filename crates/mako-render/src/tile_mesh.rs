@@ -523,6 +523,13 @@ fn rotation_y(degrees: f32) -> Mat4 {
 }
 
 pub const TILE_RANGE: f32 = 128.0;
+const REGION_BITS: i32 = 5;
+
+/// Sorts block entities by 32-block regions, so that neighbours in the mesh are neighbours in the
+/// world and the renderer can cull them together.
+fn build_order(at: [i32; 3]) -> ([i32; 3], [i32; 3]) {
+    (at.map(|axis| axis >> REGION_BITS), at)
+}
 
 /// `at` relative to `origin`: the block position the geometry is built at.
 fn placed(at: [i32; 3], origin: IVec3) -> [i32; 3] {
@@ -698,10 +705,13 @@ impl TileBuilder {
             glyphs: &mut glyphs,
             upload: &mut glyph_region,
         };
-        for (&at, tile) in world.tiles.iter() {
-            if !in_range(at, eye) {
-                continue;
-            }
+        let mut tiles: Vec<_> = world
+            .tiles
+            .iter()
+            .filter(|(at, tile)| tile.kind != TileKind::FlowerPot && in_range(**at, eye))
+            .collect();
+        tiles.sort_unstable_by_key(|(at, _)| build_order(**at));
+        for (&at, tile) in tiles {
             let place = placed(at, origin);
             let light = light_at(world, at);
             match tile.kind {

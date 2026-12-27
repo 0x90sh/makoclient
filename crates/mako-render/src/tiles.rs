@@ -2,13 +2,14 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec3, Mat4};
+use glam::{IVec3, Mat4, Vec3};
 use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, tile_banner_rect};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
+use crate::frustum::Frustum;
 use crate::queue_gate::GatedQueue;
 use crate::tile_mesh::TileVertex;
 
@@ -19,6 +20,10 @@ const QUAD_SIZE: u64 = 4 * VERTEX_SIZE;
 const MAX_DRAW_QUADS: u32 = 16_383;
 const MIN_INDEX_QUADS: u32 = 256;
 const MIN_STREAM_BYTES: u64 = 16 * 1024;
+const CLUSTER_QUADS: u32 = 512;
+/// A bit more than the regions the static mesh is sorted by, for what hangs over an edge.
+const CLUSTER_EXTENT: f32 = 36.0;
+const MAX_STATIC_WRITES: usize = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -94,6 +99,37 @@ fn stream_capacity(present: u64, len: u64) -> u64 {
 }
 
 impl Stream {
+    /// Makes room for the quads. `false` when that took a new, empty buffer.
+    fn reserve(&mut self, device: &wgpu::Device, label: &str, quads: usize) -> bool {
+        self.quads = quads as u32;
+        let len = quads as u64 * QUAD_SIZE;
+        if len == 0 {
+            return true;
+        }
+        let capacity = stream_capacity(self.capacity, len);
+        if self.buffer.is_some() && capacity == self.capacity {
+            return true;
+        }
+        self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: capacity,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        self.capacity = capacity;
+        false
+    }
+
+    fn write(&self, queue: &GatedQueue, vertices: &[TileVertex], run: Range<u32>) {
+        let quads = run.start as usize * 4..run.end as usize * 4;
+        if let Some(buffer) = &self.buffer
+            && !quads.is_empty()
+        {
+            let bytes = bytemuck::cast_slice::<_, u8>(&vertices[quads]);
+            queue.write_buffer(buffer, u64::from(run.start) * QUAD_SIZE, bytes);
+        }
+    }
+
     fn upload(
         &mut self,
         device: &wgpu::Device,
@@ -101,30 +137,128 @@ impl Stream {
         label: &str,
         vertices: &[TileVertex],
     ) {
-        self.quads = (vertices.len() / 4) as u32;
-        if vertices.is_empty() {
-            return;
-        }
-        let bytes = bytemuck::cast_slice::<_, u8>(vertices);
-        let capacity = stream_capacity(self.capacity, bytes.len() as u64);
-        if self.buffer.is_none() || capacity != self.capacity {
-            self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: capacity,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            self.capacity = capacity;
-        }
-        if let Some(buffer) = &self.buffer {
-            queue.write_buffer(buffer, 0, bytes);
+        self.reserve(device, label, vertices.len() / 4);
+        self.write(queue, vertices, 0..self.quads);
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, runs: &[Range<u32>]) {
+        if let (Some(buffer), true) = (&self.buffer, self.quads > 0) {
+            pass.set_vertex_buffer(0, buffer.slice(..u64::from(self.quads) * QUAD_SIZE));
+            for run in runs {
+                draw_quads(pass, run.clone());
+            }
         }
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let (Some(buffer), true) = (&self.buffer, self.quads > 0) {
-            pass.set_vertex_buffer(0, buffer.slice(..u64::from(self.quads) * QUAD_SIZE));
-            draw_quads(pass, 0..self.quads);
+    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw(pass, std::slice::from_ref(&(0..self.quads)));
+    }
+}
+
+/// Neighbouring quads of the static mesh, culled and uploaded together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Cluster {
+    first: u32,
+    quads: u32,
+    min: Vec3,
+    max: Vec3,
+    hash: u64,
+}
+
+fn hash_quad(hash: u64, quad: &[TileVertex; 4]) -> u64 {
+    bytemuck::cast_slice::<TileVertex, u8>(quad)
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .fold(hash, |hash, word| {
+            (hash.rotate_left(5) ^ u64::from_ne_bytes(*word)).wrapping_mul(0x517c_c1b7_2722_0a95)
+        })
+}
+
+fn clusters(vertices: &[TileVertex]) -> Vec<Cluster> {
+    let mut out: Vec<Cluster> = Vec::new();
+    for (index, quad) in vertices.as_chunks::<4>().0.iter().enumerate() {
+        let corners = quad.map(|vertex| Vec3::from_array(vertex.position));
+        let min = corners[1..].iter().fold(corners[0], |a, b| a.min(*b));
+        let max = corners[1..].iter().fold(corners[0], |a, b| a.max(*b));
+        if let Some(last) = out.last_mut()
+            && last.quads < CLUSTER_QUADS
+        {
+            let (low, high) = (last.min.min(min), last.max.max(max));
+            if (high - low).max_element() <= CLUSTER_EXTENT {
+                last.quads += 1;
+                (last.min, last.max) = (low, high);
+                last.hash = hash_quad(last.hash, quad);
+                continue;
+            }
+        }
+        out.push(Cluster {
+            first: index as u32,
+            quads: 1,
+            min,
+            max,
+            hash: hash_quad(0, quad),
+        });
+    }
+    out
+}
+
+fn push_run(runs: &mut Vec<Range<u32>>, cluster: &Cluster) {
+    let end = cluster.first + cluster.quads;
+    match runs.last_mut() {
+        Some(run) if run.end == cluster.first => run.end = end,
+        _ => runs.push(cluster.first..end),
+    }
+}
+
+/// The quads of `new` that a buffer holding `old` does not have yet.
+fn changed(old: &[Cluster], new: &[Cluster]) -> Vec<Range<u32>> {
+    let key = |cluster: &Cluster| (cluster.first, cluster.quads, cluster.hash);
+    let mut runs: Vec<Range<u32>> = Vec::new();
+    for (index, cluster) in new.iter().enumerate() {
+        if old.get(index).map(key) != Some(key(cluster)) {
+            push_run(&mut runs, cluster);
+        }
+    }
+    if runs.len() > MAX_STATIC_WRITES {
+        let end = runs[runs.len() - 1].end;
+        runs.truncate(1);
+        runs[0].end = end;
+    }
+    runs
+}
+
+/// The mesh of all block entities at rest, drawn only where the camera looks.
+#[derive(Default)]
+struct Statics {
+    stream: Stream,
+    clusters: Vec<Cluster>,
+    visible: Vec<Range<u32>>,
+}
+
+impl Statics {
+    fn upload(&mut self, device: &wgpu::Device, queue: &GatedQueue, vertices: &[TileVertex]) {
+        let clusters = clusters(vertices);
+        let kept = self
+            .stream
+            .reserve(device, "tile entities", vertices.len() / 4);
+        if !kept {
+            self.clusters.clear();
+        }
+        for run in changed(&self.clusters, &clusters) {
+            self.stream.write(queue, vertices, run);
+        }
+        self.clusters = clusters;
+        self.visible.clear();
+    }
+
+    /// `offset` is what the shader subtracts from the vertices.
+    fn cull(&mut self, frustum: &Frustum, offset: Vec3) {
+        self.visible.clear();
+        for cluster in &self.clusters {
+            if frustum.intersects_aabb(cluster.min - offset, cluster.max - offset) {
+                push_run(&mut self.visible, cluster);
+            }
         }
     }
 }
@@ -149,7 +283,7 @@ pub struct TileRenderer {
     uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
     indices: Indices,
-    statics: Stream,
+    statics: Statics,
     dynamics: Stream,
     beams: Stream,
     /// The integer block all tile vertices are relative to (`StaticMesh::origin`).
@@ -269,7 +403,7 @@ impl TileRenderer {
             uniforms: uniforms.buffer().clone(),
             fog,
             indices: Indices::default(),
-            statics: Stream::default(),
+            statics: Statics::default(),
             dynamics: Stream::default(),
             beams: Stream::default(),
             origin: IVec3::ZERO,
@@ -408,10 +542,10 @@ impl TileRenderer {
         origin: IVec3,
     ) {
         self.origin = origin;
-        self.statics.upload(device, queue, "tile entities", opaque);
+        self.statics.upload(device, queue, opaque);
         self.beams.upload(device, queue, "beacon beams", beams);
         self.indices
-            .reserve(device, self.statics.quads.max(self.beams.quads));
+            .reserve(device, self.statics.stream.quads.max(self.beams.quads));
     }
 
     pub fn upload_dynamic(
@@ -426,26 +560,29 @@ impl TileRenderer {
     }
 
     pub fn prepare(
-        &self,
+        &mut self,
         uniforms: &mut FrameUniforms,
         view_proj: &Mat4,
         light: [f32; 4],
         extra: [f32; 4],
     ) {
-        if self.statics.quads == 0 && self.dynamics.quads == 0 && self.beams.quads == 0 {
+        let offset = uniforms.offset(self.origin);
+        self.statics
+            .cull(&Frustum::from_view_proj(view_proj), offset);
+        if self.statics.visible.is_empty() && self.dynamics.quads == 0 && self.beams.quads == 0 {
             return;
         }
         let uniform = FrameUniform {
             view_proj: view_proj.to_cols_array_2d(),
             light,
             extra,
-            origin: uniforms.offset(self.origin).extend(0.0).to_array(),
+            origin: offset.extend(0.0).to_array(),
         };
         uniforms.set(Slot::Tiles, bytemuck::bytes_of(&uniform));
     }
 
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.statics.quads == 0 && self.dynamics.quads == 0 {
+        if self.statics.visible.is_empty() && self.dynamics.quads == 0 {
             return;
         }
         let (Some(sheet), Some(indices)) = (self.sheet.get(), &self.indices.buffer) else {
@@ -454,8 +591,8 @@ impl TileRenderer {
         pass.set_pipeline(&self.pipelines.opaque);
         pass.set_bind_group(0, &sheet.bind_group, &[]);
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
-        self.statics.draw(pass);
-        self.dynamics.draw(pass);
+        self.statics.stream.draw(pass, &self.statics.visible);
+        self.dynamics.draw_all(pass);
     }
 
     pub fn draw_beams(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -468,7 +605,7 @@ impl TileRenderer {
         pass.set_pipeline(&self.pipelines.beams);
         pass.set_bind_group(0, &sheet.bind_group, &[]);
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
-        self.beams.draw(pass);
+        self.beams.draw_all(pass);
     }
 }
 
@@ -495,6 +632,86 @@ mod tests {
             split(1..2 * max + 6),
             [(1, max), (max + 1, max), (2 * max + 1, 5)]
         );
+    }
+
+    fn quad_at(x: f32, light: u16) -> [TileVertex; 4] {
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[dx, dy]| TileVertex {
+            position: [x + dx, dy, 0.0],
+            uv: [dx, dy],
+            color: [u16::MAX; 4],
+            light: [light; 2],
+        })
+    }
+
+    fn mesh(quads: &[(f32, u16)]) -> Vec<TileVertex> {
+        quads
+            .iter()
+            .flat_map(|&(x, light)| quad_at(x, light))
+            .collect()
+    }
+
+    fn sizes(clusters: &[Cluster]) -> Vec<(u32, u32)> {
+        clusters.iter().map(|c| (c.first, c.quads)).collect()
+    }
+
+    #[test]
+    fn neighbouring_quads_form_clusters() {
+        let near = mesh(&[(0.0, 1), (10.0, 1), (30.0, 1), (100.0, 1), (101.0, 1)]);
+        let near = clusters(&near);
+        assert_eq!(sizes(&near), [(0, 3), (3, 2)]);
+        assert_eq!(
+            (near[0].min, near[0].max),
+            (Vec3::ZERO, Vec3::new(31.0, 1.0, 0.0))
+        );
+        let many = clusters(&mesh(&[(0.0, 1); CLUSTER_QUADS as usize + 5]));
+        assert_eq!(sizes(&many), [(0, CLUSTER_QUADS), (CLUSTER_QUADS, 5)]);
+        assert!(clusters(&[]).is_empty());
+    }
+
+    #[test]
+    fn only_changed_clusters_are_written_again() {
+        let quads: Vec<(f32, u16)> = (0..4).map(|i| (i as f32 * 100.0, 1)).collect();
+        let old = clusters(&mesh(&quads));
+        assert_eq!(old.len(), 4);
+        assert!(changed(&old, &clusters(&mesh(&quads))).is_empty());
+        assert_eq!(changed(&[], &old), std::slice::from_ref(&(0..4)));
+        let mut lit = quads.clone();
+        lit[2].1 = 2;
+        assert_eq!(
+            changed(&old, &clusters(&mesh(&lit))),
+            std::slice::from_ref(&(2..3))
+        );
+        assert_eq!(
+            changed(&old, &clusters(&mesh(&quads[1..]))),
+            std::slice::from_ref(&(0..3))
+        );
+        let long: Vec<(f32, u16)> = (0..40).map(|i| (i as f32 * 100.0, 1)).collect();
+        let mut striped = long.clone();
+        for quad in striped.iter_mut().skip(1).step_by(2) {
+            quad.1 = 3;
+        }
+        let writes = changed(&clusters(&mesh(&long)), &clusters(&mesh(&striped)));
+        assert_eq!(writes, std::slice::from_ref(&(1..40)));
+    }
+
+    #[test]
+    fn clusters_behind_the_camera_are_not_drawn() {
+        let camera = crate::Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let frustum = Frustum::from_view_proj(&camera.view_proj(1.0));
+        let place = |z: f32| {
+            let mut quad = quad_at(0.0, 1);
+            quad.iter_mut().for_each(|vertex| vertex.position[2] = z);
+            quad
+        };
+        let vertices = [place(-10.0), place(200.0), place(-60.0), place(-61.0)].concat();
+        let mut statics = Statics {
+            clusters: clusters(&vertices),
+            ..Statics::default()
+        };
+        statics.cull(&frustum, Vec3::ZERO);
+        assert_eq!(statics.visible, [0..1, 2..4]);
+        statics.cull(&frustum, Vec3::new(0.0, 0.0, 300.0));
+        assert_eq!(statics.visible, std::slice::from_ref(&(0..4)));
     }
 
     #[test]
