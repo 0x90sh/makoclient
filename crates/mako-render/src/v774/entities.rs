@@ -845,13 +845,13 @@ struct Pipelines {
     glint: wgpu::RenderPipeline,
     charge: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
-    glowing: wgpu::RenderPipeline,
 }
 
 pub struct EntitiesV774 {
     pipelines: Deferred<Pipelines>,
     mask: Batch,
     sheet: wgpu::Texture,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
     gui_bind_group: wgpu::BindGroup,
@@ -984,14 +984,12 @@ impl EntitiesV774 {
             let device = device.clone();
             Deferred::after_first_frame(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-                let pipeline_onto =
-                    |color_format: wgpu::TextureFormat,
-                     cull_mode: Option<wgpu::Face>,
-                     depth_write: bool,
-                     fragment: &'static str,
-                     blend: wgpu::BlendState,
-                     write_mask: wgpu::ColorWrites| {
-                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                let pipeline = |cull_mode: Option<wgpu::Face>,
+                                depth_write: bool,
+                                fragment: &'static str,
+                                blend: wgpu::BlendState,
+                                write_mask: wgpu::ColorWrites| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("v774 entities"),
                         layout: Some(&pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -1036,9 +1034,6 @@ impl EntitiesV774 {
                         multiview_mask: None,
                         cache: None,
                     })
-                    };
-                let pipeline = |cull, depth_write, fragment, blend, write_mask| {
-                    pipeline_onto(color_format, cull, depth_write, fragment, blend, write_mask)
                 };
                 let alpha = wgpu::BlendState::ALPHA_BLENDING;
                 let all = wgpu::ColorWrites::ALL;
@@ -1059,14 +1054,6 @@ impl EntitiesV774 {
                     glint: pipeline(None, false, "fs_glint", adding, all),
                     charge: pipeline(None, false, "fs_charge", adding, all),
                     mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
-                    glowing: pipeline_onto(
-                        glow::MASK_FORMAT,
-                        None,
-                        true,
-                        "fs_glowing",
-                        wgpu::BlendState::REPLACE,
-                        all,
-                    ),
                 }
             })
         };
@@ -1077,6 +1064,7 @@ impl EntitiesV774 {
             charge: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
             sheet,
+            layout,
             bind_group,
             hand_bind_group,
             gui_bind_group,
