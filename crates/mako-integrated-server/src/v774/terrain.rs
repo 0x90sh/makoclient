@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
+use mako_protocol::v774::chunk::{ChunkData, LightData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 use rustc_hash::FxHashMap;
 
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
-use super::world::{LightOpacity, LitChunks, encode_chunk_biomes, opacity_of};
+use super::world::{LightOpacity, LitChunks, chunk_sky_light, encode_chunk_biomes, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -772,12 +772,28 @@ impl TerrainWorld {
         };
         self.column_mut(x >> 4, z >> 4);
         let table = self.opacity.as_ref();
-        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
-            .into_iter()
-            .flatten()
-            .collect();
+        let filters = self.filters();
         let sections = &self.chunks[&(x >> 4, z >> 4)];
         self.lit.level(x, height, z, sections, &|state| {
+            opacity_of(table, &filters, state)
+        })
+    }
+
+    /// States that dim sky light by one level when there is no opacity table.
+    fn filters(&self) -> Vec<BlockState> {
+        [self.blocks.water, self.blocks.oak_leaves]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The light of [`Self::chunk_packet`], without building the rest of it.
+    pub(super) fn chunk_light(&mut self, cx: i32, cz: i32) -> LightData {
+        let dimension = self.dimension;
+        self.column_mut(cx, cz);
+        let table = self.opacity.as_ref();
+        let filters = self.filters();
+        chunk_sky_light(dimension, &self.chunks[&(cx, cz)], &|state| {
             opacity_of(table, &filters, state)
         })
     }
@@ -787,10 +803,7 @@ impl TerrainWorld {
         self.column_mut(cx, cz);
         let sections = &self.chunks[&(cx, cz)];
         let table = self.opacity.as_ref();
-        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
-            .into_iter()
-            .flatten()
-            .collect();
+        let filters = self.filters();
         let this = &*self;
         encode_chunk_biomes(
             dimension,

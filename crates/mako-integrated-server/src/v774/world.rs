@@ -175,6 +175,16 @@ impl FlatWorld {
         self.opacity = Some(opacity);
     }
 
+    /// The light of [`Self::chunk_packet`], without building the rest of it.
+    fn chunk_light(&mut self, cx: i32, cz: i32) -> LightData {
+        let dimension = self.dimension;
+        self.column_mut(cx, cz);
+        let table = self.opacity.as_ref();
+        chunk_sky_light(dimension, &self.chunks[&(cx, cz)], &|state| {
+            opacity_of(table, &[], state)
+        })
+    }
+
     /// Sky light in a cell, 0 to 15; above the world it is 15.
     pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
         let Some(height) = self
@@ -533,6 +543,14 @@ fn spread(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8, levels: &mut
     }
 }
 
+pub(super) fn chunk_sky_light(
+    dimension: Dimension,
+    sections: &[Section],
+    opacity: &dyn Fn(BlockState) -> u8,
+) -> LightData {
+    light_data(dimension, sky_arrays(sections, opacity))
+}
+
 fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     let light_sections = dimension.light_sections();
     let all_bits = if light_sections >= 64 {
@@ -588,11 +606,14 @@ impl ServerWorld {
         cx: i32,
         cz: i32,
     ) -> mako_protocol::v774::play::clientbound::UpdateLight {
-        let chunk = self.chunk_packet(cx, cz);
+        let light = match self {
+            Self::Flat(world) => world.chunk_light(cx, cz),
+            Self::Generated(world) => world.chunk_light(cx, cz),
+        };
         mako_protocol::v774::play::clientbound::UpdateLight {
             chunk_x: cx,
             chunk_z: cz,
-            light: chunk.light,
+            light,
         }
     }
 
@@ -774,7 +795,7 @@ pub fn encode_chunk_biomes(
         ],
         data,
         block_entities: Vec::new(),
-        light: light_data(dimension, sky_arrays(sections, opacity)),
+        light: chunk_sky_light(dimension, sections, opacity),
     }
 }
 
