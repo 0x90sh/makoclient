@@ -3,8 +3,10 @@
 //! It does not keep the server's order. Fitted to 24 recorded clicks with up to 48 fields
 //! (`click_orders`, `click_dynamic_orders` in `scenarios/1.21.11-network`, Oracle traces run
 //! 52133064866): the fields come as a `java.util.HashMap` that was filled in the order received
-//! would give them, with the string hash of the Java API documentation, 16 places, and twice as
-//! many whenever three quarters are taken. Fields that share a place keep their order.
+//! would give them. The string hash, the 16 places and twice as many whenever three quarters are
+//! taken are in the Java API documentation. Its upper half mixed in by the shift, the place being
+//! the hash cut to the number of places, and fields in one place keeping their order are not; the
+//! clicks confirm them.
 
 use super::nbt::Nbt;
 

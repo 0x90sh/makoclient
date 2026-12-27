@@ -21,11 +21,14 @@ use winit::keyboard::KeyCode;
 
 const CUSTOM_CLICK: i64 = 0x41;
 
-/// The NBT the fixture server makes of a dialog in a scenario file.
+/// The NBT the fixture server makes of a dialog in a scenario file. Reading the file loses the order
+/// of the fields; the scene numbers them from 1 in the order they were sent.
 fn nbt(value: &Value) -> Nbt {
     match value {
         Value::Object(fields) => {
-            Nbt::Compound(fields.iter().map(|(k, v)| (k.clone(), nbt(v))).collect())
+            let mut fields: Vec<_> = fields.iter().collect();
+            fields.sort_by_key(|(_, value)| value.as_i64());
+            Nbt::Compound(fields.iter().map(|(k, v)| ((*k).clone(), nbt(v))).collect())
         }
         Value::String(text) => Nbt::String(text.clone()),
         Value::Number(number) => Nbt::Int(number.as_i64().unwrap() as i32),
@@ -33,8 +36,7 @@ fn nbt(value: &Value) -> Nbt {
     }
 }
 
-/// The dialog as the server sent it. Packets of more than 600 bytes are not in the log; the one
-/// here has no two fields in one place, so the order the file gives them does not matter.
+/// The dialog as the server sent it. The one of more than 600 bytes is not in the log.
 fn dialog(event: &Value) -> Nbt {
     let Some(frames) = event["frames"].as_str() else {
         return nbt(&event["dialog"]);
