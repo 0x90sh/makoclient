@@ -84,7 +84,8 @@ final class NetSession {
 
 	/**
 	 * The scenario's "input": a list of {"tick", "keys", "turn", "slot"}. W S A D J N (sneak) R (sprint) L (attack) and
-	 * U (use) are held until the next entry; C and V are one click of attack and use; "slot" presses a number key.
+	 * U (use) are held until the next entry; C, V, M and F are one click of attack, use, pick
+	 * block and swap hands; "slot" presses a number key.
 	 */
 	@SuppressWarnings("unchecked")
 	static void input(Minecraft mc, Map<String, Object> scenario, int levelTicks) {
@@ -106,6 +107,10 @@ final class NetSession {
 					KeyMapping.click(mc.options.keyAttack.getDefaultKey());
 				} else if (keys.charAt(i) == 'V') {
 					KeyMapping.click(mc.options.keyUse.getDefaultKey());
+				} else if (keys.charAt(i) == 'F') {
+					KeyMapping.click(mc.options.keySwapOffhand.getDefaultKey());
+				} else if (keys.charAt(i) == 'M') {
+					KeyMapping.click(mc.options.keyPickItem.getDefaultKey());
 				}
 			}
 			if (entry.get("turn") instanceof List<?> turn) {
