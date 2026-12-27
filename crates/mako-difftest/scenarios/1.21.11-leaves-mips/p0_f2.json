@@ -1,0 +1,115 @@
+{
+ "name": "p0_f2",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2,
+  "fov": 30,
+  "ambientOcclusion": 0,
+  "textureFiltering": 2
+ },
+ "start": {
+  "x": 0,
+  "y": 4,
+  "z": -2.0,
+  "yaw": 0,
+  "pitch": 4
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    32
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    1,
+    4,
+    1
+   ],
+   "to": [
+    1,
+    4,
+    30
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    4,
+    30
+   ],
+   "state": "minecraft:azalea_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    1
+   ],
+   "to": [
+    -1,
+    4,
+    30
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    1
+   ],
+   "to": [
+    -2,
+    4,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 2,
+   "ui": {
+    "open": "hide_gui"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a",
+   "yaw": 0,
+   "pitch": 6
+  }
+ ],
+ "window": [
+  1280,
+  960
+ ]
+}

@@ -1,0 +1,171 @@
+{
+ "name": "w_f0",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2,
+  "ambientOcclusion": 0,
+  "textureFiltering": 0
+ },
+ "start": {
+  "x": -2,
+  "y": 4,
+  "z": 8.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -60
+   ],
+   "to": [
+    14,
+    3,
+    16
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    0,
+    3,
+    12
+   ],
+   "to": [
+    1,
+    9,
+    12
+   ],
+   "state": "minecraft:andesite"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    12
+   ],
+   "to": [
+    -1,
+    9,
+    12
+   ],
+   "state": "minecraft:granite"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    12
+   ],
+   "to": [
+    -3,
+    9,
+    12
+   ],
+   "state": "minecraft:mangrove_roots[waterlogged=false]"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    12
+   ],
+   "to": [
+    -5,
+    9,
+    12
+   ],
+   "state": "minecraft:diorite"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 2,
+   "ui": {
+    "open": "hide_gui"
+   }
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p -2 4 4.0 0 0"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p -2 4 -4.0 0 0"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -2 4 -20.0 0 0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p -2 4 -52.0 0 0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -9 4 9 -60 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "d3",
+   "yaw": 0,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d8"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d16"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d32"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d64"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "turn",
+   "yaw": -60,
+   "pitch": 0
+  }
+ ],
+ "window": [
+  1280,
+  960
+ ]
+}
