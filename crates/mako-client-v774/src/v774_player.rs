@@ -1012,7 +1012,8 @@ struct Mount<'a> {
 
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
-/// How far past its box a boat pushes (`push_boat`).
+/// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
+/// 0.011 above its bottom, 0.009 is not enough (`boat_sides`, `boat_bottoms`).
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
@@ -3149,6 +3150,10 @@ impl LocalPlayer {
                 let target =
                     PickTarget::from_entity(name, entity, place, self.scale_attribute_id())?;
                 let reach = if vehicle::is_boat(name) {
+                    // Whoever stands higher than its bottom is not pushed (`boat_feet`).
+                    if place[1] < self.player.position[1] {
+                        return None;
+                    }
                     BOAT_PUSH_REACH
                 } else {
                     [0.0; 3]
@@ -3999,7 +4004,7 @@ impl LocalPlayer {
             riding: self.riding.is_some(),
         });
         self.follow_others(world);
-        // In the order the entities came into the world.
+        // By id, also when one with a lower id came into view later (`order_a`, `order_ab`).
         self.pushing.sort_unstable();
         self.push_apart(world);
     }
