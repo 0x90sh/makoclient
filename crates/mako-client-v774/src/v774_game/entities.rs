@@ -2102,9 +2102,10 @@ impl EntitiesV774Client {
         day.sun = 1.0;
         day.flicker = 0.0;
         day.night_vision = 0.0;
-        if day.sky_rg > 0.0 {
-            day.sky_rg = 1.0;
-            day.sky_b = 1.0;
+        if day.sky_light.is_some() {
+            day.sky_light = Some([1.0; 3]);
+            day.ambient = 0.0;
+            day.end = false;
         }
         let full = day.light(15, 0)[1].max(f32::EPSILON);
         let rgb = lighting
@@ -4099,11 +4100,10 @@ mod tests {
         let world = World::new(mako_world_v774::Dimension::OVERWORLD);
         let mut client = EntitiesV774Client::default();
         let mut lighting = mako_render::Lighting::FULL;
-        lighting.sky_rg = 1.0;
-        lighting.sky_b = 1.0;
+        lighting.sky_light = Some([1.0; 3]);
         client.set_lighting(lighting);
         let day = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
-        lighting.sun = 0.2;
+        lighting.sky_light = Some([0.115, 0.115, 0.24]);
         client.set_lighting(lighting);
         let night = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
         assert_eq!(day, 1.0);
@@ -4114,9 +4114,7 @@ mod tests {
     fn block_light_tints_an_entity_warm_until_it_is_bright() {
         let client = EntitiesV774Client::default();
         let mut lighting = mako_render::Lighting::FULL;
-        lighting.sky_rg = 1.0;
-        lighting.sky_b = 1.0;
-        lighting.sun = 0.0;
+        lighting.sky_light = Some([0.115, 0.115, 0.24]);
         let low = lighting.light(0, 6);
         let high = lighting.light(0, 13);
         assert!(low[2] / low[0] < 0.7, "{low:?}");
