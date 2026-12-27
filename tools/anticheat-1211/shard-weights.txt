@@ -10,6 +10,7 @@ break-section 22
 break-sweep 15
 break-under 14
 break-water 16
+break-water-plants 30
 bridge-back 17
 bridge-sprint-jump 18
 bridge-stairs 17
