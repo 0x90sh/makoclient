@@ -1,0 +1,336 @@
+{
+ "name": "xp_tnt",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    0,
+    -8
+   ],
+   "to": [
+    16,
+    3,
+    24
+   ],
+   "state": "minecraft:grass_block"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "explosion 0.5 4.06 10.5 4 434",
+    "fill -1 3 9 1 3 11 minecraft:dirt"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 98,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x00",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x01",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x02",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x03",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x04",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x05",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x06",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x07",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x08",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x09",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x10",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x11",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x12",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x13",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x14",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x15",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x16",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x17",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x18",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x19",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x20",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x21",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x22",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x23",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x24",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x25",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x26",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x27",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x28",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x29",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x30",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x31",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x32",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x33",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x34",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x35",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x36",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x37",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x38",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x39",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
