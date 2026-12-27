@@ -393,7 +393,7 @@ fn replay(
                 .map(|p| wire(&p))
                 .filter(|(id, _)| *id != PONG)
                 .collect();
-            let place = client.local.player().position;
+            let place = client.local.position();
             let real_place = track.and_then(|track| track.places.get(ticks + track.ahead));
             let message = if sent != expected {
                 Some(format!("sent {sent:?}, the real client {expected:?}"))
