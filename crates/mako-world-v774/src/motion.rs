@@ -1914,7 +1914,11 @@ mod tests {
             close(&motions, partial, real);
         }
         advance_ticks(&mut motions, &store, 60);
-        close(&motions, 0.5, [0.6981, 0.0873, -0.7854]);
+        close(
+            &motions,
+            0.5,
+            [0.6981, 0.0873, -std::f32::consts::FRAC_PI_4],
+        );
     }
 
     #[test]
