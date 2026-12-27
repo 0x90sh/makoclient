@@ -188,6 +188,41 @@ impl ChunkSection {
     }
 }
 
+/// Reads a chunk's sections one after the other into the same buffers, for callers that turn each
+/// one into something else. [`read_sections`] keeps them all.
+pub struct SectionReader<'a> {
+    data: &'a [u8],
+    left: usize,
+    section: ChunkSection,
+}
+
+impl<'a> SectionReader<'a> {
+    pub fn new(data: &'a [u8], sections: usize) -> Result<Self> {
+        if sections > MAX_SECTIONS {
+            return Err(Error::InvalidChunk("too many sections"));
+        }
+        Ok(Self {
+            data,
+            left: sections,
+            section: ChunkSection::empty(),
+        })
+    }
+
+    /// The next section, which the next call overwrites. After the last one comes `None`, or an
+    /// error when there is data left.
+    pub fn next_section(&mut self) -> Result<Option<&ChunkSection>> {
+        if self.left == 0 {
+            if !self.data.is_empty() {
+                return Err(Error::TrailingBytes(self.data.len()));
+            }
+            return Ok(None);
+        }
+        self.left -= 1;
+        self.section.read_over(&mut self.data)?;
+        Ok(Some(&self.section))
+    }
+}
+
 pub fn read_sections(data: &[u8], sections: usize) -> Result<Vec<ChunkSection>> {
     if sections > MAX_SECTIONS {
         return Err(Error::InvalidChunk("too many sections"));
@@ -286,6 +321,10 @@ pub struct ChunkData {
 impl ChunkData {
     pub fn sections(&self, count: usize) -> Result<Vec<ChunkSection>> {
         read_sections(&self.data, count)
+    }
+
+    pub fn section_reader(&self, count: usize) -> Result<SectionReader<'_>> {
+        SectionReader::new(&self.data, count)
     }
 }
 
@@ -510,6 +549,74 @@ mod tests {
         assert_eq!(read[0].block(16, 0, 0), None);
         assert!(read_sections(&data, 2).is_err());
         assert!(read_sections(&data, 4).is_err());
+    }
+
+    /// Each kind of palette follows each other kind, so nothing of the section before may stay.
+    #[test]
+    fn the_section_reader_gives_the_same_sections_as_reading_them_all() {
+        let container = |bits: u8, palette: Palette, entries: usize| {
+            let highest = match &palette {
+                Palette::Indirect(ids) => ids.len(),
+                Palette::Single(_) | Palette::Direct => 200,
+            };
+            let values: Vec<i32> = (0..entries).map(|i| (i % highest) as i32).collect();
+            PalettedContainer {
+                bits,
+                palette,
+                data: if bits == 0 {
+                    Vec::new()
+                } else {
+                    pack(&values, bits)
+                },
+                entries,
+            }
+        };
+        let blocks = [
+            container(0, Palette::Single(9), SECTION_BLOCKS),
+            container(4, Palette::Indirect(vec![0, 85, 10, 9]), SECTION_BLOCKS),
+            container(5, Palette::Indirect((0..20).collect()), SECTION_BLOCKS),
+            container(15, Palette::Direct, SECTION_BLOCKS),
+        ];
+        let biomes = [
+            container(0, Palette::Single(40), SECTION_BIOMES),
+            container(2, Palette::Indirect(vec![1, 40, 7]), SECTION_BIOMES),
+            container(8, Palette::Direct, SECTION_BIOMES),
+        ];
+        let mut data = Vec::new();
+        let mut written = Vec::new();
+        for first in 0..blocks.len() {
+            for second in 0..blocks.len() {
+                for index in [first, second] {
+                    let section = ChunkSection {
+                        block_count: written.len() as i16,
+                        blocks: blocks[index].clone(),
+                        biomes: biomes[(index + second) % biomes.len()].clone(),
+                    };
+                    write_i16(&mut data, section.block_count);
+                    section.blocks.write(&mut data);
+                    section.biomes.write(&mut data);
+                    written.push(section);
+                }
+            }
+        }
+        assert_eq!(read_sections(&data, written.len()).unwrap(), written);
+        let mut reader = SectionReader::new(&data, written.len()).unwrap();
+        for section in &written {
+            assert_eq!(reader.next_section().unwrap(), Some(section));
+        }
+        assert_eq!(reader.next_section().unwrap(), None);
+
+        let mut short = SectionReader::new(&data, written.len() - 1).unwrap();
+        for _ in 1..written.len() {
+            assert!(short.next_section().unwrap().is_some());
+        }
+        assert!(matches!(short.next_section(), Err(Error::TrailingBytes(_))));
+        let mut long = SectionReader::new(&data, written.len() + 1).unwrap();
+        for _ in 0..written.len() {
+            assert!(long.next_section().unwrap().is_some());
+        }
+        assert!(matches!(long.next_section(), Err(Error::UnexpectedEof)));
+        assert!(SectionReader::new(&data, MAX_SECTIONS + 1).is_err());
     }
 
     #[test]
