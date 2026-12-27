@@ -10245,7 +10245,7 @@ impl ApplicationHandler for App {
             return;
         }
         self.window_activity.event(&event);
-        if self.quick_setup() {
+        if self.options.benchmark.is_some() {
             match crate::benchmark::gate(&event) {
                 crate::benchmark::Gate::Cancel => {
                     crate::telemetry::deliberate_exit();
@@ -10633,6 +10633,7 @@ impl ApplicationHandler for App {
         if let DeviceEvent::MouseMotion { delta } = event
             && self.grabbed
             && self.in_game
+            && self.options.benchmark.is_none()
         {
             self.mark_input_now();
             self.mouse_motion(delta);
