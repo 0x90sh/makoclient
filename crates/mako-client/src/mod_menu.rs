@@ -8612,7 +8612,8 @@ mod tests {
             assert_eq!(cards(&menu), closed, "nothing is laid out again");
         }
         assert_eq!(center_of(&menu, Hit::TabMods), tab);
-        assert!(menu.rail.y >= tab.1, "the tabs stay uncovered");
+        let below_tabs = menu.rail.y * VIEW.menu_scale() >= tab.1;
+        assert!(below_tabs, "the tabs stay uncovered");
         let covered = (menu.rail.x + menu.rail.w - 1.0, closed[0].1 + 1.0);
         assert_eq!(menu.hit_at(covered), Some(Hit::Drawer));
 
