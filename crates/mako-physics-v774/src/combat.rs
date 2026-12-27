@@ -210,7 +210,8 @@ pub struct PickTarget {
     pub order: (i64, u64, u64),
 }
 
-/// How far beside its body the crosshair still hits an entity (`1.21.11-pick-edge`).
+/// How far beside its body the crosshair still hits an entity (`1.21.11-pick-edge`,
+/// `1.21.11-pick-edge-fine`: 0.999 does, 1.001 does not).
 fn pick_margin(short_name: &str) -> f64 {
     match short_name {
         "fireball" | "shulker_bullet" | "wind_charge" | "breeze_wind_charge" => 1.0,
@@ -302,6 +303,10 @@ fn hanging_bounds(name: &str, entity: &Entity, block: [f64; 3]) -> Option<Aabb> 
     Some(Aabb::new(low[0], low[1], low[2], high[0], high[1], high[2]))
 }
 
+/// How much lower than its place the box of a wind charge sits: between 0.14 and 0.16 blocks
+/// (`wind_charge_low`, `wind_charge_high`).
+const WIND_CHARGE_DROP: f64 = 0.15;
+
 impl PickTarget {
     /// At least half the width of the entity's box, without looking at most of its data: for
     /// leaving out what is too far away.
@@ -368,6 +373,12 @@ impl PickTarget {
             .and_then(|id| entity.attributes.get(&id))
             .map(|attribute| attribute.value() as f32)
             .unwrap_or(1.0);
+        let position = match name {
+            "minecraft:wind_charge" | "minecraft:breeze_wind_charge" => {
+                [position[0], position[1] - WIND_CHARGE_DROP, position[2]]
+            }
+            _ => position,
+        };
         let hanging_direction = match entity.metadata.get(&8) {
             Some(EntityDataValue::Direction(direction)) => Some(*direction),
             _ => None,
