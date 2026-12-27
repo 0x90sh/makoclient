@@ -1829,6 +1829,7 @@ impl WorldRenderer {
         });
         let key = (*view_proj, eye, self.generation);
         if self.prepared == Some(key) {
+            self.see_through.go_on();
             if self.culling_now {
                 self.gpu_stats();
             }
@@ -2504,6 +2505,33 @@ mod tests {
         r.update_section(pos(1), quad());
         assert_eq!(r.translucent, Vec::<u32>::new());
         assert_eq!(listed(&r).map(|l| l.len()), Some(2));
+    }
+
+    #[test]
+    fn a_camera_that_stands_still_after_a_jump_leaves_no_section_unsorted() {
+        let mut r = renderer();
+        r.set_occlusion_culling(false);
+        let mut glass = quad();
+        glass.counts = [0, 0, 8];
+        glass.face_counts = [[0; 7], [0; 7], [8, 0, 0, 0, 0, 0, 0]];
+        glass.vertices = vec![glass.vertices[0]; 8];
+        glass.sorted = true;
+        for x in 0..8 {
+            for z in 0..5 {
+                r.update_section(SectionPos { x, y: 0, z }, glass.clone());
+            }
+        }
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let eye = Vec3::new(64.0, 8.0, -60.0);
+        let view = Mat4::perspective_rh(1.6, 16.0 / 9.0, 0.05, 2000.0)
+            * Mat4::look_to_rh(eye, Vec3::Z, Vec3::Y);
+        r.prepare(&mut uniforms, &view, eye);
+        assert_eq!(r.stats().visible_sections, 40);
+        assert!(r.see_through.waits());
+        for _ in 0..2 {
+            r.prepare(&mut uniforms, &view, eye);
+        }
+        assert!(!r.see_through.waits());
     }
 
     #[test]
