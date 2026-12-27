@@ -79,6 +79,13 @@ const DEFAULT_CONSUME_TICKS: u32 = 32;
 /// The use animation ids of eating and drinking in the data component.
 const ANIMATION_DRINK: i32 = 2;
 
+/// What `minecraft:use_remainder` leaves when the item is used up.
+pub fn default_remainder(components: &Map<String, Value>) -> Option<(&str, i32)> {
+    let left = components.get("minecraft:use_remainder")?;
+    let count = left.get("count").and_then(Value::as_i64).unwrap_or(1);
+    Some((left.get("id")?.as_str()?, i32::try_from(count).ok()?))
+}
+
 /// The use of an item from its id and default components.
 pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);

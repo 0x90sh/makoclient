@@ -256,6 +256,18 @@ impl PickTarget {
         position: [f64; 3],
         scale_attribute: Option<i32>,
     ) -> Option<Self> {
+        if name == "minecraft:interaction" {
+            // Its width and height are entity data (`interaction_hit`, `interaction_edge`).
+            let side = |index: u8| match entity.metadata.get(&index) {
+                Some(EntityDataValue::Float(value)) => *value,
+                _ => 1.0,
+            };
+            let [x, y, z] = position;
+            return Some(Self {
+                id: entity.id,
+                bounds: Aabb::from_feet(x, y, z, side(8), side(9)),
+            });
+        }
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
             return None;
         }
@@ -327,12 +339,15 @@ pub fn pick_entity(
             });
         }
     }
-    best.filter(|hit| hit.distance_sq <= range * range)
+    // Exactly at the range is out of it (`interaction_edge`: a box 3 blocks away).
+    best.filter(|hit| hit.distance_sq < range * range)
 }
 
 /// The nearest entity a weapon with its own reach hits: between `min` and `max` blocks along the
 /// look ray, on its box or on the box grown by `margin`. A box around the point `min` blocks away
-/// is hit there (`1.21.11-spear-range`).
+/// is hit there (`1.21.11-spear-range`). The margin only makes the box wider: the real client hits
+/// up to that much later than `max` and `margin` added up, so ours never reaches further
+/// (`1.21.11-reach-margin`).
 pub fn pick_in_reach(
     eye: [f64; 3],
     look: [f64; 3],
@@ -341,6 +356,7 @@ pub fn pick_in_reach(
     block_distance: Option<f64>,
     targets: impl IntoIterator<Item = PickTarget>,
 ) -> Option<EntityHit> {
+    let max = (max - margin).max(min);
     let max = block_distance.map_or(max, |block| block.min(max));
     let along = |distance: f64| std::array::from_fn(|axis| eye[axis] + look[axis] * distance);
     let (start, end): ([f64; 3], [f64; 3]) = (along(min), along(max));

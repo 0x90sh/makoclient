@@ -16,8 +16,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos, MoveEntityPosRot,
-    MoveEntityRot, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers,
-    SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes, UpdateMobEffect,
+    MoveEntityRot, OpenScreen, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion,
+    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes,
+    UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -49,6 +50,10 @@ const SETS: &[&str] = &[
     "1.21.11-sprint-hit",
     "1.21.11-spear",
     "1.21.11-spear-range",
+    "1.21.11-pvp-heights",
+    "1.21.11-pvp-interaction",
+    "1.21.11-pvp-answers",
+    "1.21.11-pvp-screens",
 ];
 const TICK: f32 = 0.05;
 const FIRST_FREE_STATE: usize = 4000;
@@ -94,6 +99,23 @@ fn items() -> Vec<(i32, &'static str, Value)> {
             "hitbox_margin": 0.125
         }
     });
+    let left = |id: &str| json!({"count": 1, "id": format!("minecraft:{id}")});
+    let stew = json!({
+        "minecraft:consumable": {},
+        "minecraft:food": {"nutrition": 6},
+        "minecraft:use_remainder": left("bowl")
+    });
+    let honey = json!({
+        "minecraft:consumable": {"consume_seconds": 2.0, "animation": "drink"},
+        "minecraft:food": {"nutrition": 6, "can_always_eat": true},
+        "minecraft:use_remainder": left("glass_bottle")
+    });
+    let drink = |id: &str| {
+        json!({
+            "minecraft:consumable": {"animation": "drink"},
+            "minecraft:use_remainder": left(id)
+        })
+    };
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     vec![
         (1, "minecraft:stone", block("stone")),
@@ -108,6 +130,8 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (936, "minecraft:diamond_sword", json!({})),
         (946, "minecraft:stick", json!({})),
         (986, "minecraft:golden_apple", apple),
+        (892, "minecraft:bowl", json!({})),
+        (1012, "minecraft:bucket", json!({})),
         (1016, "minecraft:snowball", json!({})),
         (1031, "minecraft:egg", json!({})),
         (1053, "minecraft:fishing_rod", json!({})),
@@ -119,6 +143,12 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1295, "minecraft:shield", shield),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
+        (1120, "minecraft:glass_bottle", json!({})),
+        (1381, "minecraft:honey_bottle", honey),
+        // No packet of the scenes names these, so their numbers are free.
+        (1501, "minecraft:mushroom_stew", stew),
+        (1502, "minecraft:potion", drink("glass_bottle")),
+        (1503, "minecraft:milk_bucket", drink("bucket")),
     ]
 }
 
@@ -243,6 +273,9 @@ impl Game {
                 {"id": 86, "default": true, "properties": {"level": "0"}}
             ]},
             "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
+            "minecraft:chest": {"states": [{"id": 3787, "default": true, "properties": {
+                "facing": "north", "type": "single", "waterlogged": "false"
+            }}]},
         });
         // Only the server's block updates need the real ids.
         let known = report.as_object_mut().ok_or("block report")?;
@@ -268,7 +301,9 @@ impl Game {
         let report = ItemRegistry::from_items_report(Value::Object(report).to_string().as_bytes())?;
 
         let mut world = World::new(Dimension::OVERWORLD);
-        let names = by_id(listing.iter().map(|(id, name, _)| (*id, *name)))?;
+        let mut names: Vec<_> = listing.iter().map(|(id, name, _)| (*id, *name)).collect();
+        names.sort_unstable();
+        let names = by_id(names)?;
         world.registries = RegistryLookups::from_registries(
             &[
                 registry("minecraft:item", names),
@@ -449,6 +484,7 @@ impl Game {
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
             ("recv_set_health", _) => PlayEvent::Health(body::<SetHealth>(packet)?),
             ("recv_cooldown", _) => PlayEvent::Cooldown(body::<Cooldown>(packet)?),
+            ("recv_open_screen", _) => PlayEvent::OpenScreen(body::<OpenScreen>(packet)?),
             ("recv_game_event", _) => PlayEvent::GameEvent(body::<GameEvent>(packet)?),
             ("recv_explode", _) => PlayEvent::Explosion(Box::new(body::<Explosion>(packet)?)),
             ("recv_block_update", _) => PlayEvent::BlockUpdate(body::<BlockUpdate>(packet)?),
@@ -474,7 +510,9 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
-        if self.local.apply_event(&event, &mut self.out) {
+        let consumed = self.local.apply_event(&event, &mut self.out);
+        self.local.commit_spent(&mut self.world);
+        if consumed {
             return;
         }
         let entities = &mut self.world.entities;
@@ -527,6 +565,7 @@ impl Game {
                 self.local
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
+            PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p);
             }
@@ -819,6 +858,19 @@ fn input_of(step: &Value) -> Input {
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
+    let compare = |game: &Game, want: &Value| {
+        let diffs = game.compare(want)?;
+        Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
+    };
+    play(scenario, trace, compare)
+}
+
+/// Plays a recording until `check` finds something wrong after a tick.
+fn play(
+    scenario: &Value,
+    trace: &Value,
+    mut check: impl FnMut(&Game, &Value) -> Result<Option<String>>,
+) -> Result<Option<String>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let mut game = Game::new(scenario, ticks)?;
     let mut yaw = num(&scenario["start"]["yaw"])? as f32;
@@ -831,6 +883,10 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     for (tick, want) in ticks[1..].iter().enumerate() {
         let (step, first) = script.next().ok_or("trace longer than the scenario")?;
         game.out.clear();
+        let early = first && step["click_early"] == true;
+        if early {
+            game.press(step, first)?;
+        }
         for packet in want["packets"].as_array().into_iter().flatten() {
             game.receive(packet)?;
         }
@@ -842,11 +898,16 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
             pitch,
             relative_pitch: false,
         });
-        game.press(step, first)?;
+        if !early {
+            game.press(step, first)?;
+        }
+        let screen = want["screen"].as_str().unwrap_or("");
+        // The recorder opens these two with their keys, inside the tick.
+        let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
+        game.local.set_screen(!screen.is_empty(), by_key);
         game.tick(input_of(step));
-        let diffs = game.compare(want)?;
-        if !diffs.is_empty() {
-            return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));
+        if let Some(problem) = check(&game, want)? {
+            return Ok(Some(format!("tick {tick}: {problem}")));
         }
     }
     if script.next().is_some() {
@@ -889,5 +950,33 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
         failures.len(),
         failures.join("\n")
     );
+    Ok(())
+}
+
+/// With a `hitbox_margin` the real client hits later than reach and margin added up, by a rule
+/// that is not known. Ours never hits on a click on which the real one only swings. Ten of the
+/// series end before the target is near enough for ours.
+#[test]
+fn weapons_never_reach_further_than_the_real_client() -> Result {
+    const SET: &str = "1.21.11-reach-margin";
+    let mut failures = Vec::new();
+    let (mut count, mut reached) = (0, 0);
+    for entry in fs::read_dir(dir("scenarios", SET))? {
+        let scenario: Value = serde_json::from_slice(&fs::read(entry?.path())?)?;
+        let name = scenario["name"].as_str().ok_or("name")?;
+        let trace = fs::read(dir("traces", SET).join(format!("{name}.json")))?;
+        let mut hits = 0;
+        let problem = play(&scenario, &serde_json::from_slice(&trace)?, |game, want| {
+            let ours = sent(&game.out)?.iter().any(|p| p.starts_with("use_entity"));
+            let theirs = recorded(want)?.iter().any(|p| p.starts_with("use_entity"));
+            hits += u32::from(ours);
+            Ok((ours && !theirs).then(|| "we hit, the real client does not".to_string()))
+        })?;
+        failures.extend(problem.map(|problem| format!("{name} {problem}")));
+        reached += u32::from(hits > 0);
+        count += 1;
+    }
+    assert_eq!((count, reached), (23, 13));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

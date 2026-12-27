@@ -226,7 +226,9 @@ impl Bot {
                 sync.relative
             );
         }
-        if self.local.apply_event(&event, &mut self.outgoing) {
+        let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        self.local.commit_spent(&mut self.world);
+        if consumed {
             return;
         }
         match event {

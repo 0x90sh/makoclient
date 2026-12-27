@@ -613,6 +613,11 @@ public final class Oracle {
 				}
 				trace.add(state);
 				tick++;
+				if (tick < scenario.totalTicks() && scenario.inputAt(tick).early) {
+					Input next = scenario.inputAt(tick);
+					click(mc.options.keyUse, next.useClicks);
+					click(mc.options.keyAttack, next.attackClicks);
+				}
 				packets = new ArrayList<>();
 				capturing = tick < scenario.totalTicks();
 				if (shots) {
@@ -2172,6 +2177,12 @@ public final class Oracle {
 		}
 	}
 
+	private static void click(KeyMapping key, int times) {
+		for (int i = 0; i < times; i++) {
+			KeyMapping.click(key.getDefaultKey());
+		}
+	}
+
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		Options o = mc.options;
@@ -2190,8 +2201,8 @@ public final class Oracle {
 		} else if (!input.chat && !scenario.keepChat && mc.screen instanceof ChatScreen) {
 			mc.setScreen(null);
 		}
-		for (int i = 0; i < input.useClicks; i++) {
-			KeyMapping.click(o.keyUse.getDefaultKey());
+		if (!input.early) {
+			click(o.keyUse, input.useClicks);
 		}
 		for (int i = 0; input.scroll != null && i < input.scroll.length; i++) {
 			scroll(mc, input.scroll[i]);
@@ -2220,8 +2231,8 @@ public final class Oracle {
 		if (input.swap) {
 			KeyMapping.click(o.keySwapOffhand.getDefaultKey());
 		}
-		for (int i = 0; i < input.attackClicks; i++) {
-			KeyMapping.click(o.keyAttack.getDefaultKey());
+		if (!input.early) {
+			click(o.keyAttack, input.attackClicks);
 		}
 		if (input.pick) {
 			KeyMapping.click(o.keyPickItem.getDefaultKey());

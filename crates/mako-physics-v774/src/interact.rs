@@ -409,6 +409,11 @@ impl Interactor {
         self.abort(Direction::Down)
     }
 
+    /// Whether `hit` is the block being dug, or the one of the last dig.
+    pub fn is_target(&self, hit: &BlockHit) -> bool {
+        self.digging.map_or(self.broke, |dig| Some(dig.pos)) == Some(block_pos(hit))
+    }
+
     /// Forgets the block being dug without a packet.
     pub fn clear_digging(&mut self) {
         self.digging = None;
