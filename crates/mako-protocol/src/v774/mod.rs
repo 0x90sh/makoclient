@@ -8,6 +8,7 @@ pub mod containers;
 pub mod debug;
 pub mod entities;
 pub mod hud;
+pub mod known_data;
 pub mod login;
 pub mod metadata;
 pub mod nbt;
@@ -19,6 +20,7 @@ pub mod session;
 pub mod slot;
 
 pub use chat_sign::ChatKeys;
+pub use known_data::{KnownData, KnownDataHook};
 pub use session::{
     ConfigHandler, ConfigHook, ConfigRequest, ConfiguredSession, ConnectOptions, Cookies,
     GameProfile, PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect, log_in,

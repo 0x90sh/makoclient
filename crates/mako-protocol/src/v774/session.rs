@@ -19,6 +19,7 @@ use super::entities::clientbound as entity_cb;
 use super::hud::clientbound as hud_cb;
 use super::hud::serverbound as hud_sb;
 use super::hud::{FilterMask, MAX_ARGUMENT_SIGNATURES, MAX_CHAT_MESSAGE_CHARS, PackedSignature};
+use super::known_data::KnownDataHook;
 use super::login::{
     CookieRequest, CookieResponse, EncryptionRequest, LoginAcknowledged, LoginPluginRequest,
     LoginPluginResponse, LoginStart, LoginSuccess, ProfileProperty, TransferHandshake,
@@ -156,6 +157,7 @@ pub struct ConnectOptions {
     pub cookies: Cookies,
     /// Another server sent the client here.
     pub transferred: bool,
+    pub known_data: KnownDataHook,
 }
 
 /// How many cookies one connection may keep. The real client has no limit.
@@ -211,6 +213,7 @@ impl Default for ConnectOptions {
             requests: ConfigHook::default(),
             cookies: Cookies::default(),
             transferred: false,
+            known_data: KnownDataHook::default(),
         }
     }
 }
@@ -1364,6 +1367,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     &serverbound::AcknowledgeFinishConfiguration,
                     false,
                 )?;
+                options.known_data.fill(&mut session.registries);
                 return Ok(());
             }
             ConfigPacket::Disconnect(d) => {
@@ -1409,12 +1413,14 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
-                session.server_known_packs = k.packs;
                 status::send(
                     &mut io.writer,
                     &io.codec,
-                    &serverbound::KnownPacks { packs: Vec::new() },
+                    &serverbound::KnownPacks {
+                        packs: options.known_data.answer(&k.packs),
+                    },
                 )?;
+                session.server_known_packs = k.packs;
             }
             ConfigPacket::RegistryData(r) => {
                 if registries.len() >= MAX_REGISTRIES {

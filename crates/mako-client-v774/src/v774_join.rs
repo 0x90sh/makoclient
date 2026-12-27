@@ -7,6 +7,7 @@ use mako_auth::{Auth, AuthError, Endpoints, GameSession, PlayerCertificates};
 use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession};
 
 use crate::net_types::{Target, parse_uuid, recording_file};
+use crate::v774_known_data::known_data;
 
 const RETRY_AFTER_FAILURE_MS: i64 = 5 * 60 * 1000;
 const MIN_REFRESH_GAP_MS: i64 = 60 * 1000;
@@ -110,7 +111,10 @@ impl ChatSigning {
 }
 
 pub fn connect_options(target: &Target) -> (ConnectOptions, Option<ChatSigning>) {
-    connect_options_with(target, Arc::new(fetch_certificates), now_ms())
+    let (mut options, signing) =
+        connect_options_with(target, Arc::new(fetch_certificates), now_ms());
+    options.known_data = known_data();
+    (options, signing)
 }
 
 fn connect_options_with(
