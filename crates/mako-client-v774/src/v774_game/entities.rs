@@ -2374,6 +2374,22 @@ impl EntitiesV774Client {
         self.draw_range = draw_range;
     }
 
+    /// The own body while it is drawn (third person).
+    pub fn own_shown(&self) -> Option<&mako_world_v774::Entity> {
+        let shown = self.own.active && self.own.shown;
+        shown.then(|| self.own.store.get(self.own.id)).flatten()
+    }
+
+    /// Width and height of a painting, nothing for any other entity.
+    pub fn painting_size(&self, world: &World, entity: &mako_world_v774::Entity) -> (f32, f32) {
+        if world.entity_name(entity.id) == Some("minecraft:painting") {
+            let (width, height) = self.hanging.painting_size(world, entity);
+            (width as f32, height as f32)
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
     /// How far away the real client still draws this entity.
     pub fn draw_reach(&self, world: &World, entity: &mako_world_v774::Entity, name: &str) -> f64 {
         let scale = f64::from(self.attribute_scale(entity));
