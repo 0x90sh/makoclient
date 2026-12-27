@@ -1526,8 +1526,8 @@ mod tests {
 
         assert_eq!(mesh.counts[PASS_OPAQUE], 9 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 6 * 4);
-        // A lone water source: the top from both sides, the bottom and four sides.
-        assert_eq!(mesh.counts[PASS_TRANSLUCENT], 7 * 4);
+        // A lone water source: the top and four sides from both sides, and the bottom.
+        assert_eq!(mesh.counts[PASS_TRANSLUCENT], 11 * 4);
         assert!(mesh.vertices.iter().all(|v| v.is_model()));
         assert!(mesh.connectivity.connects(0, 1));
 
