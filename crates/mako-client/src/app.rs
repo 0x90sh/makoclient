@@ -39,7 +39,7 @@ use mako_render::{
     Dimension, EarlyGpu, EntityMesh, FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE,
     LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance,
     MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState,
-    StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with,
+    StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with, mob_kind,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -6763,9 +6763,10 @@ impl App {
                 }
             }
             if self.mobs_loaded
-                && ((matches!(entity.kind, EntityKind::Mob { .. })
-                    && MobLook::from_entity(entity).is_some())
-                    || object_drawn(entity.kind))
+                && match entity.kind {
+                    EntityKind::Mob { kind } => mob_kind(kind).is_some(),
+                    other => object_drawn(other),
+                }
             {
                 continue;
             }
@@ -6899,7 +6900,7 @@ impl App {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
             };
-            let Some((kind, look)) = MobLook::from_entity(entity) else {
+            let EntityKind::Mob { kind: mob } = entity.kind else {
                 continue;
             };
             if Some(id) == self.camera_entity {
@@ -6908,39 +6909,34 @@ impl App {
             let Some(motion) = self.animator.get(id) else {
                 continue;
             };
-            let sample = motion.sample(t);
-            if cap.is_some_and(|cap| sample.position.distance_squared(camera.position) >= cap) {
-                continue;
-            }
-            if let Some(range) = entity.render_range()
-                && sample.position.distance_squared(camera.position) >= range * range
+            let exact = motion.exact(t);
+            let distance = exact.as_vec3().distance_squared(camera.position);
+            if cap.is_some_and(|cap| distance >= cap)
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
             {
                 continue;
             }
-            let size = mob_size(match entity.kind {
-                EntityKind::Mob { kind } => kind,
-                _ => 0,
-            });
+            let size = mob_size(mob);
             let height = size.map_or(1.0, |size| size.height);
             let reach = size.map_or(0.0, |size| size.width.max(size.height) * MOB_CULL_SCALE);
             let margin =
                 Vec3::new(MOB_CULL_MIN, 0.0, MOB_CULL_MIN).max(Vec3::new(reach, 0.0, reach));
             let above = Vec3::Y * MOB_CULL_MIN.max(reach);
-            let always_drawn = matches!(
-                entity.kind,
-                EntityKind::Mob {
-                    kind: MOB_ENDER_DRAGON
-                }
-            );
-            if !always_drawn
+            if mob != MOB_ENDER_DRAGON
                 && !view.frustum.intersects_around(
-                    sample.exact,
+                    exact,
                     -margin - Vec3::Y * MOB_CULL_BELOW,
                     margin + above,
                 )
             {
                 continue;
             }
+            let Some((kind, look)) = MobLook::from_entity(entity) else {
+                continue;
+            };
+            let sample = motion.sample(t);
             let light = lighting.at(&self.world, sample.position + Vec3::Y * (height * 0.66));
             let at = view.rel(sample.exact);
             let mut instance = MobInstance::new(kind, look, at);
@@ -7132,7 +7128,7 @@ impl App {
     fn beam_target(&self, guardian: &Entity, t: f32) -> Option<(DVec3, f32)> {
         let id = guardian.meta_int(GUARDIAN_TARGET_INDEX);
         let target = self.world.entities.get(id)?;
-        let at = self.animator.get(id)?.sample(t).exact;
+        let at = self.animator.get(id)?.exact(t);
         let height = match target.kind {
             EntityKind::Mob { kind } => mob_size(kind).map_or(1.0, |size| size.height),
             _ => PLAYER_HEIGHT,
@@ -7174,13 +7170,6 @@ impl App {
             if self.projectiles.hidden(id) {
                 continue;
             }
-            let sample = motion.sample(t);
-            let (bx, by, bz) = entity.pos.to_blocks();
-            let block_exact = DVec3::new(bx, by, bz).floor();
-            // World positions (`block`, `pos`) for culling and light; the
-            // mesh gets them relative to the render origin (`block_at`, `at`).
-            let block = block_exact.as_vec3();
-            let block_at = view.rel(block_exact);
             let riding = entity
                 .vehicle
                 .is_some_and(|vehicle| self.world.entities.get(vehicle).is_some());
@@ -7189,14 +7178,14 @@ impl App {
             } else {
                 self.projectiles.sample(id)
             };
-            let exact = simulated.map_or(sample.exact, |s| DVec3::from_array(s.position));
+            let exact =
+                simulated.map_or_else(|| motion.exact(t), |s| DVec3::from_array(s.position));
             let pos = exact.as_vec3();
-            let at = view.rel(exact);
-            if cap.is_some_and(|cap| pos.distance_squared(camera.position) >= cap) {
-                continue;
-            }
-            if let Some(range) = entity.render_range()
-                && pos.distance_squared(camera.position) >= range * range
+            let distance = pos.distance_squared(camera.position);
+            if cap.is_some_and(|cap| distance >= cap)
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
             {
                 continue;
             }
@@ -7213,6 +7202,14 @@ impl App {
             {
                 continue;
             }
+            let sample = motion.sample(t);
+            let (bx, by, bz) = entity.pos.to_blocks();
+            let block_exact = DVec3::new(bx, by, bz).floor();
+            // World positions (`block`, `pos`) for culling and light; the
+            // mesh gets them relative to the render origin (`block_at`, `at`).
+            let block = block_exact.as_vec3();
+            let block_at = view.rel(block_exact);
+            let at = view.rel(exact);
             let lamp_at = |at: Vec3| lighting.at(&self.world, at);
             let held = entity.equipment[SLOT_HELD]
                 .as_ref()
@@ -7422,7 +7419,7 @@ impl App {
             if own_id == Some(id) {
                 return Some([player.x, player.y, player.z]);
             }
-            Some(self.animator.get(id)?.sample(t).exact.to_array())
+            Some(self.animator.get(id)?.exact(t).to_array())
         };
         for frame in self
             .flights
@@ -7512,14 +7509,9 @@ impl App {
             EntityKind::Mob { kind } => {
                 let motion = self.animator.get(id)?;
                 let height = mob_size(kind).map_or(1.0, |s| s.height);
-                motion.sample(partial).exact + DVec3::Y * f64::from(height * 0.5)
+                motion.exact(partial) + DVec3::Y * f64::from(height * 0.5)
             }
-            _ => {
-                self.animator
-                    .get(id)
-                    .map_or(at, |m| m.sample(partial).exact)
-                    + DVec3::Y
-            }
+            _ => self.animator.get(id).map_or(at, |m| m.exact(partial)) + DVec3::Y,
         })
     }
 
@@ -7605,9 +7597,8 @@ impl App {
                 }
                 _ => continue,
             };
-            let sample = motion.sample(t);
             mesh.fire(
-                view.rel(sample.exact),
+                view.rel(motion.exact(t)),
                 width,
                 height,
                 view.right,
@@ -7659,23 +7650,24 @@ impl App {
             if Some(id) == self.camera_entity {
                 continue;
             }
+            let Some(motion) = self.animator.get(id) else {
+                continue;
+            };
+            let exact = motion.exact(t);
+            let from_camera = exact.as_vec3().distance_squared(camera.position);
+            if entity
+                .render_range()
+                .is_some_and(|range| from_camera >= range * range)
+                || !player_in_view(frustum, exact)
+            {
+                continue;
+            }
+            let sample = motion.sample(t);
             let info = self.world.players.get(uuid);
             let hidden_model = match info {
                 Some(info) => invisible_to_viewer(board, local, &info.name, entity.is_invisible()),
                 None => entity.is_invisible(),
             };
-            let Some(motion) = self.animator.get(id) else {
-                continue;
-            };
-            let sample = motion.sample(t);
-            if entity.render_range().is_some_and(|range| {
-                sample.position.distance_squared(camera.position) >= range * range
-            }) {
-                continue;
-            }
-            if !player_in_view(frustum, sample.exact) {
-                continue;
-            }
             let sneaking = entity.is_sneaking();
             if !hidden_model {
                 let hide_skin =
