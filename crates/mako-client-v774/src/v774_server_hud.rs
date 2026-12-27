@@ -1775,7 +1775,6 @@ impl NameTags {
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);
             let height = if person {
-
                 // The pose's box height times the scale attribute.
                 let scale = scene
                     .scale_attribute
