@@ -1259,6 +1259,18 @@ impl Renderer {
         self.vsync
     }
 
+    /// The time the last frame waited for the screen after the input was read, for a caller that
+    /// wants to wait before it instead. Zero without VSync, and on Metal: there the renderer moves
+    /// the wait itself (see `metal::DrawableAhead`), and two of them would each count the time the
+    /// other one saved.
+    pub fn wait_behind_input(&self) -> Duration {
+        if self.vsync && !self.drawable_ahead.allowed() {
+            self.last_timings.acquire
+        } else {
+            Duration::ZERO
+        }
+    }
+
     pub fn set_vsync(&mut self, vsync: bool) {
         if self.surface.is_none() || self.vsync == vsync {
             return;

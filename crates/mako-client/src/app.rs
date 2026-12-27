@@ -10008,10 +10008,7 @@ impl App {
             return;
         }
         let timings = gfx.renderer.last_timings();
-        self.late_input.drawn(match gfx.renderer.vsync() {
-            true => timings.acquire,
-            false => Duration::ZERO,
-        });
+        self.late_input.drawn(gfx.renderer.wait_behind_input());
         self.session_stats.parts(crate::telemetry::FrameParts {
             acquire: timings.acquire,
             gpu_wait: timings.wait,
