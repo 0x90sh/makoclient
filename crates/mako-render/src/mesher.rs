@@ -1,6 +1,5 @@
 use mako_world::blocks::{RenderKind, RenderTables, StateRender, render_tables, tint};
 use mako_world::flow;
-use mako_world::light::{MAX_LIGHT, light_tables};
 use mako_world::model_state;
 use mako_world::{BlockState, SECTION_SIZE, SectionPos, World};
 use rayon::prelude::*;
@@ -11,10 +10,18 @@ use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex, VertexFields};
 use crate::visibility::PASS_SLOT_ORDER;
 
+mod light;
+#[cfg(test)]
+mod reference;
+mod rows;
 mod snapshot;
+mod states;
 
-use snapshot::{BIOME_PAD, BLOCK_LEVEL_SHIFT, PAD, PAD_LAYER, PAD_VOLUME, pad_index};
+use light::{Corner, LightCells, VertexLight};
+use rows::{Blocks, RowFaces, row_index};
+use snapshot::{BIOME_PAD, PAD, PAD_LAYER, PAD_VOLUME};
 pub use snapshot::{SectionSnapshot, snapshot_section};
+use states::{GLOWS, LEAVES, OCCLUDES, ROTATES_TOP, StateBits, state_bits};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerrainSettings {
@@ -37,8 +44,9 @@ impl Default for TerrainSettings {
 
 const FULL: u32 = 16;
 const MODEL_UNITS: u32 = 128;
+const FACES: usize = 6;
 
-const FACE_OFFSETS: [isize; 6] = [
+const FACE_OFFSETS: [isize; FACES] = [
     PAD_LAYER as isize,
     -(PAD_LAYER as isize),
     -(PAD as isize),
@@ -98,32 +106,36 @@ const fn face_corner_slots() -> [[[usize; 2]; 4]; 6] {
     out
 }
 
-const FLAG_OCCLUDES: u32 = 1;
-const FLAG_NEIGHBOUR_LIGHT: u32 = 2;
-const FLAG_LEAVES: u32 = 4;
-const FLAG_ROTATE_TOP: u32 = 8;
-const GROUP_SHIFT: u32 = 4;
+/// The first word of the corners of a cube face at the origin of the section.
+const FACE_WORDS: [[u32; 4]; FACES] = face_words();
 
-fn neighbour_flags() -> &'static [u32] {
-    static FLAGS: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
-    FLAGS.get_or_init(|| {
-        let tables = render_tables();
-        let light = light_tables();
-        (0..=u16::MAX)
-            .map(|id| {
-                let state = BlockState(id);
-                let info = tables.state(state);
-                let neighbour_light = !info.occludes && light.opacity(state) >= MAX_LIGHT;
-                let leaves = matches!(state.id(), 18 | 161);
-                let rotate_top = matches!(state.id(), 2 | 3 | 12);
-                (u32::from(info.occludes) * FLAG_OCCLUDES)
-                    | (u32::from(neighbour_light) * FLAG_NEIGHBOUR_LIGHT)
-                    | (u32::from(leaves) * FLAG_LEAVES)
-                    | (u32::from(rotate_top) * FLAG_ROTATE_TOP)
-                    | (u32::from(info.group) << GROUP_SHIFT)
-            })
-            .collect()
-    })
+const fn face_words() -> [[u32; 4]; FACES] {
+    let mut out = [[0; 4]; FACES];
+    let mut face = 0;
+    while face < FACES {
+        let mut corner = 0;
+        while corner < 4 {
+            let [x, y, z] = FACE_CORNERS[face][corner];
+            let vertex = PackedVertex::pack(VertexFields {
+                x: x * FULL,
+                y: y * FULL,
+                z: z * FULL,
+                corner: corner as u32,
+                face: face as u32,
+                tile: 0,
+                overlay: 0,
+                tint: 0,
+                rotation: 0,
+                sky: 0,
+                block: 0,
+                ao: 0,
+            });
+            out[face][corner] = vertex.w0;
+            corner += 1;
+        }
+        face += 1;
+    }
+    out
 }
 
 fn position_random(x: i32, y: i32, z: i32) -> i64 {
@@ -136,106 +148,6 @@ fn position_random(x: i32, y: i32, z: i32) -> i64 {
 
 pub(crate) fn variant_rotation(x: i32, y: i32, z: i32) -> u32 {
     ((position_random(x, y, z) >> 16) as i32).unsigned_abs() % 4
-}
-
-#[derive(Clone, Copy)]
-struct VertexLight {
-    sky: u32,
-    block: u32,
-    ao: u32,
-}
-
-impl VertexLight {
-    const fn flat(level: u8) -> Self {
-        Self {
-            sky: (level >> 4) as u32 * 16,
-            block: (level & 15) as u32 * 16,
-            ao: 0,
-        }
-    }
-}
-
-fn max_light(a: u8, b: u8) -> u8 {
-    ((a >> 4).max(b >> 4) << 4) | (a & 15).max(b & 15)
-}
-
-struct Cells<'a> {
-    padded: &'a [BlockState; PAD_VOLUME],
-    light: &'a [u8; PAD_VOLUME],
-    flags: &'a [u32],
-}
-
-impl Cells<'_> {
-    /// A cell's light and whether it shades the corners beside it. Leaves do, Fancy or Fast
-    /// (real 1.8.9 frames with smooth lighting max, run 51073332905).
-    fn cell(&self, i: usize) -> (u8, bool) {
-        let flags = self.flags[usize::from(self.padded[i].0)];
-        let own = self.light[i];
-        let shades = flags & (FLAG_OCCLUDES | FLAG_LEAVES) != 0;
-        if flags & FLAG_NEIGHBOUR_LIGHT == 0 {
-            return (own, shades);
-        }
-        let light = FACE_OFFSETS.iter().fold(own, |best, offset| {
-            self.light
-                .get(i.wrapping_add_signed(*offset))
-                .map_or(best, |l| max_light(best, *l))
-        });
-        (light, shades)
-    }
-
-    fn cell_light(&self, i: usize) -> u8 {
-        self.cell(i).0
-    }
-
-    fn face_lights(&self, n: usize, face: usize, smooth: u8) -> [VertexLight; 4] {
-        if smooth == 0 {
-            return [VertexLight::flat(self.cell_light(n)); 4];
-        }
-        let [t1, t2] = FACE_TANGENTS[face];
-        let mut light = [[0u8; 3]; 3];
-        let mut solid = [[false; 3]; 3];
-        let mut any_solid = false;
-        for (a, (light_row, solid_row)) in light.iter_mut().zip(&mut solid).enumerate() {
-            for b in 0..3 {
-                let i = n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2);
-                (light_row[b], solid_row[b]) = self.cell(i);
-                any_solid |= solid_row[b];
-            }
-        }
-        let center = light[1][1];
-        if !any_solid && light.iter().flatten().all(|&l| l == center) {
-            return [VertexLight::flat(center); 4];
-        }
-        FACE_CORNER_SLOTS[face].map(|[a, b]| {
-            let solid1 = solid[a][1];
-            let solid2 = solid[1][b];
-            let (corner_light, corner_solid) = if solid1 && solid2 {
-                (light[a][1], solid1)
-            } else {
-                (light[a][b], solid[a][b])
-            };
-            let mut sky = u32::from(center >> 4);
-            let mut block = u32::from(center & 15);
-            for l in [light[a][1], light[1][b], corner_light] {
-                let l = if l == 0 { center } else { l };
-                sky += u32::from(l >> 4);
-                block += u32::from(l & 15);
-            }
-            let ao = if smooth >= 2 {
-                u32::from(solid[1][1])
-                    + u32::from(solid1)
-                    + u32::from(solid2)
-                    + u32::from(corner_solid)
-            } else {
-                0
-            };
-            VertexLight {
-                sky: sky * 4,
-                block: block * 4,
-                ao,
-            }
-        })
-    }
 }
 
 pub const PALETTE_SIZE: usize = crate::vertex::TINT_SLOTS;
@@ -523,35 +435,17 @@ impl SectionMesh {
     }
 }
 
-fn load_padded(
-    padded: &mut [BlockState; PAD_VOLUME],
-    light: &mut [u8; PAD_VOLUME],
-    snap: &SectionSnapshot,
-) {
-    let rows = padded.as_chunks_mut::<PAD>().0.iter_mut();
-    let light = light.as_chunks_mut::<PAD>().0.iter_mut();
-    let mut levels = [0; PAD];
-    for (at, (states, light)) in rows.zip(light).enumerate() {
-        let (py, pz) = (at / PAD, at % PAD);
-        snap.copy_states(py, pz, states);
-        snap.copy_levels(py, pz, &mut levels);
-        for (light, level) in light.iter_mut().zip(levels) {
-            *light = ((level << 4) | (level >> BLOCK_LEVEL_SHIFT)) as u8;
-        }
-    }
-}
+type Lists = [[Vec<PackedVertex>; FACE_SLOTS]; 3];
 
 pub struct Mesher {
-    padded: Box<[BlockState; PAD_VOLUME]>,
-    light: Box<[u8; PAD_VOLUME]>,
-    lists: [[Vec<PackedVertex>; FACE_SLOTS]; 3],
-    tables: &'static RenderTables,
-    flags: &'static [u32],
+    blocks: Blocks,
+    light: LightCells,
+    lists: Lists,
+    bits: &'static StateBits,
     flood_stack: Vec<u16>,
     tinter: Tinter,
     settings: TerrainSettings,
     models: Option<&'static ModelSet>,
-    pots: Vec<(u16, u8)>,
 }
 
 impl Default for Mesher {
@@ -567,15 +461,13 @@ impl Mesher {
 
     pub fn with_settings(settings: TerrainSettings) -> Self {
         Self {
-            padded: Box::new([BlockState::AIR; PAD_VOLUME]),
-            light: Box::new([0; PAD_VOLUME]),
+            blocks: Blocks::new(),
+            light: LightCells::new(),
             lists: Default::default(),
-            tables: render_tables(),
-            flags: neighbour_flags(),
+            bits: state_bits(),
             flood_stack: Vec::new(),
             tinter: Tinter::new(),
             models: None,
-            pots: Vec::new(),
             settings,
         }
     }
@@ -602,226 +494,45 @@ impl Mesher {
     }
 
     pub fn mesh_snapshot(&mut self, snap: &SectionSnapshot) -> SectionMesh {
-        load_padded(&mut self.padded, &mut self.light, snap);
-        self.tinter.begin(&snap.biomes, snap.pos);
-        self.pots.clear();
-        self.pots.extend_from_slice(&snap.pots);
+        self.blocks.load(snap, self.bits, self.settings.fancy);
+        self.light.reset();
         for list in self.lists.iter_mut().flatten() {
             list.clear();
         }
         let connectivity = self.connectivity();
-        self.build(snap.pos);
-        self.finish(connectivity)
+        let mut painter = Painter {
+            snap,
+            corner: [snap.pos.x, snap.pos.y, snap.pos.z].map(|c| c * SECTION_SIZE as i32),
+            blocks: &self.blocks,
+            light: &mut self.light,
+            tinter: &mut self.tinter,
+            lists: &mut self.lists,
+            tables: render_tables(),
+            bits: self.bits,
+            settings: self.settings,
+            models: self.models.or_else(block_models::installed),
+            bounds: Bounds::NOTHING,
+            started: false,
+        };
+        for y in 0..SECTION_SIZE {
+            for z in 0..SECTION_SIZE {
+                painter.row(y, z);
+            }
+        }
+        let bounds = painter.bounds;
+        self.finish(connectivity, bounds)
     }
 
     fn connectivity(&mut self) -> Connectivity {
-        let flags = self.flags;
-        let fancy = self.settings.fancy;
-        let mut rows = [0u16; 256];
-        let mut open_cells = 0;
-        for y in 0..SECTION_SIZE {
-            for z in 0..SECTION_SIZE {
-                let base = pad_index(0, y, z);
-                let mut row = 0u16;
-                for (x, state) in self.padded[base..base + SECTION_SIZE].iter().enumerate() {
-                    let f = flags[usize::from(state.0)];
-                    let occludes = f & FLAG_OCCLUDES != 0 || (!fancy && f & FLAG_LEAVES != 0);
-                    if state.0 < 16 || !occludes {
-                        row |= 1 << x;
-                    }
-                }
-                rows[y * SECTION_SIZE + z] = row;
-                open_cells += row.count_ones();
-            }
-        }
-        match open_cells {
+        let rows = self.blocks.open_rows();
+        match rows.iter().map(|row| row.count_ones()).sum::<u32>() {
             0 => Connectivity::CLOSED,
             4096 => Connectivity::OPEN,
             _ => Connectivity::from_open_rows(&rows, &mut self.flood_stack),
         }
     }
 
-    fn build(&mut self, section: SectionPos) {
-        let tables = self.tables;
-        let flags = self.flags;
-        let settings = self.settings;
-        let cells = Cells {
-            padded: &self.padded,
-            light: &self.light,
-            flags,
-        };
-        let padded = cells.padded;
-        let models = self.models.or_else(block_models::installed);
-        let lists = &mut self.lists;
-        let pots = &self.pots;
-        let tinter = &mut self.tinter;
-        for y in 0..SECTION_SIZE {
-            for z in 0..SECTION_SIZE {
-                let row = pad_index(0, y, z);
-                for x in 0..SECTION_SIZE {
-                    let i = row + x;
-                    let state = padded[i];
-                    if state.0 < 16 {
-                        continue;
-                    }
-                    let info = tables.state(state);
-                    if info.kind == RenderKind::Unsupported {
-                        if let Some(set) = models {
-                            let neighbour = |dx: i32, dy: i32, dz: i32| {
-                                padded[i.wrapping_add_signed(cell_offset(dx, dy, dz))]
-                            };
-                            let world_pos = [
-                                section.x * SECTION_SIZE as i32 + x as i32,
-                                section.y * SECTION_SIZE as i32 + y as i32,
-                                section.z * SECTION_SIZE as i32 + z as i32,
-                            ];
-                            let model = set.resolve(state, world_pos, neighbour, || {
-                                pots.iter()
-                                    .find(|(cell, _)| usize::from(*cell) == i)
-                                    .map_or(0, |(_, contents)| *contents)
-                            });
-                            if let Some(model) = model {
-                                let pass = if model.translucent {
-                                    PASS_TRANSLUCENT
-                                } else {
-                                    PASS_CUTOUT
-                                };
-                                let ctx = ModelContext {
-                                    cells: &cells,
-                                    flags,
-                                    fancy: settings.fancy,
-                                    // Light sources take the flat light path in vanilla.
-                                    smooth: if light_tables().emission(state) == 0 {
-                                        settings.smooth_lighting
-                                    } else {
-                                        0
-                                    },
-                                };
-                                let origin = [x as u32, y as u32, z as u32];
-                                emit_model(
-                                    &mut lists[pass][FACE_CROSS as usize],
-                                    set,
-                                    model,
-                                    &ctx,
-                                    i,
-                                    origin,
-                                    (tinter, model_state::dynamic_tint(state)),
-                                );
-                            }
-                        }
-                        continue;
-                    }
-                    let state_flags = flags[usize::from(state.0)];
-                    let fast_leaves = !settings.fancy && state_flags & FLAG_LEAVES != 0;
-                    let pass = match info.kind {
-                        RenderKind::Solid => PASS_OPAQUE,
-                        RenderKind::Cutout if fast_leaves => PASS_OPAQUE,
-                        RenderKind::Cutout | RenderKind::Cross => PASS_CUTOUT,
-                        RenderKind::Translucent => PASS_TRANSLUCENT,
-                        RenderKind::Air | RenderKind::Unsupported => continue,
-                    };
-                    let origin = [x as u32, y as u32, z as u32];
-                    let lists = &mut lists[pass];
-                    if info.kind == RenderKind::Cross {
-                        let (tile, kind) = cross_look(tables, padded, i, info);
-                        let tint = tinter.slot(kind, origin);
-                        let offset = if has_plant_offset(state.0 >> 4) {
-                            plant_offset(
-                                section.x * SECTION_SIZE as i32 + x as i32,
-                                section.z * SECTION_SIZE as i32 + z as i32,
-                            )
-                        } else {
-                            [0, 0]
-                        };
-                        emit_cross(
-                            (tile, tint),
-                            origin,
-                            offset,
-                            VertexLight::flat(cells.cell_light(i)),
-                            &mut lists[FACE_CROSS as usize],
-                        );
-                        continue;
-                    }
-                    let top_rotation =
-                        if settings.alternate_blocks && state_flags & FLAG_ROTATE_TOP != 0 {
-                            let wx = section.x * SECTION_SIZE as i32 + x as i32;
-                            let wy = section.y * SECTION_SIZE as i32 + y as i32;
-                            let wz = section.z * SECTION_SIZE as i32 + z as i32;
-                            variant_rotation(wx, wy, wz)
-                        } else {
-                            0
-                        };
-                    let (tops, flow) = if info.liquid {
-                        (
-                            liquid_heights(tables, padded, i, info.group),
-                            flow::flow_vector(|dx, dy, dz| {
-                                padded[i.wrapping_add_signed(cell_offset(dx, dy, dz))]
-                            }),
-                        )
-                    } else {
-                        ([[FULL; 2]; 2], (0, 0))
-                    };
-                    let liquid_top_visible =
-                        info.liquid && tops.iter().flatten().any(|&height| height < FULL);
-                    for (face, offset) in FACE_OFFSETS.iter().enumerate() {
-                        let n = i.wrapping_add_signed(*offset);
-                        let neighbour = padded[n];
-                        let mut shared_leaf_face = false;
-                        if neighbour.0 >= 16 {
-                            let nf = flags[usize::from(neighbour.0)];
-                            let neighbour_occludes = nf & FLAG_OCCLUDES != 0
-                                || (!settings.fancy && nf & FLAG_LEAVES != 0);
-                            if (neighbour_occludes && !(face == 0 && liquid_top_visible))
-                                || (info.group != 0 && u32::from(info.group) == nf >> GROUP_SHIFT)
-                            {
-                                continue;
-                            }
-                            // Fancy leaves keep the faces between two leaf blocks, but both blocks
-                            // would draw one on the same plane. The cutout pass draws both sides,
-                            // so the two copies fight over depth and flicker as the camera moves.
-                            // Draw the shared face once (from the lower block) and always draw it.
-                            if state_flags & FLAG_LEAVES != 0 && nf & FLAG_LEAVES != 0 {
-                                if !POSITIVE_FACES[face] {
-                                    continue;
-                                }
-                                shared_leaf_face = true;
-                            }
-                        }
-                        let lights = cells.face_lights(n, face, settings.smooth_lighting);
-                        let rotation = if face == 0 { top_rotation } else { 0 };
-                        let tint = tinter.slot(info.tint[face], origin);
-                        if face == 0 && flow != (0, 0) {
-                            emit_flowing_top(
-                                &mut lists[FACE_CROSS as usize],
-                                info,
-                                origin,
-                                &tops,
-                                &lights,
-                                (tint, flow::flow_angle(flow)),
-                            );
-                            continue;
-                        }
-                        let slot = if shared_leaf_face {
-                            FACE_CROSS as usize
-                        } else {
-                            face_slot(face, &tops)
-                        };
-                        emit_face(
-                            &mut lists[slot],
-                            info,
-                            face,
-                            origin,
-                            &tops,
-                            &lights,
-                            (rotation, tint),
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    fn finish(&self, connectivity: Connectivity) -> SectionMesh {
+    fn finish(&self, connectivity: Connectivity, bounds: Bounds) -> SectionMesh {
         let Some((vertices, counts, face_counts)) = pack_lists(&self.lists) else {
             return SectionMesh {
                 connectivity,
@@ -829,7 +540,7 @@ impl Mesher {
             };
         };
         SectionMesh {
-            bounds: vertex_bounds(&vertices),
+            bounds: bounds.blocks(),
             vertices,
             counts,
             face_counts,
@@ -839,9 +550,268 @@ impl Mesher {
     }
 }
 
+/// A cell that draws something.
+#[derive(Clone, Copy)]
+struct Cell {
+    /// Its bit in the masks of its row and its place in the padded section.
+    bit: u32,
+    i: usize,
+    state: BlockState,
+    origin: [u32; 3],
+}
+
+/// Everything one section is drawn from and into.
+struct Painter<'a> {
+    snap: &'a SectionSnapshot,
+    /// World position of the section's first cell.
+    corner: [i32; 3],
+    blocks: &'a Blocks,
+    light: &'a mut LightCells,
+    tinter: &'a mut Tinter,
+    lists: &'a mut Lists,
+    tables: &'static RenderTables,
+    bits: &'static StateBits,
+    settings: TerrainSettings,
+    models: Option<&'static ModelSet>,
+    bounds: Bounds,
+    started: bool,
+}
+
+impl Painter<'_> {
+    fn row(&mut self, y: usize, z: usize) {
+        let blocks = self.blocks;
+        let r = row_index(y, z);
+        let Some(faces) = RowFaces::new(&blocks.rows, r) else {
+            return;
+        };
+        let mut cells = faces.cells();
+        if cells == 0 {
+            return;
+        }
+        if !self.started {
+            self.started = true;
+            self.tinter.begin(&self.snap.biomes, self.snap.pos);
+        }
+        self.light.ready_for(y, self.snap, blocks);
+        let row = &blocks.rows[r];
+        self.bounds.add_row(&faces.shown, row.cubes, y, z);
+        while cells != 0 {
+            let x = cells.trailing_zeros();
+            let i = r * PAD + x as usize;
+            let cell = Cell {
+                bit: 1 << x,
+                i,
+                state: blocks.states[i],
+                origin: [x - 1, y as u32, z as u32],
+            };
+            cells &= cells - 1;
+            if faces.special & cell.bit != 0 {
+                self.special(cell, &faces);
+            } else if (row.water | row.lava) & cell.bit != 0 {
+                self.liquid(cell, &faces);
+            } else {
+                self.cube(cell, &faces);
+            }
+        }
+    }
+
+    fn world_pos(&self, cell: Cell) -> [i32; 3] {
+        std::array::from_fn(|axis| self.corner[axis] + cell.origin[axis] as i32)
+    }
+
+    fn cube(&mut self, cell: Cell, faces: &RowFaces) {
+        let info = self.tables.state(cell.state);
+        let bits = self.bits.of(cell.state);
+        let pass = if info.kind == RenderKind::Solid || (!self.settings.fancy && bits & LEAVES != 0)
+        {
+            PASS_OPAQUE
+        } else {
+            PASS_CUTOUT
+        };
+        for face in 0..FACES {
+            if faces.shown[face] & cell.bit == 0 {
+                continue;
+            }
+            let turned = face == 0 && self.settings.alternate_blocks && bits & ROTATES_TOP != 0;
+            let rotation = if turned {
+                let [x, y, z] = self.world_pos(cell);
+                variant_rotation(x, y, z)
+            } else {
+                0
+            };
+            let slot = if faces.shared[face] & cell.bit != 0 {
+                FACE_CROSS as usize
+            } else {
+                face
+            };
+            self.cube_face(cell, info, face, (pass, slot), rotation);
+        }
+    }
+
+    fn cube_face(
+        &mut self,
+        cell: Cell,
+        info: &StateRender,
+        face: usize,
+        (pass, slot): (usize, usize),
+        rotation: u32,
+    ) {
+        let beside = cell.i.wrapping_add_signed(FACE_OFFSETS[face]);
+        let corners = self
+            .light
+            .corners(beside, face, self.settings.smooth_lighting);
+        let tint = self.tinter.slot(info.tint[face], cell.origin);
+        let quad = cube_quad(info, face, cell.origin, (rotation, tint), &corners);
+        self.lists[pass][slot].extend_from_slice(&quad);
+    }
+
+    fn special(&mut self, cell: Cell, faces: &RowFaces) {
+        let info = self.tables.state(cell.state);
+        match info.kind {
+            RenderKind::Unsupported => self.model(cell, faces),
+            RenderKind::Cross => self.cross(cell, info),
+            _ => self.grouped_cube(cell, info, faces),
+        }
+    }
+
+    /// Glass, ice and slime: no faces between two of them.
+    fn grouped_cube(&mut self, cell: Cell, info: &StateRender, faces: &RowFaces) {
+        let pass = if info.kind == RenderKind::Translucent {
+            PASS_TRANSLUCENT
+        } else {
+            PASS_CUTOUT
+        };
+        let group = self.bits.group(cell.state);
+        for (face, offset) in FACE_OFFSETS.iter().enumerate() {
+            let beside = self.blocks.states[cell.i.wrapping_add_signed(*offset)];
+            if faces.covered[face] & cell.bit == 0 && self.bits.group(beside) != group {
+                let at = cell.origin.map(|c| c as i32);
+                self.bounds.add_faces(face, at, at[0]);
+                self.cube_face(cell, info, face, (pass, face), 0);
+            }
+        }
+    }
+
+    fn cross(&mut self, cell: Cell, info: &StateRender) {
+        let (tile, kind) = cross_look(self.tables, &self.blocks.states, cell.i, info);
+        let tint = self.tinter.slot(kind, cell.origin);
+        let offset = if has_plant_offset(cell.state.id()) {
+            let [x, _, z] = self.world_pos(cell);
+            plant_offset(x, z)
+        } else {
+            [0, 0]
+        };
+        let light = self.light.flat(cell.i).light();
+        let list = &mut self.lists[PASS_CUTOUT][FACE_CROSS as usize];
+        let start = list.len();
+        emit_cross((tile, tint), cell.origin, offset, light, list);
+        self.bounds.add_vertices(&list[start..]);
+    }
+
+    fn model(&mut self, cell: Cell, faces: &RowFaces) {
+        let Some(set) = self.models else {
+            return;
+        };
+        let states = &self.blocks.states;
+        let model = set.resolve(
+            cell.state,
+            self.world_pos(cell),
+            |dx, dy, dz| states[cell.i.wrapping_add_signed(cell_offset(dx, dy, dz))],
+            || {
+                let pots = &self.snap.pots;
+                pots.iter()
+                    .find(|(at, _)| usize::from(*at) == cell.i)
+                    .map_or(0, |(_, contents)| *contents)
+            },
+        );
+        let Some(model) = model else {
+            return;
+        };
+        let pass = if model.translucent {
+            PASS_TRANSLUCENT
+        } else {
+            PASS_CUTOUT
+        };
+        // Light sources take the flat light path in vanilla.
+        let glows = self.bits.of(cell.state) & GLOWS != 0;
+        let ctx = ModelContext {
+            light: self.light,
+            covered: faces.covered.map(|covered| covered & cell.bit != 0),
+            smooth: if glows {
+                0
+            } else {
+                self.settings.smooth_lighting
+            },
+        };
+        let list = &mut self.lists[pass][FACE_CROSS as usize];
+        let start = list.len();
+        let dynamic = model_state::dynamic_tint(cell.state);
+        emit_model(list, set, model, &ctx, cell, (&mut *self.tinter, dynamic));
+        self.bounds.add_vertices(&list[start..]);
+    }
+
+    fn liquid(&mut self, cell: Cell, faces: &RowFaces) {
+        let info = self.tables.state(cell.state);
+        let states = &self.blocks.states;
+        let pass = if info.kind == RenderKind::Translucent {
+            PASS_TRANSLUCENT
+        } else {
+            PASS_OPAQUE
+        };
+        let surface = faces.surface & cell.bit != 0;
+        let calm = faces.calm & cell.bit != 0;
+        let tops = if calm {
+            [[CALM_TOP; 2]; 2]
+        } else if surface {
+            liquid_heights(self.bits, states, cell.i)
+        } else {
+            [[FULL; 2]; 2]
+        };
+        let lowered = tops.iter().flatten().any(|&height| height < FULL);
+        let top_shown = surface && (lowered || faces.covered[0] & cell.bit == 0);
+        for (face, offset) in FACE_OFFSETS.iter().enumerate() {
+            let shown = if face == 0 {
+                top_shown
+            } else {
+                faces.shown[face] & cell.bit != 0
+            };
+            if !shown {
+                continue;
+            }
+            let beside = cell.i.wrapping_add_signed(*offset);
+            let lights = self
+                .light
+                .corners(beside, face, self.settings.smooth_lighting)
+                .map(Corner::light);
+            let tint = self.tinter.slot(info.tint[face], cell.origin);
+            let flow = if face == 0 && !calm {
+                flow::flow_vector(|dx, dy, dz| {
+                    states[cell.i.wrapping_add_signed(cell_offset(dx, dy, dz))]
+                })
+            } else {
+                (0, 0)
+            };
+            let slot = if flow != (0, 0) {
+                FACE_CROSS as usize
+            } else {
+                face_slot(face, &tops)
+            };
+            let list = &mut self.lists[pass][slot];
+            let start = list.len();
+            if flow != (0, 0) {
+                let angle = flow::flow_angle(flow);
+                emit_flowing_top(list, info, cell.origin, &tops, &lights, (tint, angle));
+            } else {
+                emit_face(list, info, face, cell.origin, &tops, &lights, tint);
+            }
+            self.bounds.add_vertices(&list[start..]);
+        }
+    }
+}
+
 pub(crate) type PackedLists = (Vec<PackedVertex>, [u32; 3], [[u32; FACE_SLOTS]; 3]);
 
-pub(crate) fn pack_lists(lists: &[[Vec<PackedVertex>; FACE_SLOTS]; 3]) -> Option<PackedLists> {
+pub(crate) fn pack_lists(lists: &Lists) -> Option<PackedLists> {
     let mut counts = [0u32; 3];
     let mut face_counts = [[0u32; FACE_SLOTS]; 3];
     let mut total = 0;
@@ -885,6 +855,30 @@ impl Bounds {
         }
     }
 
+    /// The faces of one direction on the cubes from `first` to `last` on x.
+    fn add_faces(&mut self, face: usize, first: [i32; 3], last: i32) {
+        let (mut lo, mut hi) = (first, [last + 1, first[1] + 1, first[2] + 1]);
+        let axis = FACE_NORMAL_AXIS[face];
+        if POSITIVE_FACES[face] {
+            lo[axis] += 1;
+        } else {
+            hi[axis] -= 1;
+        }
+        self.add(lo, hi);
+    }
+
+    /// The faces shown by the cubes of a padded row, see [`RowFaces`].
+    fn add_row(&mut self, shown: &[u32; FACES], cubes: u32, y: usize, z: usize) {
+        for (face, shown) in shown.iter().enumerate() {
+            let cells = shown & cubes;
+            if cells != 0 {
+                let first = cells.trailing_zeros() as i32 - 1;
+                let last = cells.ilog2() as i32 - 1;
+                self.add_faces(face, [first, y as i32, z as i32], last);
+            }
+        }
+    }
+
     fn add_vertices(&mut self, vertices: &[PackedVertex]) {
         for v in vertices {
             let (at, shift) = if v.is_model() {
@@ -924,6 +918,36 @@ fn face_slot(face: usize, tops: &[[u32; 2]; 2]) -> usize {
     }
 }
 
+/// One face of a full cube.
+fn cube_quad(
+    info: &StateRender,
+    face: usize,
+    origin: [u32; 3],
+    (rotation, tint): (u32, u32),
+    corners: &[Corner; 4],
+) -> [PackedVertex; 4] {
+    let base = PackedVertex::pack(VertexFields {
+        x: origin[0] * FULL,
+        y: origin[1] * FULL,
+        z: origin[2] * FULL,
+        corner: 0,
+        face: 0,
+        tile: u32::from(info.tex[face]),
+        overlay: u32::from(info.overlay[face]),
+        tint,
+        rotation,
+        sky: 0,
+        block: 0,
+        ao: 0,
+    });
+    std::array::from_fn(|corner| PackedVertex {
+        w0: base.w0 + FACE_WORDS[face][corner],
+        w1: base.w1,
+        w2: base.w2 | corners[corner].vertex_bits(),
+    })
+}
+
+/// One face of a liquid, whose upper corners sit at `tops`.
 fn emit_face(
     list: &mut Vec<PackedVertex>,
     info: &StateRender,
@@ -931,7 +955,7 @@ fn emit_face(
     origin: [u32; 3],
     tops: &[[u32; 2]; 2],
     lights: &[VertexLight; 4],
-    (rotation, tint): (u32, u32),
+    tint: u32,
 ) {
     let tile = u32::from(info.tex[face]);
     let overlay = u32::from(info.overlay[face]);
@@ -946,7 +970,7 @@ fn emit_face(
             tile,
             overlay,
             tint,
-            rotation,
+            rotation: 0,
             sky: light.sky,
             block: light.block,
             ao: light.ao,
@@ -990,6 +1014,8 @@ fn emit_flowing_top(
 }
 
 const LIQUID_WEIGHT: f32 = 10.0;
+/// What [`liquid_heights`] gives for a cell in the middle of a still surface.
+const CALM_TOP: u32 = 14;
 
 fn liquid_depth(meta: u8) -> f32 {
     let level = if meta >= 8 { 0 } else { meta };
@@ -997,18 +1023,17 @@ fn liquid_depth(meta: u8) -> f32 {
 }
 
 fn liquid_corner(
-    tables: &RenderTables,
-    padded: &[BlockState; PAD_VOLUME],
+    bits: &StateBits,
+    states: &[BlockState; PAD_VOLUME],
     cells: [usize; 4],
-    group: u16,
+    group: u32,
 ) -> u32 {
     let mut depth = 0.0;
     let mut weight = 0.0;
     for cell in cells {
-        let state = padded[cell];
-        let info = tables.state(state);
-        if info.group == group {
-            if tables.state(padded[cell + PAD_LAYER]).group == group {
+        let state = states[cell];
+        if bits.group(state) == group {
+            if bits.group(states[cell + PAD_LAYER]) == group {
                 return FULL;
             }
             let meta = state.meta();
@@ -1019,7 +1044,7 @@ fn liquid_corner(
             };
             depth += liquid_depth(meta) * w;
             weight += w;
-        } else if !info.occludes {
+        } else if bits.of(state) & OCCLUDES == 0 {
             depth += 1.0;
             weight += 1.0;
         }
@@ -1030,12 +1055,8 @@ fn liquid_corner(
     ((1.0 - depth / weight) * FULL as f32).round() as u32
 }
 
-fn liquid_heights(
-    tables: &RenderTables,
-    padded: &[BlockState; PAD_VOLUME],
-    i: usize,
-    group: u16,
-) -> [[u32; 2]; 2] {
+fn liquid_heights(bits: &StateBits, states: &[BlockState; PAD_VOLUME], i: usize) -> [[u32; 2]; 2] {
+    let group = bits.group(states[i]);
     let at = |dx: isize, dz: isize| i.wrapping_add_signed(dx + dz * PAD as isize);
     let mut out = [[FULL; 2]; 2];
     for (cx, column) in out.iter_mut().enumerate() {
@@ -1043,8 +1064,8 @@ fn liquid_heights(
             let x = if cx == 0 { -1 } else { 1 };
             let z = if cz == 0 { -1 } else { 1 };
             *height = liquid_corner(
-                tables,
-                padded,
+                bits,
+                states,
                 [at(0, 0), at(x, 0), at(0, z), at(x, z)],
                 group,
             );
@@ -1089,9 +1110,9 @@ fn interpolate_light(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) 
 }
 
 struct ModelContext<'a> {
-    cells: &'a Cells<'a>,
-    flags: &'a [u32],
-    fancy: bool,
+    light: &'a LightCells,
+    /// Directions in which a neighbour hides the quads that lie against it.
+    covered: [bool; FACES],
     smooth: u8,
 }
 
@@ -1102,44 +1123,38 @@ fn emit_model(
     set: &ModelSet,
     model: &Model,
     ctx: &ModelContext,
-    i: usize,
-    origin: [u32; 3],
+    cell: Cell,
     (tinter, dynamic): (&mut Tinter, Option<[u8; 3]>),
 ) {
     let mut tints = [None; tint::COUNT];
     let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
     let smooth_on = model.ambient_occlusion && ctx.smooth > 0;
-    let base = origin.map(|o| o * MODEL_UNITS);
+    let base = cell.origin.map(|o| o * MODEL_UNITS);
     for quad in set.quads(model) {
-        let cull = usize::from(quad.cull);
-        if cull < 6 {
-            let n = i.wrapping_add_signed(FACE_OFFSETS[cull]);
-            let state = ctx.cells.padded[n];
-            if state.0 >= 16 {
-                let nf = ctx.flags[usize::from(state.0)];
-                if nf & FLAG_OCCLUDES != 0 || (!ctx.fancy && nf & FLAG_LEAVES != 0) {
-                    continue;
-                }
-            }
+        if ctx.covered.get(usize::from(quad.cull)) == Some(&true) {
+            continue;
         }
         // Light like the vanilla block model renderer: a quad that lies on the block boundary takes the
         // cell it faces, every other quad the cell of its own block.
         let face = usize::from(quad.normal).min(5);
         let flush = quad_flush(&quad.corners, face);
         let light_cell = if flush {
-            i.wrapping_add_signed(FACE_OFFSETS[face])
+            cell.i.wrapping_add_signed(FACE_OFFSETS[face])
         } else {
-            i
+            cell.i
         };
         let smooth = smooth_on.then(|| {
-            *cached[face * 2 + usize::from(flush)]
-                .get_or_insert_with(|| ctx.cells.face_lights(light_cell, face, ctx.smooth))
+            *cached[face * 2 + usize::from(flush)].get_or_insert_with(|| {
+                ctx.light
+                    .corners(light_cell, face, ctx.smooth)
+                    .map(Corner::light)
+            })
         });
-        let flat = VertexLight::flat(ctx.cells.cell_light(light_cell));
+        let flat = ctx.light.flat(light_cell).light();
         let kind = usize::from(quad.tint) & (tint::COUNT - 1);
         let slot = *tints[kind].get_or_insert_with(|| match dynamic {
             Some(color) if kind == usize::from(tint::DYNAMIC) => tinter.intern(pack_rgb(color)),
-            _ => tinter.slot(kind as u8, origin),
+            _ => tinter.slot(kind as u8, cell.origin),
         });
         for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
             let light = match smooth {
@@ -2080,6 +2095,67 @@ mod tests {
         }
         assert_eq!(par.len(), 9);
         assert_eq!(par[4].1.quad_count(), 512);
+    }
+
+    /// One mesher for all sections, so nothing of a section may leak into the next either.
+    #[test]
+    fn whole_rows_draw_the_same_as_one_face_at_a_time() {
+        let (colors, models) = (colors(), models());
+        let mut mesher = Mesher::new().with_biome_colors(colors).with_models(models);
+        let mut quads = 0;
+        for (seed, fancy, mode) in [
+            (1, true, 2),
+            (2, false, 2),
+            (3, true, 1),
+            (4, false, 0),
+            (5, true, 0),
+            (6, true, 2),
+        ] {
+            let w = reference::mixed_world(seed);
+            let settings = TerrainSettings {
+                fancy,
+                alternate_blocks: seed != 3,
+                ..smooth(mode)
+            };
+            mesher.set_settings(settings);
+            for (x, y, z) in (-1..=1).flat_map(|x| {
+                [0, 3, 4, 5]
+                    .into_iter()
+                    .flat_map(move |y| (-1..=1).map(move |z| (x, y, z)))
+            }) {
+                let pos = SectionPos { x, y, z };
+                let got = mesher.mesh_section(&w, pos);
+                let want = reference::mesh(&w, pos, settings, colors, Some(models));
+                assert_eq!(got.counts, want.counts, "{pos:?} {settings:?}");
+                assert!(got == want, "{pos:?} {settings:?}");
+                quads += got.quad_count();
+            }
+        }
+        assert!(quads > 20_000, "{quads}");
+    }
+
+    /// The shader reads bits 19 to 27 of the third word as part of a model position.
+    #[test]
+    fn terrain_vertices_leave_the_model_bits_empty() {
+        let w = reference::mixed_world(9);
+        let m = Mesher::new()
+            .with_biome_colors(colors())
+            .mesh_section(&w, SectionPos { x: 0, y: 4, z: 0 });
+        assert!(!m.is_empty());
+        let mut plain = m.vertices.iter().filter(|v| !v.is_model());
+        assert!(plain.all(|v| v.w2 & 0x0FF8_0000 == 0));
+    }
+
+    #[test]
+    fn the_calm_height_is_the_one_of_a_still_surface() {
+        let mut states = [BlockState::AIR; PAD_VOLUME];
+        let i = snapshot::pad_index(4, 4, 4);
+        let layer = i / PAD_LAYER * PAD_LAYER;
+        for liquid in [WATER, LAVA, BlockState::new(8, 9)] {
+            states[layer..layer + PAD_LAYER].fill(liquid);
+            let tops = liquid_heights(state_bits(), &states, i);
+            assert_eq!(tops, [[CALM_TOP; 2]; 2]);
+        }
     }
 
     #[test]
