@@ -126,7 +126,10 @@ impl Kind {
         } else {
             Role::Other
         };
-        let posed = matches!(name, "minecraft:player" | "minecraft:armor_stand");
+        let posed = matches!(
+            name,
+            "minecraft:player" | "minecraft:mannequin" | "minecraft:armor_stand"
+        );
         let heights = (!posed).then(|| {
             let height = entity_size(name).map_or(1.8, |size| {
                 (f64::from(size.height) * 1000.0).round() / 1000.0
@@ -238,7 +241,8 @@ mod tests {
             data: 0,
         });
         let entity = store.get_mut(1).unwrap();
-        for baby in [false, true] {
+        for (baby, pose) in [(false, 0), (true, 0), (false, 5)] {
+            entity.metadata.insert(6, EntityDataValue::Pose(pose));
             for index in [16, 17] {
                 entity
                     .metadata
@@ -259,7 +263,7 @@ mod tests {
                 assert_eq!(
                     Kind::of(name).height(name, entity),
                     entity_height(name, entity),
-                    "{name}, baby {baby}"
+                    "{name}, baby {baby}, pose {pose}"
                 );
             }
         }
