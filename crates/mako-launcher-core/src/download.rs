@@ -40,7 +40,8 @@ const SHA1_HEX_LEN: usize = 40;
 const IO_CHUNK: usize = 64 * 1024;
 /// A file this big keeps its partial download, and the next try asks only for the rest.
 const RESUME_MIN_BYTES: u64 = 1024 * 1024;
-const WORKERS: usize = 4;
+/// Parallel object downloads: most objects are small, so the time goes into waiting for answers.
+const WORKERS: usize = 8;
 const COMPLETE_MARKER: &str = ".mako-complete";
 const REPORTS_WORK: &str = ".mako-reports-work";
 const MAX_SERVER_BYTES: u64 = 256 * 1024 * 1024;
@@ -568,10 +569,12 @@ impl VersionDownloader {
         &self,
         minecraft_dir: &Path,
         version_id: &str,
-        objects: Vec<(String, u64)>,
+        mut objects: Vec<(String, u64)>,
         cancel: &AtomicBool,
         on_progress: &(dyn Fn(Progress) + Sync),
     ) -> DownloadResult<ObjectStats> {
+        // Biggest first, so no large file is left to a single worker at the end.
+        objects.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
         let total = objects.len();
         let bytes_total: u64 = objects.iter().map(|(_, size)| *size).sum();
         on_progress(running(
