@@ -1,9 +1,10 @@
 use divan::Bencher;
 use divan::black_box;
 use glam::Vec3;
+use mako_assets::{HeldModel, HeldQuad, TINT_NONE};
 use mako_render::player_model::PlayerPose;
 use mako_render::{
-    ARMOUR_SLOTS, Armour, EntityMesh, MobCrowd, MobDraw, MobInstance, MobKind, MobLook,
+    ARMOUR_SLOTS, Armour, EntityMesh, HeldItem, MobCrowd, MobDraw, MobInstance, MobKind, MobLook,
     PlayerInstance,
 };
 use mako_world::{SKIN_PARTS_ALL, SkinModel};
@@ -51,6 +52,77 @@ fn player(i: usize) -> PlayerInstance {
             enchanted: false,
         }); ARMOUR_SLOTS],
     }
+}
+
+/// As many quads as an extruded 16 pixel sword: front, back and its edge pixels.
+fn sword() -> HeldModel {
+    let quads = (0..66)
+        .map(|i| {
+            let x = (i % 16) as f32 / 16.0;
+            let normals = [Vec3::Z, Vec3::NEG_Z, Vec3::X, Vec3::NEG_X, Vec3::Y];
+            HeldQuad {
+                corners: [[x, 1.0, 0.5], [1.0, 1.0, 0.5], [1.0, x, 0.5], [x, x, 0.5]],
+                uv: [[0.0, 0.0], [16.0, 0.0], [16.0, 16.0], [0.0, 16.0]],
+                normal: normals[i % normals.len()].to_array(),
+                tint: TINT_NONE,
+            }
+        })
+        .collect();
+    HeldModel {
+        quads,
+        block: false,
+        frame_turned: false,
+        third_person: Default::default(),
+        first_person: Default::default(),
+        head: Default::default(),
+    }
+}
+
+fn held(model: &HeldModel, enchanted: bool) -> HeldItem<'_> {
+    HeldItem {
+        model,
+        enchanted,
+        uv_shift: [0.0; 2],
+        skull_skin: None,
+        tints: [[1.0; 4]; 5],
+    }
+}
+
+fn enchanted(mut player: PlayerInstance) -> PlayerInstance {
+    for piece in player.armour.iter_mut().flatten() {
+        piece.enchanted = true;
+    }
+    player
+}
+
+#[divan::bench(args = [16, 50, 200])]
+fn armed_players_one_thread(bencher: Bencher, count: usize) {
+    let model = sword();
+    let sword = held(&model, false);
+    let crowd: Vec<PlayerInstance> = (0..count).map(player).collect();
+    let mut mesh = EntityMesh::with_box_instances();
+    bencher.bench_local(|| {
+        mesh.clear();
+        for p in black_box(&crowd) {
+            mesh.player_held(p, Some(&sword));
+        }
+        black_box(mesh.quad_count())
+    });
+}
+
+#[divan::bench(args = [16, 50, 200])]
+fn enchanted_players_one_thread(bencher: Bencher, count: usize) {
+    let model = sword();
+    let sword = held(&model, true);
+    let crowd: Vec<PlayerInstance> = (0..count).map(|i| enchanted(player(i))).collect();
+    let mut mesh = EntityMesh::with_box_instances();
+    bencher.bench_local(|| {
+        mesh.clear();
+        for p in black_box(&crowd) {
+            mesh.player_held(p, Some(&sword));
+        }
+        black_box(mesh.quad_count())
+    });
 }
 
 #[divan::bench(args = [10, 100, 1000])]
