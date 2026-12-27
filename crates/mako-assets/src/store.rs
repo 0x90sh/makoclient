@@ -12,7 +12,7 @@ const MAX_OBJECT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_OBJECTS: usize = 1 << 18;
 const HASH_LEN: usize = 40;
 
-type Hash = [u8; HASH_LEN / 2];
+type ObjectHash = [u8; HASH_LEN / 2];
 
 #[derive(Deserialize)]
 struct RawIndex {
@@ -27,7 +27,7 @@ struct RawObject {
 #[derive(Debug, Clone)]
 pub struct AssetStore {
     objects_dir: PathBuf,
-    hashes: Arc<HashMap<Box<str>, Hash>>,
+    hashes: Arc<HashMap<Box<str>, ObjectHash>>,
     packs: Vec<ResourcePack>,
 }
 
@@ -141,14 +141,14 @@ impl AssetStore {
     }
 }
 
-fn parse_hash(hex: &str) -> Option<Hash> {
+fn parse_hash(hex: &str) -> Option<ObjectHash> {
     if hex.len() != HASH_LEN {
         return None;
     }
-    let mut hash = Hash::default();
-    for (byte, pair) in hash.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-        let high = char::from(pair[0]).to_digit(16)?;
-        let low = char::from(pair[1]).to_digit(16)?;
+    let mut hash = ObjectHash::default();
+    for (byte, &[high, low]) in hash.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
+        let high = char::from(high).to_digit(16)?;
+        let low = char::from(low).to_digit(16)?;
         *byte = (high * 16 + low) as u8;
     }
     Some(hash)
