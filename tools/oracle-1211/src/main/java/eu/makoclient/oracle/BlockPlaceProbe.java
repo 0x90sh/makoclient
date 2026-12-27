@@ -48,7 +48,7 @@ final class BlockPlaceProbe {
 		java.util.Arrays.fill(scene, air);
 	}
 
-	/** Where the block under test goes and what stands around it. */
+	/** Where the block under test goes (7 is the cell below the northern one, "x") and what stands around. */
 	private record Setup(String name, int cell, Direction face, float yaw, float pitch, boolean sneak, String... around) {
 	}
 
@@ -60,6 +60,10 @@ final class BlockPlaceProbe {
 			new Setup("above_grass", 2, Direction.UP, 0.0F, 60.0F, false, "d", "grass_block"),
 			new Setup("north_sand", 3, Direction.UP, 0.0F, 60.0F, false, "d", "sand"),
 			new Setup("beside_sand", 7, Direction.UP, 0.0F, 60.0F, false, "d", "sand"),
+			new Setup("below_beside_water", 1, Direction.UP, 0.0F, 60.0F, false, "x", "water"),
+			new Setup("beside_plant", 7, Direction.UP, 0.0F, 60.0F, false, "n", "chorus_plant"),
+			new Setup("below_beside_plant", 1, Direction.UP, 0.0F, 60.0F, false, "n", "chorus_plant"),
+			new Setup("south_of_plant", 4, Direction.UP, 0.0F, 60.0F, false, "n", "chorus_plant"),
 			new Setup("below_in_water", 1, Direction.UP, 0.0F, 60.0F, false, "t", "water"),
 			new Setup("above_sand", 2, Direction.UP, 0.0F, 60.0F, false, "d", "sand"),
 			new Setup("above_sneak", 2, Direction.DOWN, 0.0F, -60.0F, true),
@@ -178,6 +182,7 @@ final class BlockPlaceProbe {
 		Block own = Block.byItem(item);
 		int[] answers = new int[others.size()];
 		BlockPos extra = T.below().north();
+		mc.level.setBlock(extra, extra(setup.around), 18);
 		for (int i = 0; i < answers.length; i++) {
 			BlockState other = others.get(i);
 			if (setup.cell < CELLS.length) {
@@ -345,11 +350,21 @@ final class BlockPlaceProbe {
 		};
 	}
 
+	private BlockState extra(String... around) {
+		return around.length == 2 && around[0].equals("x") ? named(around[1]) : air;
+	}
+
+	private static BlockState named(String block) {
+		return BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:" + block)).defaultBlockState();
+	}
+
 	private void surroundings(String... around) {
 		java.util.Arrays.fill(scene, air);
 		for (int i = 0; i < around.length; i += 2) {
-			scene[NAMES.indexOf(around[i])] = BuiltInRegistries.BLOCK
-					.getValue(Identifier.parse("minecraft:" + around[i + 1])).defaultBlockState();
+			if (around[i].equals("x")) {
+				continue;
+			}
+			scene[NAMES.indexOf(around[i])] = named(around[i + 1]);
 		}
 	}
 
