@@ -55,6 +55,7 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-interaction",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-brush",
 ];
 const TICK: f32 = 0.05;
 const FIRST_FREE_STATE: usize = 4000;
@@ -142,6 +143,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),

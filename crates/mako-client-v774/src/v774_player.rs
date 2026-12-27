@@ -3938,8 +3938,9 @@ impl LocalPlayer {
             }
             return true;
         }
+        // A brush works on blocks only (`air`, `adventure`).
         let context = self.use_context(world);
-        if held.action.starts(context) {
+        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
             return true;
         }
@@ -4414,6 +4415,7 @@ impl LocalPlayer {
     }
 
     fn after_move(&mut self, world: &impl CollisionWorld) {
+        self.stop_brushing(world);
         self.item_user.tick();
         self.cooldowns.tick();
         self.interactor.tick_attack();
