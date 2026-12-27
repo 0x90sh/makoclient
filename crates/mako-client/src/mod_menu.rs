@@ -6982,7 +6982,7 @@ mod tests {
         let forward = GameOptions::default()
             .keys
             .get(crate::keybinds::Action::Forward);
-        controls.bind_changed(forward, true, false, Instant::now());
+        controls.bind_changed(forward, true, false);
         assert!(controls.input().forward);
 
         let mut host = Host::new();

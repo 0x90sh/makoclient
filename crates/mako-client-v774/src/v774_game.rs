@@ -2480,7 +2480,7 @@ impl Game {
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
-            self.controls.resume(&held, Instant::now());
+            self.controls.resume(&held);
         }
         if !grab {
             // Vanilla lets go of every key when a screen opens: an item in use
@@ -4700,6 +4700,8 @@ impl Game {
         }
         let effects = self.options.modern.get(Setting::FovEffectScale);
         self.local.set_fov_effects(effects);
+        let window = self.options.modern.int(Setting::SprintWindow);
+        self.local.set_sprint_window(window.clamp(0, 10) as u8);
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
@@ -9693,10 +9695,7 @@ impl ApplicationHandler for Game {
                 if pressed {
                     self.spectator_bind(bind);
                 }
-                for action in self
-                    .controls
-                    .bind_changed(bind, pressed, false, Instant::now())
-                {
+                for action in self.controls.bind_changed(bind, pressed, false) {
                     self.action(action, pressed);
                 }
             }
@@ -9922,10 +9921,9 @@ impl ApplicationHandler for Game {
                         self.local.press(Key::SwapHands);
                     }
                 }
-                let now = Instant::now();
-                for action in
-                    self.controls
-                        .bind_changed(Bind::Key(code), pressed, event.repeat, now)
+                for action in self
+                    .controls
+                    .bind_changed(Bind::Key(code), pressed, event.repeat)
                 {
                     if !event.repeat {
                         self.action(action, pressed);
