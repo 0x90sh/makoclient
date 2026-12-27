@@ -442,14 +442,17 @@ fn ahead_of_tick(events: &[Value], place: usize) -> u64 {
 }
 
 /// The scenes in which server packets missed their tick, and how many. In all others none may.
-const MISSED: [(&str, usize); 9] = [
+const MISSED: [(&str, usize); 12] = [
     ("falling_no_event", 1),
     ("late_chunk_no_ping", 1),
     ("own_teleport_far", 1),
     ("own_teleport_threshold", 1),
+    ("rejoin_same_world", 1),
     ("ride_in_limbo", 2),
     ("ride_item", 1),
     ("ride_item_moved", 1),
+    ("slide_speeds", 1),
+    ("slide_threshold", 1),
     ("speeds", 1),
     ("void_teleports", 1),
 ];
