@@ -234,6 +234,10 @@ impl EntityMeshV774 {
         self.nether = nether;
     }
 
+    pub fn nether(&self) -> bool {
+        self.nether
+    }
+
     pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
         self.light_tint = tint;
     }
@@ -698,8 +702,16 @@ impl EntityMeshV774 {
         }
     }
 
-    /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
-    pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
+    /// An end crystal's beam: unshaded triangles, each corner with its own brightness, in the
+    /// light `brightness` and the light colour.
+    pub fn push_beam(
+        &mut self,
+        triangles: &[[BeamVertex; 3]],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+    ) {
+        let light = self.light_tint.unwrap_or([1.0; 3]);
         self.without_outline(|mesh| {
             for triangle in triangles {
                 if !triangle.iter().all(|v| v.pos.is_finite()) {
@@ -707,10 +719,11 @@ impl EntityMeshV774 {
                 }
                 let base = mesh.vertices.len() as u32;
                 for v in triangle {
+                    let [r, g, b] = light.map(|c| c * brightness * v.shade);
                     mesh.vertices.push(EntityVertex {
                         pos: v.pos.to_array(),
                         uv: sheet_uv(slot, tex_size, v.uv),
-                        color: [v.shade, v.shade, v.shade, 1.0],
+                        color: [r, g, b, 1.0],
                         hurt: [0; 4],
                     });
                 }
@@ -844,13 +857,13 @@ struct Pipelines {
     glint: wgpu::RenderPipeline,
     charge: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
-    glowing: wgpu::RenderPipeline,
 }
 
 pub struct EntitiesV774 {
     pipelines: Deferred<Pipelines>,
     mask: Batch,
     sheet: wgpu::Texture,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
     gui_bind_group: wgpu::BindGroup,
@@ -983,14 +996,12 @@ impl EntitiesV774 {
             let device = device.clone();
             Deferred::after_first_frame(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-                let pipeline_onto =
-                    |color_format: wgpu::TextureFormat,
-                     cull_mode: Option<wgpu::Face>,
-                     depth_write: bool,
-                     fragment: &'static str,
-                     blend: wgpu::BlendState,
-                     write_mask: wgpu::ColorWrites| {
-                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                let pipeline = |cull_mode: Option<wgpu::Face>,
+                                depth_write: bool,
+                                fragment: &'static str,
+                                blend: wgpu::BlendState,
+                                write_mask: wgpu::ColorWrites| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("v774 entities"),
                         layout: Some(&pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -1035,9 +1046,6 @@ impl EntitiesV774 {
                         multiview_mask: None,
                         cache: None,
                     })
-                    };
-                let pipeline = |cull, depth_write, fragment, blend, write_mask| {
-                    pipeline_onto(color_format, cull, depth_write, fragment, blend, write_mask)
                 };
                 let alpha = wgpu::BlendState::ALPHA_BLENDING;
                 let all = wgpu::ColorWrites::ALL;
@@ -1058,14 +1066,6 @@ impl EntitiesV774 {
                     glint: pipeline(None, false, "fs_glint", adding, all),
                     charge: pipeline(None, false, "fs_charge", adding, all),
                     mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
-                    glowing: pipeline_onto(
-                        glow::MASK_FORMAT,
-                        None,
-                        true,
-                        "fs_glowing",
-                        wgpu::BlendState::REPLACE,
-                        all,
-                    ),
                 }
             })
         };
@@ -1076,6 +1076,7 @@ impl EntitiesV774 {
             charge: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
             sheet,
+            layout,
             bind_group,
             hand_bind_group,
             gui_bind_group,

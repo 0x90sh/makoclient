@@ -191,6 +191,7 @@ impl DroppedItems {
         world: &World,
         center: [f64; 3],
         range: f64,
+        variant: &dyn Fn(i32) -> usize,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.frame += 1;
@@ -226,6 +227,11 @@ impl DroppedItems {
             let Some(kind) = world.entity_name(entity.id) else {
                 continue;
             };
+            if let Some(state) = super::carried_block(kind, entity) {
+                let key = self.state_key(state);
+                self.ensure(&key, bake);
+                self.key = key;
+            }
             if kind == super::fishing::BOBBER {
                 self.ensure(super::fishing::CAST_ROD, bake);
             }
@@ -235,7 +241,7 @@ impl DroppedItems {
             match super::falling::block_of(kind, entity) {
                 Some(None) => self.ensure(super::vehicles::TNT, bake),
                 Some(Some(state)) => {
-                    let key = self.state_key(state);
+                    let key = self.choice_key(state, variant(entity.id));
                     self.ensure(&key, bake);
                     self.key = key;
                 }
@@ -286,6 +292,16 @@ impl DroppedItems {
         key
     }
 
+    /// The key of a block with the `choice`th of the models its position picks between.
+    fn choice_key(&mut self, state: i32, choice: usize) -> String {
+        use std::fmt::Write;
+        let mut key = self.state_key(state);
+        if choice > 0 {
+            let _ = write!(key, "@{choice}");
+        }
+        key
+    }
+
     /// Draws a block display's model: the block's 1x1x1 model under `pose`.
     pub fn draw_state(
         &mut self,
@@ -331,13 +347,14 @@ impl DroppedItems {
     pub fn draw_falling(
         &mut self,
         state: i32,
+        choice: usize,
         corner: Vec3,
         eye: Vec3,
         sides: &mako_render::v774::SideLights,
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = self.state_key(state);
+        let key = self.choice_key(state, choice);
         self.quads.clear();
         if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
             push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
@@ -350,6 +367,7 @@ impl DroppedItems {
                     quad.normal,
                     sides,
                     lighting,
+                    mesh.nether(),
                 );
                 quad.corners = quad.corners.map(|c| c + corner);
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
@@ -414,6 +432,11 @@ impl DroppedItems {
         self.ring[index] = Some((name.to_string(), frame));
         self.resident.insert(name.to_string(), slot);
         self.uploads.push((slot, sprite.atlas.clone()));
+    }
+
+    /// Whether an item has a texture cell.
+    pub fn has(&self, name: &str) -> bool {
+        self.resident.contains_key(name)
     }
 
     /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas

@@ -422,6 +422,7 @@ pub struct MapCard<'a> {
 pub enum FrameContent<'a> {
     Empty,
     Item(&'a HeldItem<'a>),
+    Skull(&'a HeldItem<'a>),
     Map(Option<&'a MapCard<'a>>),
 }
 
@@ -457,18 +458,17 @@ pub(crate) fn head_item_matrix(crown: &HeadItem<'_>) -> Mat4 {
 }
 
 /// An item in the helmet slot, in the space of the head. A block follows the `head` display of its model, which
-/// resource packs use for hats; skulls have their own place.
+/// resource packs use for hats; a skull stands on the neck and faces where the head does.
 pub(crate) fn head_item_lifted(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
-    let (scale, item) = if crown.skull {
-        let centre = Vec3::new(0.5, 1.0, 0.5);
-        (SKULL_ON_HEAD, Mat4::from_translation(-centre))
-    } else {
-        (BLOCK_ON_HEAD, display_matrix(&crown.held.model.head))
-    };
+    if crown.skull {
+        return Mat4::from_translation(Vec3::new(0.0, HEAD_ITEM_LIFT - lift, 0.0))
+            * Mat4::from_scale(Vec3::new(SKULL_ON_HEAD, -SKULL_ON_HEAD, -SKULL_ON_HEAD))
+            * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
+    }
     Mat4::from_translation(Vec3::new(0.0, -lift, 0.0))
         * Mat4::from_rotation_y(std::f32::consts::PI)
-        * Mat4::from_scale(Vec3::new(scale, -scale, -scale))
-        * item
+        * Mat4::from_scale(Vec3::new(BLOCK_ON_HEAD, -BLOCK_ON_HEAD, -BLOCK_ON_HEAD))
+        * display_matrix(&crown.held.model.head)
 }
 
 fn hidden_by_gear(
@@ -3464,6 +3464,16 @@ mod tests {
             "{shift}"
         );
         assert_eq!(on_head(plain, true), on_head(moved, true));
+        let skull = on_head(plain, true);
+        let neck = skull.transform_point3(Vec3::new(0.5, 0.0, 0.5));
+        let top = skull.transform_point3(Vec3::new(0.5, 1.0, 0.5));
+        let face = skull.transform_vector3(Vec3::Z);
+        assert!(neck.length() < 1e-5, "{neck}");
+        assert!(
+            (top - Vec3::new(0.0, -0.59375, 0.0)).length() < 1e-5,
+            "{top}"
+        );
+        assert!(face.z < 0.0, "{face}");
     }
 
     fn player(model: SkinModel, textured: bool) -> PlayerInstance {

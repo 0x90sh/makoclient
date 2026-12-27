@@ -1539,7 +1539,13 @@ impl App {
         let sounds = Sounds::new(volumes, !options.smoke, Vec::new());
         crate::startup::mark("sounds created");
         let (waypoints, waypoints_file) = load_waypoints_from(waypoints_path());
+        if options.modern && !options.smoke && !crate::safe_mode::active() {
+            GameOptions::take_over_video(options_path().as_deref());
+        }
         let mut game_options = GameOptions::load(options_path().as_deref());
+        if options.modern {
+            game_options = game_options.for_modern();
+        }
         if crate::safe_mode::active() {
             game_options.reset_graphics();
         }
@@ -2228,6 +2234,10 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
+            // The game saved what its video settings changed; the title must not write it back.
+            if !crate::safe_mode::active() {
+                self.game_options.reload_video(options_path().as_deref());
+            }
             if let Err(error) = self.reload_packs(self.local_packs.clone()) {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
@@ -7431,8 +7441,15 @@ impl App {
                         let content = if framed_map {
                             FrameContent::Map(card.as_ref())
                         } else {
-                            held.as_ref()
-                                .map_or(FrameContent::Empty, FrameContent::Item)
+                            let skull = entity.equipment[SLOT_HELD]
+                                .as_ref()
+                                .is_some_and(|worn| worn.item == mako_world::item_data::ITEM_SKULL);
+                            let content = if skull {
+                                FrameContent::Skull
+                            } else {
+                                FrameContent::Item
+                            };
+                            held.as_ref().map_or(FrameContent::Empty, content)
                         };
                         mesh.item_frame(block_at, (data & 3) as u8, content, rotation, lamp);
                     }
