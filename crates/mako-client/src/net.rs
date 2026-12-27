@@ -627,6 +627,13 @@ impl NetSession {
                 changes.dirty_columns.push(pos);
                 self.stats.chunks_loaded += 1;
             }
+            ServerEvent::ChunksLoaded(columns) => {
+                for (pos, column) in columns {
+                    world.insert_column(pos, *column);
+                    changes.dirty_columns.push(pos);
+                    self.stats.chunks_loaded += 1;
+                }
+            }
             ServerEvent::ChunkUpdated(pos, update) => {
                 if let Some(column) = world.take_column(pos) {
                     world.insert_column(pos, merge(column, *update));

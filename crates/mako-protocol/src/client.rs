@@ -78,6 +78,9 @@ pub enum ServerEvent {
         flags: u8,
     },
     ChunkLoaded(ColumnPos, Box<Column>),
+    /// The columns of one packet, never split up. A player that ticks after the first of them would
+    /// move in the new world before the answer to the transaction that came right behind the packet.
+    ChunksLoaded(Vec<(ColumnPos, Box<Column>)>),
     ChunkUpdated(ColumnPos, Box<Column>),
     ChunkUnloaded(ColumnPos),
     BlockChanged {
@@ -1381,11 +1384,11 @@ impl ReadLoop {
     }
 
     fn load_chunks(&self, bulk: &MapChunkBulkView<'_>) -> Result<()> {
-        for column in bulk.columns()? {
-            let (pos, column) = column?;
-            self.emit(ServerEvent::ChunkLoaded(pos, Box::new(column)))?;
-        }
-        Ok(())
+        let columns = bulk
+            .columns()?
+            .map(|column| column.map(|(pos, column)| (pos, Box::new(column))))
+            .collect::<Result<_>>()?;
+        self.emit(ServerEvent::ChunksLoaded(columns))
     }
 
     fn entity_metadata(&self, id: i32, metadata: &[u8]) -> Result<()> {
@@ -2092,14 +2095,15 @@ mod tests {
         }
         assert!(column.sections[1].is_none());
 
-        for (expected_pos, expected) in [
+        let ServerEvent::ChunksLoaded(columns) = expect_event(&conn) else {
+            panic!("expected both columns of the bulk packet at once");
+        };
+        assert_eq!(columns.len(), 2);
+        for ((pos, column), (expected_pos, expected)) in columns.iter().zip([
             (ColumnPos { x: -1, z: 0 }, &bulk_a),
             (ColumnPos { x: -1, z: 1 }, &bulk_b),
-        ] {
-            let ServerEvent::ChunkLoaded(pos, column) = expect_event(&conn) else {
-                panic!("expected bulk ChunkLoaded");
-            };
-            assert_eq!(pos, expected_pos);
+        ]) {
+            assert_eq!(*pos, expected_pos);
             assert_eq!(
                 column.sections[15].as_ref().unwrap().get(3, 4, 5),
                 expected.sections[15].as_ref().unwrap().get(3, 4, 5)

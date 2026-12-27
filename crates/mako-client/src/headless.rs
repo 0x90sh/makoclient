@@ -348,6 +348,7 @@ pub fn run(config: &Config) -> Result<()> {
     let mut sections = 0usize;
     let mut quads = 0usize;
     let mut mesh_time = Duration::ZERO;
+    let mut to_mesh = Vec::new();
     let mut knockback_trace = 0u32;
     let mut death_screen: Option<u32> = None;
     let mut released_keys = 0u32;
@@ -402,13 +403,7 @@ pub fn run(config: &Config) -> Result<()> {
                 }
                 sim.apply(update);
             }
-            if !changes.dirty.is_empty() {
-                let start = Instant::now();
-                let meshes = mesh_sections(&world, &changes.dirty);
-                mesh_time += start.elapsed();
-                sections += meshes.len();
-                quads += meshes.iter().map(|(_, m)| m.quad_count()).sum::<usize>();
-            }
+            to_mesh = changes.dirty;
         }
         let now = Instant::now();
         if tick_due(now, next_tick, last_event) {
@@ -497,6 +492,15 @@ pub fn run(config: &Config) -> Result<()> {
                     tick_number += 1;
                 }
             }
+        }
+        // Only after the tick, as in the game: a tick follows the packets right away. Meshing in
+        // between held up the answers to packets that a tick must not overtake.
+        if !to_mesh.is_empty() {
+            let start = Instant::now();
+            let meshes = mesh_sections(&world, &std::mem::take(&mut to_mesh));
+            mesh_time += start.elapsed();
+            sections += meshes.len();
+            quads += meshes.iter().map(|(_, m)| m.quad_count()).sum::<usize>();
         }
         std::thread::sleep(Duration::from_millis(1));
     }
