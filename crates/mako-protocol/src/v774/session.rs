@@ -929,6 +929,12 @@ impl PlaySession {
             }
             PlayPacket::StartConfiguration => {
                 self.ahead = Some(Configuration::Again);
+                self.positioned = false;
+                self.loaded = false;
+                // What was seen and not said yet goes out first (`seen_reconfigure`).
+                if let Some(ack) = self.chat.lock().last_seen.flush_ack() {
+                    send_tapped(tap, &mut io.writer, &io.codec, &ack)?;
+                }
                 if !self.caller_replies {
                     self.sender().acknowledge_configuration()?;
                     return self.next_event(options);
@@ -2119,6 +2125,32 @@ mod tests {
         assert_eq!(play.next_event(&options).unwrap(), PlayEvent::Reconfigured);
         sender.send(&psb::ClientTickEnd).unwrap();
         assert!(matches!(play.next_event(&options), Err(Error::Kicked(_))));
+        server.join().unwrap();
+    }
+
+    /// `seen_reconfigure`: forty messages, then Start Configuration. The real client says "seen 40"
+    /// (0x28) and then acknowledges.
+    #[test]
+    fn seen_messages_are_acknowledged_before_a_new_configuration() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (port, server) = after_login(|s| {
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            for index in 0..40 {
+                s.send(&player_chat(index, [index as u8 + 1; SIGNATURE_LEN]));
+            }
+            s.send(&pcb::StartConfiguration);
+            assert_eq!(hud_sb::ChatAck::decode(&s.read()).unwrap().offset, 40);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            s.send(&pcb::StartConfiguration);
+            // Nothing new was seen.
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        while play.next_event(&options).is_ok() {}
         server.join().unwrap();
     }
 

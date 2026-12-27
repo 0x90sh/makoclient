@@ -452,6 +452,12 @@ impl PlayerList {
         Self::default()
     }
 
+    /// Forgets everybody: the player left the server.
+    pub fn clear(&mut self) {
+        self.players.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.players.values().map(|info| info.name.as_str())
     }

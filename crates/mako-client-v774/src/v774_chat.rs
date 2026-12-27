@@ -1342,6 +1342,13 @@ impl ChatOverlay {
         }
     }
 
+    /// The player left the server or is configured again. The lines stay
+    /// (`state_reconfigure` in `scenarios/1.21.11-network`).
+    pub fn leave_server(&mut self) {
+        self.action_bar = None;
+        self.suggestions.clear();
+    }
+
     pub fn chat_suggestions(&mut self, packet: &ChatSuggestions) {
         match packet.action {
             CHAT_SUGGESTION_SET => {
