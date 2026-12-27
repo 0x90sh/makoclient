@@ -298,6 +298,7 @@ impl MeshQueue {
                 .name(format!("mako-mesh-{i}"))
                 .spawn(move || {
                     mako_sysmem::background::lower_current_thread();
+                    mako_sysmem::cache_groups::join_frame_group(n);
                     let mut mesher = Mesher::new();
                     loop {
                         let job = {
