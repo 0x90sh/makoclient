@@ -442,7 +442,24 @@ pub(super) fn opacity_of(
 
 /// Sky light of chunks already asked about, so that a block change is all that costs another run.
 #[derive(Debug, Default)]
-pub(super) struct LitChunks(HashMap<(i32, i32), Vec<Vec<u8>>>);
+pub(super) struct LitChunks(FxHashMap<(i32, i32), Vec<LitSection>>);
+
+/// One section's light nibbles, kept as one byte when they are all the same (open sky, deep
+/// underground).
+#[derive(Debug)]
+enum LitSection {
+    Uniform(u8),
+    Cells(Box<[u8]>),
+}
+
+impl LitSection {
+    fn new(pairs: Vec<u8>) -> Self {
+        match pairs.first() {
+            Some(&first) if pairs.iter().all(|&pair| pair == first) => Self::Uniform(first),
+            _ => Self::Cells(pairs.into_boxed_slice()),
+        }
+    }
+}
 
 const LIT_CHUNKS: usize = 256;
 
@@ -464,14 +481,18 @@ impl LitChunks {
         if self.0.len() >= LIT_CHUNKS && !self.0.contains_key(&key) {
             self.0.clear();
         }
-        let lit = self
-            .0
-            .entry(key)
-            .or_insert_with(|| sky_arrays(sections, opacity));
+        let lit = self.0.entry(key).or_insert_with(|| {
+            sky_arrays(sections, opacity)
+                .into_iter()
+                .map(LitSection::new)
+                .collect()
+        });
         let cell = (height & 15) << 8 | ((z & 15) << 4 | (x & 15)) as usize;
-        lit.get(height >> 4)
-            .and_then(|section| section.get(cell / 2))
-            .map_or(15, |&pair| pair >> (cell % 2 * 4) & 15)
+        let pair = lit.get(height >> 4).and_then(|section| match section {
+            LitSection::Uniform(pair) => Some(*pair),
+            LitSection::Cells(cells) => cells.get(cell / 2).copied(),
+        });
+        pair.map_or(15, |pair| pair >> (cell % 2 * 4) & 15)
     }
 }
 
