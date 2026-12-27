@@ -3774,15 +3774,84 @@ fn local_mobs_scene(
     }
 }
 
+/// `after1211-<scene>`: the renderer held a 1.21.11 game before it shows the scene.
+const AFTER_MODERN: &str = "after1211-";
+
+/// What a 1.21.11 game sets on the renderer in the End, in rain, with Darkness and with new chunks
+/// fading in; then it leaves, as `after_hosted` does.
+fn modern_session(renderer: &mut Renderer, atlas: &mako_assets::BlockAtlas) -> Result<()> {
+    use mako_render::v774::end_flash::EndFlash;
+    use mako_render::v774::fog::{FogMedium, Sight};
+    use mako_render::v774::sky_light::DimensionLight;
+    let camera = Camera::new(Vec3::new(0.0, 80.0, 0.0), 0.3, 0.0);
+    for (dimension, name) in [
+        (Dimension::Overworld, "minecraft:overworld"),
+        (Dimension::Nether, "minecraft:the_nether"),
+        (Dimension::End, "minecraft:the_end"),
+    ] {
+        renderer.set_boss_darken(1.0);
+        renderer.set_darkness(0.45, 0.5);
+        renderer.set_sky_state(SkyState {
+            time: 14000.0,
+            dimension,
+            sight: Some(Sight {
+                medium: FogMedium::Water,
+                darkness: 1.0,
+                wither: 1.0,
+                ..Sight::default()
+            }),
+            modern_sky: true,
+            biome_sky: Some([0.4, 0.6, 1.0]),
+            biome_fog: Some([0.7, 0.8, 1.0]),
+            dimension_light: Some(DimensionLight::named(name)),
+            night_vision: 1.0,
+            ..SkyState::default()
+        });
+        renderer.set_torch_flicker(0.3);
+        let mut weather = WeatherState::default();
+        weather.set_rain_strength(1.0);
+        weather.set_thunder_strength(1.0);
+        renderer.set_weather(weather.view());
+        renderer.set_cloud_weather(1.0, 1.0);
+        renderer.set_end_sky(true);
+        renderer.set_end_flash(Some((EndFlash::at(1000.0), 1.0)));
+        renderer.set_starfield_ticks(1000.0);
+        renderer.set_hand_fov_scale(0.8);
+        renderer
+            .world_mut()
+            .advance_fades(0.75, Vec3::new(0.0, 80.0, 0.0), 1.0);
+        renderer.capture(&camera)?;
+    }
+    renderer.leave_game();
+    renderer.set_block_atlas(atlas)?;
+    // What the 1.8.9 game sets again when it joins and on every frame.
+    renderer.set_ambient_light(0.0);
+    renderer.set_brightness(0.0);
+    renderer.set_torch_flicker(0.0);
+    renderer.set_hand_fov_scale(1.0);
+    Ok(())
+}
+
 pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     #[cfg(feature = "dev")]
     if scene.name == Some("hand-parity-suite") {
         return crate::hand_parity::run(path, width, height);
     }
+    let after_modern = scene.name.and_then(|name| name.strip_prefix(AFTER_MODERN));
+    let scene = &Scene {
+        name: after_modern.or(scene.name),
+        cursor: scene.cursor,
+        scroll: scene.scroll,
+        skin: scene.skin,
+        cape: scene.cape,
+    };
     let atlas = load_atlas(false);
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
+    if after_modern.is_some() {
+        modern_session(&mut renderer, &atlas)?;
+    }
     crate::cosmetics::install_hd(&mut renderer, crate::cosmetics::decode_hd());
     // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
     if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
