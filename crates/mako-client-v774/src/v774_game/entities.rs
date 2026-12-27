@@ -53,7 +53,7 @@ use hanging::{Hanging, Kind};
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
-pub use shot_objects::shot_object_cells;
+pub use shot_objects::{boosts, shot_object_cells};
 
 pub const SKIN_RING_SLOTS: usize = 32;
 const EXTRA_SKIN_CELLS_LOW: usize = 12;
@@ -1634,6 +1634,11 @@ impl EntitiesV774Client {
     /// The particles arrows left since the last call.
     pub fn drain_arrow_trails(&mut self) -> std::vec::Drain<'_, projectiles::Trail> {
         self.projectiles.drain_trails()
+    }
+
+    /// What shot objects left since the last call.
+    pub fn drain_shot_trails(&mut self) -> std::vec::Drain<'_, crate::v774_shot_trails::Trail> {
+        self.shot_objects.drain_trails()
     }
 
     pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {

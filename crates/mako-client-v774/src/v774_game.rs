@@ -7554,6 +7554,9 @@ impl Game {
                 } => self.effects.tipped_arrow_trail(feet, colour, count),
             }
         }
+        for trail in self.entities.drain_shot_trails() {
+            crate::v774_shot_trails::draw(&mut self.effects, trail);
+        }
         for entity in self.world.entities.iter() {
             if self
                 .world
@@ -7574,6 +7577,7 @@ impl Game {
                 .registries
                 .entity_type_name(entity.kind)
                 .is_some_and(|name| name.ends_with("firework_rocket"))
+                && entities::boosts(entity)
             {
                 self.effects.rocket_trail(entity.position, entity.velocity);
             }
