@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mako_integrated_server::v774::{
-    FlatBlocks, LocalConnection, LocalServer, SavesV774, ServerConfig, WorldTypeV774,
+    FlatBlocks, ItemPatch, LocalConnection, LocalServer, SavedContainerV774, SavedItemV774,
+    SavedSlotV774, SavesV774, ServerConfig, WorldTypeV774, read_containers, write_containers,
 };
 use mako_integrated_server::{GameMode, now_ms};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
@@ -18,7 +19,6 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
-use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 use serde_json::Value;
 
@@ -293,22 +293,42 @@ fn a_new_default_game_mode_leaves_the_commands_alone() {
     }
 }
 
-#[test]
-fn a_replaced_chest_leaves_nothing_for_the_next_one() {
+/// Types a command over a chest that holds five stones; what the saved world still has there.
+fn chest_after(typed: &str) -> (usize, Vec<Vec<u8>>) {
     let temp = tempfile::tempdir().unwrap();
     let folder = create(temp.path(), GameMode::Creative, Some(true));
-    let config = ServerConfig::default();
-    let chests = config.chests.clone();
-    let server = open(temp.path(), &folder, config);
-    let client = Client::join(&server);
-    client.run("setblock 3 -60 3 chest");
-    let mut rows = vec![Slot::empty(); 27];
-    rows[4] = Slot {
-        count: 5,
-        ..Slot::empty()
+    let dir = SavesV774::new(Some(temp.path().join("saves")))
+        .dir(&folder)
+        .unwrap();
+    let start = || open(temp.path(), &folder, ServerConfig::default());
+    {
+        let server = start();
+        Client::join(&server).run("setblock 3 -60 3 chest");
+        server.shutdown().unwrap();
+    }
+    let stones = SavedSlotV774 {
+        slot: 4,
+        stack: SavedItemV774 {
+            item: "minecraft:stone".into(),
+            count: 5,
+            patch: ItemPatch::default(),
+        },
     };
-    chests.lock().unwrap().set((3, -60, 3), &rows);
-    client.run("setblock 3 -60 3 air");
-    assert!(chests.lock().unwrap().is_empty(), "the contents are gone");
+    let chest = SavedContainerV774 {
+        position: [3, -60, 3],
+        items: vec![stones],
+    };
+    write_containers(&dir, &[chest]).unwrap();
+    let server = start();
+    let client = Client::join(&server);
+    let came = client.run(typed);
+    drop(client);
     server.shutdown().unwrap();
+    (read_containers(&dir).unwrap().len(), came)
+}
+
+#[test]
+fn a_replaced_chest_leaves_nothing_for_the_next_one() {
+    assert_eq!(chest_after("seed").0, 1);
+    assert_eq!(chest_after("setblock 3 -60 3 air").0, 0);
 }
