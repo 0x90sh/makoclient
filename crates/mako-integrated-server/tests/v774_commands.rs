@@ -18,6 +18,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 use serde_json::Value;
 
@@ -32,7 +33,11 @@ const BLOCKS_REPORT: &[u8] = br#"{
     "minecraft:grass_block": {"states": [{"id": 2, "default": true}]},
     "minecraft:dirt": {"states": [{"id": 3, "default": true}]},
     "minecraft:bedrock": {"states": [{"id": 4, "default": true}]},
-    "minecraft:gold_block": {"states": [{"id": 5, "default": true}]}
+    "minecraft:gold_block": {"states": [{"id": 5, "default": true}]},
+    "minecraft:chest": {"states": [
+        {"id": 6, "default": true, "properties": {"facing": "north"}},
+        {"id": 7, "properties": {"facing": "east"}}
+    ]}
 }"#;
 
 const ITEMS_REPORT: &[u8] = br#"{
@@ -42,6 +47,11 @@ const ITEMS_REPORT: &[u8] = br#"{
 }"#;
 
 fn serve(dir: &std::path::Path, mode: GameMode, commands: Option<bool>) -> LocalServer {
+    let folder = create(dir, mode, commands);
+    open(dir, &folder, ServerConfig::default())
+}
+
+fn create(dir: &std::path::Path, mode: GameMode, commands: Option<bool>) -> String {
     let saves = SavesV774::new(Some(dir.join("saves")));
     let (folder, _) = saves
         .create("Test", 0, mode, WorldTypeV774::Flat, now_ms())
@@ -49,12 +59,17 @@ fn serve(dir: &std::path::Path, mode: GameMode, commands: Option<bool>) -> Local
     if let Some(commands) = commands {
         saves.set_commands(&folder, commands).unwrap();
     }
+    folder
+}
+
+fn open(dir: &std::path::Path, folder: &str, config: ServerConfig) -> LocalServer {
+    let saves = SavesV774::new(Some(dir.join("saves")));
     let blocks = Arc::new(BlockRegistry::from_blocks_report(BLOCKS_REPORT).unwrap());
     let items = Arc::new(ItemRegistry::from_items_report(ITEMS_REPORT).unwrap());
-    let target = saves.open_locked(&folder, blocks.clone(), items).unwrap();
+    let target = saves.open_locked(folder, blocks.clone(), items).unwrap();
     let config = ServerConfig {
         one_player: true,
-        ..ServerConfig::default()
+        ..config
     };
     LocalServer::spawn_saved(config, FlatBlocks::from_registry(&blocks), target).unwrap()
 }
@@ -260,4 +275,40 @@ fn commands_have_to_be_allowed() {
         assert_eq!(plain(&answer).contains("commands.time.set"), works);
         server.shutdown().unwrap();
     }
+}
+
+/// Worlds from before there was a choice follow their game mode, but only once.
+#[test]
+fn a_new_default_game_mode_leaves_the_commands_alone() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = create(temp.path(), GameMode::Creative, None);
+    for typed in ["defaultgamemode survival", "time set day"] {
+        let server = open(temp.path(), &folder, ServerConfig::default());
+        let client = Client::join(&server);
+        let came = client.run(typed);
+        let answer = came.iter().find_map(|payload| chat(payload)).unwrap();
+        assert!(!plain(&answer).contains("unknown"), "/{typed}: {answer:?}");
+        drop(client);
+        server.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn a_replaced_chest_leaves_nothing_for_the_next_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = create(temp.path(), GameMode::Creative, Some(true));
+    let config = ServerConfig::default();
+    let chests = config.chests.clone();
+    let server = open(temp.path(), &folder, config);
+    let client = Client::join(&server);
+    client.run("setblock 3 -60 3 chest");
+    let mut rows = vec![Slot::empty(); 27];
+    rows[4] = Slot {
+        count: 5,
+        ..Slot::empty()
+    };
+    chests.lock().unwrap().set((3, -60, 3), &rows);
+    client.run("setblock 3 -60 3 air");
+    assert!(chests.lock().unwrap().is_empty(), "the contents are gone");
+    server.shutdown().unwrap();
 }
