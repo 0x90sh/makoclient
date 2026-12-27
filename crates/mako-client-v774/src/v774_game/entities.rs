@@ -1947,6 +1947,7 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         mesh.clear();
+        mesh.set_gui_lamps(true);
         let (slot, skin_model) = self.own_skin(world, uuid);
         let name = if skin_model == SkinModel::Slim {
             "minecraft:player_slim"
@@ -2012,6 +2013,7 @@ impl EntitiesV774Client {
                 for corner in &mut quad.corners {
                     *corner = matrix.transform_point3(*corner);
                 }
+                quad.normal = matrix.transform_vector3(quad.normal);
             }
         };
         if !hands.hidden {
