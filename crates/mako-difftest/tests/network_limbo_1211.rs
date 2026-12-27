@@ -344,11 +344,18 @@ struct Mismatch {
     given: Vec<usize>,
 }
 
-/// Where the real player was after each tick of its world, as bits, and how many ticks that count
-/// is ahead of the ticks in the log.
-struct Track {
-    places: Vec<[u64; 3]>,
-    ahead: usize,
+/// Where the real player was before each tick of its world, as bits.
+struct Track(Vec<[u64; 3]>);
+
+impl Track {
+    /// Compares where the player was before tick `next`, which is where the tick before left it.
+    fn check(&self, next: usize, place: [f64; 3]) -> Option<String> {
+        let real = self.0.get(next)?;
+        (*real != place.map(f64::to_bits)).then(|| {
+            let real = real.map(f64::from_bits);
+            format!("is at {place:?}, the real client at {real:?}")
+        })
+    }
 }
 
 /// Replays a scene; `late` are the server packets (by their place in the log) that the real
@@ -363,6 +370,7 @@ fn replay(
     let mut given = Vec::new();
     let mut before = Vec::new();
     let mut waiting: Vec<&Value> = Vec::new();
+    let mut left_at = None;
     let mut ticks = 0;
     for (place, event) in events.iter().enumerate() {
         if event["dir"] == "out" {
@@ -374,6 +382,10 @@ fn replay(
             } else {
                 given.push(place);
                 client.server(event);
+                // Entity Position Sync moves the rider before the next tick already.
+                if event["kind"] == "sync_entity" {
+                    left_at = None;
+                }
             }
             continue;
         }
@@ -386,23 +398,20 @@ fn replay(
             client.local.finish_loading(&mut client.out);
         }
         if id == TICK_END {
+            let strays = track
+                .zip(left_at)
+                .and_then(|(track, place)| track.check(ticks, place));
             client.tick();
+            left_at = Some(client.local.position());
             let sent: Vec<_> = client
                 .out
                 .drain(..)
                 .map(|p| wire(&p))
                 .filter(|(id, _)| *id != PONG)
                 .collect();
-            let place = client.local.position();
-            let real_place = track.and_then(|track| track.places.get(ticks + track.ahead));
-            let message = if sent != expected {
-                Some(format!("sent {sent:?}, the real client {expected:?}"))
-            } else if real_place.is_some_and(|real| *real != place.map(f64::to_bits)) {
-                let real = real_place.unwrap().map(f64::from_bits);
-                Some(format!("is at {place:?}, the real client at {real:?}"))
-            } else {
-                None
-            };
+            let message = strays.or_else(|| {
+                (sent != expected).then(|| format!("sent {sent:?}, the real client {expected:?}"))
+            });
             if let Some(message) = message {
                 return Err(Mismatch {
                     message: format!("tick {ticks}: {message}"),
@@ -432,31 +441,52 @@ fn ahead_of_tick(events: &[Value], place: usize) -> u64 {
     ends.map_or(u64::MAX, |end| at(end).saturating_sub(at(&events[place])))
 }
 
+/// The scenes in which server packets missed their tick, and how many. In all others none may.
+const MISSED: [(&str, usize); 9] = [
+    ("falling_no_event", 1),
+    ("late_chunk_no_ping", 1),
+    ("own_teleport_far", 1),
+    ("own_teleport_threshold", 1),
+    ("ride_in_limbo", 2),
+    ("ride_item", 1),
+    ("ride_item_moved", 1),
+    ("speeds", 1),
+    ("void_teleports", 1),
+];
+
 /// Our player has to do what the real one did. The log is written on the server's side, so a
 /// packet sent just before the end of a tick may have reached the real client after it. Only such
-/// a packet may move, by one tick, and the scene says how many do.
-fn matches(events: &[Value], track: Option<&Track>) -> Result<(usize, Vec<u64>), String> {
+/// a packet may move, by one tick, and only as many as [`MISSED`] says.
+fn matches(scenario: &str, events: &[Value], track: Option<&Track>) {
+    let most = MISSED
+        .iter()
+        .find(|(name, _)| *name == scenario)
+        .map_or(0, |(_, most)| *most);
     let mut late = HashSet::new();
     loop {
         match replay(events, &late, track) {
             Ok(ticks) => {
-                let missed = late.iter().map(|at| ahead_of_tick(events, *at)).collect();
-                return Ok((ticks, missed));
+                assert!(ticks > 30, "{scenario} has only {ticks} ticks");
+                assert_eq!(late.len(), most, "{scenario}: packets that missed a tick");
+                return;
             }
             Err(mismatch) => {
                 let last = mismatch
                     .given
                     .into_iter()
                     .rfind(|at| !late.contains(at) && ahead_of_tick(events, *at) <= MISSED_BY_MS);
-                let Some(last) = last else {
-                    return Err(mismatch.message);
+                match last {
+                    Some(last) if late.len() < most => late.insert(last),
+                    _ => panic!("{scenario}, {}, late {late:?}", mismatch.message),
                 };
-                late.insert(last);
             }
         }
     }
 }
 
+/// The play state of a recorded scene. The fixture server sleeps 0.1 s before it sends a second
+/// Join Game and reads only afterwards what the client sent meanwhile: those packets have the
+/// time of the join in the log and belong before it.
 fn scene(file: &str, scenario: &str) -> Vec<Value> {
     let recorded = connections(file, scenario).remove(0);
     let mut events = recorded["events"].as_array().unwrap().clone();
@@ -465,45 +495,30 @@ fn scene(file: &str, scenario: &str) -> Vec<Value> {
         .position(|e| e["kind"] == "join")
         .unwrap_or_else(|| panic!("{scenario} never joined"));
     events.drain(..start);
+    if let Some(again) = events.iter().skip(1).position(|e| e["kind"] == "join") {
+        let rest = events.split_off(again + 1);
+        let (early, rest): (Vec<_>, Vec<_>) = rest
+            .into_iter()
+            .partition(|e| e["dir"] == "in" && e["ms"] == 0);
+        events.extend(early);
+        events.extend(rest);
+    }
     events
 }
 
 fn check(file: &str, scenario: &str) {
-    let (ticks, missed) = matches(&scene(file, scenario), None)
-        .unwrap_or_else(|message| panic!("{scenario}, {message}"));
-    assert!(ticks > 30, "{scenario} has only {ticks} ticks");
-    eprintln!("LATE {scenario} {ticks} {missed:?}");
+    matches(scenario, &scene(file, scenario), None);
 }
 
-/// The same with the place of the player after every tick, which its packets do not tell while it
+/// The same with the place of the player at every tick, which its packets do not tell while it
 /// rides (`tracks.json`: what the recorder wrote down in the client itself).
 fn check_places(file: &str, scenario: &str) {
     let tracks = json("traces/1.21.11-network/tracks.json");
-    let places: Vec<[u64; 3]> = tracks[scenario]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|place| {
-            [0, 1, 2].map(|i| u64::from_str_radix(place[i].as_str().unwrap(), 16).unwrap())
-        })
-        .collect();
-    let events = scene(file, scenario);
-    let mut messages = Vec::new();
-    for ahead in 0..4 {
-        let track = Track {
-            places: places.clone(),
-            ahead,
-        };
-        match matches(&events, Some(&track)) {
-            Ok((ticks, missed)) => {
-                assert!(ticks > 30, "{scenario} has only {ticks} ticks");
-                eprintln!("LATE {scenario} {ticks} ahead {ahead} {missed:?}");
-                return;
-            }
-            Err(message) => messages.push(message),
-        }
-    }
-    panic!("{scenario}: {messages:#?}");
+    let places = tracks[scenario].as_array().unwrap().iter().map(|place| {
+        [0, 1, 2].map(|i| u64::from_str_radix(place[i].as_str().unwrap(), 16).unwrap())
+    });
+    let track = Track(places.collect());
+    matches(scenario, &scene(file, scenario), Some(&track));
 }
 
 #[test]
