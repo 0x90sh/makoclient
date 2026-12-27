@@ -3687,11 +3687,27 @@ impl LocalPlayer {
         // player's box overlaps the full-block target cell.
         boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
-                && !boxes.iter().any(|block| {
-                    self.pick_targets(view.world).any(|target| {
-                        target.id != self.entity_id && target.bounds.intersects(block)
-                    })
-                }))
+                && !self.somebody_in(view.world, &boxes))
+    }
+
+    /// Whether an entity is in the way of a block with these boxes. That is another question than
+    /// whether it can be hit: a frame is not, the own mount is (`1.21.11-place-into`).
+    fn somebody_in(&self, world: &World, boxes: &[Aabb]) -> bool {
+        let scale_attribute = self.scale_attribute_id();
+        world.entities.iter().any(|entity| {
+            let Some(name) = world.registries.entity_type_name(entity.kind) else {
+                return false;
+            };
+            if entity.id == self.entity_id
+                || !sizes::entity_size(name).is_some_and(|size| size.obstructs)
+                || name == "minecraft:player" && is_spectating(world, entity)
+            {
+                return false;
+            }
+            let place = self.place_of(entity);
+            PickTarget::from_entity(name, entity, place, scale_attribute)
+                .is_some_and(|body| boxes.iter().any(|block| body.bounds.intersects(block)))
+        })
     }
 
     /// A lily pad or frogspawn goes on top of the still water or ice the player looks at.
