@@ -18,6 +18,7 @@ use mako_render::v774::{EntityMeshV774, MobQuad, golem_statue};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::conduits::{Conduits, View};
 use super::lids;
 use crate::v774_player::LocalPlayer;
 
@@ -217,6 +218,7 @@ pub struct BlockThings {
     uploads: Vec<(u16, Image)>,
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
+    conduits: Conduits,
 }
 
 impl BlockThings {
@@ -248,8 +250,9 @@ impl BlockThings {
         }
     }
 
-    /// One client tick: the bells swing on and the gateways grow older.
-    pub fn tick(&mut self) {
+    /// One client tick: the bells swing on, the conduits look around and the gateways grow older.
+    pub fn tick(&mut self, world: &World, registry: &BlockRegistry) {
+        self.conduits.tick(world, registry);
         self.gateways.values_mut().for_each(Gateway::tick);
         self.ringing.retain(|_, ring| {
             ring.ticks += 1;
@@ -266,13 +269,13 @@ impl BlockThings {
         registry: &BlockRegistry,
         eye: [f64; 3],
         readers: &[[f32; 3]],
-        partial: f32,
-        game_ticks: f64,
+        view: &View,
         now: Instant,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let origin = mesh.origin();
+        let partial = view.partial;
         self.tables.clear();
         for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
             let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
@@ -377,6 +380,14 @@ impl BlockThings {
                     mesh.push_in_cell(&self.quads, slot, [32, 32], light);
                 }
                 "conduit" => {
+                    let (cell, uploads) = (start() + CONDUIT_CELL, &mut self.uploads);
+                    let quads = &mut self.quads;
+                    if self.conduits.draw(
+                        pos, corner, view, cell, light, quads, mesh, uploads, read,
+                    ) {
+                        self.loaded[usize::from(CONDUIT_CELL)] = true;
+                        continue;
+                    }
                     let Some(slot) = self.png_cell(
                         CONDUIT_CELL,
                         "assets/minecraft/textures/entity/conduit/base.png",
@@ -415,6 +426,7 @@ impl BlockThings {
                 _ => {}
             }
         }
+        let (game_ticks, partial) = (view.game_ticks, view.partial);
         self.beams(world, registry, eye, game_ticks, mesh, read);
         self.gateways(world, registry, eye, game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
