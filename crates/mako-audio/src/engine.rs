@@ -296,7 +296,8 @@ where
 {
     let channels = usize::from(config.channels);
     let mut mixer = Mixer::new(config.sample_rate, volumes);
-    let mut scratch = vec![0.0f32; SCRATCH_VALUES];
+    // Whole frames only, or a device with 6 channels would be cut inside one.
+    let mut scratch = vec![0.0f32; SCRATCH_VALUES - SCRATCH_VALUES % channels.max(1)];
     device
         .build_output_stream(
             config,
