@@ -37,11 +37,24 @@ fn clip_to_near(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
-    let edge = index / 6u;
-    let vertex = index % 6u;
-    let ends = edge_ends(edge);
-    let a0 = corner(instance, ends.x);
-    let b0 = corner(instance, ends.y);
+    let ends = edge_ends(index / 6u);
+    return line(corner(instance, ends.x), corner(instance, ends.y), index % 6u);
+}
+
+@vertex
+fn vs_segment(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) start: vec3<f32>,
+    @location(1) end: vec3<f32>,
+) -> @builtin(position) vec4<f32> {
+    return line(
+        outline.view_proj * vec4<f32>(start, 1.0),
+        outline.view_proj * vec4<f32>(end, 1.0),
+        vertex,
+    );
+}
+
+fn line(a0: vec4<f32>, b0: vec4<f32>, vertex: u32) -> vec4<f32> {
     if a0.w < NEAR_W && b0.w < NEAR_W {
         return vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }

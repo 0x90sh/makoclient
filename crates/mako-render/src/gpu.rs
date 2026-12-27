@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use glam::{Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image};
 
 use crate::blur::{BackgroundBlur, BlurLook, BlurPipelines};
@@ -173,6 +173,7 @@ pub struct Renderer {
     entities_v774_renderer: crate::v774::EntitiesV774,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
+    outline_shape: (IVec3, Vec<[Vec3; 2]>),
     sky: SkyRenderer,
     water_overlay: WaterOverlay,
     screen_overlay: ScreenOverlay,
@@ -1111,6 +1112,7 @@ impl Renderer {
             entities_v774_renderer,
             outline,
             outline_target: Vec::new(),
+            outline_shape: Default::default(),
             sky,
             water_overlay,
             screen_overlay,
@@ -1812,6 +1814,14 @@ impl Renderer {
         self.outline_target.extend_from_slice(boxes);
     }
 
+    /// Outlines the 1.21.11 block at `block`: the edges of all its boxes (in block units) together.
+    pub fn set_outline_shape(&mut self, block: [i32; 3], boxes: &[[[f32; 3]; 2]]) {
+        self.outline_shape = (
+            IVec3::from_array(block),
+            crate::v774::outline_edges::edges(boxes),
+        );
+    }
+
     pub fn set_outline_style(&mut self, style: OutlineStyle) {
         self.outline.set_style(style);
     }
@@ -2282,6 +2292,9 @@ impl Renderer {
                 &self.face_crack_list,
             );
         }
+        let (block, segments) = &self.outline_shape;
+        let place = (*block - self.frame_uniforms.render_origin()).as_vec3();
+        self.outline.set_segments(&self.queue, place, segments);
         self.outline.prepare(
             &mut self.frame_uniforms,
             &view_proj,
