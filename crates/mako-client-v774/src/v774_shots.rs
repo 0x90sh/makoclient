@@ -3779,6 +3779,19 @@ impl Shots {
                     },
                 )));
             }
+            ("effect", "clear") if self.fakes.iter().any(|f| f.name == word(2)) => {
+                let entity = self.fakes.iter().find(|f| f.name == word(2));
+                if let Some(entity_id) = entity.and_then(|f| f.entity) {
+                    self.shared_flags.remove(&entity_id);
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(0),
+                        }],
+                    }));
+                }
+            }
             ("effect", "clear") => {
                 let ids: Vec<i32> = match self.names.effects.get(word(3)) {
                     Some(&id) => vec![id],
@@ -4156,6 +4169,11 @@ impl Shots {
                         ..Default::default()
                     }],
                 }));
+                // The server makes a spectator invisible.
+                let entity = self.fakes.iter().find(|f| f.name == word(2));
+                if let Some(entity_id) = entity.and_then(|f| f.entity).filter(|_| mode == 3) {
+                    out.extend(self.flag_effect(entity_id, "minecraft:invisibility"));
+                }
             }
             ("tp", target) if self.fakes.iter().any(|f| fake_selected(f, target)) => {
                 let number = |i: usize| -> Result<f64> {
