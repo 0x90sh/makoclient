@@ -95,12 +95,12 @@ const BEAM_SHELL_ALPHA: f32 = 0.125;
 const BEAM_SPIN: f32 = -2.39;
 const BEAM_PHASE: f32 = 36.0;
 const BEAM_SCROLL: f32 = 0.2;
-/// The beam of a gateway, fitted to one frame per tick (`1.21.11-shots-gateway-beam`, run 52106562422):
-/// ticks it lasts after the gateway appeared and after something went through it.
+/// The beam of a gateway, fitted to one frame per tick (`1.21.11-shots-gateway-beam`, run 52106562422,
+/// and `1.21.11-dimension-endsky`, run 52107836200): ticks it lasts after the gateway appeared and after something went through it.
 const GATEWAY_SPAWN: i64 = 200;
 const GATEWAY_COOLDOWN: i64 = 40;
-/// How far it reaches up and down in the middle of that time, in blocks.
-const GATEWAY_SPAWN_REACH: f64 = 320.0;
+/// How far it reaches up and down in the middle of the cooldown, in blocks. A new gateway's reaches as
+/// far as the world is high: 256 in the End, 320 in the overworld.
 const GATEWAY_COOLDOWN_REACH: f64 = 50.0;
 const GATEWAY_CORE: f32 = 0.15;
 const GATEWAY_SHELL: f32 = 0.175;
@@ -178,11 +178,11 @@ impl Gateway {
         self.cooldown = (self.cooldown - 1).max(0);
     }
 
-    /// The beam `partial` of a tick later: its reach up and down in blocks, how stretched its texture
-    /// is (1 is not at all) and its dye.
-    fn beam(self, partial: f32) -> Option<(i32, f64, &'static str)> {
+    /// The beam `partial` of a tick later, in a world whose highest block lies under `top`: its reach up
+    /// and down in blocks, how much of its length that is, and its dye.
+    fn beam(self, partial: f32, top: i32) -> Option<(i32, f64, &'static str)> {
         let (ticks, lasts, reach, dye) = if (0..GATEWAY_SPAWN).contains(&self.age) {
-            (self.age, GATEWAY_SPAWN, GATEWAY_SPAWN_REACH, "magenta")
+            (self.age, GATEWAY_SPAWN, f64::from(top), "magenta")
         } else if self.cooldown > 0 {
             let ticks = GATEWAY_COOLDOWN - self.cooldown;
             (ticks, GATEWAY_COOLDOWN, GATEWAY_COOLDOWN_REACH, "purple")
@@ -503,7 +503,9 @@ impl BlockThings {
             }
         }
         self.gateways.retain(|&pos, _| is_gateway(pos));
-        if self.gateways.values().all(|g| g.beam(partial).is_none()) {
+        let top = world.dimension.min_y + 16 * world.dimension.sections() as i32;
+        let mut gateways = self.gateways.values();
+        if gateways.all(|gateway| gateway.beam(partial, top).is_none()) {
             return;
         }
         let Some(slot) = self.beam_texture(GATEWAY_BEAM_CELL, "end_gateway_beam", read) else {
@@ -512,7 +514,7 @@ impl BlockThings {
         let turn = (GATEWAY_PHASE + game_ticks * GATEWAY_SPIN).rem_euclid(360.0) as f32;
         let start = (-game_ticks * GATEWAY_SCROLL).rem_euclid(1.0);
         for (&pos, gateway) in &self.gateways {
-            let Some((reach, swell, dye)) = gateway.beam(partial) else {
+            let Some((reach, swell, dye)) = gateway.beam(partial, top) else {
                 continue;
             };
             let Some([r, g, b]) = dye_color(dye) else {
@@ -960,24 +962,26 @@ mod tests {
         assert!((top.fold(0.0, f32::max) - 320.0).abs() < 0.02);
     }
 
-    /// Reaches of the beam downwards in run 52106562422, `g0_length`, 199 to 185 ticks after the gateway
-    /// appeared, and upwards in `g2_tall` at 10 and 20 ticks of the cooldown.
+    /// Reaches of the beam by the ticks since the gateway appeared, in the overworld (run 52106562422,
+    /// `g0_length`) and the End (run 52107836200, `gateway`), and at 10 and 20 ticks of the cooldown
+    /// (`g2_tall`).
     #[test]
     fn a_gateways_beam_swells_and_shrinks_as_recorded() {
         let spawned = |age| Gateway {
             age,
             ..Default::default()
         };
-        for (age, reach) in [(199, 5), (198, 10), (195, 25), (190, 50), (185, 74)] {
-            let (blocks, _, dye) = spawned(age).beam(0.0).unwrap();
-            assert!(
-                (blocks - reach).abs() <= 1,
-                "{age}: {blocks} against {reach}"
-            );
-            assert_eq!(dye, "magenta");
+        let overworld = [(199, 5), (198, 10), (195, 25), (190, 50), (185, 74)];
+        let end = [(199, 4), (197, 12), (194, 24), (191, 36), (190, 39)];
+        for (top, reaches) in [(320, overworld), (256, end)] {
+            for (age, reach) in reaches {
+                let (blocks, _, dye) = spawned(age).beam(0.0, top).unwrap();
+                assert!((blocks - reach).abs() <= 1, "{age}: {blocks} against {reach}");
+                assert_eq!(dye, "magenta");
+            }
         }
-        assert_eq!(spawned(200).beam(0.0), None);
-        assert_eq!(spawned(0).beam(0.0), None);
+        assert_eq!(spawned(200).beam(0.0, 256), None);
+        assert_eq!(spawned(0).beam(0.0, 256), None);
         let mut used = Gateway {
             age: 1_000,
             cooldown: GATEWAY_COOLDOWN,
@@ -985,12 +989,12 @@ mod tests {
         };
         for (ticks, reach) in [(10, 36), (10, 49)] {
             (0..ticks).for_each(|_| used.tick());
-            let (blocks, _, dye) = used.beam(0.0).unwrap();
+            let (blocks, _, dye) = used.beam(0.0, 256).unwrap();
             assert!((blocks - reach).abs() <= 1, "{blocks} against {reach}");
             assert_eq!(dye, "purple");
         }
         (0..20).for_each(|_| used.tick());
-        assert_eq!(used.beam(0.5), None);
+        assert_eq!(used.beam(0.5, 256), None);
     }
 
     #[test]
