@@ -1592,9 +1592,14 @@ pub struct EntityScene<'a> {
 }
 
 impl EntityScene<'_> {
+    /// How far entities are drawn.
+    fn reach(&self) -> f32 {
+        self.render_distance as f32 * 16.0 + DISTANCE_MARGIN
+    }
+
     /// What the camera sees, and how far entities are drawn.
     fn view(&self) -> (Frustum, f32) {
-        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let max_distance = self.reach();
         let view_proj =
             self.camera
                 .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
@@ -2451,6 +2456,20 @@ impl EntitiesV774Client {
         } else {
             (0.0, 0.0)
         }
+    }
+
+    /// Whether the body of `entity` with its feet at `feet` is near enough to be drawn.
+    pub fn in_reach(
+        &self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        name: &str,
+        feet: [f64; 3],
+    ) -> bool {
+        let eye = scene.camera.eye();
+        let away = |at: [f64; 3]| DVec3::from_array(at).distance(eye);
+        away(entity.position) < self.draw_reach(scene.world, entity, name)
+            && away(feet) <= f64::from(scene.reach())
     }
 
     /// How far away the real client still draws this entity.
@@ -4140,6 +4159,34 @@ mod tests {
             .entities
             .spawn(&spawn(4, 13, zombie, 500.0, 64.0, 0.0));
         world
+    }
+
+    /// A box ends where its body ends: at the range of the entity's size and at the render distance.
+    #[test]
+    fn a_box_is_in_reach_only_with_its_body() {
+        let world = world_with_entities();
+        let client = EntitiesV774Client::default();
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+        let mut zombie = world.entities.get(1).unwrap().clone();
+        let mut near = |server: f64, drawn: f64, render_distance| {
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 99,
+                viewer: Viewer::default(),
+                render_distance,
+                water: None,
+            };
+            zombie.position = [server, 64.0, 0.0];
+            client.in_reach(&scene, &zombie, "minecraft:zombie", [drawn, 64.0, 0.0])
+        };
+        assert!(near(40.0, 40.0, 2));
+        assert!(!near(55.0, 55.0, 2), "beyond two chunks and the margin");
+        assert!(near(55.0, 55.0, 8));
+        assert!(!near(80.0, 80.0, 8), "beyond the range of its size");
+        assert!(!near(80.0, 60.0, 8) && !near(40.0, 50.0, 2), "either place");
     }
 
     #[test]

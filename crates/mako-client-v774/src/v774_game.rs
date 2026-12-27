@@ -6077,24 +6077,22 @@ impl Game {
             });
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             if self.debug.hitboxes && !reduced_debug {
-                let eye = self.view_cam.eye();
                 let scale = self.local.scale_attribute_id();
                 let own_id = self.local.entity_id();
                 let others = self.world.entities.iter().filter_map(|entity| {
                     let kind = self.world.entity_name(entity.id)?;
-                    let away = DVec3::from_array(entity.position).distance(eye);
                     let drawn = entity.id != own_id && self.entities.watched != Some(entity.id);
-                    let range = self.entities.draw_reach(&self.world, entity, kind);
+                    let pose = self.entities.stance(kind, entity);
+                    let near = self.entities.in_reach(&scene, entity, kind, pose.feet);
                     let info = self.world.players.get(entity.uuid);
                     let spectator = info.is_some_and(|info| info.game_mode == 3);
-                    (drawn && v774_debug_world::box_shown(entity, spectator, away, range)).then(
-                        || v774_debug_world::Boxed {
-                            kind,
-                            entity,
-                            pose: self.entities.stance(kind, entity),
-                            painting: self.entities.painting_size(&self.world, entity),
-                        },
-                    )
+                    let shown = near && v774_debug_world::box_shown(entity, spectator);
+                    (drawn && shown).then(|| v774_debug_world::Boxed {
+                        kind,
+                        entity,
+                        pose,
+                        painting: self.entities.painting_size(&self.world, entity),
+                    })
                 });
                 // A spectator is invisible to everybody, the own body too.
                 let spectator = self.local.game_mode() == 3;
