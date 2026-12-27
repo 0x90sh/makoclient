@@ -887,9 +887,19 @@ fn input_of(step: &Value) -> Input {
     }
 }
 
+/// A ride is compared by `riding_client_1211`, and a spectator who attacks looks through the entity
+/// from then on, which this harness does not play.
+fn clicks_only(scenario: &Value) -> Result<bool> {
+    let name = scenario["name"].as_str().ok_or("name")?;
+    Ok(["mount_", "boat_passenger_", "spec_"]
+        .iter()
+        .any(|kind| name.starts_with(kind)))
+}
+
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
+    let clicks_only = clicks_only(scenario)?;
     let compare = |game: &Game, want: &Value| {
-        let diffs = game.compare(want)?;
+        let diffs = game.compare(want, clicks_only)?;
         Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
     };
     play(scenario, trace, compare)
@@ -905,12 +915,7 @@ fn play(
     let mut game = Game::new(scenario, ticks)?;
     let mut yaw = num(&scenario["start"]["yaw"])? as f32;
     let mut pitch = num(&scenario["start"]["pitch"])? as f32;
-    // A ride is compared by `riding_client_1211`, and a spectator who attacks looks through the
-    // entity from then on, which this harness does not play.
-    let name = scenario["name"].as_str().ok_or("name")?;
-    let clicks_only = ["mount_", "boat_passenger_", "spec_"]
-        .iter()
-        .any(|kind| name.starts_with(kind));
+    let clicks_only = clicks_only(scenario)?;
     let steps = scenario["steps"].as_array().ok_or("steps")?;
     let mut script = steps.iter().flat_map(|step| {
         let count = step["ticks"].as_u64().unwrap_or(0);
@@ -946,9 +951,8 @@ fn play(
         let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
         game.local.set_screen(!screen.is_empty(), by_key);
         game.tick(input_of(step));
-        let diffs = game.compare(want, clicks_only)?;
-        if !diffs.is_empty() {
-            return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));
+        if let Some(problem) = check(&game, want)? {
+            return Ok(Some(format!("tick {tick}: {problem}")));
         }
     }
     if script.next().is_some() {
