@@ -16,6 +16,7 @@ mod worn_head;
 
 use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_hand::{hand_model, is_spear};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -1503,11 +1504,79 @@ pub struct EntitiesV774Client {
     frame_dt: f32,
 }
 
-struct LightingState(mako_render::Lighting);
+/// A brightness and the tint over it.
+type Light = (f32, [f32; 3]);
+
+/// The lighting of the frame, with the light of each pair of light levels once one was asked
+/// for: a frame has at most 256, and one curve costs more than finding the entity's cell.
+struct LightingState {
+    lighting: mako_render::Lighting,
+    /// The curve at full daylight, see [`EntitiesV774Client::light_at`].
+    full: f32,
+    /// By sky light times 16 plus block light.
+    levels: Box<[Cell<Option<Light>>; 256]>,
+}
 
 impl Default for LightingState {
     fn default() -> Self {
-        Self(mako_render::Lighting::FULL)
+        Self::new(mako_render::Lighting::FULL)
+    }
+}
+
+impl LightingState {
+    fn new(lighting: mako_render::Lighting) -> Self {
+        Self {
+            lighting,
+            full: Self::full_daylight(lighting),
+            levels: Box::new([const { Cell::new(None) }; 256]),
+        }
+    }
+
+    fn set(&mut self, lighting: mako_render::Lighting) {
+        if self.lighting == lighting {
+            return;
+        }
+        self.lighting = lighting;
+        self.full = Self::full_daylight(lighting);
+        for level in self.levels.iter_mut() {
+            *level.get_mut() = None;
+        }
+    }
+
+    fn full_daylight(mut day: mako_render::Lighting) -> f32 {
+        day.sun = 1.0;
+        day.flicker = 0.0;
+        day.night_vision = 0.0;
+        if day.sky_rg > 0.0 {
+            day.sky_rg = 1.0;
+            day.sky_b = 1.0;
+        }
+        day.light(15, 0)[1].max(f32::EPSILON)
+    }
+
+    fn levels(&self, sky: u8, block: u8) -> Light {
+        let known = (sky < 16 && block < 16)
+            .then(|| &self.levels[usize::from(sky) * 16 + usize::from(block)]);
+        if let Some(light) = known.and_then(Cell::get) {
+            return light;
+        }
+        let light = self.work_out(sky, block);
+        if let Some(known) = known {
+            known.set(Some(light));
+        }
+        light
+    }
+
+    fn work_out(&self, sky: u8, block: u8) -> Light {
+        let rgb = self
+            .lighting
+            .light(sky, block)
+            .map(|c| (c / self.full).clamp(0.0, 1.0));
+        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
+        if peak <= f32::EPSILON {
+            return (0.0, [1.0; 3]);
+        }
+        (peak, rgb.map(|c| c / peak))
     }
 }
 
@@ -2161,7 +2230,7 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> Light {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
@@ -2171,25 +2240,8 @@ impl EntitiesV774Client {
     }
 
     /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
-    fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
-        let lighting = self.lighting.0;
-        let mut day = lighting;
-        day.sun = 1.0;
-        day.flicker = 0.0;
-        day.night_vision = 0.0;
-        if day.sky_rg > 0.0 {
-            day.sky_rg = 1.0;
-            day.sky_b = 1.0;
-        }
-        let full = day.light(15, 0)[1].max(f32::EPSILON);
-        let rgb = lighting
-            .light(sky, block)
-            .map(|c| (c / full).clamp(0.0, 1.0));
-        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
-        if peak <= f32::EPSILON {
-            return (0.0, [1.0; 3]);
-        }
-        (peak, rgb.map(|c| c / peak))
+    fn light_levels(&self, sky: u8, block: u8) -> Light {
+        self.lighting.levels(sky, block)
     }
 
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
@@ -2217,7 +2269,7 @@ impl EntitiesV774Client {
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
     pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
-        self.lighting = LightingState(lighting);
+        self.lighting.set(lighting);
     }
 
     fn model_index(model: &MobModel) -> usize {
@@ -2559,7 +2611,7 @@ impl EntitiesV774Client {
                         position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
                         camera.eye_offset(),
                         light,
-                        &self.lighting.0,
+                        &self.lighting.lighting,
                         mesh,
                     );
                 }
@@ -4640,5 +4692,24 @@ mod tests {
         assert_eq!(mob_overlay_slot(MOB_MODELS.len()), None);
         assert_eq!(MOB_MODELS[PLAYER_MODEL].name, "minecraft:player");
         assert_eq!(MOB_MODELS[SLIM_MODEL].name, "minecraft:player_slim");
+    }
+
+    #[test]
+    fn a_light_level_is_the_same_the_second_time_and_after_the_lighting_changed() {
+        let mut state = LightingState::default();
+        let night = mako_render::Lighting {
+            sun: 0.2,
+            ..mako_render::Lighting::FULL
+        };
+        for lighting in [mako_render::Lighting::FULL, night, night] {
+            state.set(lighting);
+            let fresh = LightingState::new(lighting);
+            for (sky, block) in [(15, 0), (0, 0), (7, 14), (15, 15), (0, 15), (20, 3)] {
+                let first = state.levels(sky, block);
+                assert_eq!(first, state.levels(sky, block));
+                assert_eq!(first, fresh.work_out(sky, block), "{sky} {block}");
+            }
+        }
+        assert!(state.levels(15, 0).0 < LightingState::default().levels(15, 0).0);
     }
 }
