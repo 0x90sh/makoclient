@@ -266,7 +266,7 @@ impl WorldScreen {
     fn entry_rect(&self, width: f32, row: usize) -> Rect {
         Rect::new(
             (width / 2.0).floor() - ENTRY_W / 2.0,
-            LIST_TOP + 2.0 + row as f32 * ENTRY_H - self.scroll,
+            LIST_TOP + 2.0 + row as f32 * ENTRY_H - self.scroll.floor(),
             ENTRY_W,
             ENTRY_H,
         )
@@ -628,8 +628,8 @@ impl WorldScreen {
 
     /// Half an entry a notch (measured with 5, 7 and 40 worlds, run 51050914126; the same frames
     /// give the scroll bar thumb: view squared over content, cut to whole pixels, at least 32).
-    pub fn scroll(&mut self, notches: i32, height: f32) {
-        let next = self.scroll - notches as f32 * ENTRY_H / 2.0;
+    pub fn scroll(&mut self, notches: f32, height: f32) {
+        let next = self.scroll - notches * ENTRY_H / 2.0;
         self.scroll = next.clamp(0.0, self.max_scroll(height));
     }
 

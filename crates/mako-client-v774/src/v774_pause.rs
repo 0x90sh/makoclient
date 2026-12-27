@@ -10,6 +10,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use crate::game_options::GameOptions;
+use crate::v774_edit::Mods;
 use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
@@ -534,6 +535,11 @@ impl Pause {
         self.options.release();
     }
 
+    /// Text for a search box of the open page; true when it took the key.
+    pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        self.page == Page::Options && self.options.typed(code, text, mods)
+    }
+
     /// A key press while the menu is open: Esc goes back one page (the main
     /// page resumes); on the Key Binds page a waiting bind takes the key.
     pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> PauseAction {
@@ -736,7 +742,7 @@ impl Pause {
         self.options.release();
     }
 
-    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+    pub fn scroll(&mut self, notches: f32, size: (f32, f32)) {
         match self.page {
             Page::Options => self.options.scroll(notches, size),
             Page::Statistics => {
@@ -747,7 +753,7 @@ impl Pause {
                     _ => self.stats.as_ref().map_or(0, Vec::len) as f32 * STAT_ROW,
                 };
                 let max = (content - (bottom - top)).max(0.0);
-                self.stats_scroll = (self.stats_scroll - notches as f32 * STAT_ROW).clamp(0.0, max);
+                self.stats_scroll = (self.stats_scroll - notches * STAT_ROW).clamp(0.0, max);
             }
             _ => {}
         }
@@ -872,7 +878,7 @@ impl Pause {
             Some(rows) => {
                 ui.set_clip(Some((0.0, top, w, bottom - top)));
                 for (index, (label, value)) in rows.iter().enumerate() {
-                    let y = top + 5.0 + index as f32 * STAT_ROW - self.stats_scroll;
+                    let y = top + 5.0 + index as f32 * STAT_ROW - self.stats_scroll.floor();
                     if y + STAT_ROW < top || y > bottom {
                         continue;
                     }
@@ -1014,7 +1020,7 @@ impl Pause {
         }
         ui.set_clip(Some((0.0, top + 24.0, w, bottom - top - 24.0)));
         for (index, item) in self.stat_items.iter().enumerate() {
-            let y = ITEM_FIRST_ROW + index as f32 * ITEM_ROW - self.stats_scroll;
+            let y = ITEM_FIRST_ROW + index as f32 * ITEM_ROW - self.stats_scroll.floor();
             if y + 18.0 < top || y > bottom {
                 continue;
             }
@@ -1039,7 +1045,7 @@ impl Pause {
         let (top, bottom) = stats_bounds(h);
         ui.set_clip(Some((0.0, top, w, bottom - top)));
         for (index, mob) in self.stat_mobs.iter().enumerate() {
-            let y = top + 5.0 + index as f32 * MOB_ROW - self.stats_scroll;
+            let y = top + 5.0 + index as f32 * MOB_ROW - self.stats_scroll.floor();
             if y + MOB_ROW < top || y > bottom {
                 continue;
             }

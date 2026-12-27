@@ -8902,7 +8902,7 @@ impl Game {
             }
             self.chat.wheel(notches, false);
             let (size, _) = self.gui_geometry();
-            self.pause.scroll(notches, size);
+            self.pause.scroll(notches as f32, size);
         }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
@@ -8967,8 +8967,10 @@ impl Game {
                 continue;
             }
             if self.pause.is_open() && self.pack_screen.is_none() {
-                let action = self.pause.key(code, &mut self.options);
-                self.pause_action(action, event_loop);
+                if !self.pause.typed(code, text.as_deref(), mods) {
+                    let action = self.pause.key(code, &mut self.options);
+                    self.pause_action(action, event_loop);
+                }
                 continue;
             }
             if !self.server_screens.is_open() && !self.inventory_open && !self.chat.is_open() {
@@ -9015,6 +9017,15 @@ impl Game {
         for input in frame.inputs {
             match input {
                 GameInput::Hotbar(slot) => self.action(Action::Hotbar(slot), true),
+                GameInput::Wheel(amount) if self.pause.is_open() => {
+                    let amount = crate::v774_controls::scroll_amount(
+                        amount as f32,
+                        self.options.modern.get(Setting::ScrollSensitivity),
+                        self.options.modern.on(Setting::DiscreteScroll),
+                    );
+                    let (size, _) = self.gui_geometry();
+                    self.pause.scroll(amount, size);
+                }
                 GameInput::Wheel(amount) => {
                     let amount = MouseScrollDelta::LineDelta(0.0, amount as f32);
                     self.scroll_hotbar(crate::wheel::wheel_notches(amount));
@@ -10553,11 +10564,11 @@ impl ApplicationHandler for Game {
                     self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
-                    self.pause.scroll(notches, size);
+                    self.pause.scroll(amount, size);
                 } else if self.worlds.is_some() {
                     let (size, _) = self.gui_geometry();
                     if let Some(worlds) = &mut self.worlds {
-                        worlds.scroll(notches, size.1);
+                        worlds.scroll(amount, size.1);
                     }
                 } else if self.inventory_open && !self.bundle_wheel(notches) {
                     if let Some(creative) = &mut self.creative {
@@ -10860,7 +10871,11 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.pause.is_open() {
-                    if pressed {
+                    let mods = Mods {
+                        ctrl: self.ctrl,
+                        shift: self.shift,
+                    };
+                    if pressed && !self.pause.typed(code, event.text.as_deref(), mods) {
                         let action = self.pause.key(code, &mut self.options);
                         self.pause_action(action, event_loop);
                     }

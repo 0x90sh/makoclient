@@ -73,6 +73,7 @@ pub mod v774_more_particles;
 pub mod v774_motion_sounds;
 pub mod v774_music;
 mod v774_offers;
+pub mod v774_option_tips;
 pub mod v774_options;
 pub mod v774_overlay;
 mod v774_own_teleport;
