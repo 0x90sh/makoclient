@@ -164,6 +164,7 @@ mod dirty;
 pub(crate) mod entities;
 mod lids;
 pub(crate) mod maps;
+mod sheet;
 mod signs;
 mod skulls;
 mod terrain;

@@ -113,7 +113,7 @@ fn fs_glowing(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) 
 // The enchantment glint: v.uv holds glint tiles (turned and moved on the CPU), v.color.xy the
 // sheet position of the glint texture and v.color.z the Glint Strength option. The product of the
 // texel with itself is added onto what is behind it.
-const GLINT_TILE: vec2<f32> = vec2<f32>(64.0 / 2048.0, 64.0 / 3072.0);
+const GLINT_TILE: vec2<f32> = vec2<f32>(64.0 / 2048.0, 64.0 / 3584.0);
 
 @fragment
 fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {

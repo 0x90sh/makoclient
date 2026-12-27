@@ -19,7 +19,7 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
-use super::lids;
+use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
 const RANGE: f64 = 64.0;
@@ -120,7 +120,7 @@ const PYRAMID: [&str; 5] = [
 ];
 
 pub fn start() -> u16 {
-    lids::lid_end()
+    Area::BlockThings.start()
 }
 
 /// Where the players are whose nearness opens an enchanting table's book (a spectator does

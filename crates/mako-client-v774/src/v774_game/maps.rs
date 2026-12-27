@@ -8,6 +8,7 @@
 //! the markers come from the jar's `map/decorations/*.png` packed into one cell. Server data
 //! never panics: unknown ids and out of range patches are ignored.
 
+use super::sheet::Area;
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_protocol::v774::play::clientbound::MapItemData;
@@ -20,6 +21,8 @@ pub const MAP_PIXELS: usize = MAP_SIZE * MAP_SIZE;
 pub const MAX_MAPS: usize = 4096;
 /// Maps in the entity sheet at once.
 pub const RING_SLOTS: usize = 20;
+/// The pictures, the background and the markers.
+pub const CELLS: usize = RING_SLOTS + 2;
 const MAX_ICONS: usize = 256;
 const DECORATION_SIZE: u32 = 8;
 const DECORATION_COLUMNS: u32 = 16;
@@ -322,10 +325,9 @@ impl MapStore {
 /// (about 0.94 and 0.96; `1.21.11-map-shots` run 50494032577).
 pub const HELD_LIGHT: f32 = 0.94;
 
-/// The first cell of the map pictures, after the passive mobs' cells (which reach past the
-/// banners and the off hand's item cell).
+/// The first cell of the map pictures.
 pub fn map_start() -> u16 {
-    super::entities::passive_end().max(super::entities::offhand_item_slot() + 1)
+    Area::Maps.start()
 }
 
 fn background_cell() -> u16 {
@@ -338,7 +340,7 @@ fn decoration_cell() -> u16 {
 
 /// The first cell after everything the maps use.
 pub fn maps_end() -> u16 {
-    decoration_cell() + 1
+    map_start() + CELLS as u16
 }
 
 /// Whether a marker shows on a map in an item frame (players and the plain markers do not).
