@@ -7,6 +7,7 @@ use mako_assets::{
     BakedModel, BlockAtlas, Blockstate, Dir, ModelJsonCache, Variant, bake_variants_cached,
     blockstate_path,
 };
+use mako_physics_v774::classify_block;
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, registry};
 use rustc_hash::FxHashMap;
@@ -179,6 +180,8 @@ pub struct V774Model {
     pub occludes: bool,
     /// Every face of the model is hidden when all six neighbours occlude.
     pub enclosed: bool,
+    /// The sides (one bit each, in face order) that solid faces cover completely.
+    pub covered: u8,
     pub is_leaves: bool,
     /// Whether a cell of this block darkens the corners next to it.
     pub shades: bool,
@@ -254,6 +257,8 @@ pub(super) const EMITS: u8 = 1;
 pub(super) const EMISSIVE: u8 = 1 << 1;
 /// Water is drawn in the cell as well as the block.
 const WATERLOGGED: u8 = 1 << 2;
+const HOLDS_FLUID_UP: u8 = 1 << 6;
+const STILLS_WATER: u8 = 1 << 7;
 /// The fluid's amount less one.
 const AMOUNT_SHIFT: u32 = 3;
 const AMOUNT_MASK: u8 = 7;
@@ -268,7 +273,8 @@ pub(super) struct StateLook {
     placed: u16,
     /// The bits of [`cell`].
     pub cell: u8,
-    /// `EMITS`, `EMISSIVE`, `WATERLOGGED` and the amount of its fluid.
+    /// `EMITS`, `EMISSIVE`, `WATERLOGGED`, `HOLDS_FLUID_UP`, `STILLS_WATER` and the amount of its
+    /// fluid.
     pub more: u8,
 }
 
@@ -384,6 +390,8 @@ pub struct ModelSetV774 {
     textures: Vec<String>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
+    /// The tile of water's side behind glass and leaves.
+    water_overlay: u16,
 }
 
 impl Default for ModelSetV774 {
@@ -406,6 +414,7 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluid_tiles: [[0; 2]; 2],
+            water_overlay: 0,
         }
     }
 
@@ -454,6 +463,12 @@ impl ModelSetV774 {
                 more: light_flags(&entry.short_name, &info.properties),
                 ..StateLook::UNKNOWN
             };
+            if holds_fluid_up(registry, state_id, &entry.short_name) {
+                look.more |= HOLDS_FLUID_UP;
+            }
+            if stills_water(&entry.short_name) {
+                look.more |= STILLS_WATER;
+            }
             let mut placed = None;
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
@@ -544,6 +559,7 @@ impl ModelSetV774 {
         {
             set.fluid_tiles[slot / 2][slot % 2] = builder.tile(&mut set, name).unwrap_or(0);
         }
+        set.water_overlay = builder.tile(&mut set, "water_overlay").unwrap_or(0);
         set.placed.shrink_to_fit();
         set.shapes.shrink_to_fit();
         set.quads.shrink_to_fit();
@@ -587,6 +603,10 @@ impl ModelSetV774 {
         self.fluid_tiles[usize::from(lava)]
     }
 
+    pub fn water_overlay(&self) -> u16 {
+        self.water_overlay
+    }
+
     /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
     pub fn water_model(&self, state: BlockState) -> Option<&V774Model> {
         if self.look(state).more & WATERLOGGED == 0 {
@@ -603,6 +623,16 @@ impl ModelSetV774 {
     /// Whether the block is drawn at full brightness whatever the light around it.
     pub fn emissive(&self, state: BlockState) -> bool {
         self.look(state).more & EMISSIVE != 0
+    }
+
+    /// Whether water and lava stay as high beside the block as they are, instead of sloping down.
+    pub fn holds_fluid_up(&self, state: BlockState) -> bool {
+        self.look(state).more & HOLDS_FLUID_UP != 0
+    }
+
+    /// Whether the side of water behind the block shows the still overlay, from outside only.
+    pub fn stills_water(&self, state: BlockState) -> bool {
+        self.look(state).more & STILLS_WATER != 0
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
@@ -742,6 +772,33 @@ impl ModelSetV774 {
             })
             .collect()
     }
+}
+
+/// The blocks that stop a player, except where the real client's water shows otherwise.
+fn holds_fluid_up(registry: &BlockRegistry, state: BlockState, short_name: &str) -> bool {
+    let ends = |suffixes: &[&str]| suffixes.iter().any(|end| short_name.ends_with(end));
+    if matches!(short_name, "candle" | "sea_pickle" | "heavy_core")
+        || ends(&["_candle", "copper_golem_statue"])
+    {
+        return false;
+    }
+    if matches!(short_name, "pointed_dripstone" | "amethyst_cluster")
+        || ends(&["_amethyst_bud"])
+        || short_name.starts_with("dead_") && ends(&["_coral", "_coral_fan", "_coral_wall_fan"])
+    {
+        return true;
+    }
+    classify_block(registry, state).is_solid_support()
+}
+
+fn stills_water(short_name: &str) -> bool {
+    short_name.ends_with("glass")
+        || short_name.ends_with("_leaves")
+        || short_name.ends_with("copper_grate")
+        || matches!(
+            short_name,
+            "ice" | "frosted_ice" | "slime_block" | "honey_block"
+        )
 }
 
 /// How bright the two lamps of the entity pass light a quad with these corners.
@@ -974,6 +1031,7 @@ impl Builder {
             pass: PASS_CUTOUT as u8,
             occludes: false,
             enclosed: false,
+            covered: 0,
             is_leaves: false,
             shades: block_entities::is_shulker(short_name),
             is_liquid: false,
@@ -1109,6 +1167,7 @@ impl Builder {
             },
             occludes: false,
             enclosed: false,
+            covered: 0,
             is_leaves: false,
             shades: false,
             is_liquid: true,
@@ -1283,6 +1342,11 @@ impl Builder {
             let index = set.models.len() as u32;
             set.models.push(V774Model {
                 enclosed,
+                covered: if render_class == BlockRenderClass::Opaque && !clear {
+                    covered_sides(&baked_model.quads)
+                } else {
+                    0
+                },
                 start,
                 len,
                 box_start,
@@ -1357,6 +1421,27 @@ fn covers_all_faces(quads: &[mako_assets::BakedQuad]) -> bool {
             span(t1) && span(t2)
         })
     })
+}
+
+/// The sides that the culled faces cover, however many of them share a side (stairs have two).
+fn covered_sides(quads: &[mako_assets::BakedQuad]) -> u8 {
+    let mut area = [0.0f32; 6];
+    for quad in quads {
+        let Some(dir) = quad.cull else { continue };
+        let span = |axis: usize| {
+            let at = quad.positions.iter().map(|p| p[axis]);
+            at.clone().fold(f32::MIN, f32::max) - at.fold(f32::MAX, f32::min)
+        };
+        let [x, y, z] = [span(0), span(1), span(2)];
+        area[dir.index()] += match dir {
+            Dir::Up | Dir::Down => x * z,
+            Dir::North | Dir::South => x * y,
+            Dir::East | Dir::West => y * z,
+        };
+    }
+    (0..6)
+        .filter(|&side| area[side] >= 255.9)
+        .fold(0, |mask, side| mask | 1 << side)
 }
 
 fn classify_tint(short_name: &str) -> TintKind {
@@ -1608,6 +1693,7 @@ mod tests {
             tint_kind: TintKind::None,
             shift: NO_SHIFT,
             particle: 0,
+            covered: 0,
         };
         assert!(set.quads(&model).eq(quads));
     }
@@ -1691,6 +1777,28 @@ mod tests {
         assert!(set.water_model(4).is_some_and(|water| water.is_liquid));
         assert!(set.water_model(3).is_none() && set.water_model(5).is_none());
         assert!(set.emits(5) && !set.emits(2));
+    }
+
+    #[test]
+    fn the_two_halves_of_a_stair_back_cover_its_side() {
+        let half = |cull, bottom: f32| mako_assets::BakedQuad {
+            positions: [
+                [16.0, bottom, 0.0],
+                [16.0, bottom, 16.0],
+                [16.0, bottom + 8.0, 16.0],
+                [16.0, bottom + 8.0, 0.0],
+            ],
+            uvs: [[0.0; 2]; 4],
+            texture: String::new(),
+            tint_index: -1,
+            cull: Some(cull),
+            shade: true,
+            normal: cull,
+        };
+        let back = [half(Dir::East, 0.0), half(Dir::East, 8.0)];
+        assert_eq!(covered_sides(&back), 1 << Dir::East.index());
+        assert_eq!(covered_sides(&back[..1]), 0);
+        assert_eq!(covered_sides(&[]), 0);
     }
 
     #[test]

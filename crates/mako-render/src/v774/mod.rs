@@ -40,6 +40,7 @@ pub mod stuck;
 mod surroundings;
 mod swim_stroke;
 mod tinter;
+pub mod use_arms;
 pub mod vehicles;
 mod young;
 

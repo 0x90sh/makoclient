@@ -37,6 +37,16 @@ pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
+
+const QUAD_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
+];
+
+const QUAD_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: VERTEX_SIZE as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &QUAD_ATTRIBUTES,
+};
 const INITIAL_QUADS: u32 = 8_192;
 
 #[repr(C)]
@@ -854,7 +864,6 @@ struct Pipelines {
     glint: wgpu::RenderPipeline,
     charge: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
-    glowing: wgpu::RenderPipeline,
 }
 
 struct BindGroups {
@@ -983,22 +992,14 @@ impl EntitiesV774 {
                     label: Some("v774 entities"),
                     source: wgpu::ShaderSource::Wgsl(shader_source().into()),
                 });
-                let quads = wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
-                    ],
-                };
-                let quads = ("vs_quad", &quads);
+                let quads = ("vs_quad", &QUAD_LAYOUT);
                 let boxes = ("vs_box", &BOX_LAYOUT);
-                let onto = |color_format: wgpu::TextureFormat,
-                            (vertex, buffer): (&str, &wgpu::VertexBufferLayout<'_>),
-                            cull_mode: Option<wgpu::Face>,
-                            depth_write: bool,
-                            fragment: &'static str,
-                            blend: wgpu::BlendState,
-                            write_mask: wgpu::ColorWrites| {
+                let pipeline = |(vertex, buffer): (&str, &wgpu::VertexBufferLayout<'_>),
+                                cull_mode: Option<wgpu::Face>,
+                                depth_write: bool,
+                                fragment: &'static str,
+                                blend: wgpu::BlendState,
+                                write_mask: wgpu::ColorWrites| {
                     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("v774 entities"),
                         layout: Some(&pipeline_layout),
@@ -1039,22 +1040,6 @@ impl EntitiesV774 {
                         cache: None,
                     })
                 };
-                let pipeline = |buffer: (&str, &wgpu::VertexBufferLayout<'_>),
-                                cull,
-                                depth_write,
-                                fragment,
-                                blend,
-                                write_mask| {
-                    onto(
-                        color_format,
-                        buffer,
-                        cull,
-                        depth_write,
-                        fragment,
-                        blend,
-                        write_mask,
-                    )
-                };
                 let back = Some(wgpu::Face::Back);
                 let alpha = wgpu::BlendState::ALPHA_BLENDING;
                 let all = wgpu::ColorWrites::ALL;
@@ -1081,15 +1066,6 @@ impl EntitiesV774 {
                         "fs_mask",
                         alpha,
                         wgpu::ColorWrites::empty(),
-                    ),
-                    glowing: onto(
-                        glow::MASK_FORMAT,
-                        quads,
-                        None,
-                        true,
-                        "fs_glowing",
-                        wgpu::BlendState::REPLACE,
-                        all,
                     ),
                 }
             })

@@ -487,6 +487,13 @@ impl DroppedItems {
                     }
                     None
                 }
+                Role::Mob(_) => {
+                    let block = name().and_then(|name| super::carried_block(name, entity));
+                    if let Some(state) = block {
+                        self.ensure_state(state, bake);
+                    }
+                    None
+                }
                 Role::Other => match name() {
                     Some(super::fishing::BOBBER) => {
                         self.ensure(super::fishing::CAST_ROD, bake);
@@ -699,6 +706,13 @@ impl DroppedItems {
             self.models.baked[old].slot = None;
         }
         self.models.baked[id].slot = Some(slot);
+    }
+
+    /// Whether an item has a texture cell.
+    pub fn has(&self, name: &str) -> bool {
+        self.models
+            .named(name)
+            .is_some_and(|baked| baked.slot.is_some())
     }
 
     /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas

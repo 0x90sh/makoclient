@@ -239,7 +239,7 @@ impl FirstStart {
     }
 
     pub fn apply(&self, options: &mut GameOptions, machine: &Machine) -> Tier {
-        options.apply_lines(&missing(&self.existing, &machine.first_start_lines()));
+        options.apply_lines_to_both(&missing(&self.existing, &machine.first_start_lines()));
         machine.tier()
     }
 }
@@ -345,6 +345,21 @@ mod tests {
         assert_eq!(options.max_fps, 60);
         assert_eq!(options.chunk_cache_mib, 64);
         assert!(!options.fancy_graphics);
+    }
+
+    #[test]
+    fn a_first_start_of_1_21_11_fits_both_versions_to_the_machine() {
+        let m = machine(GpuKind::Software, "llvmpipe", 4, 2);
+        let first = FirstStart {
+            existing: "renderClouds:true\n".into(),
+        };
+        let mut options = GameOptions::parse(&first.existing).for_modern();
+        first.apply(&mut options, &m);
+        let classic = GameOptions::parse(&options.to_text());
+        for options in [&options, &classic, &classic.clone().for_modern()] {
+            assert_eq!(options.render_distance, 6);
+            assert_eq!(options.clouds, GameOptions::parse(&first.existing).clouds);
+        }
     }
 
     #[test]
