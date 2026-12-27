@@ -39,13 +39,14 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
-    AttributeInstance, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool, World,
-    motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, BlockRegistry, ItemRegistry, Motions, RegistryLookups, ReportNames, Team,
+    Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
+use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
@@ -2935,14 +2936,16 @@ impl LocalPlayer {
         let Aim { block, entity } = aim;
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
-        let block = block.filter(|_| !gone);
+        // A click on a block that may not be broken only swings (`dig_hand`).
+        let refused = entity.is_none() && block.is_some_and(|hit| !self.may_break(world, hit.pos));
+        let block = block.filter(|_| !gone && !refused);
         let speed = if entity.is_some() {
             0.0
         } else {
             self.dig_speed(world, block.as_ref())
         };
         let strength = self.interactor.attack_strength(0.5);
-        if entity.is_none() && block.is_none() && !self.player.abilities.instabuild {
+        if entity.is_none() && block.is_none() && !refused && !self.player.abilities.instabuild {
             self.miss_delay = MISS_DELAY_TICKS;
         }
         let breaks = entity.is_none()
@@ -2982,10 +2985,40 @@ impl LocalPlayer {
         }
     }
 
-    /// A spectator starts no dig. One that ran when the game mode changed goes on while the
+    /// Whether the game mode lets the main hand break the block at `at`: in Adventure Mode only with
+    /// an item whose `can_break` names it (`dig_*`, `instant_*`).
+    fn may_break(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+        match self.game_mode {
+            GAME_MODE_SPECTATOR => false,
+            GAME_MODE_ADVENTURE => self.works_on(world, &self.held, at, v774_adventure::can_break),
+            _ => true,
+        }
+    }
+
+    /// Whether `stack` may be used on the block at `at`: in Adventure Mode only when its
+    /// `can_place_on` names it (`use_stone`, `use_water`, `use_flint`).
+    fn may_use_on(&self, world: &impl CollisionWorld, stack: &Slot, at: [i32; 3]) -> bool {
+        self.game_mode != GAME_MODE_ADVENTURE
+            || self.works_on(world, stack, at, v774_adventure::can_place_on)
+    }
+
+    fn works_on(
+        &self,
+        world: &impl CollisionWorld,
+        stack: &Slot,
+        at: [i32; 3],
+        rule: fn(&Slot, mako_world_v774::BlockState, &BlockRegistry, &RegistryLookups) -> bool,
+    ) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.block_now(&view, at)
+                .is_some_and(|state| rule(stack, state, view.registry, &view.world.registries))
+        })
+    }
+
+    /// Who may not break the block starts no dig. One that ran when the game mode changed goes on while the
     /// crosshair is on its block, waits over another block and ends over air or an entity
     /// (`spectator_dig`, `spectator_turn`, `spectator_away`, `spectator_mob`).
-    fn spectator_digs(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
+    fn goes_on_digging(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
         let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
             if let Some(packet) = self.interactor.interrupt() {
                 self.interactor.reset_attack();
@@ -3017,7 +3050,9 @@ impl LocalPlayer {
         if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
-        if self.game_mode == GAME_MODE_SPECTATOR && !self.spectator_digs(aim, out) {
+        let kept_out = self.game_mode == GAME_MODE_SPECTATOR
+            || aim.entity.is_none() && aim.block.is_some_and(|hit| !self.may_break(world, hit.pos));
+        if kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
         if aim.entity.is_some() {
@@ -3136,7 +3171,7 @@ impl LocalPlayer {
             GAME_MODE_SPECTATOR => registry.block_name(state).is_some_and(|name| {
                 spectator_opens_block(name, registry.property(state, "has_book"))
             }),
-            GAME_MODE_ADVENTURE => crate::v774_adventure::works_on(
+            GAME_MODE_ADVENTURE => v774_adventure::works_on(
                 world.inventory.hotbar_item(self.selected_slot()),
                 state,
                 registry,
@@ -3317,6 +3352,10 @@ impl LocalPlayer {
         } else {
             None
         };
+        // The block still answers (a chest opens), the item does nothing to it.
+        if !(reacts && !bypass_actions) && !self.may_use_on(world, slot, hit.pos) {
+            return HitUseResult::Pass;
+        }
         // A crystal that cannot stand there ends the click.
         if item_name == Some(END_CRYSTAL)
             && (clicked.is_none() || !reacts && !self.crystal_fits(&view, hit.pos))
@@ -3642,7 +3681,7 @@ impl LocalPlayer {
                     }
                 }
             }
-            if self.use_in_air(world, offhand, hit.is_some(), out) {
+            if self.use_in_air(world, offhand, hit.map(|hit| hit.pos), out) {
                 return;
             }
         }
@@ -3686,7 +3725,7 @@ impl LocalPlayer {
         &mut self,
         world: &impl CollisionWorld,
         offhand: bool,
-        on_block: bool,
+        on_block: Option<[i32; 3]>,
         out: &mut Vec<Outgoing>,
     ) -> bool {
         let (stack, held, hand) = if offhand {
@@ -3710,7 +3749,8 @@ impl LocalPlayer {
                 .item_name(stack.item_id, &view.world.registries)
         });
         let thrown = name.is_some_and(v774_item_use::is_thrown);
-        let pours = on_block && name.is_some_and(v774_item_use::pours_fluid);
+        let pours = on_block.is_some_and(|at| self.may_use_on(world, stack, at))
+            && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
         // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
@@ -3823,7 +3863,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if !viewer.spectator && self.use_in_air(world, offhand, false, out) {
+            if !viewer.spectator && self.use_in_air(world, offhand, None, out) {
                 return;
             }
         }
@@ -3944,12 +3984,12 @@ impl LocalPlayer {
         }) {
             return;
         }
-        // The dig of a spectator ends, but its block stays (`spectator_finish`).
-        if self.game_mode == GAME_MODE_SPECTATOR {
-            return;
-        }
         let digging = self.dig_progress().is_some();
         for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            // Such a dig ends, but its block stays (`spectator_finish`, `mode_late`).
+            if !self.may_break(world, at) {
+                continue;
+            }
             let replacement = world
                 .dig_world()
                 .and_then(|view| {

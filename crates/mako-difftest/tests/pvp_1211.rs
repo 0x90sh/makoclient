@@ -50,6 +50,8 @@ const SETS: &[&str] = &[
     "1.21.11-targets",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-adventure",
+    "1.21.11-spectator-switch",
 ];
 const TICK: f32 = 0.05;
 const ATTACK_SPEED: i32 = 4;
@@ -100,6 +102,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
             "minecraft:use_remainder": left(id)
         })
     };
+    // Weapons that break no blocks in Creative (Minecraft Wiki, tool component).
+    let no_creative =
+        || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     vec![
         (1, "minecraft:stone", block("stone")),
@@ -111,7 +116,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (912, "minecraft:wooden_shovel", shovel),
         (913, "minecraft:wooden_pickaxe", speed(2.0)),
         (934, "minecraft:iron_axe", json!({})),
-        (936, "minecraft:diamond_sword", json!({})),
+        (936, "minecraft:diamond_sword", no_creative()),
         (946, "minecraft:stick", json!({})),
         (986, "minecraft:golden_apple", apple),
         (892, "minecraft:bowl", json!({})),
@@ -121,17 +126,21 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1053, "minecraft:fishing_rod", json!({})),
         (1115, "minecraft:ender_pearl", json!({})),
         (1219, "minecraft:wind_charge", json!({})),
-        (1223, "minecraft:mace", json!({})),
+        (1223, "minecraft:mace", no_creative()),
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),
         (1381, "minecraft:honey_bottle", honey),
-        // No packet of the scenes names these, so their numbers are free.
-        (1501, "minecraft:mushroom_stew", stew),
-        (1502, "minecraft:potion", drink("glass_bottle")),
-        (1503, "minecraft:milk_bucket", drink("bucket")),
+        (947, "minecraft:mushroom_stew", stew),
+        (1121, "minecraft:potion", drink("glass_bottle")),
+        (1018, "minecraft:milk_bucket", drink("bucket")),
+        (891, "minecraft:flint_and_steel", json!({})),
+        (939, "minecraft:diamond_axe", speed(8.0)),
+        (1013, "minecraft:water_bucket", json!({})),
+        (1082, "minecraft:bone_meal", json!({})),
+        (1331, "minecraft:trident", no_creative()),
     ]
 }
 
@@ -239,6 +248,34 @@ fn static_names(registry: &str) -> Result<ReportNames> {
     ))
 }
 
+/// The state a scenario names: the default one with the properties it gives.
+fn state_of(blocks: &BlockRegistry, text: &str) -> Result<mako_world_v774::BlockState> {
+    let (name, wanted) = text
+        .trim_end_matches(']')
+        .split_once('[')
+        .unwrap_or((text, ""));
+    let default = blocks.default_state(name).ok_or("no such block")?;
+    let given: BTreeMap<&str, &str> = wanted
+        .split(',')
+        .filter_map(|p| p.split_once('='))
+        .collect();
+    let info = blocks.state(default).ok_or("state")?;
+    let properties: Vec<_> = info
+        .properties
+        .iter()
+        .map(|(key, value)| (&**key, given.get(&**key).copied().unwrap_or(value)))
+        .collect();
+    (0..blocks.state_count())
+        .filter_map(|id| u32::try_from(id).ok())
+        .find(|id| {
+            blocks.block_name(*id) == blocks.block_name(default)
+                && properties
+                    .iter()
+                    .all(|(key, value)| blocks.property(*id, key) == Some(*value))
+        })
+        .ok_or_else(|| format!("no test block {text}").into())
+}
+
 struct Game {
     world: World,
     blocks: BlockRegistry,
@@ -248,24 +285,10 @@ struct Game {
 
 impl Game {
     fn new(scenario: &Value, ticks: &[Value]) -> Result<Self> {
-        let blocks = BlockRegistry::from_blocks_report(
-            json!({
-                "minecraft:air": {"states": [{"id": 0, "default": true}]},
-                "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-                "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
-                "minecraft:water": {"states": [
-                    {"id": 86, "default": true, "properties": {"level": "0"}}
-                ]},
-                "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
-                "minecraft:chest": {"states": [{"id": 3787, "default": true, "properties": {
-                    "facing": "north", "type": "single", "waterlogged": "false"
-                }}]},
-                // No packet of the scenes names this state, so its number is free.
-                "minecraft:slime_block": {"states": [{"id": 4000, "default": true}]},
-            })
-            .to_string()
-            .as_bytes(),
-        )?;
+        // Every block with its real number, and every state of those the scenes use
+        // (oracle run 52119094109).
+        let report = dir("traces", "1.21.11-adventure").join("blocks.json");
+        let blocks = BlockRegistry::from_file(&report)?;
         let listing = items();
         let report: serde_json::Map<String, Value> = listing
             .iter()
@@ -290,6 +313,12 @@ impl Game {
             ],
             &[],
         )?;
+        // `dig_tag` names this tag; the client gets its blocks from the server.
+        let dirt = blocks.default_state("minecraft:dirt").ok_or("dirt")?;
+        let dirt = blocks.block_protocol_id(dirt).ok_or("dirt")?;
+        world
+            .registries
+            .set_tag("minecraft:block", "minecraft:dirt", &[dirt]);
         for x in -8..=8 {
             for z in -8..=8 {
                 world.insert_column(x, z, air_column());
@@ -301,11 +330,7 @@ impl Game {
                 Ok([int(&list[0])?, int(&list[1])?, int(&list[2])?])
             };
             let (from, to) = (corner("from")?, corner("to")?);
-            let name = b["state"].as_str().ok_or("state")?;
-            let name = name.split('[').next().unwrap_or(name);
-            let state = blocks
-                .default_state(name)
-                .ok_or_else(|| format!("no test block {name}"))?;
+            let state = state_of(&blocks, b["state"].as_str().ok_or("state")?)?;
             for x in from[0]..=to[0] {
                 for y in from[1]..=to[1] {
                     for z in from[2]..=to[2] {

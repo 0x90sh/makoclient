@@ -40,8 +40,9 @@ use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
-    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
+    ArmorTrim, BlockPredicate, DataComponent, DataComponentMatchers, FilterableNbt,
+    FilterableString, HolderSet, PotionContents, RegistryHolder, Slot, TrimMaterialData,
+    TrimPatternData, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
@@ -921,6 +922,33 @@ fn camera_overlay_component(components: &str) -> Option<DataComponent> {
             shearing_sound: no_sound(),
         },
     )))
+}
+
+/// `can_break={blocks:"id"}` and `can_place_on={blocks:"#tag"}` of an item in a command.
+fn adventure_components(
+    components: &str,
+    blocks: &BlockRegistry,
+) -> impl Iterator<Item = DataComponent> {
+    let predicate = |key: &str| {
+        let (_, rest) = components.split_once(&format!("{key}={{blocks:\""))?;
+        let (name, _) = rest.split_once('"')?;
+        let kinds = match name.strip_prefix('#') {
+            Some(tag) => HolderSet::Tag(tag.to_string()),
+            None => HolderSet::Ids(vec![blocks.block_protocol_id(blocks.default_state(name)?)?]),
+        };
+        Some(vec![BlockPredicate {
+            blocks: Some(kinds),
+            properties: None,
+            nbt: None,
+            components: DataComponentMatchers {
+                exact: Vec::new(),
+                partial: Vec::new(),
+            },
+        }])
+    };
+    let can_break = predicate("can_break").map(DataComponent::CanBreak);
+    let can_place = predicate("can_place_on").map(DataComponent::CanPlaceOn);
+    can_break.into_iter().chain(can_place)
 }
 
 impl Shots {
@@ -3905,6 +3933,7 @@ impl Shots {
                     Self::item_slot(items, item, 1).context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
+                stack.added.extend(adventure_components(components, blocks));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
