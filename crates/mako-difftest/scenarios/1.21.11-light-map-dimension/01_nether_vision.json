@@ -1,0 +1,309 @@
+{
+ "name": "lm_nether_vision",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "dimension": "minecraft:the_nether",
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 400.5,
+  "y": 212.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    364,
+    183,
+    -15
+   ],
+   "to": [
+    436,
+    183,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    367,
+    183,
+    -12
+   ],
+   "to": [
+    432,
+    183,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    367,
+    184,
+    -12
+   ],
+   "to": [
+    432,
+    184,
+    8
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    367,
+    185,
+    -8
+   ],
+   "to": [
+    432,
+    185,
+    8
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    368,
+    184,
+    -12
+   ],
+   "to": [
+    370,
+    184,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    372,
+    184,
+    -12
+   ],
+   "to": [
+    374,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=1]"
+  },
+  {
+   "from": [
+    376,
+    184,
+    -12
+   ],
+   "to": [
+    378,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=2]"
+  },
+  {
+   "from": [
+    380,
+    184,
+    -12
+   ],
+   "to": [
+    382,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=3]"
+  },
+  {
+   "from": [
+    384,
+    184,
+    -12
+   ],
+   "to": [
+    386,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=4]"
+  },
+  {
+   "from": [
+    388,
+    184,
+    -12
+   ],
+   "to": [
+    390,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=5]"
+  },
+  {
+   "from": [
+    392,
+    184,
+    -12
+   ],
+   "to": [
+    394,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=6]"
+  },
+  {
+   "from": [
+    396,
+    184,
+    -12
+   ],
+   "to": [
+    398,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=7]"
+  },
+  {
+   "from": [
+    400,
+    184,
+    -12
+   ],
+   "to": [
+    402,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    404,
+    184,
+    -12
+   ],
+   "to": [
+    406,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=9]"
+  },
+  {
+   "from": [
+    408,
+    184,
+    -12
+   ],
+   "to": [
+    410,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=10]"
+  },
+  {
+   "from": [
+    412,
+    184,
+    -12
+   ],
+   "to": [
+    414,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=11]"
+  },
+  {
+   "from": [
+    416,
+    184,
+    -12
+   ],
+   "to": [
+    418,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=12]"
+  },
+  {
+   "from": [
+    420,
+    184,
+    -12
+   ],
+   "to": [
+    422,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    424,
+    184,
+    -12
+   ],
+   "to": [
+    426,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=14]"
+  },
+  {
+   "from": [
+    428,
+    184,
+    -12
+   ],
+   "to": [
+    430,
+    184,
+    7
+   ],
+   "state": "minecraft:light[level=15]"
+  },
+  {
+   "from": [
+    400,
+    211,
+    0
+   ],
+   "to": [
+    400,
+    211,
+    0
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "effect give @p minecraft:night_vision 1000 0 true"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": "",
+   "f1": true,
+   "pitch": 90.0,
+   "screenshot": "day",
+   "yaw": 0.0
+  }
+ ]
+}

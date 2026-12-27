@@ -29,7 +29,7 @@ on:
         default: ''
         type: string
       pack_server:
-        description: oracle-1211 only. Scenario file (crates/mako-difftest/scenarios/*/*.json) for the resource pack server mode - the real client joins tools/pack-fixture-server.py once per scenario and the server logs what it sends; the scenarios input is ignored
+        description: oracle-1211 only. Scenario file (crates/mako-difftest/scenarios/*/*.json) for the resource pack server mode - the real client joins tools/pack-fixture-server.py (tools/net-fixture-server.py for 1.21.11-network) once per scenario and the server logs what it sends; the scenarios input is ignored
         required: false
         default: ''
         type: string
@@ -121,7 +121,20 @@ jobs:
             root="$PWD"
             out="$root/oracle-traces"
             mkdir -p "$out"
-            python3 -I tools/pack-fixture-server.py --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 > "$out/server.log" 2>&1 &
+            server=tools/pack-fixture-server.py
+            also=()
+            case "$PACK_SERVER" in
+              */1.21.11-network/*) server=tools/net-fixture-server.py; also=(--also 25565) ;;
+            esac
+            # SRV records need a name server of our own.
+            case "$PACK_SERVER" in
+              */1.21.11-network/dns.json)
+                sudo python3 -I tools/fixture-dns.py 127.0.0.53 > "$out/dns.log" 2>&1 &
+                sudo rm -f /etc/resolv.conf
+                echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
+                ;;
+            esac
+            python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
             sleep 1
             cd tools/oracle-1211
             shots=()

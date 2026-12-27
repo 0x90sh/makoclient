@@ -103,6 +103,7 @@ fn main() -> ExitCode {
                 | PlayEvent::SyncEntityPosition(_)
                 | PlayEvent::TeleportEntity(_)
                 | PlayEvent::EntityMotion(_)
+                | PlayEvent::ProjectilePower(_)
                 | PlayEvent::EntityEvent(_)
                 | PlayEvent::HurtAnimation(_)
                 | PlayEvent::Passengers(_)
@@ -173,6 +174,7 @@ fn main() -> ExitCode {
                 | PlayEvent::ResourcePackPush(_)
                 | PlayEvent::ResourcePackPop(_)
                 | PlayEvent::Transfer(_)
+                | PlayEvent::StartConfiguration
                 | PlayEvent::PluginMessage(_)
                 | PlayEvent::LevelParticles(_)
                 | PlayEvent::Explosion(_)

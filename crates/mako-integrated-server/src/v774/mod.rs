@@ -42,7 +42,7 @@ pub use save::{
     write_mobs, write_player,
 };
 pub use server::{LocalConnection, LocalServer, tick_millis};
-pub use session::{Output, Phase, ServerConfig, Session, SessionError};
+pub use session::{Distances, Output, Phase, ServerConfig, Session, SessionError};
 pub use tcp::{DEFAULT_PORT, HostConfig, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
 pub use vitals::{

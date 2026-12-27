@@ -1,0 +1,108 @@
+{
+ "name": "05_objects",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:item -7 4 7 {Tags:[\"v\",\"a\"],Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Age:-32768,Glowing:1b}",
+    "summon minecraft:item -5.5 4 7 {Tags:[\"v\",\"a\"],Item:{id:\"minecraft:stone\",count:5},PickupDelay:32767,Age:-32768,Glowing:1b}",
+    "summon minecraft:arrow -4 5 7 {Tags:[\"v\",\"a\"],NoGravity:1b,Rotation:[90f,0f],Glowing:1b}",
+    "summon minecraft:spectral_arrow -2.5 5 7 {Tags:[\"v\",\"a\"],NoGravity:1b,Rotation:[90f,0f],Glowing:1b}",
+    "summon minecraft:trident -1 5 7 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:oak_boat 1.5 4 8 {Tags:[\"v\",\"a\"],Glowing:1b}",
+    "summon minecraft:oak_chest_boat 4.5 4 8 {Tags:[\"v\",\"a\"],Glowing:1b}",
+    "summon minecraft:minecart 7.5 4 8 {Tags:[\"v\",\"a\"],Glowing:1b}",
+    "summon minecraft:snowball 0 6 7 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:experience_orb 1 4 7 {Tags:[\"v\",\"a\"],Value:100,Age:-32768,Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  }
+ ]
+}
