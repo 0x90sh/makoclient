@@ -9,6 +9,7 @@ pub mod inventory;
 pub mod lectern_ui;
 pub mod lid;
 pub mod light;
+mod light_section;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
@@ -26,6 +27,7 @@ pub mod ui_state;
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
     ChunkData, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, PalettedContainer, SECTION_BIOMES,
+    SECTION_BLOCKS,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::{
@@ -33,7 +35,7 @@ use mako_protocol::v774::play::clientbound::{
 };
 use rustc_hash::FxHashMap;
 
-use section::cell;
+use light_section::repeat_layer;
 use section_decode::section_from_container;
 
 pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo, PlayerList};
@@ -41,6 +43,7 @@ pub use inventory::{
     CLICK_LEFT, CLICK_RIGHT, DEFAULT_MAX_STACK, InventoryState, OpenContainer, PLAYER_MENU_SLOTS,
     max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
 };
+pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
@@ -178,60 +181,6 @@ impl BiomeSection {
             Self::Uniform(id) => *id,
             Self::Small(biomes) => u32::from(biomes[i]),
             Self::Direct(biomes) => biomes[i],
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LightSection {
-    /// The server has sent nothing for this section; `World::sky_source` says what it holds.
-    Absent,
-    Uniform(u8),
-    Array(Box<[u8; LIGHT_ARRAY_BYTES]>),
-}
-
-impl LightSection {
-    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let arr: &[u8; LIGHT_ARRAY_BYTES] = bytes.try_into().ok()?;
-        let first = arr[0];
-        if (first & 15) == (first >> 4) && arr.iter().all(|&b| b == first) {
-            return Some(Self::Uniform(first & 15));
-        }
-        Some(Self::Array(Box::new(*arr)))
-    }
-
-    pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
-        match self {
-            Self::Absent => 0,
-            Self::Uniform(v) => *v,
-            Self::Array(arr) => {
-                let i = cell(x & 15, y & 15, z & 15);
-                let byte = arr[i >> 1];
-                if i & 1 == 0 { byte & 0x0f } else { byte >> 4 }
-            }
-        }
-    }
-
-    /// Sets one cell, turning a uniform section into an array first.
-    pub fn set(&mut self, x: usize, y: usize, z: usize, level: u8) {
-        let level = level & 15;
-        if let Self::Absent = *self {
-            *self = Self::Uniform(0);
-        }
-        if let Self::Uniform(v) = *self {
-            if v == level {
-                return;
-            }
-            *self = Self::Array(Box::new([v * 0x11; LIGHT_ARRAY_BYTES]));
-        }
-        if let Self::Array(arr) = self {
-            let i = cell(x & 15, y & 15, z & 15);
-            let byte = &mut arr[i >> 1];
-            *byte = if i & 1 == 0 {
-                (*byte & 0xf0) | level
-            } else {
-                (*byte & 0x0f) | (level << 4)
-            };
         }
     }
 }
@@ -643,18 +592,16 @@ impl World {
         let Some(column) = self.columns.get(&key) else {
             return;
         };
-        if column.sky_light.get(section) != Some(&LightSection::Absent) {
+        if !matches!(column.sky_light.get(section), Some(LightSection::Absent)) {
             return;
         }
         let (source, layer) = self.sky_source(column, section);
-        let mut filled = LightSection::Uniform(source.get(0, layer.unwrap_or(0), 0));
-        for y in 0..16 {
-            for z in 0..16 {
-                for x in 0..16 {
-                    filled.set(x, y, z, source.get(x, layer.unwrap_or(y), z));
-                }
-            }
+        let mut levels = [0; SECTION_BLOCKS];
+        source.levels(&mut levels);
+        if let Some(layer) = layer {
+            repeat_layer(&mut levels, layer);
         }
+        let filled = LightSection::from_levels(&levels);
         if let Some(column) = self.columns.get_mut(&key) {
             column.sky_light[section] = filled;
         }
@@ -790,7 +737,6 @@ impl World {
 mod tests {
     use mako_protocol::Packet;
     use mako_protocol::codec::{write_i16, write_i32, write_i64, write_u8, write_var_int};
-    use mako_protocol::v774::chunk::SECTION_BLOCKS;
     use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
 
     use super::*;
