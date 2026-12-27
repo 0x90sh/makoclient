@@ -465,6 +465,8 @@ struct VideoValues {
     particles: Particles,
     mipmap_levels: u8,
     entity_shadows: bool,
+    /// No preset writes it, but 1.21.11 goes as far as the window allows and 1.8.9 to 3.
+    gui_scale: u8,
 }
 
 /// Which version the fields of [`GameOptions`] belong to, and the values of the other one.
@@ -479,18 +481,19 @@ enum OtherVideo {
 }
 
 /// Where 1.21.11 keeps its own values, and the key 1.8.9 has for the same setting.
-const MODERN_VIDEO_KEYS: [(&str, &str); 6] = [
+const MODERN_VIDEO_KEYS: [(&str, &str); 7] = [
     ("makoModernRenderDistance", "renderDistance"),
     ("makoModernSmoothLighting", "ao"),
     ("makoModernClouds", "renderClouds"),
     ("makoModernParticles", "particles"),
     ("makoModernMipmapLevels", "mipmapLevels"),
     ("makoModernEntityShadows", "entityShadows"),
+    ("makoModernGuiScale", "guiScale"),
 ];
 
 impl VideoValues {
     /// In the order of [`MODERN_VIDEO_KEYS`].
-    fn texts(self) -> [String; 6] {
+    fn texts(self) -> [String; 7] {
         [
             self.render_distance.to_string(),
             (self.smooth_lighting as u8).to_string(),
@@ -498,6 +501,7 @@ impl VideoValues {
             (self.particles as u8).to_string(),
             self.mipmap_levels.to_string(),
             self.entity_shadows.to_string(),
+            self.gui_scale.to_string(),
         ]
     }
 }
@@ -795,7 +799,9 @@ impl GameOptions {
             1 => "Small",
             2 => "Normal",
             3 => "Large",
-            _ => "Auto",
+            0 => "Auto",
+            // Only 1.21.11 has more, and its title screen shows them.
+            more => return format!("GUI Scale: {more}"),
         };
         format!("GUI Scale: {name}")
     }
@@ -1086,6 +1092,7 @@ impl GameOptions {
             particles: self.particles,
             mipmap_levels: self.mipmap_levels,
             entity_shadows: self.entity_shadows,
+            gui_scale: self.gui_scale,
         }
     }
 
@@ -1096,6 +1103,7 @@ impl GameOptions {
         self.particles = video.particles;
         self.mipmap_levels = video.mipmap_levels;
         self.entity_shadows = video.entity_shadows;
+        self.gui_scale = video.gui_scale;
     }
 
     /// The values of 1.8.9, then those of 1.21.11 when it has its own.
@@ -1144,6 +1152,9 @@ impl GameOptions {
         }
         if classic.entity_shadows != old.entity_shadows {
             video.entity_shadows = classic.entity_shadows;
+        }
+        if classic.gui_scale != old.gui_scale {
+            video.gui_scale = classic.gui_scale;
         }
         new.set_video(video);
         new
@@ -1198,6 +1209,7 @@ impl GameOptions {
         }
         if !modern.is_empty() {
             let classic = options.video();
+            options.other_video = OtherVideo::Classic(classic);
             for (key, value) in modern {
                 options.apply(key, value);
             }
@@ -1267,7 +1279,10 @@ impl GameOptions {
             // Written with quotes (`1.21.11-audio-device`).
             "soundDevice" => self.sound_device = value.trim().trim_matches('"').to_string(),
             "guiScale" => {
-                if let Some(v) = value.trim().parse::<u8>().ok().filter(|v| *v < GUI_SCALES) {
+                // The window decides how much of a large one 1.21.11 uses (`scale_in_window`).
+                let modern = matches!(self.other_video, OtherVideo::Classic(_));
+                let fits = |v: &u8| modern || *v < GUI_SCALES;
+                if let Some(v) = value.trim().parse::<u8>().ok().filter(fits) {
                     self.gui_scale = v;
                 }
             }
@@ -1498,7 +1513,7 @@ impl GameOptions {
 
     pub fn to_text(&self) -> String {
         let (classic, modern) = self.both_videos();
-        let [distance, ao, clouds, particles, mipmaps, shadows] = classic.texts();
+        let [distance, ao, clouds, particles, mipmaps, shadows, scale] = classic.texts();
         let mut out = String::new();
         let mut line = |key: &str, value: String| {
             out.push_str(key);
@@ -1525,7 +1540,7 @@ impl GameOptions {
             "makoInactivityFps",
             self.inactivity_fps.as_str().to_string(),
         );
-        line("guiScale", self.gui_scale.to_string());
+        line("guiScale", scale);
         if !self.sound_device.is_empty() {
             line("soundDevice", format!("\"{}\"", self.sound_device));
         }
@@ -1655,9 +1670,9 @@ mod tests {
 
     use super::*;
 
-    /// Six values 1.8.9 has that no preset of 1.21.11 gives.
+    /// Values 1.8.9 has that no preset of 1.21.11 gives.
     const CLASSIC_VIDEO: &str = "renderDistance:7\nao:1\nrenderClouds:fast\nparticles:2\n\
-        mipmapLevels:1\nentityShadows:false\n";
+        mipmapLevels:1\nentityShadows:false\nguiScale:3\n";
 
     /// The lines 1.8.9 and older versions read, without the ones only 1.21.11 has.
     fn classic_lines(text: &str) -> Vec<&str> {
@@ -1676,7 +1691,7 @@ mod tests {
         let before = GameOptions::parse(CLASSIC_VIDEO);
         let lines = before.to_text();
         type Change = fn(&mut GameOptions);
-        let changes: [Change; 9] = [
+        let changes: [Change; 10] = [
             |o| crate::v774_settings::apply_graphics_preset(o, 0),
             |o| crate::v774_settings::apply_graphics_preset(o, 1),
             |o| crate::v774_settings::apply_graphics_preset(o, 2),
@@ -1686,6 +1701,7 @@ mod tests {
             |o| o.particles = Particles::Decreased,
             |o| o.mipmap_levels = 3,
             |o| o.toggle_entity_shadows(),
+            |o| o.gui_scale = 6,
         ];
         for (i, change) in changes.into_iter().enumerate() {
             let mut options = before.clone().for_modern();
@@ -1727,7 +1743,7 @@ mod tests {
         GameOptions::take_over_video(Some(&path));
         let taken = std::fs::read_to_string(&path).unwrap();
         assert!(taken.starts_with(&old), "the old lines stay as they are");
-        assert_eq!(taken.lines().count(), old.lines().count() + 6);
+        assert_eq!(taken.lines().count(), old.lines().count() + 7);
 
         let mut classic = GameOptions::load(Some(&path));
         classic.render_distance = 12;

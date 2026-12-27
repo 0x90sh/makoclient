@@ -2970,7 +2970,7 @@ impl Game {
             return;
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
@@ -3100,7 +3100,7 @@ impl Game {
             return;
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
@@ -3134,7 +3134,7 @@ impl Game {
             return;
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
@@ -6451,7 +6451,7 @@ impl Game {
             }
             self.assets.icons.begin_frame();
             let (width, height) = gfx.renderer.size();
-            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
             let preview_shown = self.inventory_open
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
@@ -6896,7 +6896,8 @@ impl Game {
             self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
-            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            crate::v774_options::set_gui_scale_max(v774_settings::max_gui_scale(width, height));
+            let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
@@ -7633,7 +7634,11 @@ impl Game {
             let menu_screen = MenuScreen {
                 width: menu_width,
                 height: menu_height,
-                gui_scale: crate::hud::scale_for(menu_width, menu_height, self.options.gui_scale),
+                gui_scale: v774_settings::scale_in_window(
+                    menu_width,
+                    menu_height,
+                    self.options.gui_scale,
+                ),
             };
             if let Some(menu) = &mut self.mod_menu
                 && menu.is_open()
@@ -8840,7 +8845,7 @@ impl Game {
             }),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
-                crate::hud::scale_for(w, h, self.options.gui_scale)
+                v774_settings::scale_in_window(w, h, self.options.gui_scale)
             }),
             gpu: self.gfx.as_ref().map(|gfx| {
                 let info = gfx.renderer.adapter_info();
@@ -8934,12 +8939,14 @@ impl Game {
     /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
     #[cfg(feature = "dev")]
     fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
+        let gui_width = self.gui_geometry().0.0.ceil();
         let Some(shots) = &mut self.shots else {
             return;
         };
         let mut frame = shots.frame(
             now,
             &crate::v774_shots::FrameContext {
+                gui_width,
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
@@ -9072,7 +9079,7 @@ impl Game {
             self.pause.scroll(notches as f32, size);
         }
         if let Some((x, y)) = frame.cursor {
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             self.cursor = (x * scale, y * scale);
             self.bundle_follow_pointer();
         }
@@ -9103,7 +9110,7 @@ impl Game {
         }
         self.say_copy_failure();
         if self.worlds.is_some() {
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             for &(x, y) in &frame.clicks {
                 let (size, _) = self.gui_geometry();
                 self.cursor = (x * scale, y * scale);
@@ -9119,7 +9126,7 @@ impl Game {
             }
         }
         for drag in frame.drags {
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             match drag {
                 Some((x, y)) => {
                     self.cursor = (x * scale, y * scale);
@@ -9240,12 +9247,11 @@ impl Game {
         };
         if self.inventory_open && frame.open_inventory {
             // Like the real client, the mouse starts in the middle of the window.
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            self.cursor = self.shot_middle();
         }
         for (x, y) in frame.panel_clicks {
             // The oracle's clicks on the crafting screens count from the panel's corner.
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             let (size, _) = self.gui_geometry();
             let layout = self.recipe_book.layout(size.0);
             let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
@@ -9261,14 +9267,14 @@ impl Game {
         if let Some((x, y)) = frame.panel_hover
             && self.inventory_open
         {
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             let (size, _) = self.gui_geometry();
             let layout = self.recipe_book.layout(size.0);
             let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
             self.cursor = ((left + x) * scale, (top + y) * scale);
         }
         for (x, y, right) in frame.container_clicks {
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             self.cursor = (x * scale, y * scale);
             self.inventory_click(if right {
                 MouseButton::Right
@@ -9276,11 +9282,10 @@ impl Game {
                 MouseButton::Left
             });
             self.containers.release();
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            self.cursor = self.shot_middle();
         }
         for (x, y) in frame.clicks {
-            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let scale = self.shot_scale();
             let pointer = std::mem::replace(&mut self.cursor, (x * scale, y * scale));
             if self.creative.is_some() {
                 let shift = std::mem::replace(&mut self.shift, frame.click_shift);
@@ -9768,7 +9773,7 @@ impl Game {
         Some(MenuScreen {
             width,
             height,
-            gui_scale: crate::hud::scale_for(width, height, self.options.gui_scale),
+            gui_scale: v774_settings::scale_in_window(width, height, self.options.gui_scale),
         })
     }
 
@@ -9958,8 +9963,7 @@ impl Game {
             }
         }
         self.worlds = Some(WorldScreen::new(saves));
-        let (width, height) = crate::v774_shots::WINDOW;
-        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        self.cursor = self.shot_middle();
     }
 
     /// The shot harness opens the pause menu or an options page, with the mouse in the middle of
@@ -9988,8 +9992,7 @@ impl Game {
                 menu.show(page);
             }
             self.set_grab(false);
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            self.cursor = self.shot_middle();
             return;
         }
         if menu == "quill" {
@@ -9998,8 +10001,7 @@ impl Game {
         }
         if menu == "advancements" {
             self.open_advancements(false);
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            self.cursor = self.shot_middle();
             return;
         }
         if menu == "packs" || menu == "packs_prog" {
@@ -10015,8 +10017,7 @@ impl Game {
                 }
                 self.pack_screen = Some(screen);
             }
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            self.cursor = self.shot_middle();
             return;
         }
         self.open_pause();
@@ -10029,8 +10030,7 @@ impl Game {
             .set_singleplayer(!connected && !self.server_screens.has_links());
         self.pause
             .open_page_for_shot(menu.trim_end_matches("_online"), &self.options);
-        let (width, height) = crate::v774_shots::WINDOW;
-        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        self.cursor = self.shot_middle();
     }
 
     /// Where the widget sprites of the jar are in the GUI atlas, once they are loaded.
@@ -10418,12 +10418,31 @@ impl Game {
         self.local.select_slot(slot as i16);
     }
 
+    /// Window pixels per GUI pixel in a shot scene, whatever its window and scale.
+    #[cfg(feature = "dev")]
+    fn shot_scale(&self) -> f32 {
+        let (width, height) = self.shot_window();
+        v774_settings::scale_in_window(width, height, self.options.gui_scale)
+    }
+
+    #[cfg(feature = "dev")]
+    fn shot_window(&self) -> (u32, u32) {
+        let gfx = self.gfx.as_ref();
+        gfx.map_or(crate::v774_shots::WINDOW, |gfx| gfx.renderer.size())
+    }
+
+    #[cfg(feature = "dev")]
+    fn shot_middle(&self) -> (f32, f32) {
+        let (width, height) = self.shot_window();
+        (width as f32 / 2.0, height as f32 / 2.0)
+    }
+
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
         let Some(gfx) = &self.gfx else {
             return ((0.0, 0.0), (0.0, 0.0));
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale).max(1.0);
+        let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale).max(1.0);
         let size = (width as f32 / scale, height as f32 / scale);
         let cursor = (self.cursor.0 / scale, self.cursor.1 / scale);
         (size, cursor)
