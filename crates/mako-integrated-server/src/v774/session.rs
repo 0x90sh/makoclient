@@ -78,6 +78,9 @@ const PREVIOUS_GAME_MODE_NONE: u8 = 255;
 const EVENT_DEATH: i8 = 3;
 const ABILITIES_CREATIVE: i8 = 0x0d;
 const ABILITIES_SURVIVAL: i8 = 0;
+/// Flying, able to and not to be hurt (`1.21.11-death-screen-hardcore`, run 52139126725).
+const ABILITIES_SPECTATOR: i8 = 0x07;
+const GAME_MODE_SPECTATOR: i8 = 3;
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 const MAX_COORDINATE: f64 = 3.0e7;
 const ACTION_START_DESTROY: i32 = 0;
@@ -200,6 +203,8 @@ pub struct ServerConfig {
     pub motd: String,
     pub max_players: u32,
     pub game_mode: GameMode,
+    /// Who dies here can only look on.
+    pub hardcore: bool,
     pub fall_reset_states: Arc<[u32]>,
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
@@ -222,6 +227,7 @@ impl Default for ServerConfig {
             motd: "Mako Client".into(),
             max_players: 8,
             game_mode: GameMode::Creative,
+            hardcore: false,
             fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
@@ -330,6 +336,8 @@ pub struct Session {
     attacker: Option<(&'static str, u64)>,
     score: i32,
     sleep: Option<beds::Sleep>,
+    /// Dead in a hardcore world and looking on.
+    spectator: bool,
     bed_spawn: Option<[i32; 3]>,
     phase: Phase,
     uuid: u128,
@@ -538,6 +546,7 @@ impl Session {
             attacker: None,
             score: 0,
             sleep: None,
+            spectator: false,
             bed_spawn: None,
             phase: Phase::Handshake,
             uuid: 0,
@@ -643,6 +652,11 @@ impl Session {
         self.phase == Phase::Play
             && self.config.game_mode == GameMode::Survival
             && !self.vitals.dead
+            && !self.spectator
+    }
+
+    pub fn is_spectator(&self) -> bool {
+        self.spectator
     }
 
     /// The name of the item in the main hand.
@@ -730,7 +744,8 @@ impl Session {
         let mut words = text.split_whitespace();
         let content = match (words.next(), words.next(), words.next()) {
             (Some("difficulty"), Some(level), None)
-                if let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
+                if !self.config.hardcore
+                    && let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
             {
                 out.difficulty = Some(difficulty);
                 Nbt::Compound(vec![
@@ -843,7 +858,10 @@ impl Session {
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
         }
-        if self.phase != Phase::Play || self.config.game_mode != GameMode::Survival {
+        if self.phase != Phase::Play
+            || self.config.game_mode != GameMode::Survival
+            || self.spectator
+        {
             return Ok(());
         }
         let change = self.vitals.tick(self.difficulty);
@@ -1110,7 +1128,11 @@ impl Session {
             dimension_type: 0,
             dimension: registries::OVERWORLD.into(),
             hashed_seed: 0,
-            game_mode: self.config.game_mode.id() as i8,
+            game_mode: if self.spectator {
+                GAME_MODE_SPECTATOR
+            } else {
+                self.config.game_mode.id() as i8
+            },
             previous_game_mode: PREVIOUS_GAME_MODE_NONE,
             debug: false,
             flat,
@@ -1125,6 +1147,7 @@ impl Session {
             return;
         };
         self.had_save = true;
+        self.spectator = data.spectator && self.config.hardcore;
         self.saved_recipes = data.recipes.clone();
         if let Some(position) = &data.position {
             self.position = [position.x, position.y, position.z];
@@ -1221,7 +1244,7 @@ impl Session {
         );
         out.send(&play_cb::Login {
             entity_id: self.entity_id,
-            hardcore: false,
+            hardcore: self.config.hardcore,
             world_names: vec![registries::OVERWORLD.into()],
             max_players: 20,
             view_distance: self.radius,
@@ -1393,6 +1416,7 @@ impl Session {
         })?;
         out.send(&play_cb::PlayerAbilities {
             flags: match self.config.game_mode {
+                _ if self.spectator => ABILITIES_SPECTATOR,
                 GameMode::Creative => ABILITIES_CREATIVE,
                 GameMode::Survival => ABILITIES_SURVIVAL,
             },
@@ -1528,6 +1552,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
+        self.spectator = self.config.hardcore;
         self.frozen = 0;
         self.xp_total = 0;
         self.score = 0;
@@ -1710,7 +1735,7 @@ impl Session {
         if self.vitals.dead {
             return Ok(());
         }
-        if self.config.game_mode == GameMode::Survival {
+        if self.config.game_mode == GameMode::Survival && !self.spectator {
             if let Some(from) = self.last_move {
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
@@ -1749,6 +1774,15 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        // Who looks on touches nothing.
+        if self.spectator
+            && matches!(
+                id,
+                PlayerAction::ID | ContainerClick::ID | play_sb::PlaceRecipe::ID | UseItemOn::ID
+            )
+        {
+            return Ok(());
+        }
         match id {
             play_sb::MovePlayerPos::ID => {
                 let m = play_sb::MovePlayerPos::decode(payload)?;
@@ -2493,7 +2527,7 @@ impl Session {
 
     /// Whether the player can pick up items from the ground.
     pub fn can_collect(&self) -> bool {
-        self.phase == Phase::Play && !self.vitals.dead
+        self.phase == Phase::Play && !self.vitals.dead && !self.spectator
     }
 
     /// Picks up as much of `stack` as fits and reports the changed slots.
@@ -3971,6 +4005,45 @@ mod tests {
         let kill = PlayerCombatKill::decode(kill).unwrap();
         assert!(text(&kill).contains("death.attack.mob"), "{kill:?}");
         assert!(format!("{kill:?}").contains("entity.minecraft.zombie"));
+    }
+
+    #[test]
+    fn who_dies_in_a_hardcore_world_can_only_look_on() {
+        let mut session = Session::new(ServerConfig {
+            game_mode: GameMode::Survival,
+            hardcore: true,
+            ..ServerConfig::default()
+        });
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let login = play_cb::Login::decode(&out.own[0]).unwrap();
+        assert!(login.hardcore);
+        assert_eq!(login.spawn.game_mode, 0);
+        assert!(session.vulnerable());
+        fatal_fall(&mut session, &mut world);
+        assert!(session.vitals().dead && !session.is_spectator());
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::ClientCommand { action: 0 },
+        );
+        let respawn = play_cb::Respawn::decode(&out.own[0]).unwrap();
+        assert_eq!(respawn.spawn.game_mode, 3);
+        let abilities = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == play_cb::PlayerAbilities::ID)
+            .unwrap();
+        let abilities = play_cb::PlayerAbilities::decode(abilities).unwrap();
+        assert_eq!(abilities.flags, ABILITIES_SPECTATOR);
+        assert!(session.is_spectator() && !session.vulnerable() && !session.can_collect());
+        let before = world.block(1, -61, 0);
+        for status in [0, 2] {
+            dig(&mut session, &mut world, pos(1, -61, 0), status);
+        }
+        assert_eq!(world.block(1, -61, 0), before);
+        fatal_fall(&mut session, &mut world);
+        assert!(!session.vitals().dead);
     }
 
     #[test]
