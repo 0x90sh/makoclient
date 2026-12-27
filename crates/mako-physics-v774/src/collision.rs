@@ -882,6 +882,12 @@ pub trait CollisionWorld {
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>);
 
+    /// `block_boxes` for a caller that already has the cell's `block_physics`, to save worlds
+    /// that build one from the other a second lookup.
+    fn boxes_of(&self, _physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.block_boxes(x, y, z, out);
+    }
+
     /// Interaction outlines used by the crosshair raycast. Most blocks use their
     /// collision boxes; shaped or non-colliding blocks override this.
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -940,20 +946,27 @@ impl<'a> WorldCollider<'a> {
             ..self
         }
     }
+
+    fn physics_of(&self, state: BlockState) -> BlockPhysics {
+        match self.table {
+            Some(table) => table.get(self.registry, state),
+            None => classify_block(self.registry, state),
+        }
+    }
 }
 
 impl CollisionWorld for WorldCollider<'_> {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.world
             .block(x, y, z)
-            .map_or(BlockPhysics::AIR, |state| match self.table {
-                Some(table) => table.get(self.registry, state),
-                None => classify_block(self.registry, state),
-            })
+            .map_or(BlockPhysics::AIR, |state| self.physics_of(state))
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        let physics = self.block_physics(x, y, z);
+        self.boxes_of(self.block_physics(x, y, z), x, y, z, out);
+    }
+
+    fn boxes_of(&self, physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         push_block_boxes(physics, x, y, z, out);
     }
 
@@ -966,7 +979,7 @@ impl CollisionWorld for WorldCollider<'_> {
             None => outline::of_state(self.registry, state),
         };
         let Some(shape) = shape else {
-            push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
+            push_block_boxes(self.physics_of(state), x, y, z, out);
             return;
         };
         let name = self.registry.short_name(state).unwrap_or_default();
@@ -1013,7 +1026,11 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        self.world.block_boxes(x, y, z, out);
+        self.boxes_of(self.world.block_physics(x, y, z), x, y, z, out);
+    }
+
+    fn boxes_of(&self, physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.world.boxes_of(physics, x, y, z, out);
         let (bx, by, bz) = (f64::from(x), f64::from(y), f64::from(z));
         for b in self.boxes {
             if b.min_x < bx + 1.0

@@ -4223,6 +4223,21 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
         }
     }
 
+    fn boxes_of(
+        &self,
+        physics: mako_physics_v774::BlockPhysics,
+        x: i32,
+        y: i32,
+        z: i32,
+        out: &mut Vec<Aabb>,
+    ) {
+        if self.has_cell(x, y, z) {
+            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
+        } else {
+            self.world.boxes_of(physics, x, y, z, out);
+        }
+    }
+
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         if self.has_cell(x, y, z) {
             push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
