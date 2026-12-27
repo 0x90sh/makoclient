@@ -336,8 +336,35 @@ struct DrawGroup {
     count: u32,
 }
 
+/// See `WorldRenderer::terrain_key`. Two equal ones give the same picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TerrainKey {
+    frame: FrameUniform,
+    generation: u64,
+    looks: u64,
+}
+
+impl TerrainKey {
+    pub fn same_view(&self, other: &Self) -> bool {
+        let view = |key: &Self| (key.frame.view_proj, key.frame.origin, key.frame.eye);
+        view(self) == view(other)
+    }
+
+    #[cfg(test)]
+    pub fn for_tests(view: f32, looks: u64) -> Self {
+        Self {
+            frame: FrameUniform {
+                view_proj: [[view; 4]; 4],
+                ..FrameUniform::zeroed()
+            },
+            generation: 0,
+            looks,
+        }
+    }
+}
+
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 struct FrameUniform {
     view_proj: [[f32; 4]; 4],
     light: [f32; 4],
@@ -588,6 +615,9 @@ pub struct WorldRenderer {
     draw_groups: [Vec<DrawGroup>; 3],
     stats: WorldStats,
     generation: u64,
+    /// Counts what changes the look of the terrain without a new list of draws: light colours, textures, tiles.
+    looks: u64,
+    frame: FrameUniform,
     prepared: Option<(Mat4, Vec3, u64)>,
     view: Option<(Frustum, Vec3)>,
     ranked_forward: Vec3,
@@ -1228,6 +1258,8 @@ impl WorldRenderer {
             draw_groups: [Vec::new(), Vec::new(), Vec::new()],
             stats: WorldStats::default(),
             generation: 0,
+            looks: 0,
+            frame: FrameUniform::zeroed(),
             prepared: None,
             view: None,
             ranked_forward: Vec3::ZERO,
@@ -1307,7 +1339,9 @@ impl WorldRenderer {
         let queue = &self.queue;
         let levels = texture.mip_level_count();
         let mips = &mut self.tile_mips;
+        let looks = &mut self.looks;
         animator.advance(seconds, all, |update| {
+            *looks += 1;
             write_tile(
                 queue,
                 texture,
@@ -1502,6 +1536,9 @@ impl WorldRenderer {
         {
             cull.grow_slots(slots);
             self.dirty_slots.mark_all(slots);
+        }
+        if !(self.dirty_tints.is_empty() && self.dirty_slots.is_empty()) {
+            self.looks += 1;
         }
         self.dirty_tints.drain(TINT_WRITE_GAP, |range| {
             self.queue.write_buffer(
@@ -1832,6 +1869,8 @@ impl WorldRenderer {
             draw_groups: _,
             stats: _,
             generation: _,
+            looks: _,
+            frame: _,
             prepared: _,
             view: _,
             ranked_forward: _,
@@ -1892,6 +1931,7 @@ impl WorldRenderer {
     }
 
     fn update_tiles(&mut self) {
+        self.looks += 1;
         let tiles = match &self.tile_override {
             Some(table) => {
                 let mut out = [table.first().copied().unwrap_or([0.0, 0.0, 1.0, 1.0]); MAX_TILES];
@@ -2416,6 +2456,7 @@ impl WorldRenderer {
             ],
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
+        self.frame = uniform;
         let frustum = Frustum::from_view_proj(&relative.view_proj);
         let shift = relative.origin.as_vec3();
         let culling = self.wants_gpu_culling()
@@ -2670,6 +2711,23 @@ impl WorldRenderer {
         if self.multi_draw && !self.indirect.is_empty() {
             self.write_indirect();
         }
+    }
+
+    /// What the opaque and cutout terrain of the prepared frame looks like. `None` while it changes on its own:
+    /// new sections fade in, or the hidden ones are not known yet.
+    pub(crate) fn terrain_key(&self) -> Option<TerrainKey> {
+        if self.prepared.is_none() || !self.fading.is_empty() {
+            return None;
+        }
+        Some(TerrainKey {
+            frame: FrameUniform {
+                // Only a section that fades in reads the clock.
+                fade: [0.0; 4],
+                ..self.frame
+            },
+            generation: self.generation,
+            looks: self.looks,
+        })
     }
 
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {
