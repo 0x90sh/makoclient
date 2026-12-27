@@ -26,7 +26,6 @@ const BUTTON_W: f32 = 46.0;
 const BUTTON_H: f32 = 16.0;
 const TOP_BUTTON_W: f32 = 50.0;
 const BIND_H: f32 = 18.0;
-const BIND_INDENT: f32 = 12.0;
 const CHIP_W: f32 = 56.0;
 const CHIP_H: f32 = 12.0;
 const ESCAPE: Button = Button::Key(41);
