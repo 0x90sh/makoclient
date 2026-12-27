@@ -203,6 +203,59 @@ pub struct Column {
     pub block_entities: FxHashMap<(u8, i32, u8), BlockEntityEntry>,
 }
 
+/// A chunk packet taken apart for [`World::insert_chunk`]. That is nearly all of the work of
+/// loading a chunk and needs no world, so it can be done away from the game's thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecodedChunk {
+    pub x: i32,
+    pub z: i32,
+    dimension: Dimension,
+    column: Column,
+}
+
+impl DecodedChunk {
+    pub fn decode(chunk: &ChunkData, dimension: Dimension) -> Result<Self, WorldError> {
+        let (sections, biomes) = decode_sections(chunk, dimension.sections())?;
+        let light_len = dimension.light_sections();
+        let mut sky_light = vec![LightSection::Absent; light_len];
+        let mut block_light = vec![LightSection::Uniform(0); light_len];
+        apply_light_layer(
+            &mut sky_light,
+            &chunk.light.sky_mask,
+            &chunk.light.empty_sky_mask,
+            &chunk.light.sky,
+        )?;
+        apply_light_layer(
+            &mut block_light,
+            &chunk.light.block_mask,
+            &chunk.light.empty_block_mask,
+            &chunk.light.block,
+        )?;
+        let mut block_entities = FxHashMap::default();
+        for entity in &chunk.block_entities {
+            block_entities.insert(
+                (entity.x & 15, i32::from(entity.y), entity.z & 15),
+                BlockEntityEntry {
+                    kind: entity.kind,
+                    data: entity.data.clone(),
+                },
+            );
+        }
+        Ok(Self {
+            x: chunk.x,
+            z: chunk.z,
+            dimension,
+            column: Column {
+                sections,
+                biomes,
+                sky_light,
+                block_light,
+                block_entities,
+            },
+        })
+    }
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum WorldError {
     #[error("chunk sections: {0}")]
@@ -427,32 +480,22 @@ impl World {
     }
 
     pub fn load_chunk(&mut self, chunk: &ChunkData) -> Result<(), WorldError> {
-        let (sections, biomes) = decode_sections(chunk, self.dimension.sections())?;
-        let light_len = self.dimension.light_sections();
-        let mut sky_light = vec![LightSection::Absent; light_len];
-        let mut block_light = vec![LightSection::Uniform(0); light_len];
-        apply_light_layer(
-            &mut sky_light,
-            &chunk.light.sky_mask,
-            &chunk.light.empty_sky_mask,
-            &chunk.light.sky,
-        )?;
-        apply_light_layer(
-            &mut block_light,
-            &chunk.light.block_mask,
-            &chunk.light.empty_block_mask,
-            &chunk.light.block,
-        )?;
-        let mut block_entities = FxHashMap::default();
-        for entity in &chunk.block_entities {
-            block_entities.insert(
-                (entity.x & 15, i32::from(entity.y), entity.z & 15),
-                BlockEntityEntry {
-                    kind: entity.kind,
-                    data: entity.data.clone(),
-                },
-            );
+        self.insert_chunk(DecodedChunk::decode(chunk, self.dimension)?);
+        Ok(())
+    }
+
+    /// Loads a decoded chunk. False, with nothing changed, when it was decoded for another
+    /// dimension than the world's.
+    pub fn insert_chunk(&mut self, chunk: DecodedChunk) -> bool {
+        if chunk.dimension != self.dimension {
+            return false;
         }
+        let (x, z, mut column) = (chunk.x, chunk.z, chunk.column);
+        let Column {
+            sections,
+            block_entities,
+            ..
+        } = &mut column;
         // Our own integrated server lists no block entities, so the tracked ones are found here.
         for (index, section) in sections.iter().enumerate() {
             let base = self.dimension.min_y + 16 * index as i32;
@@ -471,18 +514,9 @@ impl World {
         }
         // The chunk's own light is newer than what was still to be worked out for it.
         self.light_changes
-            .retain(|p| (p[0] >> 4, p[2] >> 4) != (chunk.x, chunk.z));
-        self.columns.insert(
-            (chunk.x, chunk.z),
-            Column {
-                sections,
-                biomes,
-                sky_light,
-                block_light,
-                block_entities,
-            },
-        );
-        Ok(())
+            .retain(|p| (p[0] >> 4, p[2] >> 4) != (x, z));
+        self.columns.insert((x, z), column);
+        true
     }
 
     /// Applies a Chunk Biomes packet to the columns that are loaded. Returns their positions.
@@ -974,6 +1008,26 @@ mod tests {
             put(&mut section, i, 4);
         }
         assert!(matches!(section, Section::Uniform(4)));
+    }
+
+    #[test]
+    fn a_chunk_decoded_elsewhere_loads_like_its_packet() {
+        let packet = flat_chunk(3, -2);
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.track_block_entities([9].into_iter().collect());
+        world.load_chunk(&packet).unwrap();
+        let mut other = World::new(Dimension::OVERWORLD);
+        other.track_block_entities([9].into_iter().collect());
+        let decoded = DecodedChunk::decode(&packet, Dimension::OVERWORLD).unwrap();
+        assert_eq!((decoded.x, decoded.z), (3, -2));
+        assert!(other.insert_chunk(decoded.clone()));
+        assert_eq!(other.column(3, -2), world.column(3, -2));
+        // A whole layer of tracked blocks, and the block entity the packet lists.
+        assert_eq!(other.column(3, -2).unwrap().block_entities.len(), 257);
+
+        let mut nether = World::new(Dimension::NETHER);
+        assert!(!nether.insert_chunk(decoded));
+        assert!(nether.is_empty());
     }
 
     #[test]
