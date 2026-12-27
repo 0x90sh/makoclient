@@ -690,6 +690,11 @@ const MAX_AGES: usize = 16_384;
 /// A teleported vehicle walks to its new place in this many ticks.
 const TELEPORT_STEPS: u32 = 3;
 
+/// The level of an effect: one more than its amplifier.
+fn effect_level(amplifier: i32) -> u8 {
+    amplifier.saturating_add(1).clamp(0, i32::from(u8::MAX)) as u8
+}
+
 /// Whether getting on turns the rider the way the mount's head faces.
 fn is_horse_family(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -1501,6 +1506,11 @@ impl LocalPlayer {
     }
 
     /// Remove Entities: a removed vehicle drops its rider.
+    /// The world was emptied: none of its entities is left to have an age.
+    pub fn world_emptied(&mut self) {
+        self.spawned.clear();
+    }
+
     pub fn entities_removed(&mut self, ids: &[i32]) {
         self.removed |= ids.contains(&self.entity_id);
         for id in ids {
@@ -1749,6 +1759,38 @@ impl LocalPlayer {
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
     pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
         self.player.ultrawarm = ultrawarm;
+    }
+
+    /// A Join Game packet. One that comes while the player is in a world, without a configuration
+    /// between them, keeps the slot (which the server is told again), the hunger, the experience,
+    /// the effects and what the last movement packets said (`state_rejoin` in
+    /// `scenarios/1.21.11-network`).
+    pub fn log_in(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
+        let kept = self.in_world.then(|| {
+            (
+                self.selected_slot(),
+                self.vitals,
+                (self.xp_progress, self.xp_level),
+                std::mem::take(&mut self.status),
+                self.player.sent,
+            )
+        });
+        self.join(entity_id, game_mode, hardcore);
+        let Some((slot, vitals, experience, status, sent)) = kept else {
+            return;
+        };
+        self.apply_held_slot(i32::from(slot));
+        self.vitals.food = vitals.food;
+        self.vitals.saturation = vitals.saturation;
+        (self.xp_progress, self.xp_level) = experience;
+        for (id, effect) in &status {
+            let level = effect_level(effect.amplifier);
+            if let Some(slot) = self.effect_slot(*id) {
+                *slot = level;
+            }
+        }
+        self.status = status;
+        self.player.sent = sent;
     }
 
     /// Join Game has come and the player ticks, placed by the server or not.
@@ -2696,10 +2738,7 @@ impl LocalPlayer {
     }
 
     fn apply_effect(&mut self, packet: &UpdateMobEffect) {
-        let level = packet
-            .amplifier
-            .saturating_add(1)
-            .clamp(0, i32::from(u8::MAX)) as u8;
+        let level = effect_level(packet.amplifier);
         self.status.insert(
             packet.effect_id,
             ActiveEffect {
@@ -3822,7 +3861,11 @@ impl LocalPlayer {
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
-            // and off the ground until the tick the screen closes).
+            // and off the ground until the tick the screen closes). A slot the server does not know
+            // is told all the same (`state_rejoin` in `scenarios/1.21.11-network`).
+            if let Some(packet) = self.owed_slot() {
+                out.push(Outgoing::Interact(InteractionPacket::HeldSlot(packet)));
+            }
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
