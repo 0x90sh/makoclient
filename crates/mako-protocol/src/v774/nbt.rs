@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io::Read;
 
 use crate::codec::{read_i8, read_i16, read_i32, read_i64, read_u8, read_u16};
@@ -135,6 +136,23 @@ fn read_nbt_string(r: &mut &[u8], budget: &mut usize) -> Result<String> {
     let (bytes, rest) = r.split_at(len);
     *r = rest;
     Ok(decode_modified_utf8(bytes))
+}
+
+/// The bytes [`decode_modified_utf8`] reads. A server cannot read an emoji written any other way.
+pub(crate) fn encode_modified_utf8(text: &str) -> Cow<'_, [u8]> {
+    if !text.bytes().any(|b| b == 0 || b >= 0xf0) {
+        return Cow::Borrowed(text.as_bytes());
+    }
+    let mut out = Vec::with_capacity(text.len() + text.len() / 2);
+    for unit in text.encode_utf16() {
+        let low = |shift: u16| 0x80 | (unit >> shift & 0x3f) as u8;
+        match unit {
+            1..=0x7f => out.push(unit as u8),
+            0 | 0x80..=0x7ff => out.extend([0xc0 | (unit >> 6) as u8, low(0)]),
+            _ => out.extend([0xe0 | (unit >> 12) as u8, low(6), low(0)]),
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// Text as Java's `DataOutput.writeUTF` writes it: UTF-8, but U+0000 takes two bytes and an emoji
@@ -323,12 +341,13 @@ pub fn write_optional_network_nbt(out: &mut Vec<u8>, tag: Option<&Nbt>) -> Resul
 }
 
 fn write_nbt_string(out: &mut Vec<u8>, s: &str) -> Result<()> {
-    let len = u16::try_from(s.len()).map_err(|_| Error::StringTooLong {
-        len: s.len(),
+    let bytes = encode_modified_utf8(s);
+    let len = u16::try_from(bytes.len()).map_err(|_| Error::StringTooLong {
+        len: bytes.len(),
         max: usize::from(u16::MAX),
     })?;
     out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(s.as_bytes());
+    out.extend_from_slice(&bytes);
     Ok(())
 }
 
@@ -449,6 +468,23 @@ mod tests {
             read_optional_network_nbt(&mut r).unwrap(),
             Some(Nbt::String("x".into()))
         );
+    }
+
+    #[test]
+    fn text_is_written_the_way_java_reads_it() {
+        assert_eq!(&*encode_modified_utf8("plain äß€"), "plain äß€".as_bytes());
+        assert_eq!(
+            &*encode_modified_utf8("x\u{1f600}\0"),
+            [b'x', 0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80, 0xc0, 0x80]
+        );
+        for text in [
+            "",
+            "\0",
+            "ä\0€\u{10ffff}z",
+            "\u{7ff}\u{800}\u{ffff}\u{10000}",
+        ] {
+            assert_eq!(decode_modified_utf8(&encode_modified_utf8(text)), text);
+        }
     }
 
     #[test]
