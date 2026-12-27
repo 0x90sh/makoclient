@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
 use mako_render::v774::hand::{COLOURED_PART, arm_part_quads, display_matrix, held_quads};
@@ -141,17 +141,63 @@ pub fn state_model<'a>(
 /// `max_damage` of the item, from the game's items report.
 const ELYTRA_DAMAGE: i32 = 432;
 
-/// The model of a stack with the colour it has of its own, as `minecraft:potion|tint:RRGGBB`: a potion
-/// or tipped arrow with an effect, dyed leather and wolf armour.
+/// What sets the picture of a stack apart from others of its model: the material of its trim and a
+/// colour of its own. Written behind the model, `minecraft:leather_boots|trim:minecraft:gold|tint:RRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StackLook<'a> {
+    pub trim: Option<&'a str>,
+    pub colour: Option<u32>,
+}
+
+impl<'a> StackLook<'a> {
+    pub fn of(
+        name: &str,
+        stack: &Slot,
+        lookups: &'a mako_world_v774::RegistryLookups,
+    ) -> StackLook<'a> {
+        let trim = stack.added.iter().find_map(|component| match component {
+            DataComponent::Trim(trim) => match trim.material {
+                RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
+                RegistryHolder::Direct(_) => None,
+            },
+            _ => None,
+        });
+        StackLook {
+            trim,
+            colour: stack_colour(name, stack, lookups),
+        }
+    }
+
+    pub fn is_plain(&self) -> bool {
+        self.trim.is_none() && self.colour.is_none()
+    }
+}
+
+impl std::fmt::Display for StackLook<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(trim) = self.trim {
+            write!(f, "|trim:{trim}")?;
+        }
+        match self.colour {
+            Some(colour) => write!(f, "|tint:{colour:06x}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The model of a stack and its look: a potion or tipped arrow with an effect, dyed leather and wolf
+/// armour, armour with a trim.
 pub fn coloured<'a>(
     name: &'a str,
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
     let model = state_model(name, stack, |id| lookups.item_name(id)).unwrap_or(name);
-    match stack_colour(name, stack, lookups) {
-        Some(colour) => format!("{model}|tint:{colour:06x}").into(),
-        None => model.into(),
+    let look = StackLook::of(name, stack, lookups);
+    if look.is_plain() {
+        model.into()
+    } else {
+        format!("{model}{look}").into()
     }
 }
 

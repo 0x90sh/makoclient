@@ -2,7 +2,7 @@
 //! the jar's `atlases/armor_trims.json` describes (paletted permutations). A combination is baked
 //! into a texture cell the first time somebody near wears it.
 
-use mako_assets::{Image, decode_png};
+use mako_assets::{Image, decode_png, paint_trim};
 use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_world_v774::RegistryLookups;
 
@@ -13,8 +13,6 @@ pub fn trim_start() -> u16 {
     320
 }
 
-const PALETTES: &str = "assets/minecraft/textures/trims/color_palettes";
-const PALETTE_KEY: &str = "trim_palette";
 /// Materials that have a darker palette for armour of their own material.
 const DARKER: [&str; 5] = ["copper", "diamond", "gold", "iron", "netherite"];
 
@@ -157,36 +155,14 @@ fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Op
     } else {
         "humanoid"
     };
-    let mut load = |path: String| read(&path).and_then(|bytes| decode_png(&bytes).ok());
-    let mut image = load(format!(
+    let pattern = read(&format!(
         "assets/{namespace}/textures/trims/entity/{layer}/{name}.png"
     ))?;
-    let key = load(format!("{PALETTES}/{PALETTE_KEY}.png"))?;
+    let mut image = decode_png(&pattern).ok()?;
     let suffix = if look.darker { "_darker" } else { "" };
-    let palette = load(format!("{PALETTES}/{}{suffix}.png", look.palette))?;
-    recolour(&mut image, &key, &palette);
+    let material = format!("{}{suffix}", look.palette);
+    paint_trim(&mut image, read, "armor_trims", &material)?;
     Some(image)
-}
-
-/// Every texel whose colour is one of the key palette's takes the material palette's colour at
-/// the same place.
-fn recolour(image: &mut Image, key: &Image, palette: &Image) {
-    for texel in image.rgba.as_chunks_mut::<4>().0 {
-        if texel[3] == 0 {
-            continue;
-        }
-        let found = key
-            .rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(palette.rgba.as_chunks::<4>().0)
-            .find(|(from, _)| from[..3] == texel[..3]);
-        if let Some((_, to)) = found {
-            texel[..3].copy_from_slice(&to[..3]);
-            texel[3] = ((u16::from(texel[3]) * u16::from(to[3])) / 255) as u8;
-        }
-    }
 }
 
 #[cfg(test)]
@@ -246,7 +222,16 @@ mod tests {
         let mut trim = image(&[[10, 10, 10, 255], [20, 20, 20, 255], [20, 20, 20, 0]]);
         let key = image(&[[10, 10, 10, 255], [20, 20, 20, 255]]);
         let palette = image(&[[200, 0, 0, 255], [0, 200, 0, 255]]);
-        recolour(&mut trim, &key, &palette);
+        let mut read = |path: &str| {
+            let palettes = "assets/minecraft/textures/trims/color_palettes/";
+            let picture = match path.strip_prefix(palettes)? {
+                "trim_palette.png" => &key,
+                "resin.png" => &palette,
+                _ => return None,
+            };
+            mako_assets::encode_png(picture).ok()
+        };
+        paint_trim(&mut trim, &mut read, "armor_trims", "resin").unwrap();
         assert_eq!(trim.rgba, [200, 0, 0, 255, 0, 200, 0, 255, 20, 20, 20, 0]);
     }
 }

@@ -315,7 +315,8 @@ fn keyed_icon(
 }
 
 /// A potion, tipped arrow or piece of dyed leather is asked for as `minecraft:potion|tint:RRGGBB`, so
-/// it shows the colour of its effects or its dye; a loaded crossbow under the name of its model.
+/// it shows the colour of its effects or its dye; armour with a trim with its material; a loaded
+/// crossbow under the name of its model.
 fn coloured_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
@@ -323,14 +324,17 @@ fn coloured_slot_icon(
 ) -> Option<SlotIcon> {
     let name = lookups.item_name(slot.item_id)?;
     let model = crate::v774_hand::state_model(name, slot, |id| lookups.item_name(id));
-    match (crate::v774_hand::stack_colour(name, slot, lookups), model) {
-        (Some(color), _) => {
-            let rest = format_args!("|tint:{color:06x}");
-            Some(keyed_icon(model.unwrap_or(name), rest, slot.count, resolve))
-        }
-        (None, Some(model)) => Some(keyed_icon(model, format_args!(""), slot.count, resolve)),
-        (None, None) => None,
+    let look = crate::v774_hand::StackLook::of(name, slot, lookups);
+    if model.is_none() && look.is_plain() {
+        return None;
     }
+    let model = model.unwrap_or(name);
+    Some(keyed_icon(
+        model,
+        format_args!("{look}"),
+        slot.count,
+        resolve,
+    ))
 }
 
 thread_local! {
@@ -2999,6 +3003,8 @@ mod tests {
             "shield",
             "trident",
             "spyglass",
+            "iron_boots",
+            "leather_boots",
         ];
         let names: Vec<String> = names.map(|name| format!("minecraft:{name}")).into();
         lookups.set_names("minecraft:item", &names);
@@ -3016,6 +3022,15 @@ mod tests {
                 stacks.into_iter().collect(),
             )]
         };
+        lookups.set_names("minecraft:trim_material", &["minecraft:quartz".into()]);
+        let trim = || {
+            vec![DataComponent::Trim(Box::new(
+                mako_protocol::v774::slot::ArmorTrim {
+                    material: RegistryHolder::Registry(0),
+                    pattern: RegistryHolder::Registry(0),
+                },
+            ))]
+        };
         for (name, added, shown) in [
             ("crossbow", Vec::new(), "crossbow"),
             ("crossbow", charge(None), "crossbow"),
@@ -3032,6 +3047,12 @@ mod tests {
                 "wolf_armor",
                 vec![DataComponent::DyedColor(255)],
                 "wolf_armor_dyed|tint:0000ff",
+            ),
+            ("iron_boots", trim(), "iron_boots|trim:minecraft:quartz"),
+            (
+                "leather_boots",
+                [trim(), vec![DataComponent::DyedColor(255)]].concat(),
+                "leather_boots|trim:minecraft:quartz|tint:0000ff",
             ),
             ("shield", Vec::new(), "shield"),
             ("trident", vec![DataComponent::Damage(249)], "trident"),

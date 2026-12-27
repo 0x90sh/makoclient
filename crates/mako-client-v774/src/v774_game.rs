@@ -8,6 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, Vec3};
 use mako_assets::{
     AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
+    read_with_trims,
 };
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, WorldCollider,
@@ -1966,8 +1967,8 @@ fn load_parts<'scope>(
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let glint_sprites = Arc::new(crate::v774_glint_sprites::load(&mut jar));
-    let icons =
-        ItemIcons::new(move |path| jar.read(path).ok()).with_glint(Arc::clone(&glint_sprites));
+    let icons = ItemIcons::new(move |path| read_with_trims(&mut |path| jar.read(path).ok(), path))
+        .with_glint(Arc::clone(&glint_sprites));
     mark("1.21.11 assets: sky, weather and overlays read");
     let (registry, physics, models) = joined(blocks)?;
     let items = joined(items)?;
@@ -6486,15 +6487,14 @@ impl Game {
                     Some((_, state)) if state.starts_with("state:") => {
                         icon_cache.slot(name, &mut upload)
                     }
+                    Some((_, look)) if look.starts_with("tint:") || look.starts_with("trim:") => {
+                        icon_cache.slot_with(name, &mut upload, |read| {
+                            let (item, colour) = v774_hand::split_colour(name);
+                            crate::v774_icons::build_icon_tinted(read, item, colour)
+                        })
+                    }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        match layers.strip_prefix("tint:") {
-                            Some(hex) => crate::v774_icons::build_icon_tinted(
-                                read,
-                                item,
-                                u32::from_str_radix(hex, 16).ok(),
-                            ),
-                            None => banner_item_icon(banner_cache, item, layers, read),
-                        }
+                        banner_item_icon(banner_cache, item, layers, read)
                     }),
                     None => icon_cache.slot(name, &mut upload),
                 }
