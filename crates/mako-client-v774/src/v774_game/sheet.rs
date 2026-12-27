@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use mako_render::v774::{CELL_SIZE, SHEET_SIZE, SHEET_SLOTS};
 
-use super::entities::{self, armour, dropped, hanging, passive, shot_objects, trims};
+use super::entities::{self, armour, hanging, item_cells, passive, shot_objects, trims};
 use super::{banners, block_things, lids, maps};
 
 /// Cells in a row of the sheet.
@@ -38,7 +38,7 @@ macro_rules! areas {
 areas! {
     Skins: entities::SKIN_RING_SLOTS, 1;
     MainHand: 1, 1;
-    Items: dropped::ITEM_RING_SLOTS, 1;
+    Items: item_cells::ITEM_CELLS, 1;
     Armour: armour::ARMOUR_CELLS, 1;
     Projectiles: entities::PROJECTILE_CELLS, 1;
     Glint: 1, 1;

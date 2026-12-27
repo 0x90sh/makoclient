@@ -163,13 +163,14 @@ mod conduits;
 mod dirty;
 pub(crate) mod entities;
 mod handover;
+mod item_baker;
 mod lids;
 pub(crate) mod maps;
 mod sheet;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
-use entities::EntitiesV774Client;
+use entities::{Bake, EntitiesV774Client};
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 
 pub const VERSION_ID: &str = "1.21.11";
@@ -1038,6 +1039,7 @@ pub struct Game {
     hurt_view: HurtView,
     cursor: (f32, f32),
     entities: EntitiesV774Client,
+    item_baker: item_baker::ItemBaker,
     /// The key that marks the players for a spectator is held.
     highlights_players: bool,
     inventory_open: bool,
@@ -1390,6 +1392,7 @@ impl Game {
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
+            item_baker: Default::default(),
             highlights_players: false,
             inventory_open: false,
             creative: None,
@@ -2651,6 +2654,7 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
+        renderer.set_modern_crumbs(true);
         renderer.set_cloud_settings(cloud_settings(&self.options));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {
@@ -4452,8 +4456,8 @@ impl Game {
             }
         })?;
         let (w, h) = (
-            mako_render::entities::SHEET_WIDTH as f32,
-            mako_render::entities::SHEET_HEIGHT as f32,
+            mako_render::v774::SHEET_SIZE as f32,
+            mako_render::v774::SHEET_HEIGHT as f32,
         );
         Some(std::array::from_fn(|q| {
             let u = (x + (q as u32 % 2) * 8) as f32;
@@ -6001,37 +6005,40 @@ impl Game {
                 water: Some(blocks),
             };
             let eye = self.camera.eye();
-            self.entities.prepare_items(
-                &self.world,
-                [eye.x, eye.y, eye.z],
-                f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |name| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    let mut jar = dir.version(VERSION_ID).ok()?;
-                    // `model:block/hopper` is a block model an entity carries, not an item.
-                    if let Some(model) = name.strip_prefix("model:") {
-                        jar.held_model_v774(model)
-                    } else if let Some(state) = name.strip_prefix("state:") {
-                        // A cart's or a block display's block, by state id.
-                        let registry = &self.assets.registry;
-                        let id = state.parse().ok()?;
-                        let short = registry.short_name(id)?;
-                        let properties: Vec<(&str, &str)> = registry
-                            .state(id)?
-                            .properties
-                            .iter()
-                            .map(|(key, value)| (key.as_ref(), value.as_ref()))
-                            .collect();
-                        registry
-                            .state(id)
-                            .and_then(|info| block_entity_sprite(&mut jar, short, &info.properties))
-                            .or_else(|| jar.held_state_v774(short, &properties))
-                            .or_else(|| jar.held_model_v774(&format!("block/{short}")))
-                    } else {
-                        jar.held_item_v774(name)
-                    }
-                },
-            );
+            let registry = &self.assets.registry;
+            // Pictures of a scene wait for their items, the game does not.
+            #[cfg(feature = "dev")]
+            let wait = self.shots.is_some();
+            #[cfg(not(feature = "dev"))]
+            let wait = false;
+            loop {
+                let mut arrivals = 0;
+                while (wait || arrivals < ITEMS_PER_FRAME)
+                    && let Some((name, sprite)) = self.item_baker.next(wait)
+                {
+                    self.entities.item_arrived(name, sprite);
+                    arrivals += 1;
+                }
+                let baker = &mut self.item_baker;
+                self.entities.prepare_items(
+                    &self.world,
+                    [eye.x, eye.y, eye.z],
+                    f64::from(self.render_distance) * 16.0 + 16.0,
+                    &mut |name| match item_source(name, registry) {
+                        None => Bake::done(None),
+                        Some(source) => {
+                            if baker.ask(name, source) {
+                                Bake::Ordered
+                            } else {
+                                Bake::Later
+                            }
+                        }
+                    },
+                );
+                if !wait || self.item_baker.is_idle() {
+                    break;
+                }
+            }
             self.entities.prepare_hanging(
                 &self.world,
                 [eye.x, eye.y, eye.z],
@@ -6208,12 +6215,8 @@ impl Game {
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.entities.drain_item_uploads() {
-                gfx.renderer.write_entity_v774_texture(
-                    slot,
-                    [image.width, image.height],
-                    &image.rgba,
-                );
+            for (at, image) in self.entities.drain_item_uploads() {
+                gfx.renderer.write_entity_v774_region(at, &image);
             }
             for (slot, image) in self.entities.drain_trim_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -11145,6 +11148,24 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+/// Models that come from the baker's thread in one frame. Each brings a few small textures.
+const ITEMS_PER_FRAME: usize = 16;
+
+/// What the model of an item, a cart's block (`model:block/hopper`) or a block display's
+/// (`state:<id>`) is baked from.
+fn item_source(name: &str, registry: &BlockRegistry) -> Option<item_baker::Source> {
+    use item_baker::Source;
+    if let Some(model) = name.strip_prefix("model:") {
+        return Some(Source::Model(model.to_string()));
+    }
+    let Some(state) = name.strip_prefix("state:") else {
+        return Some(Source::Item);
+    };
+    let id = state.parse().ok()?;
+    let short = registry.short_name(id)?.to_string();
+    Some(Source::State(short, registry.state(id)?.properties.clone()))
 }
 
 /// A chest, shulker box, bed or head carried by a block display: the block entity shape with
