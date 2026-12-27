@@ -7,6 +7,7 @@ mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod hanging;
+mod leash;
 mod passive;
 pub(crate) mod projectiles;
 mod trims;
@@ -50,6 +51,7 @@ use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of
 use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
+pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
@@ -1413,6 +1415,7 @@ pub struct EntitiesV774Client {
     falling: falling::FallingBlocks,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
+    leashes: leash::Leashes,
     trims: trims::Trims,
     frame_maps: Vec<FrameMap>,
     /// The maps whose data has arrived: a frame holds a map's picture only for these (without
@@ -2303,6 +2306,17 @@ impl EntitiesV774Client {
                 self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
                 continue;
             }
+            if name == leash::LEASH_KNOT {
+                let absolute = DVec3::from_array(entity.position);
+                let position = (absolute - origin).as_vec3();
+                let reach = Vec3::splat(HANGING_CULL);
+                if position.distance_squared(eye) <= max_distance * max_distance
+                    && frustum.intersects_aabb(position - reach, position + reach)
+                {
+                    self.draw_knot(world, absolute, position, mesh);
+                }
+                continue;
+            }
             if let Some(kind) = hanging::kind_of(name) {
                 let (absolute, age) = if kind == Kind::Orb {
                     match self.motions.sample(entity.id) {
@@ -2446,6 +2460,7 @@ impl EntitiesV774Client {
             );
             mesh.set_light_tint(None);
         }
+        self.draw_leashes(scene, &frustum, max_distance, mesh);
     }
 
     /// Draws a primed TNT or a falling block with its feet at `at`.
