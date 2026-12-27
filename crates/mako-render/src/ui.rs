@@ -41,10 +41,12 @@ const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
 mod glyph_table;
+mod glyph_uploads;
 mod mc_text;
 mod quad;
 mod retained;
 use glyph_table::GlyphTable;
+use glyph_uploads::GlyphUploads;
 pub use mc_text::{TextStyle, mc_factor};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
 use retained::Retained;
@@ -93,12 +95,6 @@ struct Face {
     glyphs: GlyphTable<Option<Glyph>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Dirty {
-    min_y: u32,
-    max_y: u32,
-}
-
 pub const LINE_HEIGHT: f32 = 1.5;
 const CAP_HEIGHT: f32 = 0.7;
 
@@ -109,11 +105,10 @@ pub struct Ui {
     faces: Vec<Face>,
     /// The face the last glyph came from; a line of text stays in one.
     face: usize,
-    atlas: Vec<u8>,
+    uploads: GlyphUploads,
     shelf_x: u32,
     shelf_y: u32,
     shelf_h: u32,
-    dirty: Option<Dirty>,
     quads: Vec<Quad>,
     model_split: Option<u32>,
     blur_split: Option<u32>,
@@ -155,11 +150,10 @@ impl Ui {
             brand: load(BRAND_TTF),
             faces: Vec::new(),
             face: 0,
-            atlas: vec![0; (ATLAS_SIZE * ATLAS_SIZE) as usize],
+            uploads: GlyphUploads::default(),
             shelf_x: GLYPH_PADDING,
             shelf_y: GLYPH_PADDING,
             shelf_h: 0,
-            dirty: None,
             quads: Vec::new(),
             model_split: None,
             blur_split: None,
@@ -1081,12 +1075,7 @@ impl Ui {
             return None;
         }
         let (x0, y0) = (self.shelf_x, self.shelf_y);
-        for row in 0..h {
-            let src = (row * w) as usize;
-            let dst = ((y0 + row) * ATLAS_SIZE + x0) as usize;
-            self.atlas[dst..dst + w as usize].copy_from_slice(&bitmap[src..src + w as usize]);
-        }
-        self.mark_dirty(y0, y0 + h);
+        self.uploads.add([x0, y0, w, h], bitmap);
         self.shelf_x += w + GLYPH_PADDING;
         self.shelf_h = self.shelf_h.max(h);
         let size = ATLAS_SIZE as f32;
@@ -1105,22 +1094,11 @@ impl Ui {
         for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
             mc.forget_glyphs();
         }
-        self.atlas.fill(0);
+        self.uploads.restart();
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;
         self.shelf_h = 0;
         self.quads.retain(|quad| !quad.is_glyph());
-        self.mark_dirty(0, ATLAS_SIZE);
-    }
-
-    fn mark_dirty(&mut self, min_y: u32, max_y: u32) {
-        self.dirty = Some(match self.dirty {
-            Some(d) => Dirty {
-                min_y: d.min_y.min(min_y),
-                max_y: d.max_y.max(max_y),
-            },
-            None => Dirty { min_y, max_y },
-        });
     }
 }
 
@@ -1963,33 +1941,7 @@ impl UiRenderer {
         ui: &mut Ui,
     ) {
         uniforms.set(Slot::Screen, bytemuck::bytes_of(&ScreenUniform::new(ui)));
-        if let Some(dirty) = ui.dirty.take() {
-            let start = (dirty.min_y * ATLAS_SIZE) as usize;
-            let end = (dirty.max_y.min(ATLAS_SIZE) * ATLAS_SIZE) as usize;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.atlas,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: dirty.min_y,
-                        z: 0,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &ui.atlas[start..end],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(ATLAS_SIZE),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width: ATLAS_SIZE,
-                    height: dirty.max_y.min(ATLAS_SIZE) - dirty.min_y,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
+        ui.uploads.send(queue, &self.atlas);
         for (slot, pixels) in ui.cell_uploads.drain(..) {
             let cell = mako_assets::GLYPH_CELL;
             let mut destination = self.gui.as_image_copy();
