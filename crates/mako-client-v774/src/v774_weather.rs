@@ -2,14 +2,16 @@
 //! Game Event packets, rain and snow streaks over the loaded columns, rain
 //! splashes and rain sounds around the player, and lightning bolts.
 //!
-//! The levels, the bolt flash and the sky darkening run on the shared
-//! `WeatherState` and renderer of the 1.8.9 client. What differs here is the
+//! The levels and the sky darkening run on the shared `WeatherState` and
+//! renderer of the 1.8.9 client, the bolts are in `v774_lightning`. What differs here is the
 //! world: heights come from the 1.21.11 block states, and whether a column
 //! gets rain, snow or nothing comes from the name of its biome.
 
 use mako_physics_v774::{BlockKind, BlockPhysicsTable};
-use mako_render::{RainColumn, WeatherState};
+use mako_render::{RainColumn, WeatherState, WeatherView};
 use mako_world_v774::{BlockRegistry, Section, World};
+
+use crate::v774_lightning::Lightning;
 
 const REGISTRY_BIOME: &str = "minecraft:worldgen/biome";
 const REFRESH_SECONDS: f32 = 0.4;
@@ -24,6 +26,9 @@ const HEIGHT_BAND: i32 = 10;
 const SOUND_UNDER: (&str, f32, f32) = ("weather.rain", 0.2, 1.0);
 const SOUND_ABOVE: (&str, f32, f32) = ("weather.rain.above", 0.1, 0.5);
 const LIGHTNING_BOLT: &str = "minecraft:lightning_bolt";
+/// How much of a full 1.8.9 flash the sky takes: on the real frames the black night sky goes to
+/// (12, 12, 15) of 255, a mix of 0.06 of the flash colour against 0.45.
+const SKY_FLASH: f32 = 0.06 / 0.45;
 
 /// Game Event reasons that carry weather.
 const EVENT_BEGIN_RAINING: u8 = 1;
@@ -191,6 +196,7 @@ fn precipitation_height(
 #[derive(Debug)]
 pub struct Weather {
     state: WeatherState,
+    pub lightning: Lightning,
     columns: Vec<RainColumn>,
     cell: Option<(i32, i32)>,
     radius: i32,
@@ -206,6 +212,7 @@ impl Default for Weather {
     fn default() -> Self {
         Self {
             state: WeatherState::default(),
+            lightning: Lightning::default(),
             columns: Vec::new(),
             cell: None,
             radius: 0,
@@ -231,6 +238,7 @@ impl Weather {
     /// Forgets everything: a new world, or a new dimension.
     pub fn clear(&mut self) {
         self.state.clear();
+        self.lightning.clear();
         self.columns.clear();
         self.cell = None;
         self.age = 0.0;
@@ -260,16 +268,18 @@ impl Weather {
         true
     }
 
-    pub fn strike(&mut self, at: [f32; 3]) {
-        self.state.strike(at);
-    }
-
-    pub fn take_bolts_dirty(&mut self) -> bool {
-        self.state.take_bolts_dirty()
+    /// What the renderer draws the sky and the light with.
+    pub fn view(&self) -> WeatherView {
+        WeatherView {
+            flash: self.lightning.flash() * SKY_FLASH,
+            lit: self.lightning.lit(),
+            ..self.state.view_combined()
+        }
     }
 
     pub fn advance(&mut self, seconds: f32) {
         self.state.advance(seconds);
+        self.lightning.advance(seconds);
     }
 
     pub fn columns(&self) -> &[RainColumn] {
@@ -595,13 +605,16 @@ mod tests {
     }
 
     #[test]
-    fn a_lightning_strike_flashes_and_fades() {
+    fn a_lightning_strike_lights_the_world_and_a_little_of_the_sky() {
         let mut weather = Weather::default();
-        weather.strike([1.0, 64.0, 2.0]);
-        assert_eq!(weather.state().bolts().len(), 1);
-        weather.advance(1.0);
-        assert!(weather.state().bolts().is_empty());
-        assert_eq!(weather.state().view().flash, 0.0);
+        weather.lightning.strike(4, [1.0, 64.0, 2.0]);
+        assert_eq!(weather.view(), WeatherView::default());
+        weather.advance(0.075);
+        let view = weather.view();
+        assert!(view.lit);
+        assert!((view.flash - 0.5 * SKY_FLASH).abs() < 1e-3);
+        weather.clear();
+        assert_eq!(weather.view(), WeatherView::default());
         assert!(Weather::is_lightning(Some("minecraft:lightning_bolt")));
         assert!(!Weather::is_lightning(Some("minecraft:zombie")));
     }

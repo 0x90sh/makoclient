@@ -281,6 +281,8 @@ pub struct WeatherView {
     pub thunder: f32,
     pub flash: f32,
     pub time: f32,
+    /// Whether lightning lights the 1.21.11 world now; `flash` is only the sky's part there.
+    pub lit: bool,
 }
 
 impl WeatherView {
@@ -294,6 +296,7 @@ impl WeatherView {
             thunder: self.thunder.clamp(0.0, 1.0),
             flash: self.flash.clamp(0.0, 1.0),
             time: self.time,
+            lit: self.lit,
         }
     }
 }

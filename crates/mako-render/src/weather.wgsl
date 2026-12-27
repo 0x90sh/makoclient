@@ -21,6 +21,7 @@ struct StreakOut {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) flags: u32,
     @location(2) alpha: f32,
+    @location(3) @interpolate(flat) light: vec3<f32>,
 };
 
 fn corner(index: u32) -> vec2<f32> {
@@ -40,6 +41,31 @@ fn column_random(x: f32, z: f32) -> f32 {
     h = (h ^ (h >> 13u)) * 1540483477u;
     h = h ^ (h >> 15u);
     return f32(h & 65535u) / 65536.0;
+}
+
+fn pick(x: f32, z: f32, salt: f32) -> f32 {
+    return column_random(x + salt * 31.0, z - salt * 57.0);
+}
+
+/// A number of the normal distribution.
+fn normal(x: f32, z: f32, salt: f32) -> f32 {
+    let r = sqrt(-2.0 * log(max(pick(x, z, salt), 0.00002)));
+    return r * cos(6.2831853 * pick(x, z, salt + 1.0));
+}
+
+/// The texture coordinates of a 1.21.11 streak. The rain falls 3/32 to 4/32 of its texture in a
+/// tick, the snow 1/512; every snow column also has its own steady drift, spread normally by 0.01
+/// of the texture across and 0.001 along in a tick (`1.21.11-weather-probe`).
+fn modern_uv(across: f32, height: f32, x: f32, z: f32, snow: bool) -> vec2<f32> {
+    let ticks = weather.eye.w * 20.0;
+    let start = pick(x, z, 0.0);
+    if snow {
+        return vec2<f32>(
+            across + pick(x, z, 1.0) + ticks * 0.01 * normal(x, z, 2.0),
+            start - height * 0.25 - ticks * (1.0 / 512.0 + 0.001 * normal(x, z, 4.0)),
+        );
+    }
+    return vec2<f32>(across, start - height * 0.25 - ticks * (3.0 + pick(x, z, 1.0)) / 32.0);
 }
 
 @vertex
@@ -74,6 +100,15 @@ fn vs_streak(v: StreakIn) -> StreakOut {
         falloff = (1.0 - dist2 / (radius * radius)) * 0.5 + 0.5;
     }
     var out: StreakOut;
+    if weather.origin.w > 0.5 {
+        uv = modern_uv(c.x, y, v.column.x, v.column.z, snow);
+        falloff = max(1.0 - dist2 / (radius * radius), 0.0) * select(0.5, 0.3, snow) + 0.5;
+        out.light = vec3<f32>(
+            f32((v.flags >> 1u) & 1023u),
+            f32((v.flags >> 11u) & 1023u),
+            f32(v.flags >> 21u),
+        ) / 1023.0;
+    }
     out.clip = weather.view_proj * vec4<f32>(xz.x, y_rel, xz.y, 1.0);
     out.uv = uv;
     out.flags = v.flags;
@@ -81,10 +116,24 @@ fn vs_streak(v: StreakIn) -> StreakOut {
     return out;
 }
 
+fn texel_at(uv: vec2<f32>, size: vec2<u32>) -> vec2<u32> {
+    return min(vec2<u32>(fract(uv) * vec2<f32>(size)), size - 1u);
+}
+
 @fragment
 fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
     let rain = textureSample(rain_texture, streak_sampler, v.uv);
     let snow = textureSample(snow_texture, streak_sampler, v.uv);
+    if weather.origin.w > 0.5 {
+        // 1.21.11 takes the nearest texel.
+        var near: vec4<f32>;
+        if (v.flags & 1u) == 1u {
+            near = textureLoad(snow_texture, texel_at(v.uv, textureDimensions(snow_texture)), 0);
+        } else {
+            near = textureLoad(rain_texture, texel_at(v.uv, textureDimensions(rain_texture)), 0);
+        }
+        return vec4<f32>(near.rgb * v.light, near.a * v.alpha);
+    }
     let texel = select(rain, snow, (v.flags & 1u) == 1u);
     let sky = f32((v.flags >> 8u) & 255u) / 15.0;
     let block = f32((v.flags >> 16u) & 255u) / 15.0;
@@ -101,6 +150,7 @@ struct BoltIn {
 struct BoltOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) alpha: f32,
+    @location(1) rel: vec3<f32>,
 };
 
 @vertex
@@ -108,10 +158,19 @@ fn vs_bolt(v: BoltIn) -> BoltOut {
     var out: BoltOut;
     out.clip = weather.view_proj * vec4<f32>(v.pos - weather.origin.xyz, 1.0);
     out.alpha = v.alpha * weather.params.w;
+    out.rel = v.pos - weather.origin.xyz - weather.eye.xyz;
     return out;
 }
 
 @fragment
 fn fs_bolt(v: BoltOut) -> @location(0) vec4<f32> {
     return vec4<f32>(0.45, 0.45, 0.5, v.alpha);
+}
+
+/// The 1.21.11 fog (1024 blocks) takes its share of the colour and of the strength: a layer adds
+/// 33 of 255 at 13 blocks and 31 at 44.
+@fragment
+fn fs_modern_bolt(v: BoltOut) -> @location(0) vec4<f32> {
+    let fade = clamp(1.0 - length(v.rel) / 1024.0, 0.0, 1.0);
+    return vec4<f32>(vec3<f32>(0.45, 0.45, 0.5) * fade, v.alpha * fade);
 }
