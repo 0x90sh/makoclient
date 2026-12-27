@@ -4079,10 +4079,9 @@ impl Shots {
                 )?,
             )),
             ("crack_hex", hex) => {
-                let mut packet =
-                    <hud_cb::BlockDestruction as mako_protocol::Packet>::decode_body(
-                        &mut hex_bytes(hex).as_slice(),
-                    )?;
+                let mut packet = <hud_cb::BlockDestruction as mako_protocol::Packet>::decode_body(
+                    &mut hex_bytes(hex).as_slice(),
+                )?;
                 packet.location.y += Y_SHIFT;
                 out.push(PlayEvent::BlockDestruction(packet));
             }
