@@ -5,6 +5,7 @@
 
 use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -23,6 +24,15 @@ const LEGACY_CHANNEL: &str = "MC|PingHost";
 /// The protocol number in the old ping (recorded).
 const LEGACY_PROTOCOL: u8 = 0x7f;
 const MAX_LEGACY_CHARS: u16 = 4096;
+
+/// The number in the ping is a clock in milliseconds that started with the game (recorded: 10814 in
+/// the first list ping, then as many more as time went by).
+static CLOCK: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// Starts the clock of the pings.
+pub fn start_clock() {
+    LazyLock::force(&CLOCK);
+}
 
 /// Asks `endpoint` for its status; `host` and `port` are what the player typed.
 pub fn ping(endpoint: &Endpoint, host: &str, port: u16, timeout: Duration) -> Result<Status> {
@@ -65,7 +75,8 @@ fn ask(stream: &mut TcpStream, host: &str, port: u16) -> Result<(Value, Option<D
         )));
     }
     let started = Instant::now();
-    let latency = status::send(stream, codec, &Ping { payload: 0 })
+    let payload = i64::try_from(CLOCK.elapsed().as_millis()).unwrap_or(0);
+    let latency = status::send(stream, codec, &Ping { payload })
         .and_then(|()| Pong::decode(&codec.read_frame(&mut reader)?))
         .ok()
         // Any number in the pong counts (`wrong_pong`).
