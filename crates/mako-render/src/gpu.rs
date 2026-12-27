@@ -1693,6 +1693,9 @@ impl Renderer {
         self.panorama_active = active;
         self.panorama_plain = false;
         self.panorama_time = seconds;
+        if !active {
+            self.panorama.release_targets();
+        }
     }
 
     /// The 1.21.11 panorama for this frame, or none.
@@ -1700,6 +1703,9 @@ impl Renderer {
         self.panorama_active = seconds.is_some();
         self.panorama_plain = true;
         self.panorama_time = seconds.unwrap_or_default();
+        if seconds.is_none() {
+            self.panorama.release_targets();
+        }
     }
 
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
