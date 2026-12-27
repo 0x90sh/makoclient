@@ -281,6 +281,13 @@ struct Peer {
     last_attack: u64,
 }
 
+impl Peer {
+    /// The one life of a hardcore world is over.
+    fn lost(&self) -> bool {
+        self.session.vitals().dead || self.session.is_spectator()
+    }
+}
+
 fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     let mut data = PlayerDataV774::new();
     let vitals = session.vitals();
@@ -823,6 +830,13 @@ impl State {
             return;
         };
         peer.session.set_online(online);
+        if self.config.one_player
+            && peer.session.phase() == Phase::Configuration
+            && let Some(target) = &mut self.save
+        {
+            let player = target.choose_player(peer.session.uuid());
+            peer.session.set_file(player);
+        }
         let entering = peer.session.phase() != Phase::Play;
         let mut out = Output::default();
         match peer
@@ -906,7 +920,7 @@ impl State {
             return Ok(());
         }
         let data = player_data(target, session);
-        write_player(target.dir(), session.uuid(), &data)
+        write_player(target.dir(), session.file(), &data)
     }
 
     fn save_world(&mut self) -> Result<(), SaveError> {
@@ -956,6 +970,7 @@ impl State {
         if let Err(error) = maps.save(target.dir()) {
             log::error!("cannot save the map ids: {error}");
         }
+        target.meta.over |= self.config.hardcore && self.peers.values().any(Peer::lost);
         target.meta.time_of_day = self.time_of_day;
         target.meta.weather = self.weather.saved;
         target.meta.difficulty = self.mobs.difficulty().index();
@@ -965,7 +980,7 @@ impl State {
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
                 let data = player_data(target, &peer.session);
-                if let Err(error) = write_player(target.dir(), peer.session.uuid(), &data) {
+                if let Err(error) = write_player(target.dir(), peer.session.file(), &data) {
                     first_error.get_or_insert(error);
                 }
             }
@@ -977,6 +992,12 @@ impl State {
         let Some(mut peer) = self.peers.remove(&id) else {
             return;
         };
+        if self.config.hardcore
+            && peer.lost()
+            && let Some(target) = &mut self.save
+        {
+            target.meta.over = true;
+        }
         let mut out = Output::default();
         if peer.session.wake(&mut self.world, &mut out).is_ok() {
             self.broadcast(&out.broadcast);

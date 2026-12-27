@@ -79,6 +79,7 @@ pub fn open_world(folder: &str, config: HostConfig) -> Result<Hosted> {
     let items = Arc::new(items.unwrap_or_else(ItemRegistry::empty));
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
+        one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
     };
     let target = saves()
