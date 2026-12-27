@@ -329,7 +329,7 @@ impl Tiles {
         section_z: i32,
         section: &Section,
     ) {
-        if section.is_empty() {
+        if section.is_empty() || !section.may_contain(|state| kind_of(state.id()).is_some()) {
             return;
         }
         let base = [
@@ -337,7 +337,7 @@ impl Tiles {
             section_y * SECTION_SIZE as i32,
             section_z * SECTION_SIZE as i32,
         ];
-        for (index, state) in section.blocks().iter().enumerate() {
+        for (index, state) in section.states().enumerate() {
             if kind_of(state.id()).is_none() {
                 continue;
             }
@@ -346,7 +346,7 @@ impl Tiles {
                 base[1] + (index >> 8) as i32,
                 base[2] + ((index >> 4) & 15) as i32,
             ];
-            self.set_block(at, *state);
+            self.set_block(at, state);
         }
     }
 

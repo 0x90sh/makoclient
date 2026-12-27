@@ -344,7 +344,7 @@ impl World {
                 continue;
             }
             for ly in 0..SECTION_SIZE {
-                if tables.opacity(section.blocks()[Section::index(lx, ly, lz)]) > 0 {
+                if tables.opacity(section.get(lx, ly, lz)) > 0 {
                     return Some(0);
                 }
             }
@@ -578,8 +578,8 @@ fn scan_block_light(
         if section.is_empty() {
             continue;
         }
-        for (index, state) in section.blocks.iter().enumerate() {
-            let level = tables.emission(*state);
+        for (index, state) in section.states.iter().enumerate() {
+            let level = tables.emission(state);
             if level > 0 {
                 section.block_light.set(index, level);
                 seeds.push_back([
@@ -605,7 +605,9 @@ fn scan_sky_light(
             for y in (0..WORLD_HEIGHT).rev() {
                 let slot = &mut column.sections[(y >> 4) as usize];
                 let index = Section::index(lx, (y & 15) as usize, lz);
-                let state = slot.as_ref().map_or(BlockState::AIR, |s| s.blocks[index]);
+                let state = slot
+                    .as_ref()
+                    .map_or(BlockState::AIR, |s| *s.states.at(index));
                 level = step_down(level, tables.opacity(state));
                 if level < MAX_LIGHT && tops[lz * 16 + lx] < 0 {
                     tops[lz * 16 + lx] = y as i16;
