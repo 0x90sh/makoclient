@@ -524,7 +524,12 @@ impl EntityMeshV774 {
             if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, light, SEE_THROUGH);
+            let color = vertex_color(
+                lamps(quad.normal, self.nether),
+                brightness,
+                light,
+                SEE_THROUGH,
+            );
             let base = self.see_through_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.see_through_vertices.push(EntityVertex {
