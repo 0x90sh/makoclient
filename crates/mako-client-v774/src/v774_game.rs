@@ -159,6 +159,7 @@ mod bundle;
 mod conduits;
 mod dirty;
 pub(crate) mod entities;
+mod handover;
 mod lids;
 pub(crate) mod maps;
 mod signs;
@@ -9364,12 +9365,9 @@ impl Game {
         {
             log::warn!("the resource packs are not applied: {error:#}");
         }
-        // The 1.21.11 tile table first, so the atlas swap does not build
-        // (and warn about) a 1.8.9 table that is replaced right away.
-        renderer
-            .world_mut()
-            .set_tile_table(self.assets.tiles.clone());
-        if let Err(error) = renderer.set_block_atlas(&self.assets.atlas) {
+        if let Err(error) =
+            handover::take_over(&mut renderer, self.assets.tiles.clone(), &self.assets.atlas)
+        {
             return Err(Box::new((error.into(), renderer)));
         }
         self.install(&mut renderer);
