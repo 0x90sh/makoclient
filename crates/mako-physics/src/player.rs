@@ -214,6 +214,9 @@ pub struct Player<R: Ruleset = V189> {
 
 fn collect<R: Ruleset>(world: &World, bb: &Aabb, walls: Option<[f64; 4]>, out: &mut Vec<Aabb>) {
     out.clear();
+    if !bb.is_searchable() {
+        return;
+    }
     let i = floor_double(bb.min_x);
     let j = floor_double(bb.max_x + 1.0);
     let k = floor_double(bb.min_y);
@@ -283,6 +286,10 @@ fn outside_border(bounds: [f64; 4], x: i32, z: i32) -> bool {
         || f64::from(z) >= max_z
         || f64::from(z + 1) <= min_z
 }
+
+/// The farthest move, in blocks, that a sneaking player is held back from an edge on; the walk
+/// back takes a step of 0.05 at a time.
+const MAX_EDGE_MOVE: f64 = 1024.0;
 
 fn blocked<R: Ruleset>(
     world: &World,
@@ -998,6 +1005,10 @@ impl<R: Ruleset> Player<R> {
             self.z = (self.bb.min_z + self.bb.max_z) / 2.0;
             return;
         }
+        if !self.bb.add_coord(vx, vy, vz).is_searchable() || (vx + vy + vz).is_nan() {
+            (vx, vy, vz) = (0.0, 0.0, 0.0);
+            (self.motion_x, self.motion_y, self.motion_z) = (0.0, 0.0, 0.0);
+        }
         let walls = self.border_walls(world);
         let mut list = std::mem::take(&mut self.boxes);
         let mut other = std::mem::take(&mut self.scratch);
@@ -1015,7 +1026,10 @@ impl<R: Ruleset> Player<R> {
         let mut d6 = vx;
         let d7 = vy;
         let mut d8 = vz;
-        let edge_protect = self.on_ground && self.sneaking;
+        let edge_protect = self.on_ground
+            && self.sneaking
+            && vx.abs() <= MAX_EDGE_MOVE
+            && vz.abs() <= MAX_EDGE_MOVE;
         if edge_protect {
             let step = 0.05;
             while vx != 0.0
