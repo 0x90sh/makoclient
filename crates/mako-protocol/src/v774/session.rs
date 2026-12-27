@@ -1326,7 +1326,6 @@ mod tests {
         assert_eq!(range(0, 0), None);
     }
 
-
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
     struct ServerSide {
