@@ -60,6 +60,8 @@ struct Placement {
     /// Where the texture starts inside its cell, in texels.
     shift: [u32; 2],
     size: [u32; 2],
+    /// Its place in the list of small or big textures.
+    index: usize,
 }
 
 #[derive(Default)]
@@ -84,23 +86,16 @@ impl Textures {
         }
     }
 
-    fn touch(&mut self, path: &'static str, placement: Placement) {
-        let frame = self.frame;
+    fn touch(&mut self, placement: Placement) {
         let entry = if placement.size == [192, 192] {
             Some(&mut self.sniffer)
         } else if placement.size[0] <= QUARTER && placement.size[1] <= QUARTER {
-            let cell = usize::from(placement.slot - pool_slot(0));
-            let _ = cell;
-            self.small
-                .iter_mut()
-                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
+            self.small.get_mut(placement.index)
         } else {
-            self.big
-                .iter_mut()
-                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
+            self.big.get_mut(placement.index)
         };
         if let Some(Some((_, used))) = entry {
-            *used = frame;
+            *used = self.frame;
         }
     }
 
@@ -115,7 +110,7 @@ impl Textures {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Placement> {
         if let Some(placement) = self.resident.get(path).copied() {
-            self.touch(path, placement);
+            self.touch(placement);
             return Some(placement);
         }
         if self.failed.contains(path) {
@@ -150,6 +145,7 @@ impl Textures {
                 slot: start,
                 shift: [0, 0],
                 size,
+                index: 0,
             };
             self.resident.insert(path, placement);
             return Some(placement);
@@ -194,7 +190,12 @@ impl Textures {
                 },
             ));
             self.small[index] = Some((path, frame));
-            Placement { slot, shift, size }
+            Placement {
+                slot,
+                shift,
+                size,
+                index,
+            }
         } else {
             let index = (0..self.big.len())
                 .filter(|&i| self.big[i].is_none_or(|(_, used)| used < frame))
@@ -209,6 +210,7 @@ impl Textures {
                 slot,
                 shift: [0, 0],
                 size,
+                index,
             }
         };
         self.resident.insert(path, placement);
@@ -824,5 +826,24 @@ mod tests {
             region_start(),
             region_start() + REGION_SLOTS
         );
+    }
+
+    #[test]
+    fn a_used_texture_is_marked_in_its_own_place() {
+        let mut textures = Textures::default();
+        textures.begin();
+        textures.small[4] = Some(("other.png", 1));
+        textures.small[5] = Some(("cow.png", 1));
+        let placement = Placement {
+            slot: pool_slot(1),
+            shift: [QUARTER, 0],
+            size: [64, 32],
+            index: 5,
+        };
+        textures.resident.insert("cow.png", placement);
+        textures.begin();
+        assert_eq!(textures.ensure("cow.png", &mut |_| None), Some(placement));
+        assert_eq!(textures.small[4], Some(("other.png", 1)));
+        assert_eq!(textures.small[5], Some(("cow.png", 2)));
     }
 }
