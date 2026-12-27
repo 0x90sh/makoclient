@@ -14,6 +14,12 @@ pub(crate) fn surface_usage(
     wgpu::TextureUsages::RENDER_ATTACHMENT | copied
 }
 
+/// Whether the graphics device can open before there is a window. wgpu is built with only Metal
+/// on macOS, and every Metal adapter can draw to every window.
+pub(crate) fn opens_without_window(backends: wgpu::Backends, macos: bool) -> bool {
+    macos && backends.contains(wgpu::Backends::METAL)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -39,5 +45,14 @@ mod tests {
             surface_usage(Backend::Gl, TextureUsages::RENDER_ATTACHMENT),
             TextureUsages::RENDER_ATTACHMENT
         );
+    }
+
+    #[test]
+    fn the_device_opens_early_only_on_macos() {
+        use wgpu::Backends;
+        assert!(opens_without_window(Backends::all(), true));
+        assert!(opens_without_window(Backends::METAL, true));
+        assert!(!opens_without_window(Backends::VULKAN, true));
+        assert!(!opens_without_window(Backends::all(), false));
     }
 }

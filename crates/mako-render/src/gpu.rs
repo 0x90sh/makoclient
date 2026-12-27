@@ -795,9 +795,11 @@ impl FoundGpu {
 pub struct EarlyGpu(thread::JoinHandle<Result<(wgpu::Instance, FoundGpu), RenderError>>);
 
 impl EarlyGpu {
-    /// Only DirectX 12 can start without a window: the other backends choose the adapter by surface.
+    /// Only DirectX 12 and Metal can start without a window: the other backends choose the adapter
+    /// by surface.
     pub fn start(backends: wgpu::Backends) -> Option<Self> {
-        if backends != wgpu::Backends::DX12 {
+        let metal = metal::opens_without_window(backends, cfg!(target_os = "macos"));
+        if backends != wgpu::Backends::DX12 && !metal {
             return None;
         }
         thread::Builder::new()
