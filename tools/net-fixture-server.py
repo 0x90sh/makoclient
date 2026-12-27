@@ -516,6 +516,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--port", type=int, default=25599)
     parser.add_argument("--also", type=int, action="append", default=[], help="listen on this port too")
+    parser.add_argument("--also-host", action="append", default=[], help="listen on this address too")
     parser.add_argument("--join", default="crates/mako-difftest/traces/1.21.11-sound/join.json")
     parser.add_argument("--zip", help="the pack that 'pack' events offer")
     args = parser.parse_args()
@@ -539,10 +540,11 @@ def main():
         extra["url"] = f"http://127.0.0.1:{base.serve_http(zip_bytes, 0)}/pack.zip"
         extra["sha1"] = hashlib.sha1(zip_bytes).hexdigest()
     listeners = []
-    for port in [args.port, *args.also]:
+    addresses = [("127.0.0.1", port) for port in [args.port, *args.also]]
+    for address in addresses + [(host, args.port) for host in args.also_host]:
         listener = socket.socket()
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("127.0.0.1", port))
+        listener.bind(address)
         listener.listen(8)
         listeners.append(listener)
     print(f"net fixture: listening on {[args.port, *args.also]}", flush=True)
