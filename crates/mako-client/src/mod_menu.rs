@@ -1302,15 +1302,24 @@ fn fit(ui: &mut Ui, text: &str, size: f32, weight: Weight, max: f32) -> String {
     if ui.text_width(text, size, weight) <= max {
         return text.to_string();
     }
-    let mut chars: Vec<char> = text.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let candidate: String = chars.iter().collect::<String>().trim_end().to_string() + "...";
+    // A longer prefix is never narrower, so the longest one that fits is searched for, not walked to.
+    let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let mut best = String::new();
+    let mut candidate = String::with_capacity(text.len() + 3);
+    let (mut low, mut high) = (0, ends.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        candidate.clear();
+        candidate.push_str(text[..ends[middle]].trim_end());
+        candidate.push_str("...");
         if ui.text_width(&candidate, size, weight) <= max {
-            return candidate;
+            std::mem::swap(&mut best, &mut candidate);
+            low = middle + 1;
+        } else {
+            high = middle;
         }
     }
-    String::new()
+    best
 }
 
 fn wrap(ui: &mut Ui, text: &str, size: f32, max: f32) -> Vec<String> {
@@ -6774,6 +6783,21 @@ mod tests {
     use crate::items::ItemIcons;
     use mako_mods::ModConfig;
     use mako_world::Inventory;
+
+    #[test]
+    fn fit_keeps_the_longest_prefix_that_has_room() {
+        let mut ui = Ui::new();
+        ui.begin(320, 180, 1.0);
+        let text = "Shows the armour you wear and how long it lasts";
+        for max in [0.0, 12.0, 40.0, 90.0] {
+            let longest = text
+                .char_indices()
+                .map(|(at, _)| format!("{}...", text[..at].trim_end()))
+                .rfind(|cut| ui.text_width(cut, 5.0, Weight::Regular) <= max)
+                .unwrap_or_default();
+            assert_eq!(fit(&mut ui, text, 5.0, Weight::Regular, max), longest);
+        }
+    }
 
     #[test]
     fn every_built_in_mod_has_a_pixel_icon() {

@@ -1312,6 +1312,10 @@ impl ModMenu {
     }
 
     pub(super) fn pump_avatars(&mut self, renderer: &Renderer) {
+        // Only the open menu shows them, so a game that never opens it decodes none.
+        if !self.open {
+            return;
+        }
         let creators = crate::cosmetics::creators();
         for creator in creators.iter().take(AVATAR_SLOTS) {
             if self.avatar_slots.len() >= AVATAR_SLOTS {
