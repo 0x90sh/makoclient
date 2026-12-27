@@ -1059,4 +1059,100 @@ mod tests {
             region_start() + REGION_SLOTS
         );
     }
+
+    /// Variants of a data pack: the server says which texture each has (the key says nothing).
+    #[test]
+    fn a_data_packs_variants_look_like_the_textures_they_name() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::entities::LpVec3;
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue as V};
+        use mako_protocol::v774::nbt::Nbt;
+        use mako_world_v774::{Dimension, RegistryLookups};
+
+        let text = |text: &str| Nbt::String(text.into());
+        let asset = |id: &str| vec![("asset_id".to_string(), text(id))];
+        let wolf = |id: &str| {
+            let assets = vec![("wild".to_string(), text(id))];
+            vec![("assets".to_string(), Nbt::Compound(assets))]
+        };
+        let cat = CAT_NAMES.iter().position(|n| *n == "all_black").unwrap();
+        let ashen = WOLF_NAMES.iter().position(|n| *n == "ashen").unwrap();
+        let pale = WOLF_NAMES.iter().position(|n| *n == "pale").unwrap();
+        for (mob, registry, index, value, data, look) in [
+            (
+                "cat",
+                "cat_variant",
+                19,
+                V::CatVariant(0),
+                asset("minecraft:entity/cat/all_black"),
+                cat,
+            ),
+            (
+                "wolf",
+                "wolf_variant",
+                22,
+                V::WolfVariant(0),
+                wolf("minecraft:entity/wolf/wolf_ashen"),
+                ashen,
+            ),
+            (
+                "wolf",
+                "wolf_variant",
+                22,
+                V::WolfVariant(0),
+                wolf("minecraft:entity/wolf/wolf"),
+                pale,
+            ),
+            (
+                "frog",
+                "frog_variant",
+                17,
+                V::FrogVariant(0),
+                asset("minecraft:entity/frog/cold_frog"),
+                0,
+            ),
+            (
+                "pig",
+                "pig_variant",
+                18,
+                V::PigVariant(0),
+                asset("minecraft:entity/pig/warm_pig"),
+                2,
+            ),
+        ] {
+            let mut world = World::new(Dimension::OVERWORLD);
+            let entries = vec![RegistryEntry {
+                id: "mako:own".into(),
+                data: Some(Nbt::Compound(data)),
+            }];
+            let registry = Registry {
+                id: format!("minecraft:{registry}"),
+                entries,
+            };
+            world.registries = RegistryLookups::from_registries(&[registry], &[]).unwrap();
+            world.entities.spawn(&SpawnEntity {
+                entity_id: 1,
+                uuid: 1,
+                kind: 0,
+                position: [0.0; 3],
+                velocity: LpVec3::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+            world.entities.apply_metadata(&SetEntityData {
+                entity_id: 1,
+                entries: vec![EntityDataEntry { index, value }],
+            });
+            let entity = world.entities.get(1).unwrap();
+            assert_eq!(
+                usize::from(look_of(mob, &world, entity).variant),
+                look,
+                "{mob}"
+            );
+        }
+    }
 }

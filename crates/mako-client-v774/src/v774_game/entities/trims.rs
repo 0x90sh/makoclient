@@ -3,6 +3,7 @@
 //! into a texture cell the first time somebody near wears it.
 
 use mako_assets::{Image, decode_png};
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_world_v774::RegistryLookups;
 
@@ -15,6 +16,8 @@ pub fn trim_start() -> u16 {
 
 const PALETTES: &str = "assets/minecraft/textures/trims/color_palettes";
 const PALETTE_KEY: &str = "trim_palette";
+const PATTERNS: &str = "minecraft:trim_pattern";
+const MATERIALS: &str = "minecraft:trim_material";
 /// Materials that have a darker palette for armour of their own material.
 const DARKER: [&str; 5] = ["copper", "diamond", "gold", "iron", "netherite"];
 
@@ -26,6 +29,10 @@ pub struct TrimLook<'a> {
     pub palette: &'a str,
     pub darker: bool,
     pub leggings: bool,
+}
+
+fn short(id: &str) -> &str {
+    id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
 /// The trim of an armour stack made of `armour` (its texture's name), if it has one.
@@ -40,28 +47,34 @@ pub fn trim_of<'a>(
         _ => None,
     })?;
     let pattern = match &trim.pattern {
-        RegistryHolder::Registry(id) => registries.picture("minecraft:trim_pattern", *id)?,
+        RegistryHolder::Registry(id) => registries.picture(PATTERNS, *id)?,
         RegistryHolder::Direct(data) => &data.asset_id,
     };
-    let (mut palette, mut darker) = match &trim.material {
+    // A material names another palette for armour of some materials (gold on gold is darker).
+    let same = |asset: &str| short(asset) == armour;
+    let (palette, other, described) = match &trim.material {
         RegistryHolder::Registry(id) => {
-            let name = registries.picture("minecraft:trim_material", *id)?;
-            (name.strip_prefix("minecraft:").unwrap_or(name), false)
+            let palette = registries.picture(MATERIALS, *id)?;
+            let entry = registries.entry(MATERIALS, *id);
+            let other = match entry.and_then(|entry| entry.get("override_armor_assets")) {
+                Some(Nbt::Compound(list)) => list
+                    .iter()
+                    .find(|(asset, _)| same(asset))
+                    .and_then(|(_, other)| other.as_str()),
+                _ => None,
+            };
+            (short(palette), other, entry.is_some())
         }
-        RegistryHolder::Direct(data) => (data.asset_base.as_str(), false),
+        RegistryHolder::Direct(data) => {
+            let list = &data.override_armor_assets;
+            let other = list.iter().find(|(asset, _)| same(asset));
+            let other = other.map(|(_, other)| other.as_str());
+            (data.asset_base.as_str(), other, false)
+        }
     };
-    let own = match &trim.material {
-        RegistryHolder::Direct(data) => data
-            .override_armor_assets
-            .iter()
-            .find(|(asset, _)| asset.strip_prefix("minecraft:").unwrap_or(asset) == armour),
-        RegistryHolder::Registry(_) => None,
-    };
-    if let Some((_, other)) = own {
-        palette = other;
-    } else if palette == armour && DARKER.contains(&palette) {
-        darker = true;
-    }
+    // Without a word from the server the game's own five materials have a darker palette.
+    let darker = !described && palette == armour && DARKER.contains(&palette);
+    let palette = other.unwrap_or(palette);
     Some(TrimLook {
         pattern,
         palette,
@@ -191,8 +204,9 @@ fn recolour(image: &mut Image, key: &Image, palette: &Image) {
 
 #[cfg(test)]
 mod tests {
-    use mako_protocol::v774::nbt::Nbt;
     use mako_protocol::v774::slot::{ArmorTrim, TrimMaterialData, TrimPatternData};
+
+    use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 
     use super::*;
 
@@ -231,6 +245,47 @@ mod tests {
         let named = stack("gold", &[("minecraft:iron", "gold_darker")]);
         let look = trim_of(&named, &registries, "iron", false).unwrap();
         assert_eq!((look.palette, look.darker), ("gold_darker", false));
+    }
+
+    /// The key of a data pack's trim says nothing about its pictures.
+    #[test]
+    fn a_data_packs_trim_has_the_pictures_the_server_names() {
+        let entry = |id: &str, fields: Vec<(String, Nbt)>| RegistryEntry {
+            id: id.into(),
+            data: Some(Nbt::Compound(fields)),
+        };
+        let text = |text: &str| Nbt::String(text.into());
+        let darker = Nbt::Compound(vec![("minecraft:gold".into(), text("gold_darker"))]);
+        let registries = [
+            Registry {
+                id: PATTERNS.into(),
+                entries: vec![entry(
+                    "mako:lines",
+                    vec![("asset_id".into(), text("minecraft:sentry"))],
+                )],
+            },
+            Registry {
+                id: MATERIALS.into(),
+                entries: vec![entry(
+                    "mako:sun",
+                    vec![
+                        ("asset_name".into(), text("gold")),
+                        ("override_armor_assets".into(), darker),
+                    ],
+                )],
+            },
+        ];
+        let registries = RegistryLookups::from_registries(&registries, &[]).unwrap();
+        let mut worn = stack("gold", &[]);
+        worn.added = vec![DataComponent::Trim(Box::new(ArmorTrim {
+            material: RegistryHolder::Registry(0),
+            pattern: RegistryHolder::Registry(0),
+        }))];
+        let on_gold = trim_of(&worn, &registries, "gold", false).unwrap();
+        assert_eq!(on_gold.pattern, "minecraft:sentry");
+        assert_eq!((on_gold.palette, on_gold.darker), ("gold_darker", false));
+        let on_iron = trim_of(&worn, &registries, "iron", false).unwrap();
+        assert_eq!((on_iron.palette, on_iron.darker), ("gold", false));
     }
 
     fn image(texels: &[[u8; 4]]) -> Image {

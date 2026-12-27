@@ -511,12 +511,12 @@ pub fn camera_axes(forward: Vec3) -> (Vec3, Vec3) {
 
 #[cfg(test)]
 mod tests {
-    use mako_protocol::v774::Nbt;
     use mako_protocol::v774::configuration::{Registry, RegistryEntry};
     use mako_protocol::v774::entities::LpVec3;
     use mako_protocol::v774::entities::clientbound::SpawnEntity;
     use mako_protocol::v774::metadata::EntityDataEntry;
     use mako_protocol::v774::metadata::clientbound::SetEntityData;
+    use mako_protocol::v774::nbt::Nbt;
     use mako_world_v774::{Dimension, RegistryLookups};
 
     use super::*;
