@@ -17,6 +17,7 @@ pub mod merchant_ui;
 pub mod motion;
 pub mod position;
 pub mod registry;
+mod section;
 mod section_decode;
 pub mod sizes;
 pub mod tool;
@@ -24,8 +25,7 @@ pub mod ui_state;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
-    ChunkData, ChunkSection, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, Palette, SECTION_BIOMES,
-    SECTION_BLOCKS,
+    ChunkData, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, PalettedContainer, SECTION_BIOMES,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::{
@@ -33,6 +33,7 @@ use mako_protocol::v774::play::clientbound::{
 };
 use rustc_hash::FxHashMap;
 
+use section::cell;
 use section_decode::section_from_container;
 
 pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo, PlayerList};
@@ -51,6 +52,7 @@ pub use registry::{
     EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
     SoundEventRegistry, placed_block_name,
 };
+pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
     BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
@@ -62,7 +64,6 @@ pub type BlockState = u32;
 pub type BiomeId = u32;
 
 pub const AIR: BlockState = 0;
-const SMALL_PALETTE: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dimension {
@@ -142,176 +143,41 @@ impl Dimension {
     }
 }
 
-/// A section's blocks. `Uniform` is used whenever all cells hold one state
-/// and a palette never keeps a state no cell uses, but the palette order may
-/// differ between equal sections: equality compares the blocks.
-#[derive(Debug, Clone)]
-pub enum Section {
-    Uniform(BlockState),
-    Palette {
-        palette: Vec<BlockState>,
-        indices: Box<[u8; SECTION_BLOCKS]>,
-    },
-    Direct(Box<[BlockState; SECTION_BLOCKS]>),
-}
-
-fn cell(x: usize, y: usize, z: usize) -> usize {
-    (y << 8) | (z << 4) | x
-}
-
-impl Section {
-    pub fn from_states(states: &[BlockState; SECTION_BLOCKS]) -> Self {
-        let first = states[0];
-        if states.iter().all(|&s| s == first) {
-            return Self::Uniform(first);
-        }
-        let mut lookup: FxHashMap<BlockState, u8> = FxHashMap::default();
-        let mut palette = Vec::new();
-        let mut indices = Box::new([0u8; SECTION_BLOCKS]);
-        for (slot, &state) in indices.iter_mut().zip(states) {
-            let index = match lookup.get(&state) {
-                Some(&i) => i,
-                None => {
-                    if palette.len() == SMALL_PALETTE {
-                        return Self::Direct(Box::new(*states));
-                    }
-                    let i = palette.len() as u8;
-                    palette.push(state);
-                    lookup.insert(state, i);
-                    i
-                }
-            };
-            *slot = index;
-        }
-        Self::Palette { palette, indices }
-    }
-
-    pub fn get(&self, x: usize, y: usize, z: usize) -> BlockState {
-        let i = cell(x & 15, y & 15, z & 15);
-        match self {
-            Self::Uniform(state) => *state,
-            Self::Palette { palette, indices } => palette[usize::from(indices[i])],
-            Self::Direct(states) => states[i],
-        }
-    }
-
-    /// Whether any cell can hold one of `states` (a quick no from the palette).
-    fn may_hold(&self, states: &rustc_hash::FxHashSet<BlockState>) -> bool {
-        match self {
-            Self::Uniform(state) => states.contains(state),
-            Self::Palette { palette, .. } => palette.iter().any(|s| states.contains(s)),
-            Self::Direct(_) => true,
-        }
-    }
-
-    pub fn set(&mut self, x: usize, y: usize, z: usize, state: BlockState) {
-        let i = cell(x & 15, y & 15, z & 15);
-        if self.get(x, y, z) == state {
-            return;
-        }
-        match self {
-            Self::Uniform(old) => {
-                let old = *old;
-                let mut indices = Box::new([0u8; SECTION_BLOCKS]);
-                let palette = if i == 0 {
-                    indices[1..].fill(1);
-                    vec![state, old]
-                } else {
-                    indices[i] = 1;
-                    vec![old, state]
-                };
-                *self = Self::Palette { palette, indices };
-                return;
-            }
-            Self::Palette { palette, indices } => {
-                let old = indices[i];
-                let still_used = indices[..i].contains(&old) || indices[i + 1..].contains(&old);
-                match palette.iter().position(|&s| s == state) {
-                    Some(new) => {
-                        indices[i] = new as u8;
-                        if !still_used {
-                            palette.remove(usize::from(old));
-                            for index in indices.iter_mut() {
-                                if *index > old {
-                                    *index -= 1;
-                                }
-                            }
-                            if let [only] = palette[..] {
-                                *self = Self::Uniform(only);
-                            }
-                        }
-                        return;
-                    }
-                    None if !still_used => {
-                        palette[usize::from(old)] = state;
-                        return;
-                    }
-                    None if palette.len() < SMALL_PALETTE => {
-                        indices[i] = palette.len() as u8;
-                        palette.push(state);
-                        return;
-                    }
-                    None => {}
-                }
-            }
-            Self::Direct(_) => {}
-        }
-        let mut states = Box::new([AIR; SECTION_BLOCKS]);
-        for yy in 0..16 {
-            for zz in 0..16 {
-                for xx in 0..16 {
-                    states[cell(xx, yy, zz)] = self.get(xx, yy, zz);
-                }
-            }
-        }
-        states[i] = state;
-        *self = Self::from_states(&states);
-    }
-}
-
-impl PartialEq for Section {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Uniform(a), Self::Uniform(b)) => a == b,
-            _ => (0..16)
-                .all(|y| (0..16).all(|z| (0..16).all(|x| self.get(x, y, z) == other.get(x, y, z)))),
-        }
-    }
-}
-
-impl Eq for Section {}
-
+/// The biomes of a section, one for every four blocks each way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BiomeSection {
     Uniform(BiomeId),
+    /// Every id is below 256, as all of vanilla's are.
+    Small(Box<[u8; SECTION_BIOMES]>),
     Direct(Box<[BiomeId; SECTION_BIOMES]>),
 }
 
 impl BiomeSection {
-    fn from_protocol(section: &ChunkSection) -> Option<Self> {
-        Self::from_container(&section.biomes)
-    }
-
-    fn from_container(container: &mako_protocol::v774::chunk::PalettedContainer) -> Option<Self> {
-        if let Palette::Single(id) = container.palette {
-            return Some(Self::Uniform(BiomeId::try_from(id).ok()?));
-        }
+    fn from_container(container: &PalettedContainer) -> Option<Self> {
         let mut biomes = [0; SECTION_BIOMES];
         for (i, slot) in biomes.iter_mut().enumerate() {
             *slot = BiomeId::try_from(container.get(i)?).ok()?;
         }
+        Some(Self::from_ids(&biomes))
+    }
+
+    pub(crate) fn from_ids(biomes: &[BiomeId; SECTION_BIOMES]) -> Self {
         let first = biomes[0];
         if biomes.iter().all(|&b| b == first) {
-            Some(Self::Uniform(first))
+            Self::Uniform(first)
+        } else if biomes.iter().all(|&b| b <= u32::from(u8::MAX)) {
+            Self::Small(Box::new(biomes.map(|b| b as u8)))
         } else {
-            Some(Self::Direct(Box::new(biomes)))
+            Self::Direct(Box::new(*biomes))
         }
     }
 
     pub fn get(&self, qx: usize, qy: usize, qz: usize) -> BiomeId {
+        let i = ((qy & 3) << 4) | ((qz & 3) << 2) | (qx & 3);
         match self {
             Self::Uniform(id) => *id,
-            Self::Direct(biomes) => biomes[((qy & 3) << 4) | ((qz & 3) << 2) | (qx & 3)],
+            Self::Small(biomes) => u32::from(biomes[i]),
+            Self::Direct(biomes) => biomes[i],
         }
     }
 }
@@ -398,6 +264,29 @@ pub enum WorldError {
     BadBiome,
     #[error("invalid chunk light mask or array count")]
     BadLight,
+}
+
+fn decode_sections(
+    chunk: &ChunkData,
+    count: usize,
+) -> Result<(Vec<Section>, Vec<BiomeSection>), WorldError> {
+    if let Some(decoded) = section_decode::read_sections(&chunk.data, count) {
+        return Ok(decoded);
+    }
+    let containers = chunk
+        .sections(count)
+        .map_err(|e| WorldError::Sections(e.to_string()))?;
+    let sections = containers
+        .iter()
+        .map(|section| section_from_container(&section.blocks))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(WorldError::BadState)?;
+    let biomes = containers
+        .iter()
+        .map(|section| BiomeSection::from_container(&section.biomes))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(WorldError::BadBiome)?;
+    Ok((sections, biomes))
 }
 
 fn mask_bit(mask: &[i64], bit: usize) -> bool {
@@ -589,19 +478,7 @@ impl World {
     }
 
     pub fn load_chunk(&mut self, chunk: &ChunkData) -> Result<(), WorldError> {
-        let proto_sections = chunk
-            .sections(self.dimension.sections())
-            .map_err(|e| WorldError::Sections(e.to_string()))?;
-        let sections = proto_sections
-            .iter()
-            .map(|section| section_from_container(&section.blocks))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(WorldError::BadState)?;
-        let biomes = proto_sections
-            .iter()
-            .map(BiomeSection::from_protocol)
-            .collect::<Option<Vec<_>>>()
-            .ok_or(WorldError::BadBiome)?;
+        let (sections, biomes) = decode_sections(chunk, self.dimension.sections())?;
         let light_len = self.dimension.light_sections();
         let mut sky_light = vec![LightSection::Absent; light_len];
         let mut block_light = vec![LightSection::Uniform(0); light_len];
@@ -629,21 +506,19 @@ impl World {
         }
         // Our own integrated server lists no block entities, so the tracked ones are found here.
         for (index, section) in sections.iter().enumerate() {
-            if self.tracked.is_empty() || !section.may_hold(&self.tracked) {
-                continue;
-            }
             let base = self.dimension.min_y + 16 * index as i32;
-            for i in 0..SECTION_BLOCKS {
-                let (x, y, z) = (i & 15, i >> 8, (i >> 4) & 15);
-                if self.tracked.contains(&section.get(x, y, z)) {
-                    block_entities
-                        .entry((x as u8, base + y as i32, z as u8))
-                        .or_insert(BlockEntityEntry {
-                            kind: 0,
-                            data: None,
-                        });
-                }
-            }
+            section.cells_holding(&self.tracked, |i| {
+                block_entities
+                    .entry((
+                        (i & 15) as u8,
+                        base + (i >> 8) as i32,
+                        ((i >> 4) & 15) as u8,
+                    ))
+                    .or_insert(BlockEntityEntry {
+                        kind: 0,
+                        data: None,
+                    });
+            });
         }
         // The chunk's own light is newer than what was still to be worked out for it.
         self.light_changes
@@ -915,10 +790,11 @@ impl World {
 mod tests {
     use mako_protocol::Packet;
     use mako_protocol::codec::{write_i16, write_i32, write_i64, write_u8, write_var_int};
-    use mako_protocol::v774::chunk::LightData;
+    use mako_protocol::v774::chunk::SECTION_BLOCKS;
     use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
 
     use super::*;
+    use crate::section::SMALL_PALETTE;
 
     fn single(out: &mut Vec<u8>, count: i16, state: i32) {
         write_i16(out, count);
@@ -1095,11 +971,10 @@ mod tests {
         distinct.dedup();
         match section {
             Section::Uniform(state) => assert_eq!(distinct, vec![*state]),
-            Section::Palette { palette, indices } => {
-                let mut sorted = palette.clone();
+            Section::Palette { palette, .. } => {
+                let mut sorted = palette.to_vec();
                 sorted.sort_unstable();
                 assert_eq!(sorted, distinct, "no missing or unused palette entries");
-                assert!(indices.iter().all(|&i| usize::from(i) < palette.len()));
             }
             Section::Direct(_) => assert!(distinct.len() > SMALL_PALETTE),
         }
