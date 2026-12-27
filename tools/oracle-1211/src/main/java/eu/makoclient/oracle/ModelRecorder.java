@@ -135,8 +135,12 @@ public final class ModelRecorder {
 		frame.put("model", model.getClass().getSimpleName());
 		frame.put("state", values(state));
 		Map<String, Object> parts = new TreeMap<>();
-		parts(model.root(), "", parts);
+		Map<String, Object> scales = new TreeMap<>();
+		parts(model.root(), "", parts, scales);
 		frame.put("parts", parts);
+		if (!scales.isEmpty()) {
+			frame.put("scales", scales);
+		}
 		if (state instanceof HumanoidRenderState humanoid) {
 			frame.put("wings", wings(humanoid));
 		}
@@ -152,7 +156,7 @@ public final class ModelRecorder {
 		elytra.resetPose();
 		elytra.setupAnim(state);
 		Map<String, Object> out = new TreeMap<>();
-		parts(elytra.root(), "", out);
+		parts(elytra.root(), "", out, new TreeMap<>());
 		return out;
 	}
 
@@ -218,8 +222,11 @@ public final class ModelRecorder {
 		return out;
 	}
 
-	/** Every part under `part` by its path: x, y, z, xRot, yRot, zRot, then 0 when hidden. */
-	private static void parts(ModelPart part, String path, Map<String, Object> out) {
+	/**
+	 * Every part under `part` by its path: x, y, z, xRot, yRot, zRot, then 0 when hidden. `scales` gets
+	 * the three factors of the parts that are stretched.
+	 */
+	private static void parts(ModelPart part, String path, Map<String, Object> out, Map<String, Object> scales) {
 		try {
 			Field field = ModelPart.class.getDeclaredField("children");
 			field.setAccessible(true);
@@ -234,7 +241,10 @@ public final class ModelRecorder {
 					numbers.add(0.0);
 				}
 				out.put(name, numbers);
-				parts(next, name, out);
+				if (next.xScale != 1.0F || next.yScale != 1.0F || next.zScale != 1.0F) {
+					scales.put(name, List.of(round(next.xScale), round(next.yScale), round(next.zScale)));
+				}
+				parts(next, name, out, scales);
 			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot read the model parts", e);

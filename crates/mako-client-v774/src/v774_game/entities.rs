@@ -707,6 +707,7 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         "pig" | "cow" | "sheep" | "iron_golem" | "goat" | "mooshroom" | "wolf" => 0.7,
         "chicken" | "silverfish" | "endermite" | "bat" | "rabbit" => 0.3,
         "spider" | "cave_spider" => 1.0,
+        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
         "armor_stand" | "item" | "item_frame" => 0.0,
         _ => 0.5,
@@ -1485,6 +1486,17 @@ impl EntityScene<'_> {
     }
 }
 
+/// The box around the feet of a mob that must be out of view before it is not drawn. The model of a
+/// big mob reaches past its hitbox by up to a quarter (a giant's arms, a happy ghast's tentacles).
+fn cull_box(name: &str) -> (Vec3, Vec3) {
+    let (width, height) = entity_size(name).map_or((0.0, 0.0), |size| (size.width, size.height));
+    let half = CULL_HALF.max(1.25 * width);
+    (
+        Vec3::new(-half, -CULL_BELOW.max(0.3 * height), -half),
+        Vec3::new(half, CULL_ABOVE.max(1.25 * height), half),
+    )
+}
+
 /// Whether a primed TNT or a falling block with its feet at `at` can be seen.
 fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distance: f32) -> bool {
     let position = (DVec3::from_array(at) - camera.render_origin().as_dvec3()).as_vec3();
@@ -2139,6 +2151,7 @@ impl EntitiesV774Client {
         MOB_MODELS
             .iter()
             .position(|m| m.name == model.name)
+            .or_else(|| MOB_MODELS.iter().position(|m| m.texture == model.texture))
             .unwrap_or(0)
     }
 
@@ -2225,7 +2238,6 @@ impl EntitiesV774Client {
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
-        let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
@@ -2426,10 +2438,8 @@ impl EntitiesV774Client {
             if position.distance_squared(eye) > max_distance * max_distance {
                 continue;
             }
-            if !frustum.intersects_aabb(
-                position - margin - Vec3::Y * CULL_BELOW,
-                position + margin + Vec3::Y * CULL_ABOVE,
-            ) {
+            let (low, high) = cull_box(name);
+            if !frustum.intersects_aabb(position + low, position + high) {
                 continue;
             }
             // A spectator is not drawn for players of other game modes (spectators do not burn).

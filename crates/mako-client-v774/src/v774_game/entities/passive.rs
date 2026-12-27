@@ -10,7 +10,9 @@
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
-use mako_render::v774::{EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS};
+use mako_render::v774::{
+    EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS, drop_lower_lip, state_model,
+};
 use mako_world_v774::Entity;
 use mako_world_v774::World;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -343,9 +345,17 @@ impl Passive {
     }
 }
 
-/// The `body_item` of a worn body item: horse armour 1 (leather) to 6 (copper), or a llama carpet
-/// 8 plus the dye index.
-fn body_item_of(item: &str) -> u8 {
+/// The `body_item` of a body item worn by the mob `short`: horse armour 1 (leather) to 6 (copper),
+/// nautilus armour 1 (iron) to 5 (copper), or a llama's carpet or happy ghast's harness 8 plus the
+/// dye index.
+fn body_item_of(short: &str, item: &str) -> u8 {
+    const NAUTILUS_ARMOUR: [&str; 5] = [
+        "iron_nautilus_armor",
+        "golden_nautilus_armor",
+        "diamond_nautilus_armor",
+        "netherite_nautilus_armor",
+        "copper_nautilus_armor",
+    ];
     const ARMOUR: [&str; 6] = [
         "leather_horse_armor",
         "iron_horse_armor",
@@ -372,10 +382,19 @@ fn body_item_of(item: &str) -> u8 {
         "red",
         "black",
     ];
-    if let Some(i) = ARMOUR.iter().position(|a| *a == item) {
+    let armour: &[&str] = match short {
+        "nautilus" | "zombie_nautilus" => &NAUTILUS_ARMOUR,
+        _ => &ARMOUR,
+    };
+    if let Some(i) = armour.iter().position(|a| *a == item) {
         return i as u8 + 1;
     }
-    item.strip_suffix("_carpet")
+    let dyed = if short == "happy_ghast" {
+        "_harness"
+    } else {
+        "_carpet"
+    };
+    item.strip_suffix(dyed)
         .and_then(|dye| DYES.iter().position(|d| *d == dye))
         .map_or(0, |i| i as u8 + 8)
 }
@@ -398,7 +417,11 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let registry_name = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
             Some(
-                V::CatVariant(id) | V::WolfVariant(id) | V::FrogVariant(id) | V::PigVariant(id),
+                V::CatVariant(id)
+                | V::WolfVariant(id)
+                | V::FrogVariant(id)
+                | V::PigVariant(id)
+                | V::ZombieNautilusVariant(id),
             ) => *id,
             _ => return None,
         };
@@ -421,7 +444,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     look.ridden = !entity.passengers.is_empty();
     if let Some((item, stack)) = worn(6) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(item);
+        look.body_item = body_item_of(short, item);
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)
@@ -549,6 +572,13 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
+        "zombie_nautilus" => {
+            // Measured: 1 is `warm`, the one with corals.
+            look.variant = match registry_name("minecraft:zombie_nautilus_variant", 20) {
+                Some(n) => u8::from(n.ends_with("warm")),
+                None => u8::from(matches!(meta(20), Some(V::ZombieNautilusVariant(1)))),
+            };
+        }
         "copper_golem" => {
             look.variant = match meta(16) {
                 Some(V::WeatheringCopperGolemState(v)) => (*v).clamp(0, 3) as u8,
@@ -566,6 +596,17 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         _ => {}
     }
     look
+}
+
+fn is_baby(name: &str, entity: &Entity) -> bool {
+    mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|index| {
+        matches!(
+            entity.metadata.get(&index),
+            Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                true
+            ))
+        )
+    })
 }
 
 impl EntitiesV774Client {
@@ -598,6 +639,7 @@ impl EntitiesV774Client {
                 continue;
             }
             let look = look_of(name, world, entity);
+            let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
                 let _ = self.passive.textures.ensure(layer.path, read);
             }
@@ -631,14 +673,8 @@ impl EntitiesV774Client {
             .as_ref()
             .is_some_and(|blocks| entity_in_water(blocks, motion.position));
         look.flop = look.flop && !swimming_water;
-        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
-            matches!(
-                entity.metadata.get(&idx),
-                Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
-                    true
-                ))
-            )
-        });
+        let baby = is_baby(name, entity);
+        let model = state_model(model, &look, baby);
         let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
@@ -728,9 +764,14 @@ impl EntitiesV774Client {
                 mats,
                 layer.mask,
                 layer.grow,
-                placement.size,
+                layer.tex_size,
                 &mut self.passive.quads,
             );
+            if model.two_sided {
+                let eye = scene.camera.eye_offset();
+                drop_lower_lip(&mut self.passive.quads, eye);
+                PModel::face_eye(&mut self.passive.quads, eye);
+            }
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,
@@ -752,7 +793,7 @@ impl EntitiesV774Client {
                     placement.slot,
                     placement.size,
                     brightness,
-                    motion.hurt,
+                    motion.hurt && !layer.is_worn(),
                     layer.tint,
                 );
             }
