@@ -1164,6 +1164,10 @@ fn in_rounded(x: f32, y: f32, (w, h): (f32, f32), radius: f32) -> bool {
     }
     let cx = x.clamp(r, w - r);
     let cy = y.clamp(r, h - r);
+    // Only corner pixels need the distance; images are redrawn every frame.
+    if x == cx || y == cy {
+        return true;
+    }
     (x - cx).hypot(y - cy) <= r
 }
 
