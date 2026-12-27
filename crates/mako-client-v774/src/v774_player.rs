@@ -3030,6 +3030,7 @@ impl LocalPlayer {
             return false;
         };
         // Nor does it go on with another item in the hand (`switch_item`).
+        self.send_selected_before(out.len(), out);
         self.check_dig_tool();
         self.interactor.is_target(&hit)
     }
