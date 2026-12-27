@@ -19,7 +19,6 @@ const LOADING_JOBS: u32 = 400;
 /// `mi_option_purge_delay`, in milliseconds. The binding has no name for it.
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 
-static JOBS: AtomicU32 = AtomicU32::new(0);
 static ROUND: AtomicU32 = AtomicU32::new(0);
 static SHORT: AtomicBool = AtomicBool::new(false);
 
@@ -65,7 +64,6 @@ pub fn memory_is_short() -> bool {
 /// A worker thread's own heap can only be cleaned by that thread. It holds the most right after
 /// chunks were loaded, so the first job of each worker after that cleans it.
 pub(crate) fn before_job() {
-    JOBS.fetch_add(1, Ordering::Relaxed);
     let round = ROUND.load(Ordering::Relaxed);
     if SEEN.replace(round) != round {
         collect();
@@ -79,7 +77,7 @@ fn run() {
         std::thread::sleep(EVERY);
         let short = os::memory_is_short();
         SHORT.store(short, Ordering::Relaxed);
-        if watch.wants_release(JOBS.swap(0, Ordering::Relaxed), short) {
+        if watch.wants_release(background::take_job_count(), short) {
             release_freed_memory();
         } else {
             collect();

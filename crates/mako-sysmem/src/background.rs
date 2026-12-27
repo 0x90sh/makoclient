@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
 use crate::cores::cores;
@@ -9,14 +9,69 @@ const RESERVED_CORES: usize = 2;
 static LOGGED: AtomicBool = AtomicBool::new(false);
 static SLOTS: OnceLock<Slots> = OnceLock::new();
 
+/// Every worker writes here at the start and the end of each job. The struct has cache lines of its
+/// own, because on a processor with several L3 caches they travel between them.
+#[repr(align(128))]
 struct Slots {
-    state: Mutex<SlotState>,
+    free: AtomicUsize,
+    waiting: AtomicUsize,
+    jobs: AtomicU32,
+    lock: Mutex<()>,
     wake: Condvar,
 }
 
-struct SlotState {
-    free: usize,
-    waiting: usize,
+impl Slots {
+    fn new(free: usize) -> Self {
+        Self {
+            free: AtomicUsize::new(free),
+            waiting: AtomicUsize::new(0),
+            jobs: AtomicU32::new(0),
+            lock: Mutex::new(()),
+            wake: Condvar::new(),
+        }
+    }
+
+    fn try_take(&self) -> bool {
+        let mut free = self.free.load(Ordering::SeqCst);
+        while free > 0 {
+            match self.free.compare_exchange_weak(
+                free,
+                free - 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return true,
+                Err(now) => free = now,
+            }
+        }
+        false
+    }
+
+    /// The order matters: this thread first says that it waits and then looks again, while `give`
+    /// first frees the slot and then looks for waiting threads. One of them always sees the other.
+    fn take(&self) {
+        if self.try_take() {
+            return;
+        }
+        let mut guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        while !self.try_take() {
+            guard = self
+                .wake
+                .wait(guard)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        self.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    fn give(&self) {
+        self.free.fetch_add(1, Ordering::SeqCst);
+        if self.waiting.load(Ordering::SeqCst) > 0 {
+            // A thread that found no slot holds the lock until it sleeps, so it hears this.
+            drop(self.lock.lock().unwrap_or_else(PoisonError::into_inner));
+            self.wake.notify_one();
+        }
+    }
 }
 
 pub struct Slot {
@@ -25,18 +80,7 @@ pub struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut state = self
-            .slots
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        state.free += 1;
-        let wanted = state.waiting > 0;
-        drop(state);
-        // Waking is a system call even when nobody waits.
-        if wanted {
-            self.slots.wake.notify_one();
-        }
+        self.slots.give();
     }
 }
 
@@ -57,26 +101,19 @@ pub fn budget() -> usize {
 pub fn slot() -> Slot {
     let slots = SLOTS.get_or_init(|| {
         trim::start_returning_memory();
-        Slots {
-            state: Mutex::new(SlotState {
-                free: budget(),
-                waiting: 0,
-            }),
-            wake: Condvar::new(),
-        }
+        Slots::new(budget())
     });
     trim::before_job();
-    let mut state = slots.state.lock().unwrap_or_else(PoisonError::into_inner);
-    while state.free == 0 {
-        state.waiting += 1;
-        state = slots
-            .wake
-            .wait(state)
-            .unwrap_or_else(PoisonError::into_inner);
-        state.waiting -= 1;
-    }
-    state.free -= 1;
+    slots.take();
+    slots.jobs.fetch_add(1, Ordering::Relaxed);
     Slot { slots }
+}
+
+/// How many jobs started since the last call.
+pub(crate) fn take_job_count() -> u32 {
+    SLOTS
+        .get()
+        .map_or(0, |slots| slots.jobs.swap(0, Ordering::Relaxed))
 }
 
 pub fn lower_current_thread() {
@@ -94,7 +131,6 @@ fn lower() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
 
     use super::*;
 
@@ -138,5 +174,30 @@ mod tests {
         }
         assert!(most.load(Ordering::SeqCst) <= budget());
         assert!(most.load(Ordering::SeqCst) >= 1);
+    }
+
+    #[test]
+    fn a_single_slot_is_handed_on_without_losing_a_thread() {
+        let slots = Arc::new(Slots::new(1));
+        let inside = Arc::new(AtomicUsize::new(0));
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let slots = Arc::clone(&slots);
+                let inside = Arc::clone(&inside);
+                std::thread::spawn(move || {
+                    for _ in 0..2000 {
+                        slots.take();
+                        assert_eq!(inside.fetch_add(1, Ordering::SeqCst), 0);
+                        inside.fetch_sub(1, Ordering::SeqCst);
+                        slots.give();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            assert!(thread.join().is_ok());
+        }
+        assert_eq!(slots.free.load(Ordering::SeqCst), 1);
+        assert_eq!(slots.waiting.load(Ordering::SeqCst), 0);
     }
 }
