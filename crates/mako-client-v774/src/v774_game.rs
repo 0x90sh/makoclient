@@ -5482,9 +5482,9 @@ impl Game {
                 self.options.modern.get(Setting::GlintSpeed),
             );
             let glint_strength = self.options.modern.get(Setting::GlintStrength);
-            gfx.renderer
-                .entities_v774_mut()
-                .set_glint(glint, glint_strength);
+            let entities = gfx.renderer.entities_v774_mut();
+            entities.set_glint(glint, glint_strength);
+            entities.set_nether(in_nether);
             gfx.renderer
                 .hand_v774_mut()
                 .set_glint(glint, glint_strength);

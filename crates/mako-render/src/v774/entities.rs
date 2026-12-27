@@ -53,8 +53,25 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
-    let shade = entity_shade(normal) * brightness;
+/// The shade of a face under the entity pass's two lamps. In the Nether the second one shines from
+/// below: tops are 0.87 to 0.89 of the overworld's there and the sides the same (a pot's lid, a
+/// skull, a bed and a shulker box of `1.21.11-dimension-block-entities`, run 52142095607).
+fn lamps(normal: Vec3, nether: bool) -> f32 {
+    if !nether {
+        return entity_shade(normal);
+    }
+    const AMBIENT: f32 = 0.4;
+    const DIFFUSE: f32 = 0.6;
+    let normal = normal.normalize_or_zero();
+    let sum: f32 = [Vec3::new(0.2, 1.0, -0.7), Vec3::new(-0.2, -1.0, 0.7)]
+        .map(|lamp| normal.dot(lamp.normalize()).max(0.0))
+        .iter()
+        .sum();
+    (AMBIENT + DIFFUSE * sum).min(1.0)
+}
+
+fn vertex_color(shade: f32, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
+    let shade = shade * brightness;
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
 
@@ -165,6 +182,7 @@ pub struct EntityMeshV774 {
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
     lighting: Option<Lighting>,
+    nether: bool,
 }
 
 impl EntityMeshV774 {
@@ -180,6 +198,11 @@ impl EntityMeshV774 {
 
     /// The colour of the light the next quads are lit with, on top of their brightness (the warm
     /// tint of block light); `None` is white. Glowing layers ignore it.
+    /// Whether the world is lit by the Nether's lamps.
+    pub fn set_nether(&mut self, nether: bool) {
+        self.nether = nether;
+    }
+
     pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
         self.light_tint = tint;
     }
@@ -387,7 +410,7 @@ impl EntityMeshV774 {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, tint, alpha);
+            let color = vertex_color(lamps(quad.normal, self.nether), brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -416,7 +439,12 @@ impl EntityMeshV774 {
             if !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
+            let color = vertex_color(
+                lamps(quad.normal, self.nether),
+                1.0,
+                [1.0; 3],
+                LAYER_ALPHA + alpha,
+            );
             let base = self.layer_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.layer_vertices.push(EntityVertex {
@@ -448,7 +476,7 @@ impl EntityMeshV774 {
             [0; 4]
         };
         for quad in quads {
-            let shade = entity_shade(quad.normal);
+            let shade = lamps(quad.normal, self.nether);
             let color = light.map(|c| c * shade);
             self.push_corners(quad, slot, tex_size, [color; 4], mark);
         }
@@ -1094,6 +1122,19 @@ mod tests {
 
     /// The clock, the speed option and the translation of the real client's glint matrix.
     #[test]
+    fn the_nether_lights_tops_and_undersides_alike() {
+        for (normal, overworld, nether) in [
+            (Vec3::Y, 1.0, 0.885),
+            (Vec3::NEG_Y, 0.4, 0.885),
+            (Vec3::NEG_Z, 0.74, 0.74),
+            (Vec3::X, 0.497, 0.497),
+        ] {
+            assert!((lamps(normal, false) - overworld).abs() < 1e-3);
+            assert!((lamps(normal, true) - nether).abs() < 1e-3);
+        }
+    }
+
+    #[test]
     fn the_glint_clock_matches_the_recorded_matrices() {
         let real: [(f64, f32, f32, f32); 6] = [
             (25410.0, 0.0, 0.0, 0.0),
@@ -1266,8 +1307,8 @@ mod tests {
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
-        let dyed = vertex_color(Vec3::Y, 1.0, [0.5, 0.25, 1.0], 1.0);
+        let plain = vertex_color(1.0, 1.0, [1.0; 3], 1.0);
+        let dyed = vertex_color(1.0, 1.0, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 
