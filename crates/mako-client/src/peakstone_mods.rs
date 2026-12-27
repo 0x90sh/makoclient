@@ -951,11 +951,11 @@ impl PeakstoneMods {
 
     /// Runs `render` for every mod with `hud` and keeps what each asked for in its area.
     pub fn render(&mut self, world: &mut World, allows: &dyn Fn(&str) -> bool) {
-        self.areas.clear();
-        self.drawn.clear();
         let mut messages = Vec::new();
-        let mut areas = Vec::new();
-        let mut drawn = Vec::new();
+        let mut areas = std::mem::take(&mut self.areas);
+        let mut drawn = std::mem::take(&mut self.drawn);
+        areas.clear();
+        drawn.clear();
         self.lend(world, |mods| {
             for (index, slot) in mods.slots.iter_mut().enumerate() {
                 if !slot.running() || !slot.has(Permission::Hud) || !allows(slot.element) {
