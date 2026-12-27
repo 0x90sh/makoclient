@@ -14,7 +14,7 @@ First filled in on 2026-12-10 from main at #229.
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 94 % |
 | 2. Combat | 86 % | 91 % |
-| 3. World and blocks | 73 % | 62 % |
+| 3. World and blocks | 73 % | 63 % |
 | 4. Entities | 97 % | 58 % |
 | 5. Inventory and items | 82 % | 68 % |
 | 6. HUD | 85 % | 68 % |

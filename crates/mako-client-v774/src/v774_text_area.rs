@@ -132,16 +132,40 @@ impl TextArea {
         if let Some((from, to)) = self.selection() {
             self.remove(from, to);
         }
-        for c in text.chars().filter(|c| *c == '\n' || allowed_char(*c)) {
-            if Self::units(&self.text) + c.len_utf16() > self.max_units {
-                break;
+        let mut room = self.max_units.saturating_sub(Self::units(&self.text));
+        let fits = |c: &char| {
+            let left = room.checked_sub(c.len_utf16());
+            room = left.unwrap_or(0);
+            left.is_some()
+        };
+        let new: Vec<char> = text
+            .chars()
+            .filter(|c| *c == '\n' || allowed_char(*c))
+            .take_while(fits)
+            .collect();
+        let at = self.cursor;
+        self.text.splice(at..at, new.iter().copied());
+        self.cursor = at + new.len();
+        if let Some(max) = self.max_lines
+            && self.rows().len() > max
+        {
+            // As much of it as leaves no line too many, found by halves: a server can send long
+            // texts.
+            let (mut good, mut bad) = (0, new.len());
+            while good + 1 < bad {
+                let half = good.midpoint(bad);
+                self.text.drain(at..self.cursor);
+                self.text.splice(at..at, new[..half].iter().copied());
+                self.cursor = at + half;
+                if self.rows().len() > max {
+                    bad = half;
+                } else {
+                    good = half;
+                }
             }
-            self.text.insert(self.cursor, c);
-            if self.max_lines.is_some_and(|max| self.rows().len() > max) {
-                self.text.remove(self.cursor);
-                break;
-            }
-            self.cursor += 1;
+            self.text.drain(at..self.cursor);
+            self.text.splice(at..at, new[..good].iter().copied());
+            self.cursor = at + good;
         }
         self.anchor = self.cursor;
         self.follow();

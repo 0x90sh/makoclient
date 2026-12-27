@@ -24,6 +24,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::screens::clientbound::{ServerLinkLabel, ServerLinks};
 use mako_protocol::v774::screens::serverbound::{CustomClickAction, UpdateSign};
+use mako_protocol::v774::slot::Slot;
 use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -307,6 +308,8 @@ impl InputState {
 
 struct ItemView {
     item: HoverItem,
+    /// The item as a stack, made once.
+    stack: Option<Option<Slot>>,
     decorations: bool,
     tooltip: bool,
     icon: SlotIcon,
@@ -598,6 +601,7 @@ impl DialogScreen {
                         },
                         decorations: *decorations,
                         tooltip: *tooltip,
+                        stack: None,
                         icon: SlotIcon::EMPTY,
                         rect: Rect::new(0.0, 0.0, *width as f32, *height as f32),
                     }),
@@ -1001,10 +1005,15 @@ impl ServerScreens {
     }
 
     /// The items of the open dialog that need a picture for this frame.
-    pub fn draw_items_with(&mut self, icon: &mut dyn FnMut(&HoverItem) -> SlotIcon) {
+    pub fn draw_items_with(
+        &mut self,
+        stack: &dyn Fn(&HoverItem) -> Option<Slot>,
+        icon: &mut dyn FnMut(&Slot) -> SlotIcon,
+    ) {
         if let Some(Screen::Dialog(top)) = &mut self.screen {
             for view in top.body.iter_mut().filter_map(|body| body.item.as_mut()) {
-                view.icon = icon(&view.item);
+                let stack = view.stack.get_or_insert_with(|| stack(&view.item));
+                view.icon = stack.as_ref().map_or(SlotIcon::EMPTY, &mut *icon);
                 if !view.decorations {
                     view.icon.count = view.icon.count.min(1);
                     view.icon.bar = None;

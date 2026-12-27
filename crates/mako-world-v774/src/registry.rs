@@ -1178,6 +1178,12 @@ impl RegistryLookups {
     /// Update Tags during play: the tags of each registry in it replace the ones it had.
     pub fn update_tags(&mut self, registries: &[RegistryTags]) {
         for registry in registries.iter().take(MAX_REGISTRIES) {
+            // A registry nobody has heard of would only be kept forever.
+            if !self.tags.contains_key(&registry.registry)
+                && !self.orders.contains_key(&registry.registry)
+            {
+                continue;
+            }
             let sets = registry
                 .tags
                 .iter()
