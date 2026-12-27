@@ -3685,6 +3685,7 @@ mod tests {
             "/../mako-difftest/traces/1.21.11-model-pose/"
         );
         let mut compared = 0;
+        let mut rounded = 0;
         let mut off = Vec::new();
         for name in [
             "swing_mobs",
@@ -3708,6 +3709,13 @@ mod tests {
                     let flag = |key: &str| state[key].as_bool().unwrap_or(false);
                     // Babies have joints of their own; `animal_pose_1211` compares them.
                     if flag("isBaby") {
+                        continue;
+                    }
+                    // The recorder rounds the first instant of a swing to 0, but the shoulder has
+                    // already left its place.
+                    let shoulder = record["parts"]["right_arm"][2].as_f64();
+                    if name == "zpiglins" && swing(record) == 0.0 && shoulder != Some(0.0) {
+                        rounded += 1;
                         continue;
                     }
                     let camera = Vec3::new(0.5, 5.62, 0.5);
@@ -3806,6 +3814,7 @@ mod tests {
             }
         }
         assert!(compared > 500, "{compared}");
+        assert!(rounded <= 1, "{rounded}");
         assert!(
             off.is_empty(),
             "{} of {compared} differ: {:#?}",
