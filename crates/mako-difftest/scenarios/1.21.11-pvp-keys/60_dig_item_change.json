@@ -1,0 +1,42 @@
+{
+ "name": "dig_item_change",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-2, 4, 4], "to": [2, 6, 4], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:golden_apple", "count": 3},
+  {"slot": 1, "item": "minecraft:wooden_pickaxe"},
+  {"slot": 3, "item": "minecraft:dirt", "count": 2}
+ ],
+ "events": [
+  {"tick": 56, "commands": ["item replace entity @p weapon.mainhand with minecraft:golden_apple 3"]},
+  {"tick": 62, "commands": ["item replace entity @p weapon.mainhand with minecraft:wooden_pickaxe"]},
+  {"tick": 68, "commands": ["item replace entity @p weapon.mainhand with minecraft:wooden_pickaxe[damage=5]"]},
+  {"tick": 74, "commands": ["item replace entity @p weapon.mainhand with minecraft:wooden_pickaxe[damage=5,custom_name='x']"]},
+  {"tick": 80, "commands": ["item replace entity @p weapon.mainhand with minecraft:golden_apple 3"]},
+  {"tick": 86, "commands": ["item replace entity @p weapon.mainhand with minecraft:golden_apple 2"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 6, "keys": ""},
+  {"ticks": 6, "keys": "L"},
+  {"ticks": 8, "keys": "L", "still_held": true, "hotbar_keys": [2]},
+  {"ticks": 8, "keys": "L", "still_held": true, "hotbar_keys": [3]},
+  {"ticks": 8, "keys": "L", "still_held": true, "hotbar_keys": [4]},
+  {"ticks": 8, "keys": "L", "still_held": true, "drop_key": true},
+  {"ticks": 8, "keys": "L", "still_held": true, "hotbar_keys": [1]},
+  {"ticks": 40, "keys": "L", "still_held": true},
+  {"ticks": 8, "keys": "L", "still_held": true, "swap_key": true},
+  {"ticks": 8, "keys": "L", "still_held": true},
+  {"ticks": 6, "keys": ""}
+ ]
+}

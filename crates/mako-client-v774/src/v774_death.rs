@@ -706,7 +706,7 @@ mod loopback {
     use mako_world_v774::{BlockRegistry, ItemRegistry};
 
     use crate::v774_hud::HudInput;
-    use crate::v774_player::{LocalPlayer, Outgoing};
+    use crate::v774_player::{Key, LocalPlayer, Outgoing};
 
     use super::*;
 
@@ -889,12 +889,17 @@ mod loopback {
         assert_eq!(client.hud_health(), 0.0);
 
         let mut out = Vec::new();
+        for key in [Key::Attack, Key::Use, Key::Hotbar(3)] {
+            client.local.press(key);
+        }
         client
             .local
-            .press_attack(&Ground, std::iter::empty(), &mut out);
-        client.local.press_use(&Ground, &mut out);
-        client.local.select_slot(3);
-        assert!(out.is_empty(), "interaction input is frozen while dead");
+            .advance(0.05, mako_physics_v774::Input::default(), &Ground, &mut out);
+        assert!(
+            !out.iter()
+                .any(|packet| matches!(packet, Outgoing::Interact(_))),
+            "interaction input is frozen while dead"
+        );
 
         client.death.advance(ACTIVATE_SECONDS);
         let command = client.death.perform_respawn().unwrap();

@@ -26,8 +26,12 @@ const REL_DZ: u32 = 1 << 7;
 
 /// A relative move: the client rounds where it thinks the entity is to 1/4096 of a block and
 /// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001).
+/// An axis that does not move keeps its exact place (`boat_river_turned`).
 fn moved(position: [f64; 3], dx: i16, dy: i16, dz: i16) -> [f64; 3] {
-    let step = |p: f64, d: i16| ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0;
+    let step = |p: f64, d: i16| match d {
+        0 => p,
+        d => ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0,
+    };
     [
         step(position[0], dx),
         step(position[1], dy),

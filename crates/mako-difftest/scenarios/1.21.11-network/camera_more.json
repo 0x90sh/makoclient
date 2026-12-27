@@ -1,0 +1,1348 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [],
+  "input": []
+ },
+ {
+  "name": "use_near_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     2.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     2.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 50,
+    "keys": "C"
+   },
+   {
+    "tick": 51
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 74,
+    "keys": "C"
+   },
+   {
+    "tick": 75
+   }
+  ]
+ },
+ {
+  "name": "use_far_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     2.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     2.5,
+     4.0,
+     4.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 50,
+    "keys": "C"
+   },
+   {
+    "tick": 51
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 74,
+    "keys": "C"
+   },
+   {
+    "tick": 75
+   }
+  ]
+ },
+ {
+  "name": "self_in_view_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     -1.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 64,
+    "keys": "C"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 74,
+    "keys": "M"
+   },
+   {
+    "tick": 75
+   }
+  ]
+ },
+ {
+  "name": "let_go_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "WAN"
+   },
+   {
+    "tick": 50
+   },
+   {
+    "tick": 70,
+    "keys": "D"
+   },
+   {
+    "tick": 130
+   }
+  ]
+ },
+ {
+  "name": "use_near_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     2.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     2.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 50,
+    "keys": "C"
+   },
+   {
+    "tick": 51
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 74,
+    "keys": "C"
+   },
+   {
+    "tick": 75
+   }
+  ]
+ },
+ {
+  "name": "use_far_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     2.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     2.5,
+     4.0,
+     4.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 50,
+    "keys": "C"
+   },
+   {
+    "tick": 51
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 74,
+    "keys": "C"
+   },
+   {
+    "tick": 75
+   }
+  ]
+ },
+ {
+  "name": "self_in_view_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     -1.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 64,
+    "keys": "C"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 74,
+    "keys": "M"
+   },
+   {
+    "tick": 75
+   }
+  ]
+ },
+ {
+  "name": "let_go_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "WAN"
+   },
+   {
+    "tick": 50
+   },
+   {
+    "tick": 70,
+    "keys": "D"
+   },
+   {
+    "tick": 130
+   }
+  ]
+ },
+ {
+  "name": "no_tree_0",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 200,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 600,
+    "kind": "raw",
+    "id": 119,
+    "hex": "0a08000474657874000a5b636c69636b206d655d0a000b636c69636b5f6576656e74080006616374696f6e000b72756e5f636f6d6d616e64080007636f6d6d616e64000468656c70000000"
+   }
+  ],
+  "input": [],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "open",
+    "screen": "chat"
+   },
+   {
+    "tick": 50,
+    "do": "click",
+    "x": 12.5,
+    "y": 195.5
+   },
+   {
+    "tick": 60,
+    "do": "probe",
+    "name": "after"
+   },
+   {
+    "tick": 62,
+    "do": "close"
+   }
+  ]
+ },
+ {
+  "name": "no_tree_1",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 200,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 600,
+    "kind": "raw",
+    "id": 119,
+    "hex": "0a08000474657874000a5b636c69636b206d655d0a000b636c69636b5f6576656e74080006616374696f6e000b72756e5f636f6d6d616e64080007636f6d6d616e6400052f68656c70000000"
+   }
+  ],
+  "input": [],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "open",
+    "screen": "chat"
+   },
+   {
+    "tick": 50,
+    "do": "click",
+    "x": 12.5,
+    "y": 195.5
+   },
+   {
+    "tick": 60,
+    "do": "probe",
+    "name": "after"
+   },
+   {
+    "tick": 62,
+    "do": "close"
+   }
+  ]
+ },
+ {
+  "name": "no_tree_2",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 200,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 600,
+    "kind": "raw",
+    "id": 119,
+    "hex": "0a08000474657874000a5b636c69636b206d655d0a000b636c69636b5f6576656e74080006616374696f6e000b72756e5f636f6d6d616e64080007636f6d6d616e64000c6e6f7468696e672068657265000000"
+   }
+  ],
+  "input": [],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "open",
+    "screen": "chat"
+   },
+   {
+    "tick": 50,
+    "do": "click",
+    "x": 12.5,
+    "y": 195.5
+   },
+   {
+    "tick": 60,
+    "do": "probe",
+    "name": "after"
+   },
+   {
+    "tick": 62,
+    "do": "close"
+   }
+  ]
+ },
+ {
+  "name": "payload_order",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 200,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 600,
+    "kind": "raw",
+    "id": 119,
+    "hex": "0a08000474657874000a5b636c69636b206d655d0a000b636c69636b5f6576656e74080006616374696f6e0006637573746f6d0800026964000a6d616b6f3a6f726465720a00077061796c6f61640300016b000000070800046e616d6500017800000000"
+   }
+  ],
+  "input": [],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "open",
+    "screen": "chat"
+   },
+   {
+    "tick": 50,
+    "do": "click",
+    "x": 12.5,
+    "y": 195.5
+   },
+   {
+    "tick": 60,
+    "do": "probe",
+    "name": "after"
+   },
+   {
+    "tick": 62,
+    "do": "close"
+   }
+  ]
+ },
+ {
+  "name": "payload_order_more",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 200,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 600,
+    "kind": "raw",
+    "id": 119,
+    "hex": "0a08000474657874000a5b636c69636b206d655d0a000b636c69636b5f6576656e74080006616374696f6e0006637573746f6d0800026964000a6d616b6f3a6f726465720a00077061796c6f61640300057a65627261000000010300024161000000020300024242000000030800046e616d650001780900046c697374030000000200000001000000020a0002696e030001620000000103000161000000020300016b000000030000000000"
+   }
+  ],
+  "input": [],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "open",
+    "screen": "chat"
+   },
+   {
+    "tick": 50,
+    "do": "click",
+    "x": 12.5,
+    "y": 195.5
+   },
+   {
+    "tick": 60,
+    "do": "probe",
+    "name": "after"
+   },
+   {
+    "tick": 62,
+    "do": "close"
+   }
+  ]
+ }
+]
