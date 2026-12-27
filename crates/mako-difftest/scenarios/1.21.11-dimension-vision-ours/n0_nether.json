@@ -8,6 +8,7 @@
  "harness_view_distance": 16,
  "dimension": "minecraft:the_nether",
  "creative": true,
+ "harness_own_camera": true,
  "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[tag=w]"],
  "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 12.0},
  "blocks": [
@@ -17,7 +18,7 @@
  ],
  "events": [
   {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
-  {"tick": 100, "commands": ["execute in minecraft:the_nether run fillbiome -12 0 -12 12 30 12 minecraft:nether_wastes"]},
+  {"tick": 100, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:nether_wastes"]},
   {"tick": 172, "commands": ["effect give @p minecraft:blindness infinite 0 true"]},
   {"tick": 206, "commands": ["effect clear @p"]},
   {"tick": 236, "commands": ["effect give @p minecraft:darkness infinite 0 true"]},
@@ -29,10 +30,10 @@
   {"tick": 634, "commands": ["effect clear @p"]},
   {"tick": 684, "commands": ["summon minecraft:wither 0 4 -20 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"w\"]}"]},
   {"tick": 792, "commands": ["tp @e[tag=w] 0 -600 0"]},
-  {"tick": 922, "commands": ["execute in minecraft:the_nether run fillbiome -12 0 -12 12 30 12 minecraft:soul_sand_valley"]},
-  {"tick": 988, "commands": ["execute in minecraft:the_nether run fillbiome -12 0 -12 12 30 12 minecraft:basalt_deltas"]},
-  {"tick": 1054, "commands": ["execute in minecraft:the_nether run fillbiome -12 0 -12 12 30 12 minecraft:warped_forest"]},
-  {"tick": 1120, "commands": ["execute in minecraft:the_nether run fillbiome -12 0 -12 12 30 12 minecraft:crimson_forest"]}
+  {"tick": 922, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:soul_sand_valley"]},
+  {"tick": 988, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:basalt_deltas"]},
+  {"tick": 1054, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:warped_forest"]},
+  {"tick": 1120, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:crimson_forest"]}
  ],
  "steps": [
   {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 12.0},

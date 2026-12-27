@@ -742,6 +742,9 @@ pub struct Shots {
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
+    /// `harness_own_camera`: our scene stands elsewhere than the real one (the harness has no land
+    /// far from its middle), so the camera is not put where the real one was.
+    own_camera: bool,
     /// `harness_normal_world`: the real run's world is not flat, and its scene stands far out in
     /// empty air. Our hosted world sends its chunks there only once the player is there, so the
     /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
@@ -1709,6 +1712,7 @@ impl Shots {
             lid_openness: None,
             partial_tick: None,
             camera_pos: None,
+            own_camera: json["harness_own_camera"].as_bool().unwrap_or(false),
             player_name: String::new(),
             death_message: json["harness_death"].get("message").map(json_nbt),
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
@@ -2795,7 +2799,8 @@ impl Shots {
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.partial_tick = state["partial_tick"].as_f64().map(|v| v as f32);
-        self.camera_pos = state["camera_pos"].as_array().and_then(|at| {
+        let camera = state["camera_pos"].as_array().filter(|_| !self.own_camera);
+        self.camera_pos = camera.and_then(|at| {
             let axis = |i: usize| at.get(i).and_then(Value::as_f64);
             Some([axis(0)?, axis(1)? + f64::from(Y_SHIFT), axis(2)?])
         });
