@@ -79,6 +79,25 @@ fn the_particles_option_thins_like_vanilla_1_21_11() {
     }
 }
 
+/// The big puffs of a TNT explosion in the air (`1.21.11-shots-explosion/02_air`, run 52140548164):
+/// six in each of the eight ticks after the packet, each group smaller, new ones at age 0.
+#[test]
+fn explosion_puffs_match_vanilla_1_21_11() {
+    const SIZES: [f32; 8] = [2.0, 1.875, 1.75, 1.625, 1.5, 1.375, 1.25, 1.125];
+    const EMITTER: i32 = 22;
+    let mut effects = Effects::new(3);
+    effects.on_packet(&packet(EMITTER, 0, true, true), [0.0; 3], |_| None);
+    for size in SIZES {
+        effects.tick(|_, _, _| [15, 0]);
+        let new: Vec<_> = effects.particles().iter().filter(|p| p.age == 0).collect();
+        assert_eq!(new.len(), 6);
+        assert!(new.iter().all(|p| (p.scale * 0.1 - size).abs() < 1e-4));
+        assert!(new.iter().all(|p| (6..=9).contains(&p.max_age)));
+    }
+    effects.tick(|_, _, _| [15, 0]);
+    assert!(effects.particles().iter().all(|p| p.age > 0));
+}
+
 /// The values at 10, 50 and 90 per cent of the sorted `values`.
 fn quantiles(mut values: Vec<f64>) -> [f64; 3] {
     values.sort_by(f64::total_cmp);

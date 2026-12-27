@@ -37,7 +37,7 @@
    ]
   },
   {
-   "tick": 102,
+   "tick": 103,
    "commands": [
     "explosion 0.5 4.06 10.5 4 434",
     "fill -1 3 9 1 3 11 minecraft:dirt"

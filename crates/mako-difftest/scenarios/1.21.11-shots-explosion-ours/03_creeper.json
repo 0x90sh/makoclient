@@ -37,9 +37,9 @@
    ]
   },
   {
-   "tick": 100,
+   "tick": 101,
    "commands": [
-    "explosion 0.5 4.0 9.5 1 43"
+    "explosion 0.5 4.0 9.5 1 10"
    ]
   }
  ],

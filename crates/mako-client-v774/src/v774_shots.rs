@@ -3471,7 +3471,11 @@ impl Shots {
                     block_count: number(5)? as i32,
                     player_knockback: None,
                     particle: Particle {
-                        id: if radius < 2.0 { ID_EXPLOSION } else { ID_EXPLOSION_EMITTER },
+                        id: if radius < 2.0 {
+                            ID_EXPLOSION
+                        } else {
+                            ID_EXPLOSION_EMITTER
+                        },
                         data: ParticleData::None,
                     },
                     sound: SoundHolder::Registry(0),
