@@ -1,6 +1,36 @@
 use mako_world_v774::AttributeInstance;
 use rustc_hash::FxHashMap;
 
+/// The lowest and highest value of an attribute the player's physics uses (minecraft.wiki,
+/// Attribute). The server sends base values and modifiers, so the total can be anything.
+const RANGES: &[(&str, f64, f64)] = &[
+    ("movement_speed", 0.0, 1024.0),
+    ("gravity", -1.0, 1.0),
+    ("jump_strength", 0.0, 32.0),
+    ("step_height", 0.0, 10.0),
+    ("sneaking_speed", 0.0, 1.0),
+    ("water_movement_efficiency", 0.0, 1.0),
+    ("movement_efficiency", 0.0, 1.0),
+    ("entity_interaction_range", 0.0, 64.0),
+    ("block_interaction_range", 0.0, 64.0),
+    ("scale", 0.0625, 16.0),
+];
+
+/// `value` inside the range of the attribute `name` (with or without `minecraft:`); `None` when
+/// it is not a number.
+pub fn in_range(name: &str, value: f64) -> Option<f64> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    if value.is_nan() {
+        return None;
+    }
+    Some(
+        RANGES
+            .iter()
+            .find(|(known, ..)| *known == short)
+            .map_or(value, |&(_, low, high)| value.clamp(low, high)),
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerAttributes {
     pub movement_speed: f64,
@@ -59,7 +89,9 @@ impl PlayerAttributes {
                 .strip_prefix("generic.")
                 .or_else(|| base.strip_prefix("player."))
                 .unwrap_or(base);
-            let value = instance.value();
+            let Some(value) = in_range(stripped, instance.value()) else {
+                continue;
+            };
             match stripped {
                 "movement_speed" => self.movement_speed = value,
                 "gravity" => self.gravity = value,

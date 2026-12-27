@@ -508,6 +508,7 @@ impl VersionJar {
             .filter_map(|n| n.ok().map(|n| n.into_owned()))
             .collect();
         let mut animations = Vec::new();
+        let mut left = animation::MAX_ANIMATIONS_BYTES;
         for dir in BLOCK_TEXTURE_DIRS {
             for name in &names {
                 let Some(stem) = name
@@ -523,7 +524,8 @@ impl VersionJar {
                 if decoded_dir == Some(dir)
                     && let Some(&strip) = by_stem.get(stem)
                 {
-                    if let Some(animation) = animation::build(atlas, stem, strip, &meta) {
+                    if let Some(animation) = animation::build(atlas, stem, strip, &meta, &mut left)
+                    {
                         animations.push(animation);
                     }
                     continue;
@@ -534,7 +536,7 @@ impl VersionJar {
                 let Ok(strip) = decode_png(&bytes) else {
                     continue;
                 };
-                if let Some(animation) = animation::build(atlas, stem, &strip, &meta) {
+                if let Some(animation) = animation::build(atlas, stem, &strip, &meta, &mut left) {
                     animations.push(animation);
                 }
             }
