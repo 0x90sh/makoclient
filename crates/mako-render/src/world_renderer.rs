@@ -2008,7 +2008,7 @@ mod tests {
         assert!((0..100_000).all(|i| fade_stamp(f64::from(i) * 0.0137) > 0));
         let two_seconds = (2.0 * FADE_STEPS) as u32;
         assert!(two_seconds < 255);
-        assert!(PALETTE_ENTRIES <= 1 << 24);
+        const { assert!(PALETTE_ENTRIES <= 1 << 24) };
     }
 
     #[test]
