@@ -45,6 +45,8 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-more",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-spectator-more",
+    "1.21.11-spectator-switch",
 ];
 const TICK: f32 = 0.05;
 const ATTACK_SPEED: i32 = 4;
