@@ -3078,7 +3078,6 @@ impl App {
         {
             return;
         }
-        let options = self.game_options.to_text();
         let Some(importer) = self.mod_menu.importer_mut() else {
             return;
         };
@@ -3086,6 +3085,7 @@ impl App {
             return;
         }
         self.import_offered = true;
+        let options = self.game_options.to_text();
         let Some(source) = importer.offer(&options, &self.mods.config) else {
             return;
         };
