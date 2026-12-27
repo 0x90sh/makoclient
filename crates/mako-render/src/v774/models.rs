@@ -481,7 +481,6 @@ impl ModelSetV774 {
 const EMITS: u8 = 1;
 const EMISSIVE: u8 = 2;
 
-/// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
 /// How bright the two lamps of the entity pass light a quad with these corners.
 fn quad_shade(corners: &[[f32; 3]; 4]) -> u8 {
     let [a, b, c, d] = corners.map(Vec3::from_array);
@@ -489,6 +488,7 @@ fn quad_shade(corners: &[[f32; 3]; 4]) -> u8 {
     (entity_shade(normal) * ENTITY_SHADE_STEPS).round() as u8
 }
 
+/// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
 fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
     let property = |key: &str| {
         properties
