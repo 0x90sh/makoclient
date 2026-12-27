@@ -3,13 +3,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use mako_integrated_server::{BlockPos, BlockSink, ChunkColumn, ChunkStore, SavedChunk, Terrain};
+use mako_integrated_server::{ChunkColumn, ChunkStore, SavedChunk, Terrain};
 use mako_physics::floor_double;
 use mako_render::MeshQueue;
 use mako_world::light::light_alone;
-use mako_world::{
-    BlockState, Column, ColumnPos, SECTION_VOLUME, SECTIONS_PER_COLUMN, Section, SectionPos, World,
-};
+use mako_world::{BlockState, Column, ColumnPos, SECTION_VOLUME, Section, SectionPos, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::chunk_ram::{self, RamStats, RamStore};
@@ -641,13 +639,20 @@ fn chunk_of(value: f64) -> i32 {
 }
 
 pub fn column_from_chunk(chunk: &ChunkColumn) -> Column {
-    let mut sink = ColumnSink {
-        blocks: std::array::from_fn(|_| None),
-    };
-    chunk.export_non_air(&mut sink);
     let mut column = Column::empty();
-    for (slot, blocks) in column.sections.iter_mut().zip(sink.blocks) {
-        *slot = blocks.map(Section::from_states);
+    let mut states = [BlockState::AIR; SECTION_VOLUME];
+    for (y, slot) in column.sections.iter_mut().enumerate() {
+        // A section that was filled and emptied again counts as missing.
+        let Some(blocks) = chunk
+            .section(y)
+            .filter(|blocks| blocks.iter().any(|&state| state != BlockState::AIR.0))
+        else {
+            continue;
+        };
+        for (state, block) in states.iter_mut().zip(blocks) {
+            *state = BlockState(*block);
+        }
+        *slot = Some(Section::pack(&states));
     }
     column
 }
@@ -661,25 +666,6 @@ pub fn world_from_arena(arena: &mako_integrated_server::PrewarmedArena) -> World
         world.insert_column(ColumnPos { x: cx, z: cz }, column_from_chunk(&chunk));
     });
     world
-}
-
-struct ColumnSink {
-    blocks: [Option<Box<[BlockState; SECTION_VOLUME]>>; SECTIONS_PER_COLUMN],
-}
-
-impl BlockSink for ColumnSink {
-    fn set_block(&mut self, pos: BlockPos, state: u16) {
-        if !(0..256).contains(&pos.y) {
-            return;
-        }
-        let blocks = self.blocks[(pos.y >> 4) as usize]
-            .get_or_insert_with(|| Box::new([BlockState::AIR; SECTION_VOLUME]));
-        blocks[Section::index(
-            pos.x.rem_euclid(16) as usize,
-            (pos.y & 15) as usize,
-            pos.z.rem_euclid(16) as usize,
-        )] = BlockState(state);
-    }
 }
 
 #[cfg(test)]
@@ -706,6 +692,36 @@ mod tests {
             render_distance: 4,
             kit: KitPreset::PvPStandard,
         }
+    }
+
+    #[test]
+    fn a_column_holds_the_blocks_of_its_chunk_and_no_empty_sections() {
+        let mut chunk = Terrain::new(0).chunk(-3, 5);
+        assert!(chunk.set(-3 * 16 + 2, 250, 5 * 16 + 9, 20 << 4));
+        let column = column_from_chunk(&chunk);
+        for (sy, section) in column.sections.iter().enumerate() {
+            let base = sy as i32 * 16;
+            let mut filled = false;
+            for y in base..base + 16 {
+                for lz in 0..16 {
+                    for lx in 0..16 {
+                        let state = chunk.get(-3 * 16 + lx, y, 5 * 16 + lz);
+                        filled |= state != 0;
+                        assert_eq!(
+                            block_in(&column, lx as usize, y, lz as usize),
+                            BlockState(state)
+                        );
+                    }
+                }
+            }
+            assert_eq!(section.is_some(), filled, "section {sy}");
+        }
+        assert!(
+            column_from_chunk(&ChunkColumn::air(0, 0))
+                .sections
+                .iter()
+                .all(Option::is_none)
+        );
     }
 
     #[test]
