@@ -90,6 +90,10 @@ fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
 }
 
 fn face_shade(face: u32) -> f32 {
+    // Block entities bring the shade of their own lamps.
+    if face == 7u {
+        return 1.0;
+    }
     // The 1.21.11 Nether lights the top and the bottom of blocks alike.
     if frame.extra.x < -0.5 && face != 2u && face != 3u && face != 4u && face != 5u {
         return 0.9;
