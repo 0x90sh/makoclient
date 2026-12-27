@@ -445,6 +445,8 @@ fn draw_elements(
     read: &mut Reader,
     model: &Model,
     tints: &[Value],
+    // Takes the place of every texture (a head's own skin).
+    skin: Option<&Image>,
 ) -> Option<()> {
     if model.elements.is_empty() {
         return None;
@@ -535,7 +537,8 @@ fn draw_elements(
             else {
                 continue;
             };
-            let Some(image) = load_texture(read, texture) else {
+            let loaded = skin.cloned().or_else(|| load_texture(read, texture));
+            let Some(image) = loaded else {
                 continue;
             };
             let uv = face
@@ -1030,10 +1033,14 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
 /// are registry names.
 pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Option<Image> {
     let bag = strip_namespace(bundle);
+    let (item, tint) = match item.split_once("|tint:") {
+        Some((item, tint)) => (item, u32::from_str_radix(tint, 16).ok()),
+        None => (item, None),
+    };
     let mut canvas = Canvas::new();
     for layer in [
         build_frame_icon(read, &format!("item/{bag}_open_back")),
-        build_icon(read, item),
+        build_icon_tinted(read, item, tint),
         build_frame_icon(read, &format!("item/{bag}_open_front")),
     ]
     .into_iter()
@@ -1045,6 +1052,26 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
         }
     }
     Some(canvas.into_image())
+}
+
+fn special_icon(
+    read: &mut Reader,
+    (base, elements): (String, Vec<Value>),
+    skin: Option<&Image>,
+) -> Option<Image> {
+    let mut model = resolve_model(read, &base, 0)?;
+    model.elements = elements;
+    model.generated = false;
+    let mut canvas = Canvas::new();
+    draw_elements(&mut canvas, read, &model, &[], skin)?;
+    Some(canvas.into_image())
+}
+
+/// The icon of a player head that wears `skin`.
+pub fn build_head_icon(read: &mut Reader, skin: &Image) -> Option<Image> {
+    let definition = read_json(read, &asset_path("player_head", "items", "json"))?;
+    let special = pick_special(definition.get("model")?)?;
+    special_icon(read, special, Some(skin))
 }
 
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
@@ -1126,16 +1153,11 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
     let definition = read_json(read, &asset_path(item, "items", "json"));
-    if let Some((base, elements)) = definition
+    if let Some(special) = definition
         .as_ref()
         .and_then(|json| pick_special(json.get("model")?))
     {
-        let mut model = resolve_model(read, &base, 0)?;
-        model.elements = elements;
-        model.generated = false;
-        let mut canvas = Canvas::new();
-        draw_elements(&mut canvas, read, &model, &[])?;
-        return Some(canvas.into_image());
+        return special_icon(read, special, None);
     }
     let (model_id, tints) = match definition
         .as_ref()
@@ -1167,7 +1189,7 @@ fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
     let mut canvas = Canvas::new();
     if model.generated {
         draw_layers(&mut canvas, read, &model, tints)?;
-    } else if draw_elements(&mut canvas, read, &model, tints).is_none() {
+    } else if draw_elements(&mut canvas, read, &model, tints, None).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }

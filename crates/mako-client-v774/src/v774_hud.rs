@@ -222,6 +222,7 @@ pub fn slot_icon(
         return SlotIcon::EMPTY;
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
         .or_else(|| state_slot_icon(slot, lookups, resolve))
@@ -289,6 +290,43 @@ fn state_slot_icon(
         slot.count,
         resolve,
     ))
+}
+
+/// A player head with a profile is asked for as `minecraft:player_head|head:<textures>`, the value
+/// of the profile's `textures` property, or `|skin:<index>` for one of the default skins.
+fn head_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use crate::v774_game::entities::{default_skin_index, default_skin_index_of};
+    use mako_protocol::v774::slot::ProfileKind;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:player_head" {
+        return None;
+    }
+    let profile = slot.added.iter().find_map(|c| match c {
+        DataComponent::Profile(profile) => Some(profile),
+        _ => None,
+    })?;
+    let (uuid, properties) = match &profile.profile {
+        ProfileKind::Partial {
+            uuid, properties, ..
+        } => (*uuid, properties),
+        ProfileKind::Complete {
+            uuid, properties, ..
+        } => (Some(*uuid), properties),
+    };
+    if let Some(textures) = properties.iter().find(|p| p.name == "textures") {
+        let rest = format_args!("|head:{}", textures.value);
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let body = profile.skin_patch.body.as_deref();
+    let index = body
+        .and_then(default_skin_index_of)
+        .or_else(|| uuid.map(default_skin_index))?;
+    let rest = format_args!("|skin:{index}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
 }
 
 /// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
