@@ -1,0 +1,139 @@
+{
+ "name": "r02",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 2,
+ "options": {
+  "renderDistance": 2.0
+ },
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 54.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    2
+   ],
+   "to": [
+    3,
+    3,
+    275
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -30,
+    3,
+    -30
+   ],
+   "to": [
+    -4,
+    3,
+    75
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    4,
+    3,
+    -30
+   ],
+   "to": [
+    30,
+    3,
+    75
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    -30
+   ],
+   "to": [
+    3,
+    3,
+    1
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    0,
+    53,
+    0
+   ],
+   "to": [
+    0,
+    53,
+    0
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "far"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 60.0,
+   "screenshot": "down"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -50.0,
+   "screenshot": "up"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -88.0,
+   "screenshot": "top"
+  }
+ ]
+}
