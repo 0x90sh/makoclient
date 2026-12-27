@@ -356,16 +356,20 @@ fn lodestone_slot_icon(
     if name != "minecraft:compass" {
         return None;
     }
-    let target = slot.added.iter().find_map(|c| match c {
-        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+    let tracker = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => Some(tracker),
         _ => None,
     })?;
-    let at = target.block_pos();
+    // A lodestone that is gone leaves a tracker without a target: a needle that is lost.
+    let (dimension, x, z) = tracker.target.as_ref().map_or(("none", 0, 0), |target| {
+        let at = target.block_pos();
+        (target.dimension.as_str(), at.x, at.z)
+    });
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        let _ = write!(key, "|lode:{dimension}:{x}:{z}");
         resolve.icon(&key)
     })?;
     Some(SlotIcon {
