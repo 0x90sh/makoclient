@@ -543,7 +543,7 @@ impl VersionJar {
             }
         }
         let mut rules = HashMap::new();
-        for name in &names {
+        for name in names.iter() {
             let Some(stem) = name
                 .strip_prefix(decoded.dir)
                 .and_then(|n| n.strip_suffix(".png.mcmeta"))
