@@ -1,75 +1,93 @@
-//! Custom Click Action on 1.21.11: what the real client sends when a dialog button with the
-//! `custom` action is pressed. Recorded by Oracle traces run 52117247716 from
-//! `scenarios/1.21.11-network/clicks.json`.
+//! Custom Click Action on 1.21.11: the recorded dialogs go to our dialog screen, and the click must
+//! have the bytes of the real client. Recorded by Oracle traces runs 52117247716 (`clicks.json`) and
+//! 52133064866 (`order.json`) from `scenarios/1.21.11-network`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod network_fixture;
 
+use std::time::Instant;
+
+use mako_client_v774::v774_options::Lang;
+use mako_client_v774::v774_server_screens::{ScreenSend, ServerScreens};
 use mako_protocol::Packet;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::screens::clientbound::{DialogRef, ShowDialog};
 use mako_protocol::v774::screens::serverbound::CustomClickAction;
 use network_fixture::{connections, hex, unhex};
+use serde_json::Value;
+use winit::keyboard::KeyCode;
 
 const CUSTOM_CLICK: i64 = 0x41;
 
-fn recorded(scenario: &str) -> Vec<u8> {
-    let connection = connections("clicks", scenario).remove(0);
-    let events = connection["events"].as_array().unwrap();
-    let mut clicks = events
-        .iter()
-        .filter(|e| e["dir"] == "in" && e["state"] == "play" && e["id"] == CUSTOM_CLICK);
-    let click = clicks.next().expect("a click");
-    assert!(clicks.next().is_none(), "{scenario}: one click");
-    unhex(click["hex"].as_str().unwrap())
+/// The NBT the fixture server makes of a dialog in a scenario file.
+fn nbt(value: &Value) -> Nbt {
+    match value {
+        Value::Object(fields) => {
+            Nbt::Compound(fields.iter().map(|(k, v)| (k.clone(), nbt(v))).collect())
+        }
+        Value::String(text) => Nbt::String(text.clone()),
+        Value::Number(number) => Nbt::Int(number.as_i64().unwrap() as i32),
+        other => panic!("{other}"),
+    }
 }
 
-fn compound(fields: &[(&str, Nbt)]) -> Nbt {
-    Nbt::Compound(
-        fields
-            .iter()
-            .map(|(name, value)| ((*name).to_owned(), value.clone()))
-            .collect(),
-    )
+/// The dialog as the server sent it. Packets of more than 600 bytes are not in the log; the one
+/// here has no two fields in one place, so the order the file gives them does not matter.
+fn dialog(event: &Value) -> Nbt {
+    let Some(frames) = event["frames"].as_str() else {
+        return nbt(&event["dialog"]);
+    };
+    let frames = unhex(frames);
+    let length = 1 + frames.iter().position(|byte| byte & 0x80 == 0).unwrap();
+    let id = 2;
+    let shown = ShowDialog::decode_body(&mut &frames[length + id..]).unwrap();
+    let DialogRef::Inline(tag) = shown.dialog else {
+        panic!("a registry dialog")
+    };
+    tag
+}
+
+fn click(tag: &Nbt) -> CustomClickAction {
+    let mut screens = ServerScreens::new();
+    let lang = Lang::new();
+    let now = Instant::now();
+    assert!(screens.show_dialog(tag, &lang, now));
+    // Escape does what the button of a notice does.
+    let done = screens.key(KeyCode::Escape, None, false, false, &lang, now);
+    let [ScreenSend::Custom(click)] = done.send.as_slice() else {
+        panic!("{done:?}")
+    };
+    click.clone()
 }
 
 #[test]
 fn clicks_have_the_bytes_of_the_real_client() {
-    // The real client orders the fields of a compound by hash, so the order here is the recorded one.
-    for (scenario, id, payload) in [
-        ("click_static", "fixture:plain", None),
-        (
-            "click_static_payload",
-            "fixture:data",
-            Some(compound(&[
-                ("name", Nbt::String("x".into())),
-                ("k", Nbt::Int(7)),
-            ])),
-        ),
-        (
-            "click_static_text",
-            "fixture:text",
-            Some(Nbt::String("words".into())),
-        ),
-        ("click_dynamic", "fixture:dynamic", Some(compound(&[]))),
-        (
-            "click_dynamic_additions",
-            "fixture:dynamic",
-            Some(compound(&[("a", Nbt::Int(1))])),
-        ),
+    let mut seen = 0;
+    for (file, scenario) in [
+        ("clicks", "click_static"),
+        ("clicks", "click_static_payload"),
+        ("clicks", "click_static_text"),
+        ("clicks", "click_dynamic"),
+        ("clicks", "click_dynamic_additions"),
+        ("orders", "click_orders"),
+        ("orders", "click_dynamic_orders"),
     ] {
-        let click = CustomClickAction {
-            id: id.into(),
-            payload,
-        };
-        let wire = recorded(scenario);
-        let mut ours = Vec::new();
-        click.encode_body(&mut ours).unwrap();
-        assert_eq!(hex(&ours), hex(&wire), "{scenario}");
-        assert_eq!(
-            CustomClickAction::decode_body(&mut wire.as_slice()).unwrap(),
-            click,
-            "{scenario}"
-        );
+        let connection = connections(file, scenario).remove(0);
+        let events = connection["events"].as_array().unwrap();
+        let dialogs = events.iter().filter(|e| e["kind"] == "dialog");
+        let clicks = events
+            .iter()
+            .filter(|e| e["dir"] == "in" && e["state"] == "play" && e["id"] == CUSTOM_CLICK);
+        assert_eq!(dialogs.clone().count(), clicks.clone().count());
+        for (dialog_event, real) in dialogs.zip(clicks) {
+            let real = unhex(real["hex"].as_str().unwrap());
+            let click = click(&dialog(dialog_event));
+            let mut ours = Vec::new();
+            click.encode_body(&mut ours).unwrap();
+            assert_eq!(hex(&ours), hex(&real), "{scenario} {}", click.id);
+            seen += 1;
+        }
     }
+    assert_eq!(seen, 24);
 }

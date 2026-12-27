@@ -9,6 +9,7 @@ use std::io::Read;
 
 use super::configuration::whole_body;
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
+use super::nbt_order::as_sent;
 use super::play::BlockPos;
 use super::slot::Slot;
 use super::{read_count, write_count};
@@ -544,7 +545,8 @@ pub mod serverbound {
 
     /// Custom Click Action: a dialog button with the `custom` action. The
     /// same layout is sent in play (0x41) and in configuration (0x08). The payload has its
-    /// length in front; none is a single end tag (`click_*` in `scenarios/1.21.11-network`).
+    /// length in front; none is a single end tag (`click_*` in `scenarios/1.21.11-network`). Its
+    /// fields go out in the order of [`as_sent`].
     #[derive(Debug, Clone, PartialEq)]
     pub struct CustomClickAction {
         pub id: String,
@@ -558,7 +560,7 @@ pub mod serverbound {
             write_string(out, &self.id, MAX_ID_CHARS)?;
             let mut payload = Vec::new();
             match &self.payload {
-                Some(tag) => write_network_nbt(&mut payload, tag)?,
+                Some(tag) => write_network_nbt(&mut payload, &as_sent(tag))?,
                 None => payload.push(TAG_END),
             }
             write_byte_array(out, &payload, MAX_CLICK_PAYLOAD)
