@@ -92,12 +92,19 @@ fn read_length<R: Read>(r: &mut R) -> Result<usize> {
 
 pub(crate) fn read_exact_vec<R: Read>(r: &mut R, len: usize) -> Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(len.min(READ_STEP));
+    read_exact_into(r, len, &mut buf)?;
+    Ok(buf)
+}
+
+/// Replaces what is in `buf` with the next `len` bytes.
+pub(crate) fn read_exact_into<R: Read>(r: &mut R, len: usize, buf: &mut Vec<u8>) -> Result<()> {
+    buf.clear();
     while buf.len() < len {
         let start = buf.len();
         buf.resize(start + (len - start).min(READ_STEP), 0);
         r.read_exact(&mut buf[start..])?;
     }
-    Ok(buf)
+    Ok(())
 }
 
 pub fn read_byte_array<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {

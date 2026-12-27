@@ -4,7 +4,7 @@ use std::io::{BufReader, ErrorKind, Read, Write};
 use flate2::write::ZlibEncoder;
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 
-use crate::codec::{read_exact_vec, read_var_int, var_int_len, write_var_int};
+use crate::codec::{read_exact_into, read_exact_vec, read_var_int, var_int_len, write_var_int};
 use crate::crypto::{CipherReader, Decryptor};
 use crate::error::{Error, Result};
 
@@ -23,11 +23,15 @@ thread_local! {
     static INFLATE: RefCell<Decompress> = RefCell::new(Decompress::new(true));
 }
 
-/// Reusable compression state for [`FrameCodec::encode_with`]. The compressor is only made when a
-/// packet reaches the threshold, because it is large and most connections never need it.
+/// Reusable buffers for [`FrameCodec::encode_with`] and [`FrameCodec::read_frame_into`]. The
+/// compressor and the decompressor are only made when a packet needs them, because they are large
+/// and most users go one way only.
 #[derive(Debug)]
 pub struct FrameScratch {
+    body: Vec<u8>,
+    payload: Vec<u8>,
     compressed: Vec<u8>,
+    decompress: Option<Decompress>,
     compress: Option<Compress>,
 }
 
@@ -40,9 +44,16 @@ impl Default for FrameScratch {
 impl FrameScratch {
     pub fn new() -> Self {
         Self {
+            body: Vec::new(),
+            payload: Vec::new(),
             compressed: Vec::with_capacity(4096),
+            decompress: None,
             compress: None,
         }
+    }
+
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
     }
 }
 
@@ -177,6 +188,31 @@ impl FrameCodec {
         write_var_int(out, data_len);
         out.extend_from_slice(&scratch.compressed);
         Ok(())
+    }
+
+    pub fn decode_into(&self, body: &[u8], scratch: &mut FrameScratch) -> Result<()> {
+        match self.split_body(body)? {
+            Body::Plain(payload) => {
+                scratch.payload.clear();
+                scratch.payload.extend_from_slice(payload);
+                Ok(())
+            }
+            Body::Zlib { len, data } => {
+                let inflate = scratch
+                    .decompress
+                    .get_or_insert_with(|| Decompress::new(true));
+                inflate_into(inflate, data, len, &mut scratch.payload)
+            }
+        }
+    }
+
+    pub fn read_frame_into<R: Read>(&self, r: &mut R, scratch: &mut FrameScratch) -> Result<()> {
+        let len = frame_len(read_var_int(r)?)?;
+        let mut body = std::mem::take(&mut scratch.body);
+        let result =
+            read_exact_into(r, len, &mut body).and_then(|()| self.decode_into(&body, scratch));
+        scratch.body = body;
+        result
     }
 
     pub fn read_frame<R: Read>(&self, r: &mut R) -> Result<Vec<u8>> {
@@ -526,6 +562,50 @@ mod tests {
 
     #[test]
     fn scratch_roundtrip_and_errors_match_codec() {
+        let mut codec = FrameCodec::new();
+        let mut scratch = FrameScratch::new();
+        let small = sample(12);
+        let large = vec![9u8; 8192];
+
+        for threshold in [-1, 64] {
+            codec.set_compression(threshold);
+            let mut wire = Vec::new();
+            codec.encode_with(&small, &mut wire, &mut scratch).unwrap();
+            codec.encode_with(&large, &mut wire, &mut scratch).unwrap();
+
+            let mut r = &wire[..];
+            codec.read_frame_into(&mut r, &mut scratch).unwrap();
+            assert_eq!(scratch.payload(), small.as_slice());
+            codec.read_frame_into(&mut r, &mut scratch).unwrap();
+            assert_eq!(scratch.payload(), large.as_slice());
+            assert!(r.is_empty());
+        }
+
+        let mut oversize = Vec::new();
+        write_var_int(&mut oversize, (MAX_DECOMPRESSED_LEN + 1) as i32);
+        oversize.extend_from_slice(&[0x78, 0x9c]);
+        assert!(matches!(
+            codec.decode_into(&oversize, &mut scratch),
+            Err(Error::DecompressedTooLarge(_))
+        ));
+
+        let mut wire = Vec::new();
+        codec.encode_with(&large, &mut wire, &mut scratch).unwrap();
+        let mut r = &wire[..];
+        let _ = read_var_int(&mut r).unwrap();
+        let mut bad_len = Vec::new();
+        write_var_int(&mut bad_len, 100);
+        let mut after = r;
+        let _ = read_var_int(&mut after).unwrap();
+        bad_len.extend_from_slice(after);
+        assert!(matches!(
+            codec.decode_into(&bad_len, &mut scratch),
+            Err(Error::DecompressedLengthMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn the_frame_reader_round_trips_and_rejects_bad_zlib_bodies() {
         let mut codec = FrameCodec::new();
         let mut scratch = FrameScratch::new();
         let small = sample(12);
