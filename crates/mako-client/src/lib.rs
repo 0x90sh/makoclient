@@ -19,9 +19,9 @@ use mako_client_v774::{
     v774_bob, v774_chat, v774_chat_events, v774_containers, v774_controls, v774_crafting,
     v774_creative, v774_death, v774_debug, v774_effects, v774_game, v774_hand, v774_host, v774_hud,
     v774_hud_mods, v774_hurt, v774_icons, v774_item_name, v774_join, v774_level_events,
-    v774_mod_menu, v774_motion_sounds, v774_music, v774_options, v774_overlay, v774_particles,
-    v774_pause, v774_recipe_book, v774_server_hud, v774_shell, v774_sounds, v774_weather,
-    v774_worlds,
+    v774_loading, v774_mod_menu, v774_motion_sounds, v774_music, v774_options, v774_overlay,
+    v774_particles, v774_pause, v774_recipe_book, v774_server_hud, v774_shell, v774_sounds,
+    v774_weather, v774_worlds,
 };
 pub use mako_client_v774::{v774_item_use, v774_player};
 
