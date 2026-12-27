@@ -1,0 +1,1166 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 15000,
+  "end_ticks": 170
+ },
+ {
+  "name": "real",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 3500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000001"
+   },
+   {
+    "at": 4500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000000000000000000177000"
+   },
+   {
+    "at": 6000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000064000000000000177000"
+   },
+   {
+    "at": 7500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   },
+   {
+    "at": 9000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000004268000000000000177000"
+   },
+   {
+    "at": 10500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000005dc0000000000000177000"
+   },
+   {
+    "at": 12000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   },
+   {
+    "at": 12500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000000"
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 104,
+    "do": "shot",
+    "name": "real_0"
+   },
+   {
+    "tick": 112,
+    "do": "burst",
+    "name": "real_0b"
+   },
+   {
+    "tick": 134,
+    "do": "shot",
+    "name": "real_100"
+   },
+   {
+    "tick": 142,
+    "do": "burst",
+    "name": "real_100b"
+   },
+   {
+    "tick": 164,
+    "do": "shot",
+    "name": "real_5000"
+   },
+   {
+    "tick": 172,
+    "do": "burst",
+    "name": "real_5000b"
+   },
+   {
+    "tick": 194,
+    "do": "shot",
+    "name": "real_17000"
+   },
+   {
+    "tick": 202,
+    "do": "burst",
+    "name": "real_17000b"
+   },
+   {
+    "tick": 224,
+    "do": "shot",
+    "name": "real_24000"
+   },
+   {
+    "tick": 232,
+    "do": "burst",
+    "name": "real_24000b"
+   },
+   {
+    "tick": 270,
+    "do": "burst",
+    "name": "real_run00"
+   },
+   {
+    "tick": 271,
+    "do": "burst",
+    "name": "real_run01"
+   },
+   {
+    "tick": 272,
+    "do": "burst",
+    "name": "real_run02"
+   },
+   {
+    "tick": 273,
+    "do": "burst",
+    "name": "real_run03"
+   },
+   {
+    "tick": 274,
+    "do": "burst",
+    "name": "real_run04"
+   },
+   {
+    "tick": 275,
+    "do": "burst",
+    "name": "real_run05"
+   },
+   {
+    "tick": 276,
+    "do": "burst",
+    "name": "real_run06"
+   },
+   {
+    "tick": 277,
+    "do": "burst",
+    "name": "real_run07"
+   },
+   {
+    "tick": 278,
+    "do": "burst",
+    "name": "real_run08"
+   },
+   {
+    "tick": 279,
+    "do": "burst",
+    "name": "real_run09"
+   },
+   {
+    "tick": 280,
+    "do": "burst",
+    "name": "real_run10"
+   },
+   {
+    "tick": 281,
+    "do": "burst",
+    "name": "real_run11"
+   },
+   {
+    "tick": 282,
+    "do": "burst",
+    "name": "real_run12"
+   },
+   {
+    "tick": 283,
+    "do": "burst",
+    "name": "real_run13"
+   },
+   {
+    "tick": 284,
+    "do": "burst",
+    "name": "real_run14"
+   },
+   {
+    "tick": 285,
+    "do": "burst",
+    "name": "real_run15"
+   },
+   {
+    "tick": 286,
+    "do": "burst",
+    "name": "real_run16"
+   },
+   {
+    "tick": 287,
+    "do": "burst",
+    "name": "real_run17"
+   },
+   {
+    "tick": 288,
+    "do": "burst",
+    "name": "real_run18"
+   },
+   {
+    "tick": 289,
+    "do": "burst",
+    "name": "real_run19"
+   },
+   {
+    "tick": 290,
+    "do": "burst",
+    "name": "real_run20"
+   },
+   {
+    "tick": 291,
+    "do": "burst",
+    "name": "real_run21"
+   },
+   {
+    "tick": 292,
+    "do": "burst",
+    "name": "real_run22"
+   },
+   {
+    "tick": 293,
+    "do": "burst",
+    "name": "real_run23"
+   }
+  ],
+  "end": 16700,
+  "end_ticks": 304,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "wave",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "pack",
+    "waves": "entity/end_portal",
+    "forced": true,
+    "prompt": "p"
+   },
+   {
+    "at": 20000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 20500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000001"
+   },
+   {
+    "at": 21500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000000000000000000177000"
+   },
+   {
+    "at": 23000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000001000000000000177000"
+   },
+   {
+    "at": 24500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "000000000000000a000000000000177000"
+   },
+   {
+    "at": 26000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000064000000000000177000"
+   },
+   {
+    "at": 27500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "00000000000003e8000000000000177000"
+   },
+   {
+    "at": 29000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000bb8000000000000177000"
+   },
+   {
+    "at": 30500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001770000000000000177000"
+   },
+   {
+    "at": 32000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000002ee0000000000000177000"
+   },
+   {
+    "at": 33500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000004650000000000000177000"
+   },
+   {
+    "at": 35000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000005dbf000000000000177000"
+   },
+   {
+    "at": 36500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000005dc0000000000000177000"
+   },
+   {
+    "at": 38000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000005dc1000000000000177000"
+   },
+   {
+    "at": 39500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000007530000000000000177000"
+   },
+   {
+    "at": 41000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "000000000000bb80000000000000177000"
+   },
+   {
+    "at": 42500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "00000000000186a0000000000000177000"
+   },
+   {
+    "at": 44000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "00000000000f4240000000000000177000"
+   },
+   {
+    "at": 45500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "00000000016e3600000000000000177000"
+   },
+   {
+    "at": 47000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   },
+   {
+    "at": 47500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000000"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 444,
+    "do": "shot",
+    "name": "wave_0"
+   },
+   {
+    "tick": 452,
+    "do": "burst",
+    "name": "wave_0b"
+   },
+   {
+    "tick": 474,
+    "do": "shot",
+    "name": "wave_1"
+   },
+   {
+    "tick": 482,
+    "do": "burst",
+    "name": "wave_1b"
+   },
+   {
+    "tick": 504,
+    "do": "shot",
+    "name": "wave_10"
+   },
+   {
+    "tick": 512,
+    "do": "burst",
+    "name": "wave_10b"
+   },
+   {
+    "tick": 534,
+    "do": "shot",
+    "name": "wave_100"
+   },
+   {
+    "tick": 542,
+    "do": "burst",
+    "name": "wave_100b"
+   },
+   {
+    "tick": 564,
+    "do": "shot",
+    "name": "wave_1000"
+   },
+   {
+    "tick": 572,
+    "do": "burst",
+    "name": "wave_1000b"
+   },
+   {
+    "tick": 594,
+    "do": "shot",
+    "name": "wave_3000"
+   },
+   {
+    "tick": 602,
+    "do": "burst",
+    "name": "wave_3000b"
+   },
+   {
+    "tick": 624,
+    "do": "shot",
+    "name": "wave_6000"
+   },
+   {
+    "tick": 632,
+    "do": "burst",
+    "name": "wave_6000b"
+   },
+   {
+    "tick": 654,
+    "do": "shot",
+    "name": "wave_12000"
+   },
+   {
+    "tick": 662,
+    "do": "burst",
+    "name": "wave_12000b"
+   },
+   {
+    "tick": 684,
+    "do": "shot",
+    "name": "wave_18000"
+   },
+   {
+    "tick": 692,
+    "do": "burst",
+    "name": "wave_18000b"
+   },
+   {
+    "tick": 714,
+    "do": "shot",
+    "name": "wave_23999"
+   },
+   {
+    "tick": 722,
+    "do": "burst",
+    "name": "wave_23999b"
+   },
+   {
+    "tick": 744,
+    "do": "shot",
+    "name": "wave_24000"
+   },
+   {
+    "tick": 752,
+    "do": "burst",
+    "name": "wave_24000b"
+   },
+   {
+    "tick": 774,
+    "do": "shot",
+    "name": "wave_24001"
+   },
+   {
+    "tick": 782,
+    "do": "burst",
+    "name": "wave_24001b"
+   },
+   {
+    "tick": 804,
+    "do": "shot",
+    "name": "wave_30000"
+   },
+   {
+    "tick": 812,
+    "do": "burst",
+    "name": "wave_30000b"
+   },
+   {
+    "tick": 834,
+    "do": "shot",
+    "name": "wave_48000"
+   },
+   {
+    "tick": 842,
+    "do": "burst",
+    "name": "wave_48000b"
+   },
+   {
+    "tick": 864,
+    "do": "shot",
+    "name": "wave_100000"
+   },
+   {
+    "tick": 872,
+    "do": "burst",
+    "name": "wave_100000b"
+   },
+   {
+    "tick": 894,
+    "do": "shot",
+    "name": "wave_1000000"
+   },
+   {
+    "tick": 902,
+    "do": "burst",
+    "name": "wave_1000000b"
+   },
+   {
+    "tick": 924,
+    "do": "shot",
+    "name": "wave_24000000"
+   },
+   {
+    "tick": 932,
+    "do": "burst",
+    "name": "wave_24000000b"
+   },
+   {
+    "tick": 970,
+    "do": "burst",
+    "name": "wave_run00"
+   },
+   {
+    "tick": 971,
+    "do": "burst",
+    "name": "wave_run01"
+   },
+   {
+    "tick": 972,
+    "do": "burst",
+    "name": "wave_run02"
+   },
+   {
+    "tick": 973,
+    "do": "burst",
+    "name": "wave_run03"
+   },
+   {
+    "tick": 974,
+    "do": "burst",
+    "name": "wave_run04"
+   },
+   {
+    "tick": 975,
+    "do": "burst",
+    "name": "wave_run05"
+   },
+   {
+    "tick": 976,
+    "do": "burst",
+    "name": "wave_run06"
+   },
+   {
+    "tick": 977,
+    "do": "burst",
+    "name": "wave_run07"
+   },
+   {
+    "tick": 978,
+    "do": "burst",
+    "name": "wave_run08"
+   },
+   {
+    "tick": 979,
+    "do": "burst",
+    "name": "wave_run09"
+   },
+   {
+    "tick": 980,
+    "do": "burst",
+    "name": "wave_run10"
+   },
+   {
+    "tick": 981,
+    "do": "burst",
+    "name": "wave_run11"
+   },
+   {
+    "tick": 982,
+    "do": "burst",
+    "name": "wave_run12"
+   },
+   {
+    "tick": 983,
+    "do": "burst",
+    "name": "wave_run13"
+   },
+   {
+    "tick": 984,
+    "do": "burst",
+    "name": "wave_run14"
+   },
+   {
+    "tick": 985,
+    "do": "burst",
+    "name": "wave_run15"
+   },
+   {
+    "tick": 986,
+    "do": "burst",
+    "name": "wave_run16"
+   },
+   {
+    "tick": 987,
+    "do": "burst",
+    "name": "wave_run17"
+   },
+   {
+    "tick": 988,
+    "do": "burst",
+    "name": "wave_run18"
+   },
+   {
+    "tick": 989,
+    "do": "burst",
+    "name": "wave_run19"
+   },
+   {
+    "tick": 990,
+    "do": "burst",
+    "name": "wave_run20"
+   },
+   {
+    "tick": 991,
+    "do": "burst",
+    "name": "wave_run21"
+   },
+   {
+    "tick": 992,
+    "do": "burst",
+    "name": "wave_run22"
+   },
+   {
+    "tick": 993,
+    "do": "burst",
+    "name": "wave_run23"
+   }
+  ],
+  "end": 51700,
+  "end_ticks": 1004,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "sky",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "pack",
+    "waves": "environment/end_sky",
+    "forced": true,
+    "prompt": "p"
+   },
+   {
+    "at": 20000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 20500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000001"
+   },
+   {
+    "at": 21500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000000000000000000177000"
+   },
+   {
+    "at": 23000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 444,
+    "do": "shot",
+    "name": "sky_0"
+   },
+   {
+    "tick": 452,
+    "do": "burst",
+    "name": "sky_0b"
+   },
+   {
+    "tick": 474,
+    "do": "shot",
+    "name": "sky_5000"
+   },
+   {
+    "tick": 482,
+    "do": "burst",
+    "name": "sky_5000b"
+   }
+  ],
+  "end": 26000,
+  "end_ticks": 490,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "wide",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "pack",
+    "waves": "entity/end_portal",
+    "forced": true,
+    "prompt": "p"
+   },
+   {
+    "at": 20000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 20500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000001"
+   },
+   {
+    "at": 21500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000000000000000000177000"
+   },
+   {
+    "at": 23000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 444,
+    "do": "shot",
+    "name": "wide_0"
+   },
+   {
+    "tick": 452,
+    "do": "burst",
+    "name": "wide_0b"
+   },
+   {
+    "tick": 474,
+    "do": "shot",
+    "name": "wide_5000"
+   },
+   {
+    "tick": 482,
+    "do": "burst",
+    "name": "wide_5000b"
+   }
+  ],
+  "end": 26000,
+  "end_ticks": 490,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "window": [
+   1200,
+   500
+  ]
+ },
+ {
+  "name": "tall",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "pack",
+    "waves": "entity/end_portal",
+    "forced": true,
+    "prompt": "p"
+   },
+   {
+    "at": 20000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 20500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000001"
+   },
+   {
+    "at": 21500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000000000000000000000177000"
+   },
+   {
+    "at": 23000,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 444,
+    "do": "shot",
+    "name": "tall_0"
+   },
+   {
+    "tick": 452,
+    "do": "burst",
+    "name": "tall_0b"
+   },
+   {
+    "tick": 474,
+    "do": "shot",
+    "name": "tall_5000"
+   },
+   {
+    "tick": 482,
+    "do": "burst",
+    "name": "tall_5000b"
+   }
+  ],
+  "end": 26000,
+  "end_ticks": 490,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "window": [
+   500,
+   700
+  ]
+ },
+ {
+  "name": "wide_real",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   },
+   {
+    "at": 3500,
+    "kind": "raw",
+    "id": 125,
+    "hex": "41a0000001"
+   },
+   {
+    "at": 4500,
+    "kind": "raw",
+    "id": 111,
+    "hex": "0000000000001388000000000000177000"
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 104,
+    "do": "shot",
+    "name": "wide_real_5000"
+   },
+   {
+    "tick": 112,
+    "do": "burst",
+    "name": "wide_real_5000b"
+   }
+  ],
+  "end": 7500,
+  "end_ticks": 120,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "window": [
+   1200,
+   500
+  ]
+ }
+]
