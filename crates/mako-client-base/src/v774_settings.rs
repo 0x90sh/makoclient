@@ -875,6 +875,24 @@ pub fn render_distance(options: &GameOptions) -> u8 {
     options.render_distance.clamp(2, MAX_DISTANCE)
 }
 
+/// The largest GUI scale of a window: 320 by 240 have to fit. The GUI Scale button offers up to it
+/// and "Auto" is it (`1.21.11-gui-scale`, ten window sizes, run 52170106213).
+pub fn max_gui_scale(width: u32, height: u32) -> u8 {
+    (width / 320).min(height / 240).clamp(1, 255) as u8
+}
+
+/// What a saved GUI scale is in a window of this size: a larger one than fits is the largest.
+pub fn scale_in_window(width: u32, height: u32, setting: u8) -> f32 {
+    let max = max_gui_scale(width, height);
+    f32::from(if setting == 0 { max } else { setting.min(max) })
+}
+
+/// The scale after a press on the button.
+pub fn next_gui_scale(setting: u8, max: u8) -> u8 {
+    let next = setting.min(max) + 1;
+    if next > max { 0 } else { next }
+}
+
 /// Client Information as vanilla 1.21.11 sends it, from the options.
 pub fn client_information(options: &GameOptions) -> ClientInformation {
     ClientInformation {
@@ -1042,6 +1060,55 @@ mod tests {
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
         assert_eq!(options.render_distance, before.render_distance);
         assert_eq!(options.modern.int(Setting::CloudRange), 128);
+    }
+
+    /// Width, height, the largest scale, and the size of the interface there (recorded).
+    #[test]
+    fn gui_scales_fit_the_window_like_the_real_ones() {
+        for (width, height, max, size) in [
+            (320, 240, 1, (320, 240)),
+            (500, 400, 1, (500, 400)),
+            (640, 480, 2, (320, 240)),
+            (854, 480, 2, (427, 240)),
+            (960, 720, 3, (320, 240)),
+            (1280, 960, 4, (320, 240)),
+            (1600, 1000, 4, (400, 250)),
+            (1920, 1080, 4, (480, 270)),
+            (2560, 1440, 6, (427, 240)),
+        ] {
+            assert_eq!(max_gui_scale(width, height), max);
+            let scale = scale_in_window(width, height, 0);
+            assert_eq!(scale, f32::from(max), "Auto");
+            let shown = |pixels: u32| (pixels as f32 / scale).ceil() as u32;
+            assert_eq!((shown(width), shown(height)), size);
+            assert_eq!(scale_in_window(width, height, 99), f32::from(max));
+            let mut setting = 0;
+            for expected in (1..=max).chain([0, 1]) {
+                setting = next_gui_scale(setting, max);
+                assert_eq!(setting, expected, "{width}x{height}");
+            }
+        }
+        assert_eq!(scale_in_window(1280, 960, 2), 2.0);
+        assert_eq!(next_gui_scale(7, 4), 0);
+        assert_eq!(scale_in_window(0, 0, 0), 1.0);
+    }
+
+    #[test]
+    fn a_large_gui_scale_stays_with_1_21_11() {
+        let mut modern = GameOptions::parse("guiScale:2\n").for_modern();
+        assert_eq!(modern.gui_scale, 2);
+        modern.apply_lines("guiScale:5");
+        assert_eq!(modern.gui_scale, 5);
+        modern.apply_lines("guiScale:-1\nguiScale:\"3\"");
+        assert_eq!(
+            modern.gui_scale, 5,
+            "neither is a number to the real client"
+        );
+        let text = modern.to_text();
+        assert!(text.contains("\nguiScale:2\n") && text.contains("\nmakoModernGuiScale:5\n"));
+        assert_eq!(GameOptions::parse(&text).gui_scale, 2);
+        assert_eq!(GameOptions::parse(&text).for_modern().gui_scale, 5);
+        assert_eq!(GameOptions::parse("guiScale:4\n").gui_scale, 0, "as before");
     }
 
     #[test]

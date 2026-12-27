@@ -530,7 +530,10 @@ impl Opt {
     fn press(self, options: &mut GameOptions) {
         match self {
             Self::Vsync => options.vsync = !options.vsync,
-            Self::GuiScale => options.cycle_gui_scale(),
+            Self::GuiScale => {
+                let max = GUI_SCALE_MAX.get();
+                options.gui_scale = v774_settings::next_gui_scale(options.gui_scale, max);
+            }
             Self::Fullscreen => options.fullscreen = !options.fullscreen,
             Self::SmoothLighting => {
                 options.smooth_lighting = match options.smooth_lighting {
@@ -914,7 +917,8 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
         ),
         Opt::Vsync => on_off(out, lang, name, options.vsync),
         Opt::GuiScale => {
-            let value = match options.gui_scale {
+            let max = GUI_SCALE_MAX.get();
+            let value = match options.gui_scale.min(max) {
                 0 => tr(lang, "options.guiScale.auto", "Auto"),
                 scale => {
                     a.clear();
@@ -2340,6 +2344,15 @@ pub fn shadowed(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
 }
 
 thread_local! {
+    /// The largest GUI scale of the window, set by the game every frame.
+    static GUI_SCALE_MAX: std::cell::Cell<u8> = const { std::cell::Cell::new(2) };
+}
+
+pub fn set_gui_scale_max(max: u8) {
+    GUI_SCALE_MAX.set(max);
+}
+
+thread_local! {
     /// Where the jar's `widget/button`, `widget/button_highlighted` and `widget/button_disabled`
     /// sprites sit in the GUI atlas, set by the game every frame; without them buttons are flat.
     static BUTTON_SPRITES: std::cell::Cell<Option<ButtonSprites>> = const { std::cell::Cell::new(None) };
@@ -2975,6 +2988,22 @@ mod tests {
         ] {
             assert_eq!(language_matches(shown, wanted), found, "{wanted}");
         }
+    }
+
+    /// The presses of `1.21.11-gui-scale` at 1280 by 960 and 854 by 480.
+    #[test]
+    fn the_gui_scale_button_goes_as_far_as_the_window() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        for (max, seen) in [(4, &[1, 2, 3, 4, 0, 1][..]), (2, &[2, 0, 1][..])] {
+            set_gui_scale_max(max);
+            for expected in seen {
+                click(&mut screen, o(Opt::GuiScale), &mut options);
+                assert_eq!(options.gui_scale, *expected);
+            }
+        }
+        options.gui_scale = 6;
+        assert_eq!(label(Opt::GuiScale, &options), "GUI Scale: 2");
     }
 
     #[test]
