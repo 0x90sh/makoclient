@@ -45,7 +45,7 @@ pub const POST_RENDER_SCALE: u8 = 16;
 use crate::screen_overlay::{OverlayView, ScreenOverlay};
 use crate::shadows::{ShadowRenderer, Shadows};
 use crate::sky::SkyRenderer;
-use crate::tile_mesh::TileVertex;
+use crate::tile_mesh::{StaticMesh, TileVertex};
 use crate::tiles::TileRenderer;
 use crate::ui::{ICON_SIZE, Ui, UiRenderer};
 use crate::upload_ring::UploadRing;
@@ -1907,16 +1907,10 @@ impl Renderer {
         self.tiles.set_region(&self.queue, rect, image)
     }
 
-    /// `origin` is the integer block the tile vertices (static and the
-    /// dynamic ones that follow) are relative to; zero for absolute positions.
-    pub fn set_tiles_static(
-        &mut self,
-        opaque: &[TileVertex],
-        beams: &[TileVertex],
-        origin: glam::IVec3,
-    ) {
-        self.tiles
-            .upload_static(&self.device, &self.queue, (opaque, beams), origin);
+    /// The tile vertices, also the dynamic ones that follow, are relative to
+    /// the origin of `mesh`.
+    pub fn set_tile_mesh(&mut self, mesh: &StaticMesh) {
+        self.tiles.upload_mesh(&self.device, &self.queue, mesh);
     }
 
     pub fn set_tiles_dynamic(&mut self, vertices: &[TileVertex]) {

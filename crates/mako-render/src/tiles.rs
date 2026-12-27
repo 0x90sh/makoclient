@@ -538,40 +538,19 @@ impl TileRenderer {
     }
 
     /// Uploads the static tile mesh. Its vertices, and those of every
-    /// dynamic upload after it, are relative to `origin`.
-    pub fn upload_static(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &GatedQueue,
-        (opaque, beams): (&[TileVertex], &[TileVertex]),
-        origin: IVec3,
-    ) {
-        self.replace_static(device, queue, (opaque, clusters(opaque)), beams, origin);
-    }
-
-    /// `upload_static` for a whole mesh. One from a `TileMesher` brings its clusters along, so
-    /// that only the changed ones cost time here.
+    /// dynamic upload after it, are relative to its origin. One from a
+    /// `TileMesher` brings its clusters along, so that only the changed ones
+    /// cost time here.
     pub fn upload_mesh(&mut self, device: &wgpu::Device, queue: &GatedQueue, mesh: &StaticMesh) {
         let known = if mesh.clusters.is_empty() {
             clusters(&mesh.opaque)
         } else {
             mesh.clusters.clone()
         };
-        let opaque = (mesh.opaque.as_slice(), known);
-        self.replace_static(device, queue, opaque, &mesh.beams, mesh.origin);
-    }
-
-    fn replace_static(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &GatedQueue,
-        (opaque, clusters): (&[TileVertex], Vec<Cluster>),
-        beams: &[TileVertex],
-        origin: IVec3,
-    ) {
-        self.origin = origin;
-        self.statics.upload(device, queue, opaque, clusters);
-        self.beams.upload(device, queue, "beacon beams", beams);
+        self.origin = mesh.origin;
+        self.statics.upload(device, queue, &mesh.opaque, known);
+        self.beams
+            .upload(device, queue, "beacon beams", &mesh.beams);
         self.indices
             .reserve(device, self.statics.stream.quads.max(self.beams.quads));
     }

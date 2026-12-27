@@ -1,13 +1,15 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use glam::{IVec3, Vec3};
 use mako_assets::{
-    BlockAtlas, MinecraftDir, TileSheet, UnicodeFont, banner_slot_origin, tile_banner_rect,
+    BlockAtlas, Image, MinecraftDir, SheetRect, TileSheet, UnicodeFont, banner_slot_origin,
+    tile_banner_rect,
 };
 use mako_render::tile_mesh::spawner_transform;
 use mako_render::{
-    EntityMesh, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
+    EntityMesh, MobInstance, MobLook, OriginFrustum, Renderer, TileBuilder, TileMesher, TileVertex,
+    mob_kind,
 };
 use mako_world::{SkullOwner, TileData, World};
 
@@ -15,7 +17,7 @@ use crate::banner_tex::{BannerSlots, BannerSpec, WorldBanners};
 use mako_client_survival::table_books::TableBooks;
 pub use mako_client_survival::table_books::nearest_reader;
 
-const REBUILD_INTERVAL: Duration = Duration::from_millis(250);
+const REBUILD_INTERVAL: Duration = Duration::from_millis(100);
 const MOVE_REBUILD: f32 = 32.0;
 const BEACON_INTERVAL: Duration = Duration::from_secs(4);
 const MODEL_RANGE: f32 = 64.0;
@@ -23,14 +25,15 @@ const MODEL_CULL: f32 = 2.5;
 
 pub struct TileView {
     started: Instant,
-    builder: Option<TileBuilder>,
-    mesh: StaticMesh,
+    mesher: Option<TileMesher>,
     dynamic: Vec<TileVertex>,
     version: Option<(u64, usize)>,
     font: Option<(u32, bool)>,
     built_at: Option<(Instant, [f32; 3])>,
     drew_dynamic: bool,
     banners: WorldBanners,
+    /// Banner pictures for the mesh under way. The mesh on the screen may still use their slots.
+    staged: Vec<(SheetRect, Image)>,
     books: TableBooks,
 }
 
@@ -38,14 +41,14 @@ impl Default for TileView {
     fn default() -> Self {
         Self {
             started: Instant::now(),
-            builder: None,
-            mesh: StaticMesh::default(),
+            mesher: None,
             dynamic: Vec::new(),
             version: None,
             font: None,
             built_at: None,
             drew_dynamic: false,
             banners: WorldBanners::default(),
+            staged: Vec::new(),
             books: TableBooks::default(),
         }
     }
@@ -103,13 +106,20 @@ impl TileView {
             return Self::default();
         }
         Self {
-            builder: Some(TileBuilder::new(sheet)),
+            mesher: Some(TileMesher::new(TileBuilder::new(sheet))),
             ..Self::default()
         }
     }
 
+    /// Has the mesh ready when `sync` returns, for a single picture.
+    pub fn build_at_once(&mut self) {
+        if let Some(mesher) = &mut self.mesher {
+            mesher.build_at_once();
+        }
+    }
+
     pub fn pump_banners(&self, slots: &Mutex<BannerSlots>, renderer: &Renderer) {
-        let Some(builder) = &self.builder else {
+        let Some(mesher) = &self.mesher else {
             return;
         };
         let Ok(mut slots) = slots.lock() else {
@@ -118,23 +128,25 @@ impl TileView {
         for (key, spec) in slots.take_pending() {
             let slot = slots.claim(key);
             let uploaded = banner_slot_origin(slot)
-                .zip(spec.compose(builder.sheet()))
+                .zip(spec.compose(mesher.builder().sheet()))
                 .is_some_and(|((x, y), image)| renderer.set_gui_region(x, y, &image));
             slots.finish(key, slot, uploaded);
         }
     }
 
     /// `origin` is the render origin: a rebuilt static mesh (and the dynamic
-    /// one drawn with it) is relative to it.
+    /// one drawn with it) is relative to it or to a place near it. Banners and
+    /// open chests outside `view` are left out of the dynamic mesh.
     pub fn sync(
         &mut self,
         world: &World,
         renderer: &mut Renderer,
         partial: f32,
         (eye, origin): ([f32; 3], IVec3),
-        unicode: Option<&UnicodeFont>,
+        unicode: Option<&Arc<UnicodeFont>>,
+        view: Option<&OriginFrustum>,
     ) {
-        let Some(builder) = &self.builder else {
+        let Some(mesher) = &mut self.mesher else {
             return;
         };
         let ticks = self.started.elapsed().as_secs_f32() * 20.0;
@@ -142,43 +154,45 @@ impl TileView {
         // Sign text follows the unicode font and the forced-unicode option, so a change of either rebuilds it.
         let font = unicode.map(|u| (u.id(), u.forced()));
         let now = Instant::now();
-        let beacon_due = self.mesh.beacons > 0
+        let beacon_due = mesher.mesh().beacons > 0
             && self
                 .built_at
                 .is_some_and(|(at, _)| now.duration_since(at) >= BEACON_INTERVAL);
-        if needs_rebuild(
-            self.built_at,
-            self.version != Some(version) || self.font != font || beacon_due,
-            now,
-            eye,
-        ) {
+        let changed = self.version != Some(version) || self.font != font || beacon_due;
+        if mesher.ready(now) && needs_rebuild(self.built_at, changed, now, eye) {
             let banners = &mut self.banners;
+            let staged = &mut self.staged;
+            let builder = Arc::clone(mesher.builder());
             banners.begin();
-            let renderer_ref = &*renderer;
-            builder.build_static(
-                world,
-                &mut self.mesh,
-                (eye, origin),
-                (unicode, |rect, image| {
-                    renderer_ref.set_tile_region(rect, image)
-                }),
-                |base, patterns| {
-                    let spec = BannerSpec::placed(base, patterns);
-                    banners.slot(spec.key(), |slot| {
-                        tile_banner_rect(slot)
-                            .zip(spec.compose(builder.sheet()))
-                            .is_some_and(|(rect, image)| renderer_ref.set_tile_region(rect, &image))
-                    })
-                },
-            );
+            mesher.start(world, (eye, origin), unicode, |base, patterns| {
+                let spec = BannerSpec::placed(base, patterns);
+                banners.slot(spec.key(), |slot| {
+                    let picture = tile_banner_rect(slot).zip(spec.compose(builder.sheet()));
+                    let found = picture.is_some();
+                    staged.extend(picture);
+                    found
+                })
+            });
             self.font = font;
-            renderer.set_tiles_static(&self.mesh.opaque, &self.mesh.beams, self.mesh.origin);
             self.version = Some(version);
             self.built_at = Some((now, eye));
         }
-        let animated = world.tiles.animating_count() > 0 || !self.mesh.banners.is_empty();
+        if mesher.finish(|rect, image| renderer.set_tile_region(rect, image)) {
+            for (rect, image) in self.staged.drain(..) {
+                renderer.set_tile_region(rect, &image);
+            }
+            renderer.set_tile_mesh(mesher.mesh());
+        }
+        let mesh = mesher.mesh();
+        let animated = mesh.has_moving(world);
         if animated {
-            builder.build_dynamic(world, &self.mesh, partial, ticks, eye, &mut self.dynamic);
+            mesher.builder().build_dynamic_in(
+                world,
+                mesh,
+                (partial, ticks),
+                (eye, view),
+                &mut self.dynamic,
+            );
             renderer.set_tiles_dynamic(&self.dynamic);
         } else if self.drew_dynamic {
             self.dynamic.clear();
@@ -188,7 +202,8 @@ impl TileView {
     }
 
     pub fn animate_books(&mut self, now: Instant, reader: impl Fn([f32; 3]) -> Option<[f32; 3]>) {
-        self.books.update(now, &self.mesh.books, reader);
+        let places = self.mesher.as_ref().map(|mesher| &mesher.mesh().books[..]);
+        self.books.update(now, places.unwrap_or_default(), reader);
     }
 
     pub fn push_models(
@@ -216,21 +231,17 @@ impl TileView {
         skin: impl Fn(&SkullOwner) -> Option<u16>,
         lamp: impl Fn(Vec3) -> [f32; 3],
     ) {
-        if self.builder.is_none() {
+        let Some(mesher) = &self.mesher else {
             return;
-        }
+        };
+        let tiles = mesher.mesh();
         let shown = |at: &[i32; 3]| mobs && near(*at, eye);
         let in_view = |at: [i32; 3]| visible(at, Vec3::splat(-MODEL_CULL), Vec3::splat(MODEL_CULL));
         // Model positions are relative to the entity mesh's origin; the lamp
         // still looks up absolute positions.
         let origin = mesh.origin();
         let placed = |at: [i32; 3]| (IVec3::from_array(at) - origin).as_vec3();
-        for &at in self
-            .mesh
-            .books
-            .iter()
-            .filter(|&&at| shown(&at) && in_view(at))
-        {
+        for &at in tiles.books.iter().filter(|&&at| shown(&at) && in_view(at)) {
             let Some((yaw, pose)) = self.books.pose(at) else {
                 continue;
             };
@@ -240,7 +251,7 @@ impl TileView {
         }
         mesh.set_lamp([1.0; 3]);
         let time = self.books.ticks();
-        for &(at, id) in self.mesh.spawners.iter().filter(|(at, _)| shown(at)) {
+        for &(at, id) in tiles.spawners.iter().filter(|(at, _)| shown(at)) {
             let Some(kind) = mob_kind(id) else {
                 continue;
             };
@@ -251,7 +262,7 @@ impl TileView {
             let place = (IVec3::from_array(at) - origin).to_array();
             mesh.spawner_mob(&mob, spawner_transform(place, id, time));
         }
-        for (at, matrix) in self.mesh.heads.iter().filter(|(at, _)| near(*at, eye)) {
+        for (at, matrix) in tiles.heads.iter().filter(|(at, _)| near(*at, eye)) {
             let texture = match world.tiles.get(*at).map(|tile| &tile.data) {
                 Some(TileData::Skull {
                     owner: Some(owner), ..
@@ -265,7 +276,7 @@ impl TileView {
             let centre = Vec3::new(at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5);
             mesh.set_lamp(lamp(centre));
             // Head matrices are relative to the static mesh's origin.
-            let shift = (self.mesh.origin - origin).as_vec3();
+            let shift = (tiles.origin - origin).as_vec3();
             mesh.skull_head(glam::Mat4::from_translation(shift) * *matrix, texture);
         }
         mesh.set_lamp([1.0; 3]);
