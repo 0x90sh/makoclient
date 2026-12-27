@@ -8,6 +8,9 @@ const MAX_META_BYTES: usize = 1024 * 1024;
 const MAX_LANG_BYTES: usize = 1024 * 1024;
 const MAX_JSON_LANG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_LANG_ENTRIES: usize = 65_536;
+/// The most `%` signs a translation may have. The game's own have a handful; every one can stand
+/// for a text of the server's, which a resource pack must not multiply without end.
+const MAX_PLACES: usize = 256;
 const MAX_LANGUAGES: usize = 1024;
 const MAX_CODE_LEN: usize = 16;
 const EN_US: &str = "en_US";
@@ -111,7 +114,11 @@ pub fn read_language_json(
         }
         let layer: HashMap<String, String> = serde_json::from_slice(bytes)
             .map_err(|e| Error::InvalidMetadata(format!("{lower}.json: {e}")))?;
-        entries.extend(layer);
+        entries.extend(
+            layer
+                .into_iter()
+                .filter(|(_, text)| text.matches('%').count() <= MAX_PLACES),
+        );
         if entries.len() > MAX_LANG_ENTRIES {
             return Err(Error::InvalidMetadata(format!(
                 "{lower}.json has too many entries"
@@ -402,11 +409,12 @@ mod tests {
             &root,
             &[(
                 "assets/minecraft/lang/en_us.json",
-                br#"{"menu.game":"Game"}"#.to_vec(),
+                format!(r#"{{"menu.game":"Game","many":"{}"}}"#, "%1$s".repeat(1000)).into_bytes(),
             )],
         );
 
         let en = read_language_json(&mut jar, &store, "en_US").unwrap();
+        assert_eq!(en.get("many"), None);
         assert_eq!(en.get("menu.game").map(String::as_str), Some("Game"));
 
         let cs = read_language_json(&mut jar, &store, "cs_CZ").unwrap();

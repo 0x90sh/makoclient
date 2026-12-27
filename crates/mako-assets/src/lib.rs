@@ -521,6 +521,7 @@ impl VersionJar {
             .collect();
         let mut animations = Vec::new();
         let mut pending = Vec::new();
+        let mut left = animation::MAX_ANIMATIONS_BYTES;
         for dir in BLOCK_TEXTURE_DIRS {
             for name in &names {
                 let Some(stem) = name
@@ -536,7 +537,8 @@ impl VersionJar {
                 if decoded_dir == Some(dir)
                     && let Some(&strip) = by_stem.get(stem)
                 {
-                    if let Some(animation) = animation::build(atlas, stem, strip, &meta) {
+                    if let Some(animation) = animation::build(atlas, stem, strip, &meta, &mut left)
+                    {
                         animations.push(animation);
                     }
                     continue;
@@ -550,7 +552,7 @@ impl VersionJar {
         });
         decode_batched(files, |(stem, meta), strip| {
             if let Ok(strip) = strip
-                && let Some(animation) = animation::build(atlas, &stem, &strip, &meta)
+                && let Some(animation) = animation::build(atlas, &stem, &strip, &meta, &mut left)
             {
                 animations.push(animation);
             }

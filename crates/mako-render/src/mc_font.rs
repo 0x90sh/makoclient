@@ -16,6 +16,11 @@ pub type ReadFn<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 const MAX_DEPTH: u32 = 8;
 const MAX_PROVIDERS: usize = 512;
 const MAX_HEX_BYTES: u64 = 64 * 1024 * 1024;
+/// The most font files one font may pull in through references.
+const MAX_FONT_FILES: usize = 1024;
+/// The most memory the pictures and `.hex` files of one font may take: sixteen pictures of
+/// 4096 x 4096.
+const MAX_FONT_BYTES: usize = 256 * 1024 * 1024;
 /// Height of a line in GUI pixels, and where the baseline sits inside it.
 pub const LINE_HEIGHT: f32 = 9.0;
 pub const BASELINE: f32 = 7.0;
@@ -227,9 +232,22 @@ pub fn flatten(
     depth: u32,
     out: &mut Vec<Entry>,
 ) {
-    if depth > MAX_DEPTH || out.len() > MAX_PROVIDERS {
+    let mut files_left = MAX_FONT_FILES;
+    flatten_within(id, read, options, depth, &mut files_left, out);
+}
+
+fn flatten_within(
+    id: &str,
+    read: &mut ReadFn<'_>,
+    options: FilterOptions,
+    depth: u32,
+    files_left: &mut usize,
+    out: &mut Vec<Entry>,
+) {
+    if depth > MAX_DEPTH || out.len() > MAX_PROVIDERS || *files_left == 0 {
         return;
     }
+    *files_left -= 1;
     let Some(bytes) = read(&font_path(id)) else {
         log::warn!("font file {id} is missing");
         return;
@@ -239,7 +257,9 @@ pub fn flatten(
             continue;
         }
         match &entry.provider {
-            Provider::Reference { id } => flatten(id, read, options, depth + 1, out),
+            Provider::Reference { id } => {
+                flatten_within(id, read, options, depth + 1, files_left, out);
+            }
             _ => out.push(entry),
         }
     }
@@ -349,7 +369,8 @@ fn pack_hex_glyph(digits: &[u8], out: &mut Vec<u8>) -> Option<usize> {
 }
 
 impl Hex {
-    fn from_zip(bytes: &[u8], overrides: Vec<SizeOverride>) -> Option<Self> {
+    fn from_zip(bytes: &[u8], overrides: Vec<SizeOverride>, most: usize) -> Option<Self> {
+        let most = MAX_HEX_BYTES.min(most as u64);
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
         let mut names: Vec<String> = archive
             .file_names()
@@ -362,7 +383,7 @@ impl Hex {
             index: Vec::new(),
             overrides,
         };
-        let mut left = MAX_HEX_BYTES;
+        let mut left = most;
         let mut text = Vec::new();
         for name in names {
             let Ok(file) = archive.by_name(&name) else {
@@ -381,6 +402,10 @@ impl Hex {
         hex.index.shrink_to_fit();
         hex.bits.shrink_to_fit();
         Some(hex)
+    }
+
+    fn memory(&self) -> usize {
+        self.bits.len() + size_of_val(self.index.as_slice())
     }
 
     fn add_text(&mut self, text: &[u8]) {
@@ -502,6 +527,7 @@ impl McFont {
         let mut sheets: Vec<Sheet> = Vec::new();
         let mut layers: Vec<Layer> = Vec::new();
         let mut loaded = false;
+        let mut bytes_left = MAX_FONT_BYTES;
         for entry in entries {
             match &entry.provider {
                 Provider::Space { advances } => {
@@ -521,6 +547,10 @@ impl McFont {
                         .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
                     else {
                         log::warn!("font bitmap {file} cannot be read");
+                        continue;
+                    };
+                    let Some(left) = bytes_left.checked_sub(image.rgba.len() / 4) else {
+                        log::warn!("font bitmap {file} is left out, the font is too large");
                         continue;
                     };
                     let alpha: Vec<u8> =
@@ -554,6 +584,7 @@ impl McFont {
                         }
                     }
                     sheets.push(Sheet { w, alpha });
+                    bytes_left = left;
                     loaded = true;
                 }
                 Provider::Unihex {
@@ -564,8 +595,9 @@ impl McFont {
                         log::warn!("unihex file {hex_file} is not available");
                         continue;
                     };
-                    match Hex::from_zip(&bytes, overrides.clone()) {
+                    match Hex::from_zip(&bytes, overrides.clone(), bytes_left) {
                         Some(hex) => {
+                            bytes_left = bytes_left.saturating_sub(hex.memory());
                             layers.push(Layer::Hex(hex));
                             loaded = true;
                         }
@@ -980,7 +1012,7 @@ mod tests {
         let font = McFont {
             sheets: Vec::new(),
             layers: vec![Layer::Hex(
-                Hex::from_zip(&hex_zip(text.trim_end()), Vec::new()).unwrap(),
+                Hex::from_zip(&hex_zip(text.trim_end()), Vec::new(), usize::MAX).unwrap(),
             )],
             same_width: HashMap::new(),
             chars: Vec::new(),
@@ -1017,6 +1049,20 @@ mod tests {
     fn nothing_readable_gives_no_font() {
         let mut read = |_: &str| -> Option<Vec<u8>> { None };
         assert!(McFont::load(&mut read).is_none());
+    }
+
+    /// Every file names itself again and again: 200^8 reads without a limit.
+    #[test]
+    fn fonts_that_refer_to_themselves_end() {
+        let reference = r#"{"type":"reference","id":"test:default"}"#;
+        let json = format!(r#"{{"providers":[{}]}}"#, vec![reference; 200].join(","));
+        let mut reads = 0;
+        let mut read = |_: &str| -> Option<Vec<u8>> {
+            reads += 1;
+            Some(json.clone().into_bytes())
+        };
+        assert!(McFont::load_font("test:default", &mut read, FilterOptions::default()).is_none());
+        assert_eq!(reads, MAX_FONT_FILES);
     }
 
     #[test]

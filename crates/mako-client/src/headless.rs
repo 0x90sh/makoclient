@@ -366,7 +366,7 @@ pub fn run(config: &Config) -> Result<()> {
                 last_event = Instant::now();
             }
             if let Some(reason) = changes.disconnected {
-                return Err(anyhow::anyhow!(reason));
+                return Err(crate::connect_error::ConnectionEnded(reason).into());
             }
             if changes.respawned {
                 sim.respawn(changes.dimension.is_none());

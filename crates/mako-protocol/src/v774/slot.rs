@@ -6,6 +6,7 @@ use super::nbt::{
     Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt, write_optional_network_nbt,
 };
 use super::play::GlobalPos;
+use super::read_count;
 use super::wire::{read_string, read_var_int};
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i16, read_i32, read_u8, read_uuid,
@@ -2026,7 +2027,7 @@ impl Slot {
         let mut added = Vec::with_capacity(added_count.min(32));
         for _ in 0..added_count {
             let id = read_var_int(r)?;
-            let len = bounded_count(r, r.len())?;
+            let len = read_count(r, 1)?;
             let (data, rest) = r.split_at(len);
             let mut whole = Vec::with_capacity(len + 5);
             write_var_int(&mut whole, id);
@@ -2485,6 +2486,7 @@ mod tests {
     fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(packet: P) {
         let encoded = packet.encode().unwrap();
         assert_eq!(P::decode(&encoded).unwrap(), packet);
+        crate::mutation::packet::<P>(&encoded);
     }
 
     fn text(s: &str) -> Nbt {
@@ -3009,6 +3011,13 @@ mod tests {
         bees.write_depth(&mut out, 0).unwrap();
         assert_eq!(out, [75, 1, 11, 10, 0, 1, 2]);
         assert_eq!(DataComponent::read_depth(&mut &out[..], 0).unwrap(), bees);
+    }
+
+    #[test]
+    fn a_component_longer_than_the_packet_is_refused() {
+        // One stone with one component whose data claims a byte more than there is.
+        let body = [1, 1, 1, 0, 3, 3, 0, 0];
+        assert!(Slot::read_untrusted(&mut &body[..]).is_err());
     }
 
     #[test]

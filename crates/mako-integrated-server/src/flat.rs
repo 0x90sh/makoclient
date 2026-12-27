@@ -83,7 +83,7 @@ impl FlatTerrain {
                 None => (1, layer.trim()),
             };
             let state = block_state(block, version)?;
-            if count == 0 || height + count > HEIGHT {
+            if count == 0 || count > HEIGHT - height {
                 return None;
             }
             height += count;
@@ -265,6 +265,8 @@ mod tests {
             "3;minecraft:nope;1",
             "3;0*minecraft:stone;1",
             "3;300*minecraft:stone;1",
+            &format!("3;minecraft:bedrock,{}*minecraft:stone;1", usize::MAX),
+            &format!("3;minecraft:bedrock,{}*minecraft:stone;1", usize::MAX - 9),
             "3;minecraft:stone:16;1",
             "3;minecraft:stone;plains",
             &format!(

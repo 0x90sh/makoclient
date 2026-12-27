@@ -9,7 +9,6 @@ use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 
 const GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 2, 60);
 const PORT: u16 = 4445;
-const MAX_PACKET: usize = 1024;
 const MAX_GAMES: usize = 32;
 const READ_TIMEOUT: Duration = Duration::from_millis(200);
 const EXPIRY: Duration = Duration::from_secs(5);
@@ -147,7 +146,8 @@ fn interface_addresses() -> Vec<Ipv4Addr> {
 }
 
 fn listen(socket: UdpSocket, sender: Sender<Game>, stop: Arc<AtomicBool>) {
-    let mut buf = [0u8; MAX_PACKET];
+    // Large enough for any datagram: on Windows one that does not fit is an error, not a cut.
+    let mut buf = vec![0u8; usize::from(u16::MAX)];
     while !stop.load(Ordering::Relaxed) {
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(received) => received,

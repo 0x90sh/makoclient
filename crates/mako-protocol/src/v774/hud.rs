@@ -2077,6 +2077,7 @@ mod tests {
     fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(packet: P) {
         let encoded = packet.encode().unwrap();
         assert_eq!(P::decode(&encoded).unwrap(), packet);
+        crate::mutation::packet::<P>(&encoded);
     }
 
     fn text(s: &str) -> Nbt {

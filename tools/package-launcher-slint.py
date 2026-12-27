@@ -39,11 +39,17 @@ DEFAULT_ENDPOINT = 'https://updates.makoclient.com/{channel}/latest.json'
 DELTA_MAX_BYTES = 25 * 1024 * 1024
 DEV_PRODUCT = 'Mako Launcher Dev'
 DEV_IDENTIFIER = 'eu.makomc.launcher.dev'
+SIGNING_VARIABLES = ('TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PATH', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD')
 
 
-def run(command, **kwargs):
+def keyless_environment():
+    return {name: value for name, value in os.environ.items() if name.upper() not in SIGNING_VARIABLES}
+
+
+def run(command, env=None, **kwargs):
+    """Runs a build step. Only `sign` passes the signing key on: build scripts of dependencies never see it."""
     print('+', ' '.join(str(part) for part in command), file=sys.stderr)
-    subprocess.run([str(part) for part in command], check=True, **kwargs)
+    subprocess.run([str(part) for part in command], check=True, env=env or keyless_environment(), **kwargs)
 
 
 def version():
@@ -273,7 +279,7 @@ def package_linux(args):
         check_libraries(appdir / 'usr/bin/mako-launcher')
         image = out / f'{name}.AppImage'
         image.unlink(missing_ok=True)
-        env = dict(os.environ, ARCH=arch, APPIMAGE_EXTRACT_AND_RUN='1')
+        env = dict(keyless_environment(), ARCH=arch, APPIMAGE_EXTRACT_AND_RUN='1')
         run([tool, '--no-appstream', appdir, image], env=env)
     image.chmod(image.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f'AppImage: {image}')

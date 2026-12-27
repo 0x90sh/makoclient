@@ -20,6 +20,8 @@ const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
+/// The farthest move, in blocks, that a sneaking player is held back from an edge on.
+const MAX_EDGE_MOVE: f64 = 1024.0;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
 const WATER_PUSH: f64 = 0.014;
@@ -1539,6 +1541,9 @@ impl Player {
     /// pushes the player: up or down, harder where air is above the block.
     fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let now = self.aabb();
+        if !now.union(start).is_searchable() {
+            return;
+        }
         let (min_x, max_x) = (
             floor_double(now.min_x.min(start.min_x) + 1.0e-5),
             floor_double(now.max_x.max(start.max_x) - 1.0e-5),
@@ -1868,6 +1873,10 @@ impl Player {
         mut dz: f64,
         world: &impl CollisionWorld,
     ) -> (f64, f64) {
+        // The walk back below takes a step of 0.05 at a time.
+        if !(dx.abs() <= MAX_EDGE_MOVE && dz.abs() <= MAX_EDGE_MOVE) {
+            return (dx, dz);
+        }
         // Only what is under the feet holds the player: a wall beside the body at foot level
         // does not (`1.21.11-sneak-edge`).
         let mut base = self.aabb();
@@ -2386,6 +2395,26 @@ mod tests {
         let _ = p.tick(jump, &world);
         assert!(!p.on_ground);
         assert!(p.position[1] > 1.0);
+    }
+
+    #[test]
+    fn a_push_of_any_size_ends_within_the_tick() {
+        let world = TestWorld::flat(0, 4);
+        let sneak = Input {
+            shift: true,
+            ..Input::default()
+        };
+        for push in [f64::NAN, f64::INFINITY, -1.0e30, 1.0e12, 1.0e6] {
+            for velocity in [[push, 0.0, 0.0], [0.0, push, 0.0], [push; 3]] {
+                let mut p = Player::new(0.5, 1.0, 0.5, 0.0, 0.0);
+                p.on_ground = true;
+                let _ = p.tick(sneak, &world);
+                p.velocity = velocity;
+                let _ = p.tick(sneak, &world);
+                let _ = p.tick(sneak, &world);
+                assert!(p.position.iter().all(|v| v.is_finite()), "{push}");
+            }
+        }
     }
 
     #[test]

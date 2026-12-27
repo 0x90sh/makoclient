@@ -1140,6 +1140,13 @@ impl Cells {
     }
 }
 
+fn collect_around(query: &Aabb, world: &impl CollisionWorld, out: &mut Vec<Aabb>) {
+    out.clear();
+    if query.is_searchable() {
+        Cells::around(query).collect(world, out);
+    }
+}
+
 /// Lends `run` an empty list that keeps its memory from one call to the next.
 pub(crate) fn with_boxes<R>(run: impl FnOnce(&mut Vec<Aabb>) -> R) -> R {
     thread_local! {
@@ -1154,6 +1161,9 @@ pub(crate) fn with_boxes<R>(run: impl FnOnce(&mut Vec<Aabb>) -> R) -> R {
 
 pub fn has_collision(aabb: &Aabb, world: &impl CollisionWorld) -> bool {
     let deflated = aabb.deflate(COLLISION_EPSILON, COLLISION_EPSILON, COLLISION_EPSILON);
+    if !deflated.is_searchable() {
+        return false;
+    }
     let cells = Cells::reaching(&deflated).unwrap_or_else(|| Cells::around(&deflated));
     with_boxes(|boxes| {
         cells.any(|x, y, z| {
@@ -1164,7 +1174,7 @@ pub fn has_collision(aabb: &Aabb, world: &impl CollisionWorld) -> bool {
     })
 }
 
-/// `collide_axes` with the blocks `aabb` could meet on its way.
+/// `collide_axes` with the blocks `aabb` could meet on its way, which must be few enough to search.
 ///
 /// The blocks of `Cells::around` that `Cells::reaching` leaves out lie outside the whole move, so
 /// they fail the overlap test of the other two axes and stop nothing on their own. They still
@@ -1195,7 +1205,7 @@ fn collide_move(
             return moved;
         }
     }
-    Cells::around(&query).collect(world, boxes);
+    collect_around(&query, world, boxes);
     collide_axes(aabb, dx, dy, dz, boxes)
 }
 
@@ -1241,6 +1251,11 @@ pub(crate) fn collide_with(
     world: &impl CollisionWorld,
     scratch: &mut Vec<Aabb>,
 ) -> [f64; 3] {
+    let [dx, dy, dz] = step;
+    let swept = aabb.expand_towards(dx, dy, dz);
+    if !swept.is_searchable() || (dx + dy + dz).is_nan() {
+        return [0.0; 3];
+    }
     collide_move(aabb, step, world, scratch).into()
 }
 
@@ -1253,6 +1268,18 @@ pub fn collide_swept(
     on_ground: bool,
     world: &impl CollisionWorld,
 ) -> CollisionResult {
+    let expanded = aabb.expand_towards(dx, dy, dz);
+    if !expanded.is_searchable() || (dx + dy + dz).is_nan() {
+        return CollisionResult {
+            dx: 0.0,
+            dy: 0.0,
+            dz: 0.0,
+            collided_x: true,
+            collided_y: true,
+            collided_z: true,
+            horizontal_collision: true,
+        };
+    }
     with_boxes(|boxes| collide_stepping(aabb, [dx, dy, dz], step_height, on_ground, world, boxes))
 }
 
@@ -1278,7 +1305,7 @@ fn collide_stepping(
         let start = aabb.offset(0.0, base_y, 0.0);
         let step_expanded = start.expand_towards(dx, step_height, dz);
         // All of them: every box here is a ledge to try, even one out of the way.
-        Cells::around(&step_expanded).collect(world, boxes);
+        collect_around(&step_expanded, world, boxes);
 
         let base_dist = rx * rx + rz * rz;
         // The lowest ledge that gets the player further wins, not the highest in reach
