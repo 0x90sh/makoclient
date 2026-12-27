@@ -44,7 +44,7 @@ use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
-    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
+    Slot, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
@@ -123,20 +123,23 @@ fn is_worn(stack: &Value) -> bool {
         || stack["custom_name"].is_string()
 }
 
-/// The trim component of a vanilla pattern and material.
-fn trim_component(pattern: &str, material: &str) -> DataComponent {
-    DataComponent::Trim(Box::new(ArmorTrim {
-        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
-            asset_base: material.to_string(),
-            override_armor_assets: Vec::new(),
-            description: text(""),
-        })),
-        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
-            asset_id: format!("minecraft:{pattern}"),
-            description: text(""),
-            decal: false,
-        })),
-    }))
+/// The trim component of a vanilla pattern and material: their places in the real server's registries,
+/// as it sends them.
+fn trim_component(pattern: &str, material: &str) -> Option<DataComponent> {
+    let registries: HashMap<String, Vec<String>> = serde_json::from_slice(include_bytes!(
+        "../../mako-difftest/traces/1.21.11-tooltips/registry-names.json"
+    ))
+    .ok()?;
+    let id = |registry: &str, name: &str| {
+        let mut names = registries.get(registry)?.iter();
+        let at =
+            names.position(|known| known.strip_prefix("minecraft:").unwrap_or(known) == name)?;
+        i32::try_from(at).ok()
+    };
+    Some(DataComponent::Trim(Box::new(ArmorTrim {
+        material: RegistryHolder::Registry(id("minecraft:trim_material", material)?),
+        pattern: RegistryHolder::Registry(id("minecraft:trim_pattern", pattern)?),
+    })))
 }
 
 /// Splits the item name of a scenario stack from the JSON of its worn components.
@@ -917,7 +920,7 @@ fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<Da
     potion.into_iter().chain(dye).collect()
 }
 
-/// What a stack is loaded with and how far it is worn down, from `item[..]` or `{components:{..}}`.
+/// What a stack is loaded with, how far it is worn down and its trim, from `item[..]` or `{components:{..}}`.
 fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
     let loaded = components
         .split_once("charged_projectiles")
@@ -929,7 +932,14 @@ fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent
         let digits = digits.split(|c: char| !c.is_ascii_digit()).next()?;
         digits.parse().ok().map(DataComponent::Damage)
     });
-    loaded.into_iter().chain(worn).collect()
+    let named = |key: &str| {
+        let (_, rest) = components.split_once(key)?;
+        rest.split('"').next()?.strip_prefix("minecraft:")
+    };
+    let trim = named("pattern:\"")
+        .zip(named("material:\""))
+        .and_then(|(pattern, material)| trim_component(pattern, material));
+    loaded.into_iter().chain(worn).chain(trim).collect()
 }
 
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
@@ -3450,7 +3460,7 @@ impl Shots {
                     stack.added.push(DataComponent::DyedColor(colour));
                 }
                 if let Some((pattern, material)) = trim {
-                    stack.added.push(trim_component(pattern, material));
+                    stack.added.extend(trim_component(pattern, material));
                 }
                 *cell = stack;
             }
@@ -4911,7 +4921,7 @@ impl Shots {
                             if let (Some(pattern), Some(material)) =
                                 (field("pattern"), field("material"))
                             {
-                                slot.added.push(trim_component(pattern, material));
+                                slot.added.extend(trim_component(pattern, material));
                             }
                         }
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a

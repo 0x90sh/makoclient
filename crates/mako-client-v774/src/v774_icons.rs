@@ -1125,12 +1125,20 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
 
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
+    let (item, trim) = match item.split_once("|trim:") {
+        Some((item, trim)) => (item, Some(trim)),
+        None => (item, None),
+    };
     let definition = if item == "minecraft:wolf_armor_dyed" {
         read_json(read, &asset_path("minecraft:wolf_armor", "items", "json"))
             .and_then(|json| Some(serde_json::json!({"model": json.pointer("/model/on_true")?})))
     } else {
         read_json(read, &asset_path(item, "items", "json"))
     };
+    let definition = definition.map(|json| {
+        let trimmed = trim.and_then(|trim| mako_assets::trimmed_case(&json, trim));
+        trimmed.cloned().unwrap_or(json)
+    });
     if let Some((base, elements)) = definition
         .as_ref()
         .and_then(|json| pick_special(json.get("model")?))
