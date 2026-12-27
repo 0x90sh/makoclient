@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::thread::{Scope, ScopedJoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -37,7 +38,7 @@ use mako_render::screen_overlay::{
 use mako_render::v774::biome_tint;
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
-    Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
+    Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, WeatherView,
 };
 use mako_world::SectionPos;
 use mako_world_v774::{
@@ -59,6 +60,7 @@ use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
+use crate::startup::mark;
 use crate::v774_ambient;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
@@ -1078,6 +1080,8 @@ pub struct Game {
     pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
+    /// The graphics device, opening while the assets load.
+    early_gpu: Option<EarlyGpu>,
     exit: Option<Exit>,
     /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
     frame_stats: Option<FrameStats>,
@@ -1116,7 +1120,11 @@ pub fn set_activity_hook(hook: fn(u8)) {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
+    mako_render::request_gpu_timing(FrameStats::from_env().is_some());
+    let backends = mako_render::backend_candidates();
+    let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
     let mut game = Game::new(start, freecam, load_assets()?)?;
+    game.early_gpu = early_gpu;
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
@@ -1396,6 +1404,7 @@ impl Game {
             shot_strafe: [false; 3],
             stats_live: false,
             shell: false,
+            early_gpu: None,
             exit: None,
         };
         game.chat
@@ -1567,43 +1576,115 @@ pub fn load_assets() -> Result<Assets> {
     load_assets_with(&dir, packs, stamp)
 }
 
-/// Builds the assets from the game's files with these resource packs on top.
-pub fn load_assets_with(
+/// What the blocks report gives: the blocks, how they collide and their models.
+fn load_blocks(
     dir: &MinecraftDir,
-    packs: Vec<mako_assets::ResourcePack>,
-    stamp: v774_packs::Stamp,
-) -> Result<Assets> {
+    jar: VersionJar,
+) -> Result<(BlockRegistry, BlockPhysicsTable, ModelSetV774)> {
     let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
         format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
     })?;
     let registry = BlockRegistry::from_file(&report)
         .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
-    let items = dir
-        .items_report_path(VERSION_ID)
-        .map(|path| ItemRegistry::from_file(&path))
-        .transpose()
-        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
-        .unwrap_or_else(ItemRegistry::empty);
-    let mut jar = dir
-        .version(VERSION_ID)
-        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
-        .with_packs(packs.clone());
-    let atlas = jar
-        .block_atlas_with_entities()
-        .context("cannot build the block texture atlas")?;
-    let animations = jar.block_animations(&atlas);
-    let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
-    mako_render::v774::biome_tint::install_from_jar(&mut jar);
+    mark("1.21.11 assets: blocks report read");
+    let models = ModelSetV774::build_parallel(&registry, || {
+        let mut jar = jar.clone();
+        move |path: &str| jar.read(path).ok()
+    });
     log::info!(
         "1.21.11 assets: {} block states, {} models, {} textures",
         registry.state_count(),
         models.model_count(),
         models.textures().len()
     );
-    let tiles = models.tile_table(&atlas, true);
-    let sprites = SpriteSheet::load(&mut jar);
-    let locator = LocatorSprites::load(&mut jar);
-    let language = load_language(&mut jar, dir, &packs);
+    mark("1.21.11 assets: block models baked");
+    let physics = BlockPhysicsTable::new(&registry);
+    Ok((registry, physics, models))
+}
+
+fn load_items(dir: &MinecraftDir) -> Result<ItemRegistry> {
+    Ok(dir
+        .items_report_path(VERSION_ID)
+        .map(|path| ItemRegistry::from_file(&path))
+        .transpose()
+        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
+        .unwrap_or_else(ItemRegistry::empty))
+}
+
+fn joined<T>(thread: ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Builds the assets from the game's files with these resource packs on top.
+pub fn load_assets_with(
+    dir: &MinecraftDir,
+    packs: Vec<mako_assets::ResourcePack>,
+    stamp: v774_packs::Stamp,
+) -> Result<Assets> {
+    let jar = dir
+        .version(VERSION_ID)
+        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
+        .with_packs(packs.clone());
+    std::thread::scope(|scope| load_parts(scope, dir, jar, &packs, stamp))
+}
+
+/// The parts that take long have a thread each; the many small pictures are read here.
+fn load_parts<'scope>(
+    scope: &'scope Scope<'scope, '_>,
+    dir: &'scope MinecraftDir,
+    mut jar: VersionJar,
+    packs: &'scope [mako_assets::ResourcePack],
+    stamp: v774_packs::Stamp,
+) -> Result<Assets> {
+    let game_jar = jar.clone();
+    let reader = jar.clone();
+    let blocks = scope.spawn(move || load_blocks(dir, reader));
+    let items = scope.spawn(move || load_items(dir));
+    let mut reader = jar.clone();
+    let textures = scope.spawn(move || -> Result<_> {
+        let atlas = reader
+            .block_atlas_with_entities()
+            .context("cannot build the block texture atlas")?;
+        mark("1.21.11 assets: block atlas packed");
+        let animations = reader.block_animations(&atlas);
+        mark("1.21.11 assets: animations read");
+        Ok((atlas, animations))
+    });
+    let mut reader = jar.clone();
+    let words = scope.spawn(move || {
+        let language = load_language(&mut reader, dir, packs);
+        mark("1.21.11 assets: language read");
+        language
+    });
+    let mut reader = jar.clone();
+    let text_font = scope.spawn(move || {
+        let font = load_text_font(&mut reader, dir, packs);
+        mark("1.21.11 assets: font read");
+        font
+    });
+    let panorama = scope.spawn(move || {
+        let faces = load_panorama(dir, packs);
+        mark("1.21.11 assets: panorama read");
+        faces
+    });
+    let mut reader = jar.clone();
+    let gui = scope.spawn(move || {
+        let sprites = SpriteSheet::load(&mut reader);
+        let locator = LocatorSprites::load(&mut reader);
+        mark("1.21.11 assets: sprites read");
+        let effects = dir
+            .registries_report_path(VERSION_ID)
+            .and_then(|path| {
+                mako_world_v774::ReportNames::from_file(&path, &["minecraft:mob_effect"]).ok()
+            })
+            .and_then(|mut names| names.pop());
+        let containers = ContainerTextures::load(&mut reader, effects.as_ref());
+        mark("1.21.11 assets: container textures read");
+        (sprites, locator, containers)
+    });
+    mako_render::v774::biome_tint::install_from_jar(&mut jar);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
         if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
@@ -1687,13 +1768,7 @@ pub fn load_assets_with(
             log::warn!("missing armour texture {path}");
         }
     }
-    let effects = dir
-        .registries_report_path(VERSION_ID)
-        .and_then(|path| {
-            mako_world_v774::ReportNames::from_file(&path, &["minecraft:mob_effect"]).ok()
-        })
-        .and_then(|mut names| names.pop());
-    let containers = ContainerTextures::load(&mut jar, effects.as_ref());
+    mark("1.21.11 assets: entity textures read");
     let label_font = match jar.read(LABEL_FONT).and_then(|bytes| decode_png(&bytes)) {
         Ok(image) => Some(image),
         Err(error) => {
@@ -1701,7 +1776,6 @@ pub fn load_assets_with(
             None
         }
     };
-    let text_font = load_text_font(&mut jar, dir, &packs);
     let particle_sheet = jar.particle_sprite_sheet_rows(
         &v774_effects::sheet_cells(),
         v774_effects::SHEET_ROWS as usize,
@@ -1753,7 +1827,6 @@ pub fn load_assets_with(
         .ok()
         .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
         .map_or_else(entities::shadow_texture, |image| image.rgba);
-    let panorama = load_panorama(dir, &packs);
     let portal_frames = load_portal_frames(&mut jar);
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
@@ -1767,8 +1840,18 @@ pub fn load_assets_with(
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
+    mark("1.21.11 assets: sky, weather and overlays read");
+    let (registry, physics, models) = joined(blocks)?;
+    let items = joined(items)?;
+    let (atlas, animations) = joined(textures)?;
+    let tiles = models.tile_table(&atlas, true);
+    let (sprites, locator, containers) = joined(gui);
+    let language = joined(words);
+    let text_font = joined(text_font);
+    let panorama = joined(panorama);
+    mark("1.21.11 assets ready");
     Ok(Assets {
-        physics: BlockPhysicsTable::new(&registry),
+        physics,
         registry,
         items,
         models,
@@ -1796,10 +1879,7 @@ pub fn load_assets_with(
         spyglass,
         portal_strip,
         nausea,
-        jar: dir
-            .version(VERSION_ID)
-            .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
-            .with_packs(packs),
+        jar: game_jar,
         label_font,
         text_font,
         fire,
@@ -1911,10 +1991,19 @@ fn load_panorama(
         .and_then(|index| dir.asset_store(&index))
         .ok()?
         .with_packs(packs.to_vec());
+    let images: Vec<_> = std::thread::scope(|scope| {
+        let store = &store;
+        let faces: Vec<_> = (0..6)
+            .map(|face| {
+                let name = format!("minecraft/textures/gui/title/background/panorama_{face}.png");
+                scope.spawn(move || store.read(&name).and_then(|bytes| decode_png(&bytes)))
+            })
+            .collect();
+        faces.into_iter().map(joined).collect()
+    });
     let mut faces = Vec::with_capacity(6);
-    for face in 0..6 {
-        let name = format!("minecraft/textures/gui/title/background/panorama_{face}.png");
-        match store.read(&name).and_then(|bytes| decode_png(&bytes)) {
+    for image in images {
+        match image {
             Ok(image) => faces.push(image),
             Err(error) => {
                 log::warn!("cannot read the title panorama, the loading screen is flat: {error}");
@@ -2281,12 +2370,29 @@ impl Game {
 
     /// Opens the GPU on the first backend that starts, with the 1.21.11
     /// block atlas.
-    fn open_renderer(&self, window: &Arc<Window>) -> Result<Renderer> {
+    fn open_renderer(&mut self, window: &Arc<Window>) -> Result<Renderer> {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
-        mako_render::request_gpu_timing(self.frame_stats.is_some());
+        let mut early_error = None;
+        if let Some(early) = self.early_gpu.take() {
+            match early.attach(
+                window.clone(),
+                (size.width, size.height),
+                self.options.vsync,
+                refresh_millihertz(window),
+            ) {
+                Ok(gpu) => return Ok(Renderer::from_opened(gpu, &self.assets.atlas)?),
+                Err(error) => {
+                    log::warn!("the early graphics device cannot be used: {error}");
+                    early_error = Some(error);
+                }
+            }
+        }
         for backends in mako_render::backend_candidates() {
+            if !EarlyGpu::worth_retrying(backends, early_error.as_ref()) {
+                continue;
+            }
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
                     backends,
@@ -2320,6 +2426,7 @@ impl Game {
                 }
             }
         }
+        let failure = failure.or_else(|| early_error.map(anyhow::Error::new));
         let gpu = match (opened, failure) {
             (Some(gpu), _) => gpu,
             (None, Some(error)) => return Err(error),
@@ -8435,6 +8542,8 @@ impl Game {
             let hosted = crate::v774_host::open_world(
                 folder,
                 mako_integrated_server::v774::HostConfig::localhost(0),
+                &self.assets.registry,
+                &self.assets.items,
             )?;
             let address = format!("127.0.0.1:{}", hosted.address().port());
             let target = Target::parse(&address, &self.player.name)?
@@ -9466,7 +9575,10 @@ impl ApplicationHandler for Game {
             return;
         }
         match self.open_graphics(event_loop) {
-            Ok(gfx) => self.gfx = Some(gfx),
+            Ok(gfx) => {
+                self.gfx = Some(gfx);
+                mark("1.21.11 window and graphics ready");
+            }
             Err(error) => {
                 self.failure = Some(error);
                 event_loop.exit();

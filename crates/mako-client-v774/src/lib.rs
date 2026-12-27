@@ -11,8 +11,8 @@ pub use mako_client_base::{
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
     mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
     screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_packs, server_ui,
-    sign_editor, skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip,
-    ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    sign_editor, skins, smooth_scroll, startup, statistics, stats_data, text, text_field, titles,
+    tooltip, ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 
 pub mod ride_ready;

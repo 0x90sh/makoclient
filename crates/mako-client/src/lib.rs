@@ -6,8 +6,8 @@ use mako_client_base::{
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
     mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
     screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
-    skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
-    unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    skins, smooth_scroll, startup, statistics, stats_data, text, text_field, titles, tooltip,
+    ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 #[allow(unused_imports)]
 use mako_client_cosmetics::{
@@ -90,7 +90,6 @@ mod sim;
 mod snapshot;
 mod software_renderer;
 mod sound;
-mod startup;
 mod tab_complete;
 mod teardown;
 mod telemetry;

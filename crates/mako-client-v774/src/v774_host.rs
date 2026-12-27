@@ -39,20 +39,18 @@ pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
         log::warn!("the 1.21.11 jar is missing; crafting has no recipes");
         return RecipeBook::empty();
     };
-    let files: Vec<(String, Vec<u8>)> = jar
-        .names_with(RECIPE_DIR, ".json")
+    let paths = jar.names_with(RECIPE_DIR, ".json");
+    let files: Vec<(String, Vec<u8>)> = paths
         .iter()
-        .filter_map(|path| {
+        .zip(jar.read_all(&paths))
+        .filter_map(|(path, bytes)| {
             let name = path.strip_prefix(RECIPE_DIR)?.strip_suffix(".json")?;
-            Some((format!("minecraft:{name}"), jar.read(path).ok()?))
+            Some((format!("minecraft:{name}"), bytes.ok()?))
         })
         .collect();
     // When each recipe unlocks: the recipe advancements of the same jar.
-    let advancements: Vec<Vec<u8>> = jar
-        .names_with(ADVANCEMENT_DIR, ".json")
-        .iter()
-        .filter_map(|path| jar.read(path).ok())
-        .collect();
+    let paths = jar.names_with(ADVANCEMENT_DIR, ".json");
+    let advancements: Vec<Vec<u8>> = jar.read_all(&paths).into_iter().flatten().collect();
     let book = RecipeBook::load_with_unlocks(items, &files, &advancements, &mut |tag| {
         let path = tag.strip_prefix("minecraft:")?;
         jar.read(&format!("data/minecraft/tags/item/{path}.json"))
@@ -72,11 +70,14 @@ pub fn saves() -> SavesV774 {
 }
 
 /// Opens a saved world and serves it on `config`. Dropping the result saves it.
-pub fn open_world(folder: &str, config: HostConfig) -> Result<Hosted> {
-    let (blocks, items) =
-        read_registries().context("the 1.21.11 block and item lists are missing")?;
-    let blocks = Arc::new(blocks);
-    let items = Arc::new(items.unwrap_or_else(ItemRegistry::empty));
+pub fn open_world(
+    folder: &str,
+    config: HostConfig,
+    blocks: &BlockRegistry,
+    items: &ItemRegistry,
+) -> Result<Hosted> {
+    let blocks = Arc::new(blocks.clone());
+    let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
         ..ServerConfig::default()
