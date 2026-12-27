@@ -74,7 +74,7 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
-use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry, OptionsAction};
+use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
@@ -5102,10 +5102,10 @@ impl Game {
         let debug_text = self.debug.drawn().then(|| self.debug_snapshot(target));
         let debug_snapshot = debug_text.as_ref().filter(|_| self.debug.shown());
         let reduced = self.reduced_debug_info();
-        let debug_axes = self.debug.on(Entry::Crosshair, reduced);
+        let debug_axes = self.debug.on(DebugEntry::Crosshair, reduced);
         let chunk_borders =
-            self.debug.chunk_borders || self.debug.on(Entry::ChunkBorders, reduced);
-        let hitboxes = self.debug.hitboxes || self.debug.on(Entry::EntityHitboxes, reduced);
+            self.debug.chunk_borders || self.debug.on(DebugEntry::ChunkBorders, reduced);
+        let hitboxes = self.debug.hitboxes || self.debug.on(DebugEntry::EntityHitboxes, reduced);
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
             Some(tints) if self.world_on_screen() => {
                 let at = eye.to_array();
@@ -7872,6 +7872,16 @@ impl Game {
     }
 
     /// Does what an F3 combination asks and says so in chat.
+    #[cfg(feature = "dev")]
+    fn replay_debug_key(&mut self, code: KeyCode, pressed: bool) {
+        let reduced = self.reduced_debug_info();
+        self.debug
+            .key(code, pressed, false, &self.options.modern, reduced);
+        if let Some(action) = self.debug.take_action() {
+            self.debug_action(action);
+        }
+    }
+
     fn debug_action(&mut self, action: DebugAction) {
         let now = Instant::now();
         let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
@@ -8061,27 +8071,27 @@ impl Game {
         let feet = self.local.position().map(|v| v.floor() as i32);
         let [x, y, z] = feet;
         let lookups = &self.world.registries;
-        let biome = on(Entry::Biome)
+        let biome = on(DebugEntry::Biome)
             .then(|| {
                 let id = self.world.biome(x, y, z)?;
-                lookups.name(v774_debug::BIOME_REGISTRY, i32::from(id))
+                lookups.name(v774_debug::BIOME_REGISTRY, id as i32)
             })
             .flatten();
-        let light = on(Entry::LightLevels).then(|| {
+        let light = on(DebugEntry::LightLevels).then(|| {
             let sky = self.world.sky_light(x, y, z).unwrap_or(15);
             (sky, self.world.block_light(x, y, z).unwrap_or(0))
         });
-        let looked_block = on(Entry::LookingAtBlock)
+        let looked_block = on(DebugEntry::LookingAtBlock)
             .then(|| self.looked_block())
             .flatten();
-        let looked_entity = on(Entry::LookingAtEntity)
+        let looked_entity = on(DebugEntry::LookingAtEntity)
             .then(|| self.local.looked_entity(&self.world, &self.collider()))
             .flatten()
             .and_then(|id| self.world.entities.get(id))
             .and_then(|entity| lookups.entity_type_name(entity.kind));
         v774_debug::More {
             biome: biome.map(str::to_string),
-            entities: on(Entry::EntityRenderStats).then(|| self.world.entities.len()),
+            entities: on(DebugEntry::EntityRenderStats).then(|| self.world.entities.len()),
             light,
             looked_block,
             looked_entity: looked_entity.map(str::to_string),
@@ -8431,6 +8441,13 @@ impl Game {
         }
         for input in frame.inputs {
             match input {
+                GameInput::Debug(code, pressed) => self.replay_debug_key(code, pressed),
+                GameInput::Hotbar(slot) if self.debug.combining() => {
+                    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+                    if let Some(code) = digits.get(usize::from(slot)) {
+                        self.replay_debug_key(*code, true);
+                    }
+                }
                 GameInput::Hotbar(slot) => self.action(Action::Hotbar(slot), true),
                 GameInput::Wheel(amount) => {
                     let amount = MouseScrollDelta::LineDelta(0.0, amount as f32);

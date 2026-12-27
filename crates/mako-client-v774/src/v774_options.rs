@@ -2426,6 +2426,33 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
     ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
 }
 
+/// The frame of a button of another height than 20: the sprite is cut three pixels from its right
+/// and bottom edges, as its nine-slice border says and the real Debug Options screen shows.
+pub fn draw_low_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
+    let sprites = BUTTON_SPRITES.with(std::cell::Cell::get);
+    let Some([x, y, w, h]) = sprites.map(|sprites| {
+        sprites.button[if !enabled {
+            2
+        } else if hover {
+            1
+        } else {
+            0
+        }]
+    }) else {
+        draw_frame(ui, rect, hover, enabled);
+        return;
+    };
+    const BORDER: f32 = 3.0;
+    let columns = [(0.0, x, rect.w - BORDER), (rect.w - BORDER, x + w - BORDER, BORDER)];
+    let rows = [(0.0, y, rect.h - BORDER), (rect.h - BORDER, y + h - BORDER, BORDER)];
+    for (dx, u, width) in columns {
+        for (dy, v, height) in rows {
+            let src = [u, v, width, height];
+            ui.sprite(rect.x + dx, rect.y + dy, width, height, src, rgb(WHITE));
+        }
+    }
+}
+
 /// Where a label too wide for its button stands: it swings between its two ends, resting at each,
 /// and stands on whole pixels, cut and not rounded. Measured on the real client for labels that
 /// overflow by 6, 36 and 101 px (run 51050970892, 240 timed frames): one swing takes half the

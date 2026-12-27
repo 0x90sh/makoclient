@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::v774_options::Lang;
 use crate::v774_edit::{Field, Mods};
-use crate::v774_options::{draw_button, draw_frame, draw_list_chrome, shadowed};
+use crate::v774_options::{draw_button, draw_list_chrome, draw_low_frame, shadowed};
 use crate::v774_recipe_book::{HINT, HINT_SHADOW};
 use crate::widgets::Rect;
 
@@ -576,7 +576,7 @@ impl DebugOptionsScreen {
                 Show::Always => (text(lang, "debug.entry.always", "Always"), 0xdf5050),
             };
             let hover = !chosen && cursor.is_some_and(|cursor| rect.contains(cursor));
-            draw_frame(ui, rect, hover, !chosen);
+            draw_low_frame(ui, rect, hover, !chosen);
             let width = ui.text_width(label, SIZE, Weight::Regular);
             let at = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
             shadowed(ui, at, rect.y + 4.0, label, if chosen { color } else { 0xbababa });

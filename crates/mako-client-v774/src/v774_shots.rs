@@ -302,6 +302,8 @@ pub struct FrameContext<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameInput {
+    /// F3 or F6, down or up. A number pressed while F3 is down is a combination with it.
+    Debug(winit::keyboard::KeyCode, bool),
     /// A number key, 0 for the 1 key.
     Hotbar(u8),
     /// Wheel notches, positive away from the user; fractions add up.
@@ -311,6 +313,7 @@ pub enum GameInput {
 }
 
 fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    use winit::keyboard::KeyCode;
     let codes = |key: &str| {
         ui[key]
             .as_array()
@@ -322,6 +325,13 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
         .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
         .map(GameInput::Hotbar)
         .collect();
+    for (key, pressed) in [("press", true), ("lift", false)] {
+        inputs.extend(codes(key).filter_map(|code| match code {
+            292 => Some(GameInput::Debug(KeyCode::F3, pressed)),
+            295 => Some(GameInput::Debug(KeyCode::F6, pressed)),
+            _ => None,
+        }));
+    }
     inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
     if codes("buttons_press").any(|button| button == 2) {
         inputs.push(GameInput::Middle);
@@ -2434,6 +2444,15 @@ fn points_for_level(level: i32) -> i32 {
     }
 }
 
+/// The attack speed with a weapon the scenarios use (the item report's modifier on the base of 4).
+fn attack_speed(item: &str) -> f64 {
+    match item.strip_prefix("minecraft:").unwrap_or(item) {
+        "diamond_axe" | "netherite_axe" | "golden_axe" => 1.0,
+        sword if sword.ends_with("_sword") => 1.6,
+        _ => 4.0,
+    }
+}
+
 /// The defence points of the armour items the scenarios use.
 fn armour_points(item: &str) -> f64 {
     let name = item.strip_prefix("minecraft:").unwrap_or(item);
@@ -2650,6 +2669,21 @@ impl Shots {
                 attributes: vec![entity_cb::EntityAttribute {
                     id,
                     base: armour,
+                    modifiers: Vec::new(),
+                }],
+            }));
+        }
+        let held = self
+            .hotbar
+            .iter()
+            .find(|(slot, ..)| i16::try_from(*slot) == Ok(self.selected))
+            .map_or("", |(_, item, _)| item.split(WORN_MARK).next().unwrap_or(""));
+        if let Some(&id) = self.names.attributes.get("minecraft:attack_speed") {
+            out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                entity_id,
+                attributes: vec![entity_cb::EntityAttribute {
+                    id,
+                    base: attack_speed(held),
                     modifiers: Vec::new(),
                 }],
             }));

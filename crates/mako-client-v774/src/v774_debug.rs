@@ -191,9 +191,9 @@ fn looked_lines(looked: &Looked) -> Vec<Line> {
     lines.extend(
         properties
             .iter()
-            .map(|(key, value)| format!("{key}: {value}").into()),
+            .map(|(key, value)| Line::from(format!("{key}: {value}"))),
     );
-    lines.extend(looked.tags.iter().map(|tag| format!("#{tag}").into()));
+    lines.extend(looked.tags.iter().map(|tag| Line::from(format!("#{tag}"))));
     lines
 }
 
@@ -352,7 +352,7 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         if !left.is_empty() {
             left.extend([Line::default(), Line::default()]);
         }
-        left.extend([charts.into(), "To edit: press [F3+F6]".into()]);
+        left.extend([Line::from(charts), "To edit: press [F3+F6]".into()]);
     }
     Lines { left, right }
 }
@@ -595,6 +595,12 @@ impl DebugScreen {
             return true;
         }
         false
+    }
+
+    /// The debug modifier is held.
+    #[cfg(feature = "dev")]
+    pub fn combining(&self) -> bool {
+        self.modifier_down
     }
 
     /// Escape with the debug modifier held counts as a combination.
