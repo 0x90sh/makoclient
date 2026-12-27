@@ -1305,7 +1305,11 @@ pub struct RegistryLookups {
     biomes: Vec<Option<BiomeInfo>>,
     /// By dimension type registry id.
     dimension_types: Vec<Attributes>,
+    /// By dialog registry id; `None` where the server sent no data.
+    dialogs: Vec<Option<Nbt>>,
 }
+
+pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
 
@@ -1338,6 +1342,11 @@ impl RegistryLookups {
         self.dimension_types.get(usize::try_from(id).ok()?)
     }
 
+    /// The dialog with registry id `id`, as the server sent it.
+    pub fn dialog(&self, id: i32) -> Option<&Nbt> {
+        self.dialogs.get(usize::try_from(id).ok()?)?.as_ref()
+    }
+
     /// The song with registry id `id`, `None` for an unknown id.
     pub fn jukebox_song(&self, id: i32) -> Option<&JukeboxSong> {
         self.songs.get(usize::try_from(id).ok()?)
@@ -1363,6 +1372,7 @@ impl RegistryLookups {
         let mut enchantment_max_levels = Vec::new();
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
+        let mut dialogs = Vec::new();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1400,6 +1410,13 @@ impl RegistryLookups {
                             .map(environment::attributes)
                             .unwrap_or_default()
                     })
+                    .collect();
+            }
+            if registry.id == REGISTRY_DIALOG {
+                dialogs = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.clone())
                     .collect();
             }
             if registry.id == REGISTRY_JUKEBOX_SONG {
@@ -1451,6 +1468,7 @@ impl RegistryLookups {
             enchantment_max_levels,
             biomes,
             dimension_types,
+            dialogs,
         })
     }
 
@@ -1466,6 +1484,26 @@ impl RegistryLookups {
                 .collect(),
         };
         self.orders.insert(registry.to_string(), order);
+    }
+
+    /// Update Tags during play: the tags of each registry in it replace the ones it had.
+    pub fn update_tags(&mut self, registries: &[RegistryTags]) {
+        for registry in registries.iter().take(MAX_REGISTRIES) {
+            // A registry nobody has heard of would only be kept forever.
+            if !self.tags.contains_key(&registry.registry)
+                && !self.orders.contains_key(&registry.registry)
+            {
+                continue;
+            }
+            let sets = registry
+                .tags
+                .iter()
+                .take(MAX_REGISTRY_ENTRIES)
+                .filter(|tag| tag.entries.len() <= MAX_TAG_ENTRIES)
+                .map(|tag| (tag.name.clone(), tag.entries.as_slice().into()))
+                .collect();
+            self.tags.insert(registry.registry.clone(), sets);
+        }
     }
 
     /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
@@ -1527,6 +1565,12 @@ impl RegistryLookups {
 
     pub fn tag(&self, registry: &str, name: &str) -> Option<&[i32]> {
         find(self.tags.get(registry)?, name).map(AsRef::as_ref)
+    }
+
+    /// Every tag of a registry with the ids it holds.
+    pub fn tags(&self, registry: &str) -> impl Iterator<Item = (&str, &[i32])> {
+        let sets = self.tags.get(registry).into_iter().flatten();
+        sets.map(|(name, ids)| (name.as_str(), ids.as_ref()))
     }
 
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {

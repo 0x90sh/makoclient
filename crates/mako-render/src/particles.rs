@@ -1,6 +1,8 @@
+use std::collections::HashMap;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
-use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image};
+use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image, UvRect};
 use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 
@@ -50,6 +52,22 @@ impl ParticleInstance {
         let turn = (roll / std::f32::consts::TAU).rem_euclid(1.0);
         light[3] = 1 + (turn * 126.0).round() as u8;
         light
+    }
+
+    /// A bright square that lies along `way` and is turned about it by `roll` radians: the third
+    /// byte, 129 to 254, marks it and is the fine part of the turn, the first two are the way.
+    pub fn along(way: [f32; 3], roll: f32) -> [u8; 4] {
+        use std::f32::consts::{PI, TAU};
+        let [x, y, z] = way;
+        let yaw = (x.atan2(z) / TAU).rem_euclid(1.0);
+        let pitch = y.atan2(x.hypot(z)) / PI + 0.5;
+        let turn = (roll / TAU).rem_euclid(1.0) * 126.0;
+        [
+            ((yaw * 256.0).round() as u32 % 256) as u8,
+            (pitch * 254.0).round() as u8,
+            129 + (turn.fract() * 125.0).round() as u8,
+            1 + (turn as u8).min(125),
+        ]
     }
 
     pub fn flat(mut light: [u8; 4]) -> [u8; 4] {
@@ -106,10 +124,16 @@ pub struct BlockTiles {
 
 impl BlockTiles {
     pub fn new(atlas: &BlockAtlas) -> Self {
+        Self::from_tiles(&atlas.tiles)
+    }
+
+    /// From where the atlas has each texture.
+    pub fn from_tiles(tiles: &HashMap<String, UvRect>) -> Self {
         let tables = render_tables();
-        let (first_extra, extras) = crate::block_models::installed().map_or((0, &[][..]), |set| {
-            (set.first_extra_tile(), set.extra_textures())
-        });
+        let (first_extra, extras) = crate::block_models::installed_by_now()
+            .map_or((0, &[][..]), |set| {
+                (set.first_extra_tile(), set.extra_textures())
+            });
         let named = tables.texture_names().iter().enumerate().chain(
             extras
                 .iter()
@@ -119,7 +143,7 @@ impl BlockTiles {
         let total = tables.texture_names().len().max(first_extra + extras.len());
         let mut rects = vec![[0.0; 4]; total.min(MAX_TILES)];
         for (i, name) in named {
-            if let (Some(r), Some(slot)) = (atlas.tiles.get(name), rects.get_mut(i)) {
+            if let (Some(r), Some(slot)) = (tiles.get(name), rects.get_mut(i)) {
                 *slot = [r.u0, r.v0, r.u1, r.v1];
             }
         }

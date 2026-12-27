@@ -10,7 +10,7 @@
 pub use mako_protocol::v774::configuration::serverbound::ClientInformation;
 use winit::keyboard::KeyCode;
 
-use crate::game_options::GameOptions;
+use crate::game_options::{Clouds, GameOptions, Particles, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 
 const KEY_PREFIX: &str = "key_";
@@ -31,6 +31,14 @@ pub enum Kind {
         step: f32,
         default: f32,
     },
+    /// A slider over whole steps, stored as the step divided by `per_one` (measured: Entity
+    /// Distance stores quarters, Chunk Fade twentieths, each with an equal slice of the slider).
+    Steps {
+        min: i32,
+        max: i32,
+        per_one: i32,
+        default: f32,
+    },
     /// A slider over whole powers: the value is `10^(position / 100)`.
     Log {
         min: i32,
@@ -49,7 +57,9 @@ impl Kind {
         match self {
             Self::Toggle(on) => f32::from(u8::from(on)),
             Self::Int { default, .. } => default as f32,
-            Self::Float { default, .. } | Self::Log { default, .. } => default,
+            Self::Float { default, .. }
+            | Self::Log { default, .. }
+            | Self::Steps { default, .. } => default,
             Self::Choice { default, .. } => f32::from(default),
         }
     }
@@ -70,6 +80,12 @@ impl Kind {
                 };
                 snapped.clamp(min, max)
             }
+            Self::Steps {
+                min, max, per_one, ..
+            } => {
+                let step = (value * per_one as f32).round();
+                step.clamp(min as f32, max as f32) / per_one as f32
+            }
             Self::Log { min, max, .. } => value.clamp(power(min as f32), power(max as f32)),
             Self::Choice { tokens, .. } => value.round().clamp(0.0, (tokens.len() - 1) as f32),
         }
@@ -79,6 +95,9 @@ impl Kind {
     pub fn normalize(self, value: f32) -> f32 {
         let (min, max) = match self {
             Self::Int { min, max, .. } => return int_position(value, min, max),
+            Self::Steps {
+                min, max, per_one, ..
+            } => return int_position((value * per_one as f32).round(), min, max),
             Self::Float { min, max, .. } => (min, max),
             Self::Log { min, max, .. } => {
                 let position = (self.clamp(value).log10() * 100.0).round();
@@ -92,6 +111,9 @@ impl Kind {
     pub fn denormalize(self, t: f32) -> f32 {
         let (min, max) = match self {
             Self::Int { min, max, .. } => return int_at(t, min, max) as f32,
+            Self::Steps {
+                min, max, per_one, ..
+            } => return int_at(t, min, max) as f32 / per_one as f32,
             Self::Float { min, max, .. } => (min, max),
             Self::Log { min, max, .. } => {
                 return power((min as f32 + (max - min) as f32 * t.clamp(0.0, 1.0)).round());
@@ -104,7 +126,7 @@ impl Kind {
     pub fn is_slider(self) -> bool {
         matches!(
             self,
-            Self::Int { .. } | Self::Float { .. } | Self::Log { .. }
+            Self::Int { .. } | Self::Float { .. } | Self::Log { .. } | Self::Steps { .. }
         )
     }
 }
@@ -150,7 +172,22 @@ const fn float(min: f32, max: f32, step: f32, default: f32) -> Kind {
     }
 }
 
-const PERCENT: Kind = float(0.0, 1.0, 0.01, 1.0);
+const fn steps(min: i32, max: i32, per_one: i32, default: f32) -> Kind {
+    Kind::Steps {
+        min,
+        max,
+        per_one,
+        default,
+    }
+}
+
+/// The real client keeps the exact slider place of these (run 52132202498: 0.4683098... for a
+/// volume shown as 46 %).
+const fn part(default: f32) -> Kind {
+    float(0.0, 1.0, 0.0, default)
+}
+
+const PERCENT: Kind = part(1.0);
 
 macro_rules! settings {
     ($($name:ident => $key:literal, $kind:expr;)*) => {
@@ -177,19 +214,19 @@ settings! {
     InactivityFpsLimit => "inactivityFpsLimit", Kind::Choice { tokens: &["minimized", "afk"], default: 1 };
     GraphicsPreset => "graphicsPreset", Kind::Choice { tokens: &["fast", "fancy", "fabulous", "custom"], default: 1 };
     BiomeBlend => "biomeBlendRadius", int(0, 7, 2);
-    ChunkBuilder => "prioritizeChunkUpdates", int(0, 2, 0);
+    ChunkBuilder => "prioritizeChunkUpdates", int(0, 2, 1);
     SimulationDistance => "simulationDistance", int(5, 32, 12);
-    EntityDistance => "entityDistanceScaling", float(0.5, 5.0, 0.25, 1.0);
-    CloudRange => "cloudRange", int(2, 128, 128);
+    EntityDistance => "entityDistanceScaling", steps(2, 20, 4, 1.0);
+    CloudRange => "cloudRange", int(2, 128, 64);
     CutoutLeaves => "cutoutLeaves", toggle(true);
     WeatherRadius => "weatherRadius", int(3, 10, 10);
-    TextureFiltering => "textureFiltering", int(0, 2, 0);
-    Anisotropy => "maxAnisotropyBit", int(1, 3, 2);
+    TextureFiltering => "textureFiltering", int(0, 2, 1);
+    Anisotropy => "maxAnisotropyBit", int(1, 3, 1);
     ImprovedTransparency => "improvedTransparency", toggle(false);
     AutosaveIndicator => "showAutosaveIndicator", toggle(true);
     Vignette => "vignette", toggle(true);
     AttackIndicator => "attackIndicator", int(0, 2, 1);
-    ChunkFade => "chunkSectionFadeInTime", float(0.0, 2.0, 0.01, 0.75);
+    ChunkFade => "chunkSectionFadeInTime", steps(0, 40, 20, 0.75);
     // Controls
     ToggleCrouch => "toggleCrouch", toggle(false);
     ToggleSprint => "toggleSprint", toggle(false);
@@ -222,9 +259,9 @@ settings! {
     MusicFrequency => "musicFrequency", Kind::Choice { tokens: &["DEFAULT", "FREQUENT", "CONSTANT"], default: 0 };
     MusicToast => "musicToast", Kind::Choice { tokens: &["never", "pause", "pause_and_toast"], default: 0 };
     // Chat Settings
-    TextBackgroundOpacity => "textBackgroundOpacity", float(0.0, 1.0, 0.01, 0.5);
-    ChatLineSpacing => "chatLineSpacing", float(0.0, 1.0, 0.01, 0.0);
-    ChatDelay => "chatDelay", float(0.0, 6.0, 0.1, 0.0);
+    TextBackgroundOpacity => "textBackgroundOpacity", part(0.5);
+    ChatLineSpacing => "chatLineSpacing", part(0.0);
+    ChatDelay => "chatDelay", steps(0, 60, 10, 0.0);
     Narrator => "narrator", int(0, 3, 0);
     AutoSuggestions => "autoSuggestions", toggle(true);
     HideMatchedNames => "hideMatchedNames", toggle(true);
@@ -241,13 +278,13 @@ settings! {
     HighContrast => "highContrast", toggle(false);
     MenuBlur => "menuBackgroundBlurriness", int(0, 10, 5);
     BackgroundForChatOnly => "backgroundForChatOnly", toggle(true);
-    NotificationTime => "notificationDisplayTime", float(0.5, 10.0, 0.5, 1.0);
+    NotificationTime => "notificationDisplayTime", steps(5, 100, 10, 1.0);
     ScreenEffectScale => "screenEffectScale", PERCENT;
     FovEffectScale => "fovEffectScale", PERCENT;
     DarknessEffectScale => "darknessEffectScale", PERCENT;
     DamageTilt => "damageTiltStrength", PERCENT;
-    GlintSpeed => "glintSpeed", float(0.0, 1.0, 0.01, 0.5);
-    GlintStrength => "glintStrength", float(0.0, 1.0, 0.01, 0.75);
+    GlintSpeed => "glintSpeed", part(0.5);
+    GlintStrength => "glintStrength", part(0.75);
     HideLightningFlashes => "hideLightningFlashes", toggle(false);
     MonochromeLogo => "darkMojangStudiosBackground", toggle(false);
     PanoramaSpeed => "panoramaScrollSpeed", PERCENT;
@@ -267,6 +304,7 @@ impl Setting {
         matches!(
             self,
             Self::BiomeBlend
+                | Self::MenuBlur
                 | Self::ChunkBuilder
                 | Self::SimulationDistance
                 | Self::EntityDistance
@@ -496,7 +534,7 @@ impl ModernOptions {
                 let next = self.int(setting) + 1;
                 self.set(setting, if next > max { min } else { next } as f32);
             }
-            Kind::Float { .. } | Kind::Log { .. } => {}
+            Kind::Float { .. } | Kind::Log { .. } | Kind::Steps { .. } => {}
         }
     }
 
@@ -534,7 +572,8 @@ impl ModernOptions {
         let Some(setting) = Setting::ALL.iter().copied().find(|s| s.key() == key) else {
             return false;
         };
-        let value = value.trim();
+        // The real client writes choices in quotes.
+        let value = value.trim().trim_matches('"');
         let parsed = match setting.kind() {
             Kind::Toggle(_) => match value {
                 "true" | "1" | "1.0" => Some(1.0),
@@ -545,7 +584,7 @@ impl ModernOptions {
                 .iter()
                 .position(|t| t.eq_ignore_ascii_case(value))
                 .map(|i| i as f32),
-            Kind::Int { .. } | Kind::Float { .. } | Kind::Log { .. } => {
+            Kind::Int { .. } | Kind::Float { .. } | Kind::Log { .. } | Kind::Steps { .. } => {
                 value.parse::<f32>().ok().filter(|v| v.is_finite())
             }
         };
@@ -561,7 +600,7 @@ impl ModernOptions {
             let text = match setting.kind() {
                 Kind::Toggle(_) => (value >= 0.5).to_string(),
                 Kind::Int { .. } => (value as i32).to_string(),
-                Kind::Float { .. } | Kind::Log { .. } => format!("{value}"),
+                Kind::Float { .. } | Kind::Log { .. } | Kind::Steps { .. } => format!("{value}"),
                 Kind::Choice { tokens, .. } => tokens[value as usize].to_string(),
             };
             line(setting.key(), text);
@@ -573,19 +612,81 @@ impl ModernOptions {
             );
         }
     }
+}
 
-    /// Applies a graphics preset. The public sources give the render
-    /// distance per preset (8, 16, 32) and which transparency effects each one
-    /// turns on; the rest of the Quality section is left as it is.
-    pub fn apply_preset(&mut self, preset: u8, options_render_distance: &mut u8) {
-        let preset = preset.min(2);
-        self.set(Setting::GraphicsPreset, f32::from(preset));
-        *options_render_distance = [8, 16, 32][usize::from(preset)];
-        self.set(Setting::CutoutLeaves, f32::from(u8::from(preset > 0)));
-        self.set(
-            Setting::ImprovedTransparency,
-            f32::from(u8::from(preset == 2)),
-        );
+/// What the Preset slider sets (read from the real client's options.txt after each press, run
+/// 52131342865).
+struct Preset {
+    smooth_lighting: SmoothLighting,
+    particles: Particles,
+    clouds: Clouds,
+    mipmap_levels: u8,
+    entity_shadows: bool,
+    render_distance: u8,
+    settings: [(Setting, f32); 11],
+}
+
+fn preset(index: u8) -> Preset {
+    use Setting as S;
+    let fast = index == 0;
+    let fabulous = index == 2;
+    let pick = |low: f32, mid: f32, high: f32| {
+        if fast {
+            low
+        } else if fabulous {
+            high
+        } else {
+            mid
+        }
+    };
+    Preset {
+        smooth_lighting: if fast {
+            SmoothLighting::Off
+        } else {
+            SmoothLighting::Maximum
+        },
+        particles: if fast {
+            Particles::Decreased
+        } else {
+            Particles::All
+        },
+        clouds: if fast { Clouds::Fast } else { Clouds::Fancy },
+        mipmap_levels: if fast { 2 } else { 4 },
+        entity_shadows: !fast,
+        render_distance: [8, 16, 32][usize::from(index.min(2))],
+        settings: [
+            (S::BiomeBlend, pick(1.0, 2.0, 2.0)),
+            (S::ChunkBuilder, pick(0.0, 1.0, 1.0)),
+            (S::SimulationDistance, pick(6.0, 12.0, 12.0)),
+            (S::EntityDistance, pick(0.75, 1.0, 1.25)),
+            (S::MenuBlur, pick(2.0, 5.0, 5.0)),
+            (S::CloudRange, pick(32.0, 64.0, 128.0)),
+            (S::CutoutLeaves, pick(0.0, 1.0, 1.0)),
+            (S::ImprovedTransparency, pick(0.0, 0.0, 1.0)),
+            (S::WeatherRadius, pick(5.0, 10.0, 10.0)),
+            (S::TextureFiltering, pick(0.0, 1.0, 2.0)),
+            (S::Anisotropy, pick(1.0, 1.0, 2.0)),
+        ],
+    }
+}
+
+/// Applies a graphics preset (0 Fast, 1 Fancy, 2 Fabulous!). Custom changes nothing but its name.
+pub fn apply_graphics_preset(options: &mut GameOptions, index: u8) {
+    options
+        .modern
+        .set(Setting::GraphicsPreset, f32::from(index));
+    if index > 2 {
+        return;
+    }
+    let preset = preset(index);
+    options.smooth_lighting = preset.smooth_lighting;
+    options.particles = preset.particles;
+    options.clouds = preset.clouds;
+    options.mipmap_levels = preset.mipmap_levels;
+    options.entity_shadows = preset.entity_shadows;
+    options.render_distance = preset.render_distance;
+    for (setting, value) in preset.settings {
+        options.modern.set(setting, value);
     }
 }
 
@@ -804,7 +905,8 @@ mod tests {
         assert_eq!(m.int(Setting::SimulationDistance), 12);
         assert_eq!(m.int(Setting::BiomeBlend), 2);
         assert_eq!(m.get(Setting::EntityDistance), 1.0);
-        assert_eq!(m.int(Setting::CloudRange), 128);
+        assert_eq!(m.int(Setting::CloudRange), 64);
+        assert_eq!(m.int(Setting::ChunkBuilder), 1);
         assert_eq!(m.get(Setting::ChunkFade), 0.75);
         assert_eq!(m.int(Setting::SprintWindow), 7);
         assert_eq!(m.int(Setting::AttackIndicator), 1);
@@ -930,19 +1032,89 @@ mod tests {
     }
 
     #[test]
-    fn presets_set_distance_and_transparency_and_cycle_wraps() {
+    fn presets_set_what_the_real_client_sets() {
+        let mut options = GameOptions::default();
+        apply_graphics_preset(&mut options, 0);
+        assert_eq!(options.render_distance, 8);
+        assert_eq!(options.particles, Particles::Decreased);
+        assert_eq!(options.mipmap_levels, 2);
+        assert!(!options.entity_shadows);
+        assert!(!options.modern.on(Setting::CutoutLeaves));
+        assert_eq!(options.modern.get(Setting::EntityDistance), 0.75);
+        apply_graphics_preset(&mut options, 2);
+        assert_eq!(options.render_distance, 32);
+        assert_eq!(options.clouds, Clouds::Fancy);
+        assert!(options.modern.on(Setting::ImprovedTransparency));
+        assert_eq!(options.modern.int(Setting::CloudRange), 128);
+        let before = options.clone();
+        apply_graphics_preset(&mut options, 3);
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
+        assert_eq!(options.render_distance, before.render_distance);
+        assert_eq!(options.modern.int(Setting::CloudRange), 128);
+    }
+
+    #[test]
+    fn cycling_wraps() {
         let mut m = ModernOptions::default();
-        let mut distance = 12;
-        m.apply_preset(0, &mut distance);
-        assert_eq!(distance, 8);
-        assert!(!m.on(Setting::CutoutLeaves));
-        m.apply_preset(2, &mut distance);
-        assert_eq!(distance, 32);
-        assert!(m.on(Setting::ImprovedTransparency));
         m.set(Setting::AttackIndicator, 2.0);
         m.cycle(Setting::AttackIndicator);
         assert_eq!(m.int(Setting::AttackIndicator), 0);
         m.cycle(Setting::MusicFrequency);
         assert_eq!(m.int(Setting::MusicFrequency), 1);
+    }
+
+    /// Presses along the two sliders of the real client and what options.txt held afterwards
+    /// (run 52131342865): the distance from the middle of the window, the value.
+    #[test]
+    fn sliders_over_steps_store_what_the_real_client_stores() {
+        let at = |x: f32| (x - 5.0 - 4.0 + 0.5) / 142.0;
+        let distance = Setting::EntityDistance.kind();
+        for (x, want) in [
+            (9.0, 0.5),
+            (20.0, 0.75),
+            (30.0, 1.0),
+            (45.0, 1.5),
+            (60.0, 2.0),
+            (80.0, 2.75),
+            (100.0, 3.5),
+            (130.0, 4.5),
+            (151.0, 5.0),
+        ] {
+            assert_eq!(distance.denormalize(at(x)), want, "entity distance at {x}");
+        }
+        let fade = Setting::ChunkFade.kind();
+        for (x, want) in [
+            (9.0, 0.0),
+            (30.0, 0.3),
+            (50.0, 0.55),
+            (80.0, 1.0),
+            (120.0, 1.6),
+            (151.0, 2.0),
+        ] {
+            assert_eq!(fade.denormalize(at(x)), want, "chunk fade at {x}");
+        }
+        let left = |x: f32| (x + 155.0 - 4.0 + 0.5) / 142.0;
+        let delay = Setting::ChatDelay.kind();
+        let notification = Setting::NotificationTime.kind();
+        for (x, seconds, times) in [
+            (-142.0, 0.4, 1.1),
+            (-113.0, 1.6, 3.1),
+            (-85.0, 2.8, 4.9),
+            (-60.0, 3.9, 6.6),
+            (-33.0, 5.0, 8.5),
+        ] {
+            assert_eq!(delay.denormalize(left(x)), seconds, "chat delay at {x}");
+            assert_eq!(notification.denormalize(left(x)), times, "times at {x}");
+        }
+    }
+
+    #[test]
+    fn choices_are_read_with_the_quotes_of_the_real_client() {
+        let options = GameOptions::parse(
+            "mainHand:\"left\"\ngraphicsPreset:\"fabulous\"\nrenderClouds:\"fast\"\n",
+        );
+        assert_eq!(options.modern.int(Setting::MainHand), 0);
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
+        assert_eq!(options.clouds, Clouds::Fast);
     }
 }

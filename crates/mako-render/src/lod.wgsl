@@ -8,6 +8,8 @@ struct Frame {
 struct Fog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
+    hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 struct Tile {
@@ -171,6 +173,18 @@ fn fog_factor(distance: f32) -> f32 {
     );
 }
 
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog.edge` holds the second one; 1.8.9 leaves it at zero.
+fn fog_at(rel: vec3<f32>) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    let air = (length(rel) - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w);
+    let across = max(length(rel.xz), abs(rel.y));
+    let far = (across - fog.edge.x) / (fog.edge.y - fog.edge.x);
+    return clamp(max(air, far), 0.0, 1.0);
+}
+
 fn sample_tile(rect: vec4<f32>, f: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
     let size = rect.zw - rect.xy;
     return textureSampleGrad(atlas, atlas_sampler, rect.xy + f * size, gx * size, gy * size);
@@ -201,6 +215,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     let lit = rgb * in.light;
-    let fogged = mix(lit, fog.color_end.rgb, fog_factor(length(in.rel)));
+    let fogged = mix(lit, fog.color_end.rgb, fog_at(in.rel));
     return vec4<f32>(fogged, 1.0);
 }

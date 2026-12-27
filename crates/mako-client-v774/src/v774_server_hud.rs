@@ -96,7 +96,7 @@ const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
 const TAG_SCALE: f32 = 0.025 / NAME_TAG_SCALE;
 const BELOW_NAME_STEP: f32 = 9.0 * 1.15 * 0.025;
-const PLAYER: &str = "minecraft:player";
+pub const PLAYER: &str = "minecraft:player";
 const ARMOR_STAND: &str = "minecraft:armor_stand";
 // Entity metadata (Minecraft Wiki, Java Edition protocol: entity metadata).
 const META_FLAGS: u8 = 0;
@@ -1489,7 +1489,7 @@ pub fn tag_allowed(board: &Scoreboard, local: &str, target: &str) -> bool {
     }
 }
 
-fn sees_invisible(board: &Scoreboard, local: &str, target: &str) -> bool {
+pub fn sees_invisible(board: &Scoreboard, local: &str, target: &str) -> bool {
     match (board.team_of(local), board.team_of(target)) {
         (Some(mine), Some(theirs)) => {
             mine.name == theirs.name && theirs.flags & SEE_FRIENDLY_INVISIBLES != 0
@@ -1509,8 +1509,8 @@ pub struct TagScene<'a> {
     pub style: LabelStyle,
     /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
     pub scale_attribute: Option<i32>,
-    /// How far entities are drawn: no tag stands where its entity is left out.
-    pub reach: f64,
+    /// From which distance on an entity of this type is not drawn, and its name neither.
+    pub reach: &'a dyn Fn(&Entity, &str) -> f64,
     /// The renderer's light curve: tag text is lit like the entity it belongs to.
     pub lighting: mako_render::Lighting,
 }
@@ -1673,15 +1673,23 @@ impl NameTags {
                 // A spectator is not drawn for players of other modes, name tag included.
                 if info.game_mode == GAME_MODE_SPECTATOR && !local_spectator
                     || !tag_allowed(board, scene.local_name, &info.name)
-                    || (invisible && !sees_invisible(board, scene.local_name, &info.name))
+                    || (invisible
+                        && !local_spectator
+                        && !sees_invisible(board, scene.local_name, &info.name))
                 {
                     continue;
                 }
             } else if kind == ARMOR_STAND {
                 // Armour stands show a visible custom name whatever the team's name tag rule says.
-            } else if invisible || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
-            {
-                continue;
+            } else {
+                let member = uuid_string(entity.uuid);
+                if (invisible
+                    && !local_spectator
+                    && !sees_invisible(board, scene.local_name, &member))
+                    || !tag_allowed(board, scene.local_name, &member)
+                {
+                    continue;
+                }
             }
             let feet = scene
                 .motions
@@ -1693,9 +1701,12 @@ impl NameTags {
             } else {
                 NAME_TAG_RANGE
             };
-            let range = range.min(scene.reach);
             let distance = feet.distance_squared(eye);
             if distance >= range * range {
+                continue;
+            }
+            let reach = (scene.reach)(entity, kind);
+            if DVec3::from_array(entity.position).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let height = if kind == PLAYER {
@@ -1933,6 +1944,7 @@ mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         };
         assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
         assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
@@ -2115,6 +2127,7 @@ mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         };
         assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity

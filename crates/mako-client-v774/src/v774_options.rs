@@ -24,12 +24,15 @@ use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
 use crate::keybinds::{Action, Bind, write_key_label};
+use crate::v774_edit::{Field, Mods};
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
 
 pub type Lang = HashMap<String, String>;
 
 const TEXT_SIZE: f32 = 8.0;
+/// The most characters the Language page's search box takes.
+const SEARCH_MAX: usize = 32;
 const HEADER: f32 = 33.0;
 const FOOTER: f32 = 33.0;
 const ROW: f32 = 25.0;
@@ -178,8 +181,6 @@ pub enum Opt {
     Particles,
     Mipmap,
     AutoQuality,
-    // Not on the Video Settings screen until the renderer draws entity shadows.
-    #[allow(dead_code)]
     EntityShadows,
     ViewBobbing,
     Sensitivity,
@@ -215,6 +216,15 @@ enum Item {
     Narrator,
     /// The Options page's Difficulty button with its lock; changing it is not wired.
     Difficulty,
+}
+
+impl Item {
+    /// Rotate with Minecarts needs a world with the experiment Minecart Improvements, whose carts
+    /// we do not have; without it the real button is grey (`1.21.11-screens-tips`, `access`).
+    fn usable(self) -> bool {
+        !matches!(self, Self::Off(..) | Self::Narrator)
+            && self != Self::Opt(Opt::M(Setting::RotateWithMinecart))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,9 +311,8 @@ const SOUNDS: &[Row] = &[
 ];
 
 /// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Simulation Distance, Entity Shadows, Cloud Distance, Texture Filtering, Anisotropic Filtering,
-/// Improved Transparency, Autosave Indicator and Chunk Fade Time are left out until the renderer
-/// has them; the saved values stay in options.txt.
+/// Texture Filtering, Anisotropic Filtering, Improved Transparency and Autosave Indicator are left
+/// out until the renderer has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -313,12 +322,16 @@ const VIDEO: &[Row] = &[
     Row::Header("options.video.quality.header", "Quality & Performance"),
     Row::Wide(m(Setting::GraphicsPreset)),
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
+    Row::Left(m(Setting::SimulationDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
-    pair(m(Setting::EntityDistance), m(Setting::CutoutLeaves)),
-    pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
+    pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
+    pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
+    pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
+    Row::Left(o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
-    pair(m(Setting::AttackIndicator), m(Setting::Vignette)),
+    Row::Left(m(Setting::Vignette)),
+    pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
 ];
 
 const CONTROLS: &[Row] = &[
@@ -499,9 +512,7 @@ impl Opt {
             Self::M(Setting::GraphicsPreset) => {
                 let next = (t.clamp(0.0, 1.0) * 3.0).round() as u8;
                 if i64::from(next) != i64::from(options.modern.int(Setting::GraphicsPreset)) {
-                    let mut distance = options.render_distance;
-                    options.modern.apply_preset(next, &mut distance);
-                    options.render_distance = distance;
+                    v774_settings::apply_graphics_preset(options, next);
                 }
             }
             Self::Sensitivity => shared(options, Slider::Sensitivity),
@@ -805,9 +816,15 @@ fn on_off(out: &mut String, lang: &Lang, name: &str, on: bool) {
     compose(out, pattern, &[name]);
 }
 
+/// The real client cuts a percentage off (0.4683 is 46 %, run 52132202498). The small addition
+/// keeps 0.29, which a 32 bit number holds as a little less, at 29.
+fn cut_percent(value: f32) -> i32 {
+    (value * 100.0 + 0.001).floor() as i32
+}
+
 fn percent(out: &mut String, number: &mut String, lang: &Lang, name: &str, value: f32) {
     number.clear();
-    let _ = write!(number, "{}", (value * 100.0).round() as i32);
+    let _ = write!(number, "{}", cut_percent(value));
     compose(
         out,
         tr(lang, "options.percent_value", "%s: %s%%"),
@@ -934,7 +951,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             generic(out, lang, name, &value);
         }
         Opt::Gamma => {
-            let value = (options.gamma * 100.0).round() as i32;
+            let value = cut_percent(options.gamma);
             match value {
                 0 => generic(out, lang, name, tr(lang, "options.gamma.min", "Moody")),
                 50 => generic(
@@ -947,11 +964,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
                 _ => {
                     a.clear();
                     let _ = write!(a, "{value}");
-                    compose(
-                        out,
-                        tr(lang, "options.percent_add_value", "%s: +%s%%"),
-                        &[name, a],
-                    );
+                    generic(out, lang, name, a);
                 }
             }
         }
@@ -986,20 +999,22 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
         Opt::AutoQuality => out.push_str(&options.auto_quality_label()),
         Opt::EntityShadows => on_off(out, lang, name, options.entity_shadows),
         Opt::ViewBobbing => on_off(out, lang, name, options.view_bobbing),
-        Opt::Sensitivity => match (options.sensitivity * 200.0).round() as i32 {
-            0 => generic(
+        // Cut off, not rounded, and "*yawn*" only at the very end (run 52131342865: 0.0035 is 0 %,
+        // 0.0176 is 3 %, 0.9965 is 199 %).
+        Opt::Sensitivity => match options.sensitivity {
+            0.0 => generic(
                 out,
                 lang,
                 name,
                 tr(lang, "options.sensitivity.min", "*yawn*"),
             ),
-            200 => generic(
+            1.0 => generic(
                 out,
                 lang,
                 name,
                 tr(lang, "options.sensitivity.max", "HYPERSPEED!!!"),
             ),
-            _ => percent(out, a, lang, name, options.sensitivity * 2.0),
+            value => percent(out, a, lang, name, value * 2.0),
         },
         Opt::InvertY => on_off(out, lang, name, options.invert_mouse),
         Opt::ChatVisibility => {
@@ -1366,10 +1381,15 @@ pub struct OptionsScreen {
     page: Page,
     scroll: f32,
     dragging: Option<Opt>,
+    /// The last pressed widget keeps its white frame (`1.21.11-screens-video/e_press`).
+    pressed: Option<Item>,
     capture: Option<BindRef>,
     binds: Vec<BindRow>,
+    /// The languages the search box leaves, and all of them.
     languages: Vec<(String, String)>,
-    selected_language: Option<usize>,
+    every_language: Vec<(String, String)>,
+    search: Field,
+    selected_language: Option<String>,
     lang: Lang,
     texts: Texts,
     /// A hosted (single player) game: the Options page leaves out Online.
@@ -1389,9 +1409,12 @@ impl Default for OptionsScreen {
             page: Page::Options,
             scroll: 0.0,
             dragging: None,
+            pressed: None,
             capture: None,
             binds: Vec::new(),
             languages: Vec::new(),
+            every_language: Vec::new(),
+            search: Field::new(SEARCH_MAX),
             selected_language: None,
             lang: Lang::new(),
             texts: Texts::default(),
@@ -1515,16 +1538,21 @@ impl OptionsScreen {
         self.page = page;
         self.scroll = 0.0;
         self.dragging = None;
+        self.pressed = None;
         self.capture = None;
         match page {
             Page::KeyBinds => self.binds = bind_rows(&self.lang),
             Page::Language => {
-                self.languages = available_languages();
+                self.every_language = available_languages();
+                self.languages.clone_from(&self.every_language);
+                self.search.clear();
                 let current = v774_settings::locale(options);
                 self.selected_language = self
                     .languages
                     .iter()
-                    .position(|(code, _)| code.eq_ignore_ascii_case(&current));
+                    .map(|(code, _)| code)
+                    .find(|code| code.eq_ignore_ascii_case(&current))
+                    .cloned();
                 self.center_language = true;
             }
             Page::Roll => self.roll = Some(crate::v774_credits::CreditsRoll::open()),
@@ -1613,7 +1641,8 @@ impl OptionsScreen {
         if self.page == Page::Credits {
             return 63.0 + index as f32 * 28.0;
         }
-        list_bounds(self.page, 0.0).0 + self.list_pad() + self.rows_height(index) - self.scroll
+        list_bounds(self.page, 0.0).0 + self.list_pad() + self.rows_height(index)
+            - self.scroll.floor()
     }
 
     /// The height of the first `count` rows of the list.
@@ -1633,11 +1662,12 @@ impl OptionsScreen {
             .sum()
     }
 
-    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+    pub fn scroll(&mut self, notches: f32, size: (f32, f32)) {
         let max = self.max_scroll(size.1);
         // A wheel notch moves a list half a row (measured on Key Binds, rows of 20, run
-        // 51050914126, and on the world list).
-        self.scroll = (self.scroll - notches as f32 * self.row_height() / 2.0).clamp(0.0, max);
+        // 51050914126, and on the world list), and Scroll Sensitivity makes parts of notches
+        // (`1.21.11-screens-wheel`, run 52136469157).
+        self.scroll = (self.scroll - notches * self.row_height() / 2.0).clamp(0.0, max);
     }
 
     fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
@@ -1734,6 +1764,12 @@ impl OptionsScreen {
         let Some(hit) = self.hit(cursor, size) else {
             return Outcome::None;
         };
+        if let Hit::Item(item, _) = hit {
+            if !item.usable() {
+                return Outcome::None;
+            }
+            self.pressed = Some(item);
+        }
         match hit {
             Hit::Done => self.back(options),
             Hit::Guide => Outcome::OpenUrl(ACCESSIBILITY_URL),
@@ -1761,7 +1797,7 @@ impl OptionsScreen {
                 Outcome::Changed
             }
             Hit::Language(index) => {
-                self.selected_language = Some(index);
+                self.selected_language = self.languages.get(index).map(|(code, _)| code.clone());
                 Outcome::None
             }
             Hit::Item(Item::Link(page), _) => {
@@ -1861,11 +1897,52 @@ impl OptionsScreen {
         Outcome::None
     }
 
+    /// Typing on the Language page goes into its search box: the list keeps the languages whose
+    /// shown name has the text in it (`1.21.11-screens-tips/language`). True when it took the key.
+    pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        if self.page != Page::Language || code == KeyCode::Escape {
+            return false;
+        }
+        if self.search.key(code, text, mods) {
+            let wanted = self.search.text().to_lowercase();
+            self.languages = self
+                .every_language
+                .iter()
+                .filter(|(_, name)| name.to_lowercase().contains(&wanted))
+                .cloned()
+                .collect();
+            self.scroll = 0.0;
+        }
+        true
+    }
+
+    /// The explanation of what the mouse is on, with that widget's place.
+    fn tooltip(
+        &self,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        options: &GameOptions,
+    ) -> Option<(String, Rect)> {
+        let Some(Hit::Item(item, rect)) = self.hit(cursor, size) else {
+            return None;
+        };
+        let text = match item {
+            Item::Opt(Opt::M(setting)) => {
+                crate::v774_option_tips::text(setting, options, &self.lang)?
+            }
+            Item::Off("options.telemetry", _) => tr(
+                &self.lang,
+                "options.telemetry.disabled",
+                "Telemetry is disabled.",
+            )
+            .to_owned(),
+            _ => return None,
+        };
+        Some((text, rect))
+    }
+
     fn apply_language(&mut self, options: &mut GameOptions) -> Outcome {
-        let Some((code, _)) = self
-            .selected_language
-            .and_then(|index| self.languages.get(index))
-        else {
+        let Some(code) = &self.selected_language else {
             return Outcome::None;
         };
         if code.eq_ignore_ascii_case(&options.lang) {
@@ -1907,7 +1984,10 @@ impl OptionsScreen {
         let (top, bottom) = list_bounds(self.page, h);
         let max = self.max_scroll(h);
         if std::mem::take(&mut self.center_language)
-            && let Some(index) = self.selected_language
+            && let Some(index) = self
+                .languages
+                .iter()
+                .position(|(code, _)| Some(code) == self.selected_language.as_ref())
         {
             // The real list shows the chosen language with its row top 3.5 below the middle
             // (row 106 of a list from 36 to 187).
@@ -1928,6 +2008,8 @@ impl OptionsScreen {
             // The search box: a 1 px white frame round black, 200 by 15, below the title.
             ui.rect(x - 100.0, 17.0, 200.0, 15.0, rgb(WHITE), 0.0);
             ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
+            self.search
+                .draw(ui, (x - 96.0, 21.0, 192.0, 11.0), TEXT, 0, true);
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
         if !matches!(self.page, Page::Options | Page::Credits) {
@@ -2001,6 +2083,9 @@ impl OptionsScreen {
                 color,
             );
         }
+        if let Some((text, widget)) = self.tooltip(cursor, (w, h), options) {
+            crate::v774_option_tips::draw(ui, &text, cursor, widget);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2028,7 +2113,9 @@ impl OptionsScreen {
             let Some((item, rect)) = self.shown(item, rect) else {
                 continue;
             };
-            let hover = in_list && rect.contains(cursor);
+            let pressed = self.pressed == Some(item);
+            let over = in_list && rect.contains(cursor);
+            let hover = over || pressed;
             match item {
                 Item::Difficulty => {
                     const NAMES: [(&str, &str); 4] = [
@@ -2104,15 +2191,15 @@ impl OptionsScreen {
                         tr(&self.lang, "options.audioDevice", "Device"),
                         name,
                     );
-                    draw_button(ui, rect, out, false, false, TEXT);
+                    draw_button(ui, rect, out, true, hover, TEXT);
                 }
                 Item::Opt(opt) => {
                     write_label(opt, options, &self.lang, &mut self.texts);
                     let label = self.texts.out.as_str();
                     match opt.slider(options) {
                         Some(t) => {
-                            let held = self.dragging == Some(opt);
-                            if !draw_slider_widget(ui, rect, t, hover || held, held) {
+                            let lit = over || self.dragging == Some(opt);
+                            if !draw_slider_widget(ui, rect, t, lit, pressed) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
                                     rect.x + t * (rect.w - KNOB_W),
@@ -2120,11 +2207,14 @@ impl OptionsScreen {
                                     KNOB_W,
                                     rect.h,
                                 );
-                                draw_frame(ui, knob, hover || held, true);
+                                draw_frame(ui, knob, lit, true);
                             }
-                            draw_label(ui, rect, label, hover || held, true, TEXT);
+                            draw_label(ui, rect, label, lit, true, TEXT);
                         }
-                        None => draw_button(ui, rect, label, true, hover, TEXT),
+                        None => {
+                            let usable = item.usable();
+                            draw_button(ui, rect, label, usable, usable && hover, TEXT);
+                        }
                     }
                 }
             }
@@ -2195,7 +2285,7 @@ impl OptionsScreen {
         in_list: bool,
     ) {
         let rect = language_rect(x, y);
-        if self.selected_language == Some(index) {
+        if self.selected_language.as_ref() == Some(&self.languages[index].0) {
             ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x808080), 0.0);
             ui.rect(
                 rect.x + 1.0,
@@ -2959,12 +3049,18 @@ mod tests {
     #[test]
     fn scrolling_stays_inside_the_list() {
         let mut screen = screen(Page::Video);
-        screen.scroll(-100, SIZE);
+        screen.scroll(-100.0, SIZE);
         let max = screen.max_scroll(SIZE.1);
         assert!(max > 0.0);
         assert_eq!(screen.scroll, max);
-        screen.scroll(100, SIZE);
+        screen.scroll(100.0, SIZE);
         assert_eq!(screen.scroll, 0.0);
+        // The recorded wheel turns of 1, 1 and 2.5 notches at a sensitivity of 3.
+        for turn in [1.0, 1.0, 2.5] {
+            let amount = crate::v774_controls::scroll_amount(-turn, 3.0, false);
+            screen.scroll(amount, SIZE);
+        }
+        assert_eq!(screen.scroll, (37.5 + 37.5 + 93.75_f32).min(max));
     }
 
     #[test]
@@ -2987,11 +3083,16 @@ mod tests {
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
-            m(Setting::EntityDistance),
+            m(Setting::SimulationDistance),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
+            Item::Opt(Opt::EntityShadows),
+            m(Setting::EntityDistance),
+            m(Setting::MenuBlur),
+            m(Setting::CloudRange),
             m(Setting::AttackIndicator),
             m(Setting::Vignette),
+            m(Setting::ChunkFade),
         ];
         for row in VIDEO {
             let items: Vec<Item> = match *row {
@@ -3003,6 +3104,22 @@ mod tests {
                 assert!(working.contains(&item), "{item:?} has no effect yet");
             }
         }
+    }
+
+    #[test]
+    fn rotate_with_minecarts_is_grey_without_the_experiment() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Accessibility);
+        screen.scroll = screen.max_scroll(SIZE.1);
+        let item = m(Setting::RotateWithMinecart);
+        let rect = rect_of(&screen, item);
+        let at = (rect.x + 5.0, rect.y + 5.0);
+        assert!(matches!(
+            screen.press(MouseButton::Left, at, SIZE, &mut options),
+            Outcome::None
+        ));
+        assert!(!options.modern.on(Setting::RotateWithMinecart));
+        assert_eq!(screen.pressed, None);
     }
 
     #[test]

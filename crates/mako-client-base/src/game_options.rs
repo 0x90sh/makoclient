@@ -1208,7 +1208,7 @@ impl GameOptions {
                 }
             }
             "renderClouds" => {
-                if let Some(v) = Clouds::from_str(value.trim()) {
+                if let Some(v) = Clouds::from_str(value.trim().trim_matches('"')) {
                     self.clouds = v;
                 }
             }

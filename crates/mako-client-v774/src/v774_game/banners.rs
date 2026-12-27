@@ -103,8 +103,7 @@ impl Banners {
             self.quads.extend(quads.iter().map(|q| mob_quad(q, corner)));
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let brightness = f32::from(sky.max(block_light)) / 15.0;
-            mesh.push(&self.quads, false, slot, [TEXTURE; 2], brightness, false);
+            mesh.push_in_cell(&self.quads, slot, [TEXTURE; 2], [sky, block_light]);
         }
     }
 

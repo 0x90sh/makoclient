@@ -170,6 +170,8 @@ pub struct SectionMesh {
     pub connectivity: Connectivity,
     pub tints: [u32; PALETTE_SIZE],
     pub bounds: [[i8; 3]; 2],
+    /// Its see-through faces can lie over each other and are kept sorted by distance (1.21.11).
+    pub sorted: bool,
 }
 
 pub const SECTION_BOUNDS: [[i8; 3]; 2] = [[0; 3], [16; 3]];
@@ -183,6 +185,7 @@ impl Default for SectionMesh {
             connectivity: Connectivity::OPEN,
             tints: [WHITE_TINT; PALETTE_SIZE],
             bounds: SECTION_BOUNDS,
+            sorted: false,
         }
     }
 }
@@ -344,6 +347,7 @@ impl Mesher {
             face_counts,
             connectivity,
             tints: self.tinter.palette,
+            sorted: false,
         }
     }
 }

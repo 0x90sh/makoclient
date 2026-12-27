@@ -171,7 +171,7 @@ mod tests {
     }
 
     /// All shaders but the two of GPU culling, which needs the draw counts Metal does not have.
-    const SHADERS: [(&str, &str); 20] = [
+    const SHADERS: [(&str, &str); 24] = [
         ("blur", include_str!("blur.wgsl")),
         ("boxes", include_str!("boxes.wgsl")),
         ("clouds", include_str!("clouds.wgsl")),
@@ -196,6 +196,10 @@ mod tests {
         ("sky", include_str!("sky.wgsl")),
         ("tiles", include_str!("tiles.wgsl")),
         ("ui", include_str!("ui.wgsl")),
+        ("v774/end_flash", include_str!("v774/end_flash.wgsl")),
+        ("v774/glow", include_str!("v774/entities/glow.wgsl")),
+        ("v774/starfield", include_str!("v774/starfield.wgsl")),
+        ("v774/terrain", crate::v774::TERRAIN_SHADER),
         ("water_overlay", include_str!("water_overlay.wgsl")),
         ("weather", include_str!("weather.wgsl")),
     ];

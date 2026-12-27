@@ -10,6 +10,8 @@ use mako_protocol::v774::play::{
 };
 use mako_world_v774::RegistryLookups;
 
+use crate::v774_command_faults::{Fault, NOWHERE, components_end, fault, selector_end, word_fault};
+use crate::v774_offers::{Names, Offers, quote_end};
 use crate::v774_suggest::{CommandTree, GAMEMODES, MAX_DEPTH, MAX_VISITS, argument_length};
 
 /// The text before an error's `<--[HERE]` (real frames: `...eative @s <--[HERE]`).
@@ -31,7 +33,13 @@ impl KnownNames {
             _ => None,
         });
         let mut known = HashMap::new();
-        for registry in named.chain(["minecraft:item", "minecraft:block"]) {
+        for registry in named.chain([
+            "minecraft:item",
+            "minecraft:block",
+            "minecraft:entity_type",
+            "minecraft:particle_type",
+            "minecraft:data_component_type",
+        ]) {
             if known.contains_key(registry) {
                 continue;
             }
@@ -52,25 +60,13 @@ impl KnownNames {
     }
 }
 
-/// Why an argument does not fit: a line of the language file and where the game points to.
-#[derive(Debug, Clone, PartialEq)]
-struct Fault {
-    key: &'static str,
-    args: Vec<String>,
-    at: usize,
-}
-
-fn fault<T>(key: &'static str, args: &[&str], at: usize) -> Result<T, Fault> {
-    let args = args.iter().map(|arg| (*arg).to_string()).collect();
-    Err(Fault { key, args, at })
-}
-
 /// One word or argument that was understood.
 #[derive(Debug, Clone, PartialEq)]
 struct Step {
     range: Range<usize>,
     /// The node whose child this is.
     parent: usize,
+    node: usize,
     argument: bool,
     /// How many redirects were followed before it.
     jumps: usize,
@@ -121,18 +117,7 @@ impl CommandLine {
         if !line.starts_with('/') {
             return Self::default();
         }
-        let start = Parsed {
-            node: tree.root,
-            end: 1,
-            ..Parsed::default()
-        };
-        let parsed = Reader {
-            tree,
-            known,
-            line,
-            visits: 0,
-        }
-        .descend(start, 1, 0);
+        let parsed = tree.read(known, line);
         let mut arguments = Vec::new();
         for step in parsed.steps.iter().filter(|step| step.argument) {
             if step.jumps == parsed.jumps {
@@ -197,6 +182,9 @@ impl Fault {
     fn text(&self, line: &str, lang: &HashMap<String, String>) -> String {
         let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
         let message = fill(lang, self.key, &args);
+        if self.at == NOWHERE {
+            return message;
+        }
         let before = &line[..self.at];
         let from = before
             .char_indices()
@@ -264,6 +252,14 @@ impl Reader<'_> {
         } else {
             for (index, child) in children().filter(|(_, c)| c.kind == COMMAND_NODE_ARGUMENT) {
                 match argument_end(child, self.line, at, self.known) {
+                    Ok(end) if self.line[end..].starts_with(|c| c != ' ') => {
+                        let key = "command.expected.separator";
+                        stopped.faults.push(Fault {
+                            key,
+                            args: Vec::new(),
+                            at: end,
+                        });
+                    }
                     Ok(end) => fits.push((index, true, end)),
                     Err(fault) => stopped.faults.push(fault),
                 }
@@ -278,6 +274,7 @@ impl Reader<'_> {
             next.steps.push(Step {
                 range: at..end,
                 parent: stopped.node,
+                node: index,
                 argument,
                 jumps: stopped.jumps,
             });
@@ -322,7 +319,7 @@ fn argument_end(
             _ => return fault("parsing.bool.invalid", &[taken], at),
         },
         Some(1..=4) => return number_end(&node.properties, line, at),
-        Some(6) => return entity_end(node, taken, at),
+        Some(6) => return entity_end(node, line, taken, at, known),
         Some(8..=11 | 29) => {
             let (places, incomplete) = match node.parser {
                 Some(8 | 10) => (3, "argument.pos3d.incomplete"),
@@ -367,6 +364,12 @@ fn argument_end(
         Some(14) if known.lacks("minecraft:item", id) => {
             return fault("argument.item.id.invalid", &[&full()], at);
         }
+        Some(14) if taken.starts_with(&format!("{id}[")) => {
+            let end = components_end(line, at + id.len() + 1, &|registry, name| {
+                known.lacks(registry, name)
+            });
+            return end.map_err(|fault| fault.within(at));
+        }
         Some(42) if !GAMEMODES.contains(&taken) => {
             return fault("argument.gamemode.invalid", &[taken], at + length);
         }
@@ -397,16 +400,28 @@ fn argument_end(
                 return fault("argument.time.invalid_unit", &[], at + length);
             }
         }
-        _ => {}
+        Some(parser) => word_fault(parser, taken, at, &|registry, name| {
+            known.lacks(registry, name)
+        })?,
+        None => {}
     }
     Ok(at + length)
 }
 
-/// A selector, a name or a UUID. What stands in a selector's brackets is not checked.
-fn entity_end(node: &CommandNode, taken: &str, at: usize) -> Result<usize, Fault> {
+/// A selector, a name or a UUID.
+fn entity_end(
+    node: &CommandNode,
+    line: &str,
+    taken: &str,
+    at: usize,
+    known: &KnownNames,
+) -> Result<usize, Fault> {
     let end = at + taken.len();
-    if taken.starts_with(['"', '\'']) {
-        return Ok(end);
+    if let Some(quote) = taken.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+        return match quote_end(line, at, quote) {
+            Some(end) => Ok(end),
+            None => fault("parsing.quote.expected.end", &[], line.len()),
+        };
     }
     let Some(selector) = taken.strip_prefix('@') else {
         let uuid = taken.len() == 36
@@ -432,10 +447,10 @@ fn entity_end(node: &CommandNode, taken: &str, at: usize) -> Result<usize, Fault
         return fault("argument.entity.selector.unknown", &[&kind], at);
     }
     if !options.is_empty() {
-        return match options.ends_with(']') {
-            true => Ok(end),
-            false => fault("argument.entity.options.unterminated", &[], end),
-        };
+        let kind = kind.chars().next().unwrap_or_default();
+        let lacks = |registry: &str, name: &str| known.lacks(registry, name);
+        let end = selector_end(kind, line, at + 3, &lacks);
+        return end.map_err(|fault| fault.within(at));
     }
     // The flags as minecraft-data describes them: 1 for one target, 2 for players only.
     let CommandProperties::Entity(flags) = node.properties else {
@@ -519,7 +534,88 @@ fn number_end(properties: &CommandProperties, line: &str, at: usize) -> Result<u
     Ok(end)
 }
 
+/// Why the real client asks before it runs a command that was clicked, not typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doubt {
+    /// The server does not know such a command, or not with these arguments.
+    Unknown,
+    /// It would send a chat message in the player's name; only a typed command may.
+    Signed,
+    /// It needs operator rights.
+    Elevated,
+}
+
+const MESSAGE_PARSER: i32 = 20;
+
 impl CommandTree {
+    /// What speaks against running `command`, which has no slash (`1.21.11-chat-clicks`).
+    pub fn doubt(&self, known: &KnownNames, command: &str) -> Option<Doubt> {
+        let line = format!("/{command}");
+        let parsed = self.read(known, &line);
+        let node = |index: usize| self.nodes.get(index);
+        let whole = parsed.end == line.len() && node(parsed.node).is_some_and(|n| n.executable);
+        if parsed.steps.is_empty() || !whole {
+            return Some(Doubt::Unknown);
+        }
+        let used = || parsed.steps.iter().filter_map(|step| node(step.node));
+        if used().any(|node| node.parser == Some(MESSAGE_PARSER)) {
+            Some(Doubt::Signed)
+        } else {
+            used()
+                .any(|node| node.restricted)
+                .then_some(Doubt::Elevated)
+        }
+    }
+
+    /// Reads `line`, which starts with a slash.
+    fn read(&self, known: &KnownNames, line: &str) -> Parsed {
+        let start = Parsed {
+            node: self.root,
+            end: 1,
+            ..Parsed::default()
+        };
+        Reader {
+            tree: self,
+            known,
+            line,
+            visits: 0,
+        }
+        .descend(start, 1, 0)
+    }
+
+    /// What can stand at the end of `line`, the text before the cursor with its slash.
+    pub fn offers(&self, known: &KnownNames, names: &Names, line: &str) -> Offers {
+        let mut out = Offers::default();
+        if !line.starts_with('/') {
+            return out;
+        }
+        let parsed = self.read(known, line);
+        let step = parsed
+            .steps
+            .iter()
+            .find(|step| step.range.end == line.len());
+        let (parent, at) = match step {
+            Some(step) => (step.parent, step.range.start),
+            None if parsed.steps.is_empty() => (self.root, 1),
+            None if line[parsed.end..].starts_with(' ') => (parsed.node, parsed.end + 1),
+            None => return out,
+        };
+        let typed = line[at..].to_lowercase();
+        for child in self.children(parent) {
+            match child.kind {
+                COMMAND_NODE_LITERAL => {
+                    let word = child.name.as_deref().unwrap_or_default();
+                    if word.to_lowercase().starts_with(&typed) {
+                        out.add(line, at, [word.to_string()]);
+                    }
+                }
+                COMMAND_NODE_ARGUMENT => names.offer(child, line, at, &mut out),
+                _ => {}
+            }
+        }
+        out.finish(line)
+    }
+
     /// The node that stands in for a childless `node`.
     fn redirect(&self, node: usize) -> Option<usize> {
         let node = self.nodes.get(node)?;
@@ -727,6 +823,134 @@ mod tests {
                 None => Vec::new(),
             },
         )
+    }
+
+    /// The parsers of the Command Data page end at 56; a server can send any number.
+    const PARSERS: Range<i32> = -1..64;
+
+    fn properties(parser: i32) -> Vec<CommandProperties> {
+        let registry = |name: &str| CommandProperties::Registry(name.into());
+        match parser {
+            1 => vec![CommandProperties::Float {
+                min: Some(1.0),
+                max: Some(9.0),
+            }],
+            2 => vec![CommandProperties::Double {
+                min: Some(1.0),
+                max: Some(9.0),
+            }],
+            3 => vec![CommandProperties::Int {
+                min: Some(1),
+                max: Some(9),
+            }],
+            4 => vec![CommandProperties::Long {
+                min: Some(1),
+                max: Some(9),
+            }],
+            5 => (0..3).map(CommandProperties::StringMode).collect(),
+            6 => (0..4).map(CommandProperties::Entity).collect(),
+            31 => (0..2).map(CommandProperties::ScoreHolder).collect(),
+            43 => vec![CommandProperties::Time(0)],
+            44..=48 => vec![registry("minecraft:item"), registry("minecraft:nothing")],
+            _ => vec![CommandProperties::None],
+        }
+    }
+
+    /// `/x` with this argument, twice in a row.
+    fn small_tree(parser: i32, properties: &CommandProperties) -> CommandTree {
+        let node = |kind, name: Option<&str>, parser, children: Vec<i32>| CommandNode {
+            kind,
+            executable: true,
+            restricted: false,
+            children,
+            redirect: None,
+            name: name.map(str::to_string),
+            parser,
+            properties: match parser {
+                Some(_) => properties.clone(),
+                None => CommandProperties::None,
+            },
+            suggestion: None,
+        };
+        let nodes = vec![
+            node(0, None, None, vec![1]),
+            node(COMMAND_NODE_LITERAL, Some("x"), None, vec![2]),
+            node(COMMAND_NODE_ARGUMENT, Some("a"), Some(parser), vec![3]),
+            node(COMMAND_NODE_ARGUMENT, Some("b"), Some(parser), vec![]),
+        ];
+        CommandTree::new(nodes, 0)
+    }
+
+    /// Letters of two, three and four bytes, and nothing, at every place of the texts an argument
+    /// can hold, also with the rest cut off: an error may not point into a letter.
+    #[test]
+    fn letters_of_any_length_are_read_at_every_place() {
+        const TEXTS: [&str; 22] = [
+            "xyz",
+            "~1.5 ^-2 3",
+            "@e[type=!cow,limit=1,scores={a=1..5}] x",
+            "@a[nbt={a:[1,2]},distance=..5,name=\"b c\"]",
+            "@p[advancements={a:b={c=true}},gamemode=!creative]",
+            "@s[sort=nearest,x_rotation=1..2,level=3,tag=a]",
+            "diamond[damage=1,!lore] 5",
+            "diamond[custom_name={text:\"a\"}]",
+            "#minecraft:logs[axis=x]{a:1b}",
+            "stone[a=b]{c:'d'} 1",
+            "*[count=1|damage~{a:1}]",
+            "{a:[I;1,2],\"b\":\"c\",d:1.5f}",
+            "a.b[0].\"c d\"[{e:1}]",
+            "minecraft:dust{color:[1,0,0],scale:1}",
+            "\"quoted \\\" text\" next",
+            "1..5",
+            "-5 10",
+            "sidebar.team.red",
+            "weapon.mainhand",
+            "ff00aa",
+            "true 5t",
+            "survival eyes",
+        ];
+        let mut lookups = RegistryLookups::empty();
+        let names = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+        lookups.set_names("minecraft:item", &names(&["minecraft:diamond"]));
+        lookups.set_names("minecraft:block", &names(&["minecraft:stone"]));
+        let mut offered = Names::default();
+        offered.players = names(&["Zo\u{eb}", "Alex"]);
+        let lang = lang();
+        let mut ended = std::collections::BTreeMap::new();
+        for parser in PARSERS {
+            for properties in properties(parser) {
+                let tree = small_tree(parser, &properties);
+                let known = KnownNames::new(&tree.nodes, &lookups);
+                offered.read(&tree.nodes, &lookups);
+                for text in TEXTS {
+                    for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+                        for letter in ["", "\u{e4}", "\u{20ac}", "\u{1f988}"] {
+                            for rest in ["", &text[at..]] {
+                                let line = format!("/x {}{letter}{rest}", &text[..at]);
+                                let run = || {
+                                    CommandLine::read(
+                                        &tree,
+                                        &known,
+                                        &line,
+                                        line.len(),
+                                        false,
+                                        &lang,
+                                    );
+                                    tree.offers(&known, &offered, &line);
+                                    tree.doubt(&known, &line[1..]);
+                                };
+                                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                                    .is_err()
+                                {
+                                    ended.entry(parser).or_insert(line);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(ended.is_empty(), "{ended:?}");
     }
 
     /// Lines of the oracle runs 51062826608 (`suggest`), 51077339595 (`colours`) and 51201583581

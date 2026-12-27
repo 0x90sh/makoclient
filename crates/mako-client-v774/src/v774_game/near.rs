@@ -1,5 +1,5 @@
 //! The blocks near the camera that the entity pass draws from their block entity: banners,
-//! player and dragon heads, `block_things`, beacons and the text on signs. They are found in one
+//! player and dragon heads, `block_things`, beacons, gateways and the text on signs. They are found in one
 //! walk a frame, and a table by block state says what a block is: a base can have thousands of
 //! chests, furnaces and hoppers in range that are none of these.
 
@@ -10,7 +10,7 @@ use super::block_things;
 
 /// Block entities within this many blocks are drawn.
 const RANGE: f64 = 64.0;
-/// Beacons within this many blocks send up their beam.
+/// Beacons and end gateways within this many blocks show, and send up their beam.
 const BEAM_RANGE: f64 = 192.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub enum Kind {
     Head,
     Thing,
     Beacon,
+    Gateway,
     Sign,
 }
 
@@ -33,6 +34,8 @@ impl Kind {
             Self::Thing
         } else if name == "beacon" {
             Self::Beacon
+        } else if name == "end_gateway" {
+            Self::Gateway
         } else if sign_of(name).is_some() {
             Self::Sign
         } else {
@@ -79,7 +82,7 @@ impl NearBlocks {
         walk(world, eye, BEAM_RANGE, |at, state| {
             let kind = kinds.get(state);
             let from = if kind == Kind::Sign { view } else { eye };
-            if kind == Kind::Beacon
+            if matches!(kind, Kind::Beacon | Kind::Gateway)
                 || (kind != Kind::Other && distance_squared(at, from) <= RANGE * RANGE)
             {
                 self.found.push(NearBlock { kind, at, state });
@@ -152,7 +155,8 @@ mod tests {
         "minecraft:zombie_head": {"states": [{"id": 4, "default": true}]},
         "minecraft:bell": {"states": [{"id": 5, "default": true}]},
         "minecraft:beacon": {"states": [{"id": 6, "default": true}]},
-        "minecraft:oak_wall_sign": {"states": [{"id": 7, "default": true}]}
+        "minecraft:oak_wall_sign": {"states": [{"id": 7, "default": true}]},
+        "minecraft:end_gateway": {"states": [{"id": 8, "default": true}]}
     }"#;
 
     fn world(blocks: &[([i32; 3], BlockState)]) -> World {
@@ -193,9 +197,10 @@ mod tests {
             Kind::Thing,
             Kind::Beacon,
             Kind::Sign,
+            Kind::Gateway,
             Kind::Other,
         ];
-        let seen: [Kind; 9] = std::array::from_fn(|state| kinds.get(state as BlockState));
+        let seen: [Kind; 10] = std::array::from_fn(|state| kinds.get(state as BlockState));
         assert_eq!(seen, expected);
     }
 
@@ -223,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn only_beacons_are_found_past_the_range() {
+    fn only_beacons_and_gateways_are_found_past_the_range() {
         let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
         let kinds = Kinds::new(&registry);
         let world = world(&[
@@ -231,6 +236,7 @@ mod tests {
             ([70, 70, 0], 2),
             ([10, 70, 10], 1),
             ([150, 0, 0], 6),
+            ([0, 60, 150], 8),
         ]);
         let mut near = NearBlocks::default();
         let eye = [0.0, 70.0, 0.0];
@@ -238,7 +244,8 @@ mod tests {
         let found = |kind| near.of(kind).collect::<Vec<_>>();
         assert_eq!(found(Kind::Banner), [([10, 70, 0], 2)]);
         assert_eq!(found(Kind::Beacon), [([150, 0, 0], 6)]);
-        assert_eq!(near.found.len(), 2);
+        assert_eq!(found(Kind::Gateway), [([0, 60, 150], 8)]);
+        assert_eq!(near.found.len(), 3);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! server pushes, and the list where the player picks which packs from the `resourcepacks`
 //! folder are on, and in which order.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use mako_render::{Ui, Weight, rgb, rgba};
 
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
-use crate::v774_options::{draw_button, draw_text_at, shadowed};
+use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
 use crate::v774_packs;
 use crate::v774_pause::Pause;
 use crate::v774_recipe_book::{HINT, HINT_SHADOW};
@@ -26,6 +27,124 @@ const WHITE: u32 = 0xffffff;
 const SEARCH_MAX: usize = 32;
 const GRAY: u32 = 0xa0a0a0;
 const TEXT: u32 = 0xe0e0e0;
+
+/// The texts of both screens by their key in the language file, with the English ones for a
+/// player whose file is missing.
+const TEXTS: [(&str, &str); 34] = [
+    ("gui.back", "Back"),
+    ("gui.done", "Done"),
+    ("gui.no", "No"),
+    ("gui.packSelection.search", "Search..."),
+    ("gui.proceed", "Proceed"),
+    ("gui.yes", "Yes"),
+    ("menu.disconnect", "Disconnect"),
+    (
+        "multiplayer.requiredTexturePrompt.line1",
+        "This server requires the use of a custom resource pack.",
+    ),
+    (
+        "multiplayer.requiredTexturePrompt.line2",
+        "Rejecting this custom resource pack will disconnect you from this server.",
+    ),
+    (
+        "multiplayer.texturePrompt.line1",
+        "This server recommends the use of a custom resource pack.",
+    ),
+    (
+        "multiplayer.texturePrompt.line2",
+        "Would you like to download and install it automagically?",
+    ),
+    (
+        "multiplayer.texturePrompt.serverPrompt",
+        "%s\n\nMessage from server:\n%s",
+    ),
+    ("pack.available.title", "Available"),
+    (
+        "pack.dropConfirm",
+        "Do you want to add the following packs to Minecraft?",
+    ),
+    (
+        "pack.dropInfo",
+        "Drag and drop files into this window to add packs",
+    ),
+    (
+        "pack.dropRejected.message",
+        "The following entries were not valid packs and were not copied:\n %s",
+    ),
+    ("pack.dropRejected.title", "Non-pack entries"),
+    ("pack.incompatible", "Incompatible"),
+    (
+        "pack.incompatible.confirm.new",
+        "This pack was made for a newer version of Minecraft and may not work correctly.",
+    ),
+    (
+        "pack.incompatible.confirm.old",
+        "This pack was made for an older version of Minecraft and may no longer work correctly.",
+    ),
+    (
+        "pack.incompatible.confirm.title",
+        "Are you sure you want to load this pack?",
+    ),
+    (
+        "pack.incompatible.confirm.unknown",
+        "This pack is broken or made for an unknown version of Minecraft and may not work correctly.",
+    ),
+    (
+        "pack.incompatible.new",
+        "(Made for a newer version of Minecraft)",
+    ),
+    (
+        "pack.incompatible.old",
+        "(Made for an older version of Minecraft)",
+    ),
+    ("pack.incompatible.unknown", "(Broken or incompatible)"),
+    ("pack.nameAndSource", "%s (%s)"),
+    ("pack.openFolder", "Open Pack Folder"),
+    ("pack.selected.title", "Selected"),
+    ("pack.source.builtin", "built-in"),
+    ("resourcePack.high_contrast.name", "High Contrast"),
+    ("resourcePack.programmer_art.name", "Programmer Art"),
+    ("resourcePack.title", "Select Resource Packs"),
+    (
+        "resourcePack.vanilla.description",
+        "The default look and feel of Minecraft",
+    ),
+    ("resourcePack.vanilla.name", "Default"),
+];
+
+struct Words(HashMap<&'static str, String>);
+
+impl Words {
+    fn new(lang: &Lang) -> Self {
+        Self(
+            TEXTS
+                .iter()
+                .map(|&(key, english)| {
+                    let text = lang.get(key).cloned();
+                    (key, text.unwrap_or_else(|| english.to_string()))
+                })
+                .collect(),
+        )
+    }
+
+    fn get(&self, key: &str) -> &str {
+        self.0.get(key).map_or("", String::as_str)
+    }
+
+    fn filled(&self, key: &str, args: &[&str]) -> String {
+        let mut out = String::new();
+        compose(&mut out, self.get(key), args);
+        out
+    }
+
+    /// A pack of the game itself: its name says that it is built in under it.
+    fn built_in(&self, description: &str) -> String {
+        self.filled(
+            "pack.nameAndSource",
+            &[description, self.get("pack.source.builtin")],
+        )
+    }
+}
 
 fn dim(ui: &mut Ui) {
     let (w, h) = ui.size();
@@ -62,7 +181,7 @@ fn fitted(ui: &mut Ui, text: &str, width: f32) -> String {
 }
 
 /// Lines of the message, each paragraph (split at `\n`) wrapped at `width` on word breaks.
-fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
+pub fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
     let mut lines = Vec::new();
     for (index, paragraph) in text.split('\n').enumerate() {
         let weight = if bold_first && index == 0 {
@@ -98,6 +217,7 @@ fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
 /// line + 24 + 20 GUI units); the server's prompt follows "Message from server:".
 pub struct Consent {
     offer: Offer,
+    words: Words,
     /// Message lines of the last draw, for the button row (one line until drawn).
     lines: std::cell::Cell<usize>,
 }
@@ -108,9 +228,10 @@ const BUTTON_GAP: f32 = 24.0;
 const BUTTON_SPACING: f32 = 4.0;
 
 impl Consent {
-    pub fn new(offer: Offer) -> Self {
+    pub fn new(offer: Offer, lang: &Lang) -> Self {
         Self {
             offer,
+            words: Words::new(lang),
             lines: std::cell::Cell::new(1),
         }
     }
@@ -119,23 +240,26 @@ impl Consent {
         &self.offer
     }
 
-    fn texts(&self) -> (&'static str, String) {
+    fn texts(&self) -> (&str, String) {
         let (title, message) = if self.offer.forced {
             (
-                "This server requires the use of a custom resource pack.",
-                "Rejecting this custom resource pack will disconnect you from this server.",
+                "multiplayer.requiredTexturePrompt.line1",
+                "multiplayer.requiredTexturePrompt.line2",
             )
         } else {
             (
-                "This server recommends the use of a custom resource pack.",
-                "Would you like to download and install it automagically?",
+                "multiplayer.texturePrompt.line1",
+                "multiplayer.texturePrompt.line2",
             )
         };
+        let message = self.words.get(message);
         let message = match &self.offer.prompt {
-            Some(prompt) => format!("{message}\n\nMessage from server:\n{prompt}"),
+            Some(prompt) => self
+                .words
+                .filled("multiplayer.texturePrompt.serverPrompt", &[message, prompt]),
             None => message.to_string(),
         };
-        (title, message)
+        (self.words.get(title), message)
     }
 
     /// The column's top: title, message and buttons are centred as one block.
@@ -196,11 +320,12 @@ impl Consent {
             }
         }
         let labels = if self.offer.forced {
-            ["Proceed", "Disconnect"]
+            ["gui.proceed", "menu.disconnect"]
         } else {
-            ["Yes", "No"]
+            ["gui.yes", "gui.no"]
         };
         for (rect, label) in self.buttons((w, h)).into_iter().zip(labels) {
+            let label = self.words.get(label);
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
     }
@@ -227,21 +352,16 @@ impl Compat {
         }
     }
 
-    /// What a hovered row says of the pack, and what the question before enabling it says.
+    /// The keys of what a hovered row says of the pack, and of what the question before enabling
+    /// it says.
     fn texts(self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Fits => None,
-            Self::Older => Some((
-                "(Made for an older version of Minecraft)",
-                "This pack was made for an older version of Minecraft and may no longer work correctly.",
-            )),
-            Self::Newer => Some((
-                "(Made for a newer version of Minecraft)",
-                "This pack was made for a newer version of Minecraft and may not work correctly.",
-            )),
+            Self::Older => Some(("pack.incompatible.old", "pack.incompatible.confirm.old")),
+            Self::Newer => Some(("pack.incompatible.new", "pack.incompatible.confirm.new")),
             Self::Unknown => Some((
-                "(Broken or incompatible)",
-                "This pack is broken or made for an unknown version of Minecraft and may not work correctly.",
+                "pack.incompatible.unknown",
+                "pack.incompatible.confirm.unknown",
             )),
         }
     }
@@ -306,6 +426,9 @@ pub enum PackAction {
 
 /// Available packs on the left, enabled packs on the right (the last one wins).
 pub struct PackScreen {
+    words: Words,
+    /// The description of the Default row.
+    default_description: String,
     available: Vec<Entry>,
     selected: Vec<Entry>,
     /// How far each list is scrolled, in GUI pixels.
@@ -357,21 +480,20 @@ const TEXT_X: f32 = 36.0;
 const DESC_GREY: u32 = 0xaaaaaa;
 
 /// The Default row, always selected and last: the game's own files.
-const DEFAULT_NAME: &str = "Default";
-const DEFAULT_DESCRIPTION: &str = "The default look and feel of Minecraft (built-in)";
 const DEFAULT_ICON: u32 = 0x5d672e;
 
-/// Optional packs the game carries as zips in its asset index: `options.txt` id, name, description.
+/// Optional packs the game carries as zips in its asset index: `options.txt` id, the key of the
+/// name, and the description, which the zips have in English only.
 const BUILTIN_PACKS: [(&str, &str, &str); 2] = [
     (
         "high_contrast",
-        "High Contrast",
-        "Enhances the UI contrast of Minecraft (built-in)",
+        "resourcePack.high_contrast.name",
+        "Enhances the UI contrast of Minecraft",
     ),
     (
         "programmer_art",
-        "Programmer Art",
-        "The classic look of Minecraft (built-in)",
+        "resourcePack.programmer_art.name",
+        "The classic look of Minecraft",
     ),
 ];
 const GAME_VERSION: &str = "1.21.11";
@@ -421,7 +543,7 @@ impl<'a> Shown<'a> {
     }
 }
 
-/// `text` cut at the last space that fits `width`, and the rest (cut with `...` when it does not
+/// `text` cut at the last space that fits `width`, or between letters without one, and the rest (cut with `...` when it does not
 /// fit a second line).
 fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
     if ui.text_width(text, SIZE, Weight::Regular) <= width {
@@ -435,13 +557,23 @@ fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
         cut = at;
     }
     if cut == 0 {
+        // Without a space a line ends after the last letter that fits (run 52133516530, `ja`).
+        for (at, _) in text.char_indices().skip(1) {
+            if ui.text_width(&text[..at], SIZE, Weight::Regular) > width {
+                break;
+            }
+            cut = at;
+        }
+    }
+    if cut == 0 {
         return (text, "");
     }
     (&text[..cut], text[cut..].trim_start())
 }
 
 impl PackScreen {
-    pub fn open(dir: &MinecraftDir, options: &GameOptions) -> Self {
+    pub fn open(dir: &MinecraftDir, options: &GameOptions, lang: &Lang) -> Self {
+        let words = Words::new(lang);
         let mut available: Vec<Entry> = Vec::new();
         let store = dir
             .asset_index_for_version(GAME_VERSION)
@@ -454,8 +586,8 @@ impl PackScreen {
                 .and_then(|pack| pack.full_icon())
                 .map(sheet_icon);
             available.push(Entry {
-                name: name.to_string(),
-                description: description.to_string(),
+                name: words.get(name).to_string(),
+                description: words.built_in(description),
                 builtin: Some(id),
                 icon,
                 compat: Compat::Fits,
@@ -487,6 +619,8 @@ impl PackScreen {
                 .map(sheet_icon)
         };
         Self {
+            default_description: words.built_in(words.get("resourcePack.vanilla.description")),
+            words,
             available,
             selected,
             scroll: [0.0, 0.0],
@@ -718,13 +852,20 @@ impl PackScreen {
         }
     }
 
+    fn default_name(&self) -> &str {
+        self.words.get("resourcePack.vanilla.name")
+    }
+
     fn display_len(&self, column: usize) -> usize {
         let packs = self
             .list(column)
             .iter()
             .filter(|entry| self.matches(&entry.name, &entry.description))
             .count();
-        packs + usize::from(column == 1 && self.matches(DEFAULT_NAME, DEFAULT_DESCRIPTION))
+        packs
+            + usize::from(
+                column == 1 && self.matches(self.default_name(), &self.default_description),
+            )
     }
 
     fn shown(&self, column: usize, row: usize) -> Shown<'_> {
@@ -737,8 +878,8 @@ impl PackScreen {
         match found {
             Some((index, entry)) => Shown::entry(entry, index),
             None => Shown {
-                name: DEFAULT_NAME,
-                description: DEFAULT_DESCRIPTION,
+                name: self.default_name(),
+                description: &self.default_description,
                 icon: DEFAULT_ICON,
                 slot: self.default_slot,
                 index: None,
@@ -876,16 +1017,11 @@ impl PackScreen {
         let size = (w, h);
         Pause::draw_shade(ui);
         if let Some(dialog) = &self.dialog {
-            self.lines.set(dialog.draw(ui, cursor));
+            self.lines.set(dialog.draw(ui, cursor, &self.words));
             return;
         }
-        draw_text_at(ui, 4.0, "Select Resource Packs", WHITE);
-        draw_text_at(
-            ui,
-            17.0,
-            "Drag and drop files into this window to add packs",
-            GRAY,
-        );
+        draw_text_at(ui, 4.0, self.words.get("resourcePack.title"), WHITE);
+        draw_text_at(ui, 17.0, self.words.get("pack.dropInfo"), GRAY);
         let field = Self::search_box(size);
         let border = if self.typing { WHITE } else { GRAY };
         ui.rect(field.x, field.y, field.w, field.h, rgb(border), 0.0);
@@ -903,7 +1039,7 @@ impl PackScreen {
                 ui.text_slanted(
                     inside.0 + offset,
                     inside.1 + offset,
-                    "Search...",
+                    self.words.get("gui.packSelection.search"),
                     SIZE,
                     Weight::Regular,
                     rgb(color),
@@ -914,7 +1050,11 @@ impl PackScreen {
             self.search.draw(ui, inside, TEXT, 0x000000, self.typing);
         }
         let bottom = Self::bottom(size);
-        for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
+        for (column, title) in ["pack.available.title", "pack.selected.title"]
+            .into_iter()
+            .enumerate()
+        {
+            let title = self.words.get(title);
             let x = Self::column_x(size, column);
             let panel_w = COLUMN_W + column as f32;
             ui.rect(x, 49.0, panel_w, bottom - 49.0, rgba(0x000000, 0.5), 0.0);
@@ -966,8 +1106,9 @@ impl PackScreen {
         }
         for (rect, label) in Self::footer(size)
             .into_iter()
-            .zip(["Open Pack Folder", "Done"])
+            .zip(["pack.openFolder", "gui.done"])
         {
+            let label = self.words.get(label);
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
     }
@@ -1044,7 +1185,9 @@ impl PackScreen {
             }
         }
         let (name, description) = match compat.texts() {
-            Some((why, _)) if hover.is_some() => ("Incompatible", why),
+            Some((why, _)) if hover.is_some() => {
+                (self.words.get("pack.incompatible"), self.words.get(why))
+            }
             _ => (item.name, item.description),
         };
         let text_w = rect.w - TEXT_X - 6.0;
@@ -1061,6 +1204,7 @@ impl PackScreen {
 
 /// Where a question's lines and buttons sit.
 struct Layout {
+    /// The heights and the keys of the texts.
     title: (f32, &'static str),
     message: f32,
     buttons: Vec<(Rect, &'static str)>,
@@ -1071,9 +1215,9 @@ impl Dialog {
     /// title at a fixed height (both measured, run 50995324333).
     fn layout(&self, size: (f32, f32), lines: usize) -> Layout {
         let title = match self {
-            Self::Incompatible(..) => "Are you sure you want to load this pack?",
-            Self::Drop(_) => "Do you want to add the following packs to Minecraft?",
-            Self::Rejected(_) => "Non-pack entries",
+            Self::Incompatible(..) => "pack.incompatible.confirm.title",
+            Self::Drop(_) => "pack.dropConfirm",
+            Self::Rejected(_) => "pack.dropRejected.title",
         };
         let lines = lines as f32;
         let centre = (size.0 / 2.0).floor();
@@ -1086,7 +1230,7 @@ impl Dialog {
             return Layout {
                 title: (70.0, title),
                 message: 90.0,
-                buttons: vec![(Rect::new(centre - 75.0, y, BUTTON_W, BUTTON_H), "Back")],
+                buttons: vec![(Rect::new(centre - 75.0, y, BUTTON_W, BUTTON_H), "gui.back")],
             };
         }
         let total = LINE_H + TITLE_GAP + LINE_H * lines + BUTTON_GAP + BUTTON_H;
@@ -1098,34 +1242,35 @@ impl Dialog {
             title: (top, title),
             message,
             buttons: vec![
-                (Rect::new(left, y, BUTTON_W, BUTTON_H), "Yes"),
+                (Rect::new(left, y, BUTTON_W, BUTTON_H), "gui.yes"),
                 (
                     Rect::new(left + BUTTON_W + BUTTON_SPACING, y, BUTTON_W, BUTTON_H),
-                    "No",
+                    "gui.no",
                 ),
             ],
         }
     }
 
-    fn message(&self) -> String {
+    fn message(&self, words: &Words) -> String {
         match self {
-            Self::Incompatible(_, compat) => compat.texts().map_or("", |t| t.1).to_string(),
+            Self::Incompatible(_, compat) => compat
+                .texts()
+                .map_or("", |(_, asked)| words.get(asked))
+                .to_string(),
             Self::Drop(paths) => paths
                 .iter()
                 .filter_map(|path| path.file_name())
                 .map(|name| name.to_string_lossy())
                 .collect::<Vec<_>>()
                 .join(", "),
-            Self::Rejected(names) => {
-                format!("The following entries were not valid packs and were not copied:\n {names}")
-            }
+            Self::Rejected(names) => words.filled("pack.dropRejected.message", &[names]),
         }
     }
 
     /// Draws the question and returns how many lines its message took.
-    fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) -> usize {
+    fn draw(&self, ui: &mut Ui, cursor: (f32, f32), words: &Words) -> usize {
         let (w, h) = ui.size();
-        let lines = wrap(ui, &self.message(), (w - 50.0).max(100.0), false);
+        let lines = wrap(ui, &self.message(words), (w - 50.0).max(100.0), false);
         let layout = self.layout((w, h), lines.len().max(1));
         let mut widest = 0.0_f32;
         for (i, line) in lines.iter().enumerate() {
@@ -1135,6 +1280,7 @@ impl Dialog {
             shadowed(ui, x, layout.message + LINE_H * i as f32, line, WHITE);
         }
         let (y, title) = layout.title;
+        let title = words.get(title);
         let width = ui.text_width(title, SIZE, Weight::Regular);
         let x = if matches!(self, Self::Rejected(_)) {
             (w / 2.0).floor() - (width / 2.0).floor()
@@ -1143,7 +1289,14 @@ impl Dialog {
         };
         shadowed(ui, x, y, title, WHITE);
         for (rect, label) in layout.buttons {
-            draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+            draw_button(
+                ui,
+                rect,
+                words.get(label),
+                true,
+                rect.contains(cursor),
+                TEXT,
+            );
         }
         lines.len().max(1)
     }
@@ -1192,7 +1345,7 @@ mod tests {
             slot: None,
         };
         let builtin = |(id, name, description): &(&'static str, &str, &str)| Entry {
-            name: (*name).into(),
+            name: Words::new(&Lang::new()).get(name).into(),
             description: (*description).into(),
             builtin: Some(*id),
             icon: None,
@@ -1200,7 +1353,10 @@ mod tests {
             key: format!("pack:{id}"),
             slot: None,
         };
+        let words = Words::new(&Lang::new());
         PackScreen {
+            default_description: words.built_in(words.get("resourcePack.vanilla.description")),
+            words,
             available: available
                 .iter()
                 .map(entry)
@@ -1376,7 +1532,8 @@ mod tests {
         assert!(screen.folder.join("Folder pack/pack.mcmeta").is_file());
         assert_eq!(screen.shown(0, 0).name, "Folder pack");
         let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2);
-        assert_eq!(layout.title, (70.0, "Non-pack entries"));
+        assert_eq!(layout.title.0, 70.0);
+        assert_eq!(screen.words.get(layout.title.1), "Non-pack entries");
         assert_eq!(layout.buttons[0].0.y, 136.0);
         assert!(screen.escape());
         assert!(!screen.escape());
@@ -1418,13 +1575,16 @@ mod tests {
 
     #[test]
     fn consent_buttons_answer_first_or_second() {
-        let consent = Consent::new(Offer {
-            uuid: 1,
-            url: String::new(),
-            hash: String::new(),
-            forced: false,
-            prompt: None,
-        });
+        let consent = Consent::new(
+            Offer {
+                uuid: 1,
+                url: String::new(),
+                hash: String::new(),
+                forced: false,
+                prompt: None,
+            },
+            &Lang::new(),
+        );
         let [yes, no] = consent.buttons(SIZE);
         assert_eq!(consent.press((yes.x + 1.0, yes.y + 1.0), SIZE), Some(true));
         assert_eq!(consent.press((no.x + 1.0, no.y + 1.0), SIZE), Some(false));
@@ -1435,13 +1595,16 @@ mod tests {
     fn consent_layout_is_the_real_screens() {
         // Real 1.21.11 frame, 427 x 240 GUI: Yes at (61, 135) and No at (215, 135), 150 x 20,
         // with a one line message; four message lines move the row to y 148.
-        let consent = Consent::new(Offer {
-            uuid: 1,
-            url: String::new(),
-            hash: String::new(),
-            forced: false,
-            prompt: None,
-        });
+        let consent = Consent::new(
+            Offer {
+                uuid: 1,
+                url: String::new(),
+                hash: String::new(),
+                forced: false,
+                prompt: None,
+            },
+            &Lang::new(),
+        );
         let [yes, no] = consent.buttons((427.0, 240.0));
         assert_eq!((yes.x, yes.y, yes.w), (61.0, 135.0, 150.0));
         assert_eq!((no.x, no.y), (215.0, 135.0));
@@ -1460,7 +1623,8 @@ mod tests {
             forced: true,
             prompt: Some("Required".into()),
         };
-        let (title, message) = Consent::new(offer.clone()).texts();
+        let consent = Consent::new(offer.clone(), &Lang::new());
+        let (title, message) = consent.texts();
         assert_eq!(
             title,
             "This server requires the use of a custom resource pack."
@@ -1471,7 +1635,8 @@ mod tests {
         );
         offer.forced = false;
         offer.prompt = None;
-        let (title, message) = Consent::new(offer).texts();
+        let consent = Consent::new(offer.clone(), &Lang::new());
+        let (title, message) = consent.texts();
         assert_eq!(
             title,
             "This server recommends the use of a custom resource pack."
@@ -1480,5 +1645,57 @@ mod tests {
             message,
             "Would you like to download and install it automagically?"
         );
+    }
+
+    #[test]
+    fn the_language_file_names_everything() {
+        let lang: Lang = [
+            ("multiplayer.requiredTexturePrompt.line1", "Titel"),
+            ("multiplayer.requiredTexturePrompt.line2", "Frage"),
+            (
+                "multiplayer.texturePrompt.serverPrompt",
+                "%s\nVom Server: %s",
+            ),
+            ("pack.source.builtin", "mitgeliefert"),
+        ]
+        .map(|(key, text)| (key.to_string(), text.to_string()))
+        .into();
+        let consent = Consent::new(
+            Offer {
+                uuid: 1,
+                url: String::new(),
+                hash: String::new(),
+                forced: true,
+                prompt: Some("100 %s".into()),
+            },
+            &lang,
+        );
+        assert_eq!(
+            consent.texts(),
+            ("Titel", "Frage\nVom Server: 100 %s".to_string())
+        );
+        assert_eq!(Words::new(&lang).built_in("Alt"), "Alt (mitgeliefert)");
+    }
+
+    #[test]
+    fn every_text_used_here_has_a_key() {
+        let words = Words::new(&Lang::new());
+        let mut keys = vec!["pack.incompatible", "resourcePack.title", "pack.dropInfo"];
+        for compat in [Compat::Older, Compat::Newer, Compat::Unknown] {
+            let (why, asked) = compat.texts().unwrap();
+            keys.extend([why, asked]);
+        }
+        for dialog in [
+            Dialog::Incompatible(String::new(), Compat::Older),
+            Dialog::Drop(Vec::new()),
+            Dialog::Rejected(String::new()),
+        ] {
+            let layout = dialog.layout(SIZE, 1);
+            keys.push(layout.title.1);
+            keys.extend(layout.buttons.iter().map(|(_, label)| *label));
+        }
+        for key in keys {
+            assert!(!words.get(key).is_empty(), "{key}");
+        }
     }
 }

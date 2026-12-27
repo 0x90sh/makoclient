@@ -14,29 +14,36 @@ macro_rules! slice_body {
     };
 }
 
+pub mod address;
 pub mod chat_sign;
 pub mod chunk;
+pub mod chunk_rate;
 pub mod command_sign;
 pub mod configuration;
 pub mod containers;
 pub mod debug;
+pub mod dimension_air;
 pub mod entities;
 pub mod hud;
+pub mod known_data;
 pub mod login;
 pub mod metadata;
 pub mod nbt;
+pub mod nbt_order;
 pub mod play;
 pub mod recipe_book;
 pub mod record;
 pub mod screens;
+pub mod server_list;
 pub mod session;
 pub mod slot;
 mod wire;
 
 pub use chat_sign::ChatKeys;
+pub use known_data::{KnownData, KnownDataHook};
 pub use session::{
-    ConfigPackHandler, ConfiguredSession, ConnectOptions, GameProfile, PackHook, PackReplies,
-    PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect,
+    ConfigHandler, ConfigHook, ConfigRequest, ConfiguredSession, ConnectOptions, Cookies,
+    GameProfile, PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect, log_in,
 };
 
 use crate::codec::write_var_int;

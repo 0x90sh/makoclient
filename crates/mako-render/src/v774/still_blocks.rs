@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::IVec3;
 use wgpu::util::DeviceExt;
 
-use super::entities::{EntityVertex, quad_vertices, sheet_cell, vertex_color};
+use super::entities::{EntityVertex, lamps, quad_vertices, sheet_cell, vertex_color};
 use super::mob_models::MobQuad;
 
 /// What a block entity looks like: with the same values it has the same quads.
@@ -24,6 +24,7 @@ pub struct StillBlock {
 struct Entry {
     block: StillBlock,
     tint: [f32; 3],
+    nether: bool,
     /// Where its vertices end.
     end: usize,
 }
@@ -49,16 +50,17 @@ impl StillBlocks {
         self.shown = 0;
     }
 
+    /// `nether`: lit by the lamps of the Nether.
     pub(super) fn push(
         &mut self,
         block: StillBlock,
         tint: [f32; 3],
+        nether: bool,
         make: impl FnOnce(&mut Vec<MobQuad>),
     ) {
-        let kept = self
-            .entries
-            .get(self.shown)
-            .is_some_and(|entry| entry.block == block && entry.tint == tint);
+        let kept = self.entries.get(self.shown).is_some_and(|entry| {
+            entry.block == block && entry.tint == tint && entry.nether == nether
+        });
         if !kept {
             let end = self.vertices_shown();
             self.vertices.truncate(end);
@@ -70,7 +72,8 @@ impl StillBlocks {
                 self.quads
                     .iter()
                     .filter_map(|quad| {
-                        let color = vertex_color(quad.normal, block.brightness, tint, 1.0);
+                        let shade = lamps(quad.normal, nether);
+                        let color = vertex_color(shade, block.brightness, tint, 1.0);
                         quad_vertices(quad, cell, [color; 4], [0; 4])
                     })
                     .flatten(),
@@ -78,6 +81,7 @@ impl StillBlocks {
             self.entries.push(Entry {
                 block,
                 tint,
+                nether,
                 end: self.vertices.len(),
             });
             self.version = VERSIONS.fetch_add(1, Ordering::Relaxed);
@@ -198,7 +202,7 @@ mod tests {
         let mut made = 0;
         blocks.begin();
         for &block in shown {
-            blocks.push(block, [1.0; 3], |quads| {
+            blocks.push(block, [1.0; 3], false, |quads| {
                 made += 1;
                 face(quads);
             });

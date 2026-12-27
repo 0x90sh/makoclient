@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub yaw: f32,
     pub pitch: f32,
     pub target: Option<Target>,
+    /// Reduced Debug Info hides where the player is and the crosshair's axes.
+    pub reduced: bool,
     /// The graphics adapter and the window, for the right column.
     pub gpu: Option<GpuInfo>,
     /// The integrated server's average tick time in ms and the packets per second the client sent
@@ -154,17 +156,21 @@ pub fn build(snapshot: &Snapshot) -> Lines {
         format!("Mem: {}% {used}/{total}MB", used * 100 / total.max(1))
     }));
     left.extend([String::new(), String::new(), String::new()]);
+    if !snapshot.reduced {
+        left.extend([
+            format!("XYZ: {x:.3} / {y:.5} / {z:.3}"),
+            format!("Block: {} {} {}", block[0], block[1], block[2]),
+            chunk_line(block),
+            format!(
+                "Facing: {} ({:.1} / {:.1})",
+                facing(snapshot.yaw),
+                wrapped(snapshot.yaw),
+                snapshot.pitch
+            ),
+            format!("{} FC: 0", snapshot.dimension),
+        ]);
+    }
     left.extend([
-        format!("XYZ: {x:.3} / {y:.5} / {z:.3}"),
-        format!("Block: {} {} {}", block[0], block[1], block[2]),
-        chunk_line(block),
-        format!(
-            "Facing: {} ({:.1} / {:.1})",
-            facing(snapshot.yaw),
-            wrapped(snapshot.yaw),
-            snapshot.pitch
-        ),
-        format!("{} FC: 0", snapshot.dimension),
         section_line(block),
         String::new(),
         String::new(),
@@ -372,6 +378,7 @@ impl DebugScreen {
         pressed: bool,
         repeat: bool,
         binds: &ModernOptions,
+        reduced: bool,
     ) -> bool {
         let key = Bind::Key(code);
         let is_overlay = binds.bind(ModernBind::DebugOverlay) == key;
@@ -398,13 +405,30 @@ impl DebugScreen {
             return true;
         }
         if self.modifier_down && pressed && is_combo_key(code, binds) {
+            // With Reduced Debug Info these two do nothing, and letting go of F3 toggles the
+            // screen (`reduced`, oracle run 52123398076).
+            let action = action_for(code, binds);
+            if reduced
+                && matches!(
+                    action,
+                    Some(DebugAction::Hitboxes | DebugAction::ChunkBorders)
+                )
+            {
+                return true;
+            }
             self.combo = true;
             if !repeat {
-                self.action = action_for(code, binds);
+                self.action = action;
             }
             return true;
         }
         false
+    }
+
+    /// Escape with the debug modifier held counts as a combination.
+    pub fn use_escape(&mut self) -> bool {
+        self.combo |= self.modifier_down;
+        self.modifier_down
     }
 
     pub fn take_action(&mut self) -> Option<DebugAction> {
@@ -418,7 +442,9 @@ impl DebugScreen {
     }
 
     pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot) {
-        draw_axes(ui, snapshot);
+        if !snapshot.reduced {
+            draw_axes(ui, snapshot);
+        }
         let line_step = ui.line_height(TEXT_SIZE) + 1.0;
         let lines = build(snapshot);
         let (width, _) = ui.size();
@@ -561,19 +587,19 @@ mod tests {
     fn a_combination_asks_for_its_action_and_does_not_close_the_screen() {
         let binds = ModernOptions::default();
         let mut screen = DebugScreen::default();
-        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
-        screen.key(KeyCode::F3, true, false, &binds);
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds, false));
+        screen.key(KeyCode::F3, true, false, &binds, false);
         for (code, action) in [
             (KeyCode::KeyB, DebugAction::Hitboxes),
             (KeyCode::KeyG, DebugAction::ChunkBorders),
             (KeyCode::KeyH, DebugAction::AdvancedTooltips),
         ] {
-            assert!(screen.key(code, true, false, &binds));
+            assert!(screen.key(code, true, false, &binds, false));
             assert_eq!(screen.take_action(), Some(action));
-            assert!(screen.key(code, true, true, &binds));
+            assert!(screen.key(code, true, true, &binds, false));
             assert_eq!(screen.take_action(), None);
         }
-        screen.key(KeyCode::F3, false, false, &binds);
+        screen.key(KeyCode::F3, false, false, &binds, false);
         assert!(!screen.shown());
     }
 
@@ -594,6 +620,7 @@ mod tests {
             yaw: 180.0,
             pitch: 12.34,
             target,
+            reduced: false,
         }
     }
 
@@ -697,6 +724,33 @@ mod tests {
         );
     }
 
+    /// Real frames `reduced-f3` and `reduced-hitboxes`, oracle run 52123398076.
+    #[test]
+    fn reduced_debug_info_hides_the_place_and_two_combinations() {
+        let whole = build(&snapshot(None)).left;
+        let less = build(&Snapshot {
+            reduced: true,
+            ..snapshot(None)
+        })
+        .left;
+        assert_eq!(whole.len(), less.len() + 5);
+        for row in ["XYZ:", "Block:", "Chunk:", "Facing:", "FC:"] {
+            assert!(whole.iter().any(|line| line.contains(row)), "{row}");
+            assert!(!less.iter().any(|line| line.contains(row)), "{row}");
+        }
+        assert!(
+            less.iter()
+                .any(|line| line.starts_with("Section-relative:"))
+        );
+        let binds = ModernOptions::default();
+        let mut screen = DebugScreen::default();
+        screen.key(KeyCode::F3, true, false, &binds, true);
+        assert!(screen.key(KeyCode::KeyG, true, false, &binds, true));
+        assert_eq!(screen.take_action(), None);
+        screen.key(KeyCode::F3, false, false, &binds, true);
+        assert!(screen.shown());
+    }
+
     #[test]
     fn facing_follows_the_yaw_quadrants() {
         assert!(facing(0.0).starts_with("south"));
@@ -749,12 +803,12 @@ mod tests {
     fn tapping_f3_toggles_the_screen() {
         let mut screen = DebugScreen::default();
         let binds = ModernOptions::default();
-        assert!(screen.key(KeyCode::F3, true, false, &binds));
+        assert!(screen.key(KeyCode::F3, true, false, &binds, false));
         assert!(!screen.shown());
-        assert!(screen.key(KeyCode::F3, false, false, &binds));
+        assert!(screen.key(KeyCode::F3, false, false, &binds, false));
         assert!(screen.shown());
-        screen.key(KeyCode::F3, true, false, &binds);
-        screen.key(KeyCode::F3, false, false, &binds);
+        screen.key(KeyCode::F3, true, false, &binds, false);
+        screen.key(KeyCode::F3, false, false, &binds, false);
         assert!(!screen.shown());
     }
 
@@ -762,24 +816,24 @@ mod tests {
     fn a_combo_swallows_the_key_and_does_not_toggle() {
         let mut screen = DebugScreen::default();
         let binds = ModernOptions::default();
-        screen.key(KeyCode::F3, true, false, &binds);
-        assert!(screen.key(KeyCode::F2, true, false, &binds));
-        assert!(screen.key(KeyCode::F1, true, false, &binds));
-        assert!(screen.key(KeyCode::KeyB, true, false, &binds));
-        assert!(!screen.key(KeyCode::KeyW, true, false, &binds));
-        screen.key(KeyCode::F3, false, false, &binds);
+        screen.key(KeyCode::F3, true, false, &binds, false);
+        assert!(screen.key(KeyCode::F2, true, false, &binds, false));
+        assert!(screen.key(KeyCode::F1, true, false, &binds, false));
+        assert!(screen.key(KeyCode::KeyB, true, false, &binds, false));
+        assert!(!screen.key(KeyCode::KeyW, true, false, &binds, false));
+        screen.key(KeyCode::F3, false, false, &binds, false);
         assert!(!screen.shown());
-        assert!(!screen.key(KeyCode::F2, true, false, &binds));
+        assert!(!screen.key(KeyCode::F2, true, false, &binds, false));
     }
 
     #[test]
     fn repeats_of_f3_do_not_start_a_new_press() {
         let mut screen = DebugScreen::default();
         let binds = ModernOptions::default();
-        screen.key(KeyCode::F3, true, false, &binds);
-        screen.key(KeyCode::KeyG, true, false, &binds);
-        screen.key(KeyCode::F3, true, true, &binds);
-        screen.key(KeyCode::F3, false, false, &binds);
+        screen.key(KeyCode::F3, true, false, &binds, false);
+        screen.key(KeyCode::KeyG, true, false, &binds, false);
+        screen.key(KeyCode::F3, true, true, &binds, false);
+        screen.key(KeyCode::F3, false, false, &binds, false);
         assert!(!screen.shown());
     }
 
@@ -790,23 +844,23 @@ mod tests {
         binds.set_bind(ModernBind::DebugModifier, Bind::Key(KeyCode::F8));
         let mut screen = DebugScreen::default();
         // F3 is an ordinary key now.
-        assert!(!screen.key(KeyCode::F3, true, false, &binds));
-        assert!(!screen.key(KeyCode::F3, false, false, &binds));
+        assert!(!screen.key(KeyCode::F3, true, false, &binds, false));
+        assert!(!screen.key(KeyCode::F3, false, false, &binds, false));
         assert!(!screen.shown());
         // F9 taps the screen on and off.
-        assert!(screen.key(KeyCode::F9, true, false, &binds));
-        assert!(screen.key(KeyCode::F9, false, false, &binds));
+        assert!(screen.key(KeyCode::F9, true, false, &binds, false));
+        assert!(screen.key(KeyCode::F9, false, false, &binds, false));
         assert!(screen.shown());
-        screen.key(KeyCode::F9, true, false, &binds);
-        screen.key(KeyCode::F9, false, false, &binds);
+        screen.key(KeyCode::F9, true, false, &binds, false);
+        screen.key(KeyCode::F9, false, false, &binds, false);
         assert!(!screen.shown());
         // F8 is the modifier: a bound debug key is swallowed while it is held, not before.
-        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
-        screen.key(KeyCode::F8, true, false, &binds);
-        assert!(screen.key(KeyCode::KeyB, true, false, &binds));
-        assert!(!screen.key(KeyCode::KeyW, true, false, &binds));
-        screen.key(KeyCode::F8, false, false, &binds);
-        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds, false));
+        screen.key(KeyCode::F8, true, false, &binds, false);
+        assert!(screen.key(KeyCode::KeyB, true, false, &binds, false));
+        assert!(!screen.key(KeyCode::KeyW, true, false, &binds, false));
+        screen.key(KeyCode::F8, false, false, &binds, false);
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds, false));
     }
 
     #[test]
@@ -814,11 +868,11 @@ mod tests {
         let mut binds = ModernOptions::default();
         binds.set_bind(ModernBind::DebugShowHitboxes, Bind::Key(KeyCode::KeyX));
         let mut screen = DebugScreen::default();
-        screen.key(KeyCode::F3, true, false, &binds);
-        assert!(screen.key(KeyCode::KeyX, true, false, &binds));
+        screen.key(KeyCode::F3, true, false, &binds, false);
+        assert!(screen.key(KeyCode::KeyX, true, false, &binds, false));
         // Hitboxes used to be B; with nothing else on B it is a plain key now.
-        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
-        screen.key(KeyCode::F3, false, false, &binds);
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds, false));
+        screen.key(KeyCode::F3, false, false, &binds, false);
         assert!(!screen.shown(), "the combo key cancelled the tap");
     }
 }

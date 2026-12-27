@@ -2,14 +2,17 @@
 //! block, bobbing and spinning slowly. Each distinct item is baked once with
 //! the held-item baker and kept in one cell of a small ring of texture cells.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, ItemDisplay};
+use mako_assets::{
+    HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, ItemDisplay, TINT_STACK,
+};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::Frustum;
-use mako_render::v774::hand::{display_matrix, held_quads};
+use mako_render::v774::hand::{COLOURED_PART, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
@@ -22,7 +25,7 @@ use super::vehicles::{Content, STATE_PREFIX};
 use super::worn_head::HeadKind;
 use super::{glint_slot, held_item_slot};
 use crate::v774_displays::box_in_view;
-use crate::v774_hand::hand_model;
+use crate::v774_hand::{hand_model, push_item, split_colour};
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
@@ -224,7 +227,7 @@ impl Baked {
     }
 
     /// Whether the model placed by `matrix` may be on the screen of `viewer`.
-    fn in_view(&self, matrix: &Mat4, viewer: Option<Viewer>) -> bool {
+    fn in_view(&self, matrix: &Mat4, viewer: Option<Onlooker>) -> bool {
         match (self.bounds, viewer) {
             (Some((middle, half)), Some(viewer)) => box_in_view(matrix, middle, half, &viewer.view),
             _ => true,
@@ -379,12 +382,12 @@ pub struct DroppedItems {
     quads: Vec<MobQuad>,
     /// Where the textures `quads` show lie in their atlas.
     textures: Arc<[HeldTexture]>,
-    viewer: Option<Viewer>,
+    viewer: Option<Onlooker>,
 }
 
 /// Who the models are drawn for, to leave out what they cannot see.
 #[derive(Clone, Copy)]
-pub struct Viewer {
+pub struct Onlooker {
     /// The camera, relative to the render origin.
     pub eye: Vec3,
     /// See [`crate::v774_displays::wide_view`].
@@ -397,7 +400,7 @@ const SIDE_SWAY: f32 = 0.25;
 
 impl DroppedItems {
     /// Leaves out what `viewer` cannot see from now on, or nothing.
-    pub fn look_from(&mut self, viewer: Option<Viewer>) {
+    pub fn look_from(&mut self, viewer: Option<Onlooker>) {
         self.viewer = viewer;
     }
 
@@ -428,15 +431,15 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| world.item_name(stack.item_id))
+                    .and_then(|stack| super::item_look(world, stack))
                     .filter(|name| {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
                     let name = if hand == super::worn_head::HEAD {
-                        name
+                        &name
                     } else {
-                        hand_model(name)
+                        hand_model(&name)
                     };
                     self.ensure(name, bake);
                 }
@@ -454,21 +457,22 @@ impl DroppedItems {
                     Content::Model(model) => self.ensure(model, bake),
                 }
             }
-            let item = match kind.role {
-                Role::Item => stack_of(entity).and_then(|stack| world.item_name(stack.item_id)),
-                Role::Projectile(kind) if kind.is_item() => {
-                    name().and_then(|name| thrown_item(world, entity, name))
-                }
+            let item: Option<Cow<'_, str>> = match kind.role {
+                Role::Item => stack_of(entity).and_then(|stack| super::item_look(world, stack)),
+                Role::Projectile(kind) if kind.is_item() => name()
+                    .and_then(|name| thrown_item(world, entity, name))
+                    .map(Into::into),
                 Role::Hanging(hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame) => {
-                    hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
+                    hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
                 }
                 Role::Display(display::Kind::Item) => {
-                    let name =
-                        display::item(entity).and_then(|(stack, _)| world.item_name(stack.item_id));
-                    if let Some(name) = name {
-                        self.ensure(name, bake);
+                    let look =
+                        display::item(entity).and_then(|(stack, _)| super::item_look(world, stack));
+                    if let Some(name) = look {
+                        self.ensure(&name, bake);
+                        self.ensure(hand_model(&name), bake);
                     }
-                    name.map(hand_model)
+                    None
                 }
                 Role::Falling(kind) => {
                     match super::falling::block_of(kind, entity) {
@@ -483,10 +487,19 @@ impl DroppedItems {
                     }
                     None
                 }
+                Role::Other => match name() {
+                    Some(super::fishing::BOBBER) => {
+                        self.ensure(super::fishing::CAST_ROD, bake);
+                        None
+                    }
+                    name => name
+                        .and_then(|name| super::shot_objects::item(world, entity, name))
+                        .map(Into::into),
+                },
                 _ => None,
             };
             if let Some(name) = item {
-                self.ensure(name, bake);
+                self.ensure(&name, bake);
             }
         }
     }
@@ -604,6 +617,7 @@ impl DroppedItems {
     ) {
         // A glint drawn next must not cover the item before this one.
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         if let Some(baked) = self.models.named(name)
             && let Some((sprite, slot)) = baked.drawable()
         {
@@ -613,13 +627,15 @@ impl DroppedItems {
                 return;
             }
             push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
-            mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+            self.textures = Arc::clone(&sprite.textures);
+            push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         }
     }
 
     /// Gives the model `name` a texture cell, or keeps the one it has; `bake` loads it the first
-    /// time.
+    /// time. All colours of an item share one.
     pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
+        let (name, _) = split_colour(name);
         let id = self.bake(name, bake);
         self.keep(id);
     }
@@ -709,6 +725,7 @@ impl DroppedItems {
         glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
+        let (name, colour) = split_colour(name);
         let Some(baked) = self.models.named(name) else {
             return;
         };
@@ -719,7 +736,7 @@ impl DroppedItems {
         self.quads.clear();
         push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
         self.textures = Arc::clone(&sprite.textures);
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         if glint {
             self.draw_glint(mesh);
         }
@@ -796,6 +813,7 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        let (name, colour) = split_colour(name);
         let Some((sprite, slot)) = self.models.named(name).and_then(Baked::drawable) else {
             return;
         };
@@ -812,7 +830,7 @@ impl DroppedItems {
             Mat3::IDENTITY,
             &mut self.quads,
         );
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
     /// Draws an item's model with `matrix` (a thrown snowball, egg or ender
@@ -825,12 +843,13 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         if let Some(baked) = self.models.named(name)
             && let Some((sprite, slot)) = baked.drawable()
         {
             push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
             self.textures = Arc::clone(&sprite.textures);
-            mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+            push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         }
     }
 
@@ -850,6 +869,7 @@ impl DroppedItems {
             brightness,
         } = *look;
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         let Some(baked) = self.models.named(name) else {
             return;
         };
@@ -864,7 +884,7 @@ impl DroppedItems {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
             push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
         }
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 }
 
@@ -874,7 +894,7 @@ fn push_quads(
     baked: &Baked,
     sprite: &HeldSprite,
     matrix: Mat4,
-    viewer: Option<Viewer>,
+    viewer: Option<Onlooker>,
     out: &mut Vec<MobQuad>,
 ) {
     let (model, size) = (&sprite.model, HELD_ATLAS as f32);
@@ -904,7 +924,11 @@ fn push_seen_quads(model: &HeldModel, matrix: Mat4, size: f32, eye: Vec3, out: &
                 .map(|corner| matrix.transform_point3(Vec3::from(corner))),
             uvs: quad.uv.map(|[u, v]| [u / size, v / size]),
             normal,
-            part: "held_item",
+            part: if quad.tint == TINT_STACK {
+                COLOURED_PART
+            } else {
+                "held_item"
+            },
             overlay: false,
             translucent: false,
         });
@@ -995,6 +1019,7 @@ mod tests {
             special: None,
             first_person_left: None,
             contexts: Box::default(),
+            stack_colour: 0xff_ffff,
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -1023,6 +1048,23 @@ mod tests {
         assert!(!items.quads.is_empty());
         let corners: Vec<Vec3> = items.quads.iter().flat_map(|q| q.corners).collect();
         corners.iter().sum::<Vec3>() / corners.len() as f32
+    }
+
+    #[test]
+    fn twenty_colours_of_one_item_share_its_cell_and_are_all_drawn() {
+        let mut items = DroppedItems::default();
+        let mut mesh = EntityMeshV774::default();
+        let looks: Vec<_> = (0..20)
+            .map(|n| format!("minecraft:potion|tint:{n:06x}"))
+            .collect();
+        for look in &looks {
+            items.ensure(look, &mut |_| Some(sprite(false)));
+        }
+        for look in &looks {
+            items.draw_sprite(look, Mat4::IDENTITY, 1.0, &mut mesh);
+        }
+        assert_eq!(mesh.quad_count(), looks.len());
+        assert_eq!(items.drain_uploads().count(), 1);
     }
 
     #[test]
@@ -1289,7 +1331,7 @@ mod tests {
         let sprite = baked.sprite.as_ref().unwrap();
         let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
         let view = crate::v774_displays::wide_view(&camera, 1.0);
-        let normals = |matrix: Mat4, viewer: Option<Viewer>| {
+        let normals = |matrix: Mat4, viewer: Option<Onlooker>| {
             let mut quads = Vec::new();
             push_quads(&baked, sprite, matrix, viewer, &mut quads);
             quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
@@ -1299,7 +1341,7 @@ mod tests {
         let Some(view) = view else {
             return;
         };
-        let viewer = |eye: Vec3| Some(Viewer { eye, view });
+        let viewer = |eye: Vec3| Some(Onlooker { eye, view });
         let seen = normals(at(0.0), viewer(Vec3::new(5.0, 5.0, 5.0)));
         assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
         // Mirrored, as a left hand holds it, the outside stays outside.
@@ -1311,5 +1353,29 @@ mod tests {
         assert_eq!(seen, [Vec3::X, Vec3::Y]);
         let inside = normals(at(0.0), viewer(Vec3::new(0.5, 0.5, 1.1)));
         assert_eq!(inside.len(), 6, "the inside of a block around the eye");
+    }
+
+    #[test]
+    fn the_seen_sides_keep_the_colour_of_their_stack() {
+        let mut potion = boxed([1.0; 3], 255);
+        for quad in &mut potion.model.quads[..4] {
+            quad.tint = TINT_STACK;
+        }
+        let eye = Vec3::splat(5.0);
+        let (mut all, mut seen) = (Vec::new(), Vec::new());
+        let size = HELD_ATLAS as f32;
+        held_quads(
+            Mat4::IDENTITY,
+            &potion.model,
+            size,
+            Mat3::IDENTITY,
+            &mut all,
+        );
+        push_seen_quads(&potion.model, Mat4::IDENTITY, size, eye, &mut seen);
+        let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
+        all.retain(|quad| quad.normal.min_element() >= 0.0);
+        assert_eq!(parts(&seen), parts(&all));
+        assert!(parts(&seen).contains(&COLOURED_PART));
+        assert!(parts(&seen).contains(&"held_item"));
     }
 }

@@ -378,6 +378,7 @@ impl<'a> Reference<'a> {
             face_counts,
             connectivity,
             tints,
+            sorted: false,
         }
     }
 }

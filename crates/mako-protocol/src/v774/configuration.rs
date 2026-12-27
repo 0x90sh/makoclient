@@ -569,7 +569,7 @@ pub mod clientbound {
         UpdateTags(UpdateTags),
         KnownPacks(KnownPacks),
         ClearDialog,
-        ShowDialog,
+        ShowDialog(Nbt),
         CodeOfConduct(CodeOfConduct),
         /// Server Links in configuration state (the same body as the play packet, id 0x10).
         ServerLinks(Box<crate::v774::screens::clientbound::ServerLinks>),
@@ -605,10 +605,7 @@ pub mod clientbound {
                 ClearDialog::decode(payload)?;
                 ConfigPacket::ClearDialog
             }
-            ShowDialog::ID => {
-                ShowDialog::decode(payload)?;
-                ConfigPacket::ShowDialog
-            }
+            ShowDialog::ID => ConfigPacket::ShowDialog(ShowDialog::decode(payload)?.dialog),
             CodeOfConduct::ID => ConfigPacket::CodeOfConduct(CodeOfConduct::decode(payload)?),
             SERVER_LINKS => {
                 // Links are a convenience: a body that does not parse is ignored, it never
@@ -640,6 +637,7 @@ pub mod clientbound {
 
 pub mod serverbound {
     use super::*;
+    use crate::v774::screens::serverbound::{CONFIG_CUSTOM_CLICK_ID, CustomClickAction};
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ClientInformation {
@@ -854,6 +852,22 @@ pub mod serverbound {
 
         fn decode_body<R: Read>(_r: &mut R) -> Result<Self> {
             Ok(Self)
+        }
+    }
+
+    /// A click of a dialog the server showed in configuration state.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ConfigurationClick(pub CustomClickAction);
+
+    impl Packet for ConfigurationClick {
+        const ID: i32 = CONFIG_CUSTOM_CLICK_ID;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            self.0.write(out)
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| Ok(Self(CustomClickAction::read(s)?)))
         }
     }
 }

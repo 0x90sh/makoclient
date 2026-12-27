@@ -7,9 +7,9 @@ use std::sync::LazyLock;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
-use crate::player_model::{FACE_POINTS, entity_lights, entity_shade};
+use crate::player_model::{FACE_POINTS, entity_lights};
 
-use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE};
+use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, lamps};
 use super::mob_models::MobQuad;
 
 /// A box the vertex shader `vs_box` turns into the 24 vertices of its faces.
@@ -77,8 +77,9 @@ impl Cell {
 /// How the faces of a box are coloured.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Shading {
-    /// By the direction they look in, in light this bright.
-    Lit(f32),
+    /// By the direction they look in, in light this bright, under the lamps of the Nether or those
+    /// of the other worlds.
+    Lit { brightness: f32, nether: bool },
     /// Not at all: they glow.
     Glowing,
 }
@@ -125,19 +126,28 @@ fn cut(quad: &MobQuad, cell: Cell) -> Option<[u16; 4]> {
 }
 
 fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
-    let Shading::Lit(brightness) = shading else {
+    let Shading::Lit { brightness, nether } = shading else {
         return [1.0; FACES];
+    };
+    let lights = |normal: Vec3| {
+        if nether {
+            // The two lamps of the Nether shine against each other.
+            let light = lamps(normal, true);
+            (light, light)
+        } else {
+            entity_lights(normal)
+        }
     };
     let mut shades = [0.0; FACES];
     let pairs = quads.as_chunks::<2>().0;
     for (faces, shades) in pairs.iter().zip(shades.as_chunks_mut::<2>().0) {
-        let (light, opposite) = entity_lights(faces[0].normal);
+        let (light, opposite) = lights(faces[0].normal);
         shades[0] = light.min(1.0) * brightness;
         shades[1] = brightness
             * if faces[1].normal == -faces[0].normal {
                 opposite.min(1.0)
             } else {
-                entity_shade(faces[1].normal)
+                lamps(faces[1].normal, nether)
             };
     }
     shades
@@ -333,20 +343,35 @@ impl BoxedQuads {
             .flatten()
     }
 
+    /// The quads after the first `quads` in drawing order, as vertices.
+    pub(super) fn vertices_after(&self, quads: usize) -> impl Iterator<Item = EntityVertex> {
+        let mut skip = quads;
+        self.runs().flat_map(move |run| {
+            let len = match &run {
+                Run::Quads(quads) => quads.len(),
+                Run::Boxes(boxes) => boxes.len() * FACES,
+            };
+            let skipped = skip.min(len);
+            skip -= skipped;
+            let (vertices, boxes) = match run {
+                Run::Quads(quads) => {
+                    let from = quads.start as usize + skipped;
+                    (&self.vertices[from * 4..quads.end as usize * 4], &[][..])
+                }
+                Run::Boxes(boxes) => {
+                    let from = boxes.start as usize + skipped / FACES;
+                    (&[][..], &self.boxes[from..boxes.end as usize])
+                }
+            };
+            let boxes = boxes.iter().flat_map(BoxRecord::vertices);
+            vertices.iter().copied().chain(boxes)
+        })
+    }
+
     /// Every quad as vertices, in drawing order.
     #[cfg(test)]
     pub(super) fn flattened(&self) -> Vec<EntityVertex> {
-        self.runs()
-            .flat_map(|run| match run {
-                Run::Quads(quads) => {
-                    self.vertices[quads.start as usize * 4..quads.end as usize * 4].to_vec()
-                }
-                Run::Boxes(boxes) => self.boxes[boxes.start as usize..boxes.end as usize]
-                    .iter()
-                    .flat_map(BoxRecord::vertices)
-                    .collect(),
-            })
-            .collect()
+        self.vertices_after(0).collect()
     }
 }
 
@@ -380,7 +405,10 @@ mod tests {
         BoxRecord::new(
             faces,
             CELL,
-            Shading::Lit(0.8),
+            Shading::Lit {
+                brightness: 0.8,
+                nether: false,
+            },
             [0.5, 0.75, 1.0, 1.0],
             [1, 2, 3, 255],
         )
@@ -404,7 +432,7 @@ mod tests {
                 [0, 1].map(|axis| CELL.origin[axis] + quad.uvs[i % 4][axis] * CELL.size[axis]);
             assert!((vertex.uv[0] * SHEET_SIZE as f32 - texel[0]).abs() < 1e-3);
             assert!((vertex.uv[1] * SHEET_HEIGHT as f32 - texel[1]).abs() < 1e-3);
-            let shade = entity_shade(quad.normal) * 0.8;
+            let shade = lamps(quad.normal, false) * 0.8;
             assert_eq!(vertex.color, [shade * 0.5, shade * 0.75, shade, 1.0]);
             assert_eq!(vertex.hurt, [1, 2, 3, 255]);
         }
@@ -459,6 +487,18 @@ mod tests {
         let long = cube(SHORTEST_BOX_RUN);
         for (quad, vertices) in long.iter().zip(list.flattened().as_chunks::<4>().0) {
             assert_eq!(vertices[0].pos, quad.corners[0].to_array());
+        }
+        // What was drawn first can be left out, also once a short run has become vertices.
+        let all = list.flattened();
+        for quads in [
+            0,
+            FACES,
+            SHORTEST_BOX_RUN * FACES,
+            list.quad_count() - FACES,
+        ] {
+            let rest: Vec<_> = list.vertices_after(quads).map(|v| v.pos).collect();
+            let expected: Vec<_> = all[quads * 4..].iter().map(|v| v.pos).collect();
+            assert_eq!(rest, expected);
         }
         list.clear();
         assert!(list.is_empty());

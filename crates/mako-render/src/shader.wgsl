@@ -4,6 +4,8 @@ struct Frame {
     extra: vec4<f32>,
     origin: vec4<i32>,
     eye: vec4<f32>,
+    /// The clock of the section fades and how long one takes, both in its steps.
+    fade: vec4<f32>,
 };
 
 struct Statics {
@@ -19,6 +21,8 @@ struct Statics {
 struct Fog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
+    hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 @group(0) @binding(5) var<uniform> fog: Fog;
@@ -35,8 +39,36 @@ fn fog_factor(distance: f32) -> f32 {
     );
 }
 
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog.edge` holds the second one; 1.8.9 leaves it at zero.
+// It measures both at the corners of a face, like the real client: `rel` then carries how thick they
+// are there, and the way from the eye on 1.8.9.
+fn fog_at(rel: vec3<f32>) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    return clamp(max(rel.x, rel.y), 0.0, 1.0);
+}
+
+fn corner_fog(rel: vec3<f32>) -> vec3<f32> {
+    if fog.edge.z < 0.5 {
+        return rel;
+    }
+    let across = max(length(rel.xz), abs(rel.y));
+    return vec3<f32>(
+        (length(rel) - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w),
+        (across - fog.edge.x) / (fog.edge.y - fog.edge.x),
+        0.0,
+    );
+}
+
+/// A section that has just come into view turns from the fog's colour into its own.
+fn faded(rgb: vec3<f32>, shown: f32) -> vec3<f32> {
+    return mix(fog.color_end.rgb, rgb, shown);
+}
+
 fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>) -> vec3<f32> {
-    return mix(rgb, fog.color_end.rgb, fog_factor(length(rel)));
+    return mix(rgb, fog.color_end.rgb, fog_at(rel));
 }
 
 // Flags in the top byte of `VertexOutput::tint`.
@@ -67,7 +99,22 @@ struct VertexOutput {
     @location(4) @interpolate(flat) tint: u32,
 };
 
-// What each fragment stage reads of it. The outputs a stage leaves out are dropped, with the
+/// What the terrain shaders of both versions make of a vertex. A section of 1.8.9 never fades in,
+/// so only the 1.21.11 stages read `shown`.
+struct TerrainCorner {
+    clip: vec4<f32>,
+    uv0: vec2<f32>,
+    uv1: vec2<f32>,
+    shade: vec3<f32>,
+    tint: vec3<f32>,
+    packed_tint: u32,
+    rel: vec3<f32>,
+    shown: f32,
+    overlaid: bool,
+    model: bool,
+};
+
+// What each fragment stage reads of `VertexOutput`. The outputs a stage leaves out are dropped, with the
 // work behind them.
 struct OpaqueInput {
     @location(0) uv0: vec2<f32>,
@@ -98,7 +145,19 @@ fn corner_uv(face: u32, corner: u32, rotation: u32) -> vec2<f32> {
     return vec2<f32>(f32((place >> 1u) & 1u), f32(((place + 1u) >> 1u) & 1u));
 }
 
+/// The shade of a block entity's face under the two lamps of the entity pass. The Nether's second
+/// lamp shines from below: faces that look up or down get 0.885 there, the sides stay (tops are
+/// 0.87 to 0.89 of the overworld's on real frames, run 52142095607).
+fn entity_lamps(shade: f32) -> f32 {
+    let level = shade > 0.97 || shade < 0.43;
+    return select(shade, 0.885, frame.extra.x < -0.5 && level);
+}
+
 fn face_shade(face: u32) -> f32 {
+    // Block entities bring the shade of their own lamps, see `entity_lamps`.
+    if face == 7u {
+        return 1.0;
+    }
     if face >= 2u && face <= 5u {
         return select(0.6, 0.8, face < 4u);
     }
@@ -116,27 +175,48 @@ fn level_brightness(level: f32) -> f32 {
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
+fn light_curve(level: f32) -> f32 {
+    let b = saturate(level);
+    return b / (4.0 - 3.0 * b);
+}
+
+/// The 1.21.11 light map, measured level by level on the real client (`1.21.11-light-map`): sky and
+/// block light add up, the ambient light of the dimension takes its share, and night vision and the
+/// brightness option lift all three channels by the factor of the largest one.
+fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
+    let blue = floor(frame.light.x / 4096.0);
+    let green = frame.light.x - blue * 4096.0;
+    let sky_color = vec3<f32>(frame.extra.w - 1.0, green / 2047.5, blue / 2047.5);
+    let b = light_curve(block) * (flicker * 0.1 + 1.5);
+    let torch = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
+    let ambient = select(vec3<f32>(1.0), vec3<f32>(1.001, 1.132, 1.012), frame.extra.x > 0.5);
+    // Below zero the lane carries the dimming of Darkness, which only a dimension without ambient
+    // light has (`1.21.11-dimension-vision2`).
+    var c = mix(torch + light_curve(sky) * sky_color, ambient, max(frame.light.z, 0.0));
+    c = clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    c = mix(c, c / max(c.r, max(c.g, c.b)), frame.extra.y);
+    c = max(c + min(frame.light.z, 0.0), vec3<f32>(0.0));
+    let peak = max(c.r, max(c.g, c.b));
+    if peak <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let dark = 1.0 - peak;
+    c = mix(c, c * (1.0 - dark * dark * dark * dark) / peak, frame.light.y);
+    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 fn lightmap(sky: f32, block: f32) -> vec3<f32> {
+    if frame.extra.w > 0.0 {
+        return modern_lightmap(sky, block, frame.light.w);
+    }
     let sun = frame.light.x;
-    let time = sun * 0.95 + 0.05;
+    let s = level_brightness(sky) * (sun * 0.95 + 0.05);
     let dusk = sun * 0.65 + 0.35;
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
-    var c: vec3<f32>;
+    let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
+    var c = (vec3<f32>(s * dusk, s * dusk, s) + warm) * 0.96 + 0.03;
     // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
-    // (measured on the real client); 1.21.11 cuts first.
-    if frame.extra.w > 0.0 {
-        // The 1.21.11 lightmap scales the sky level per channel with the weather before the curve.
-        let s = level_brightness(sky * frame.eye.w) * time;
-        let s_rg = level_brightness(sky * frame.extra.w) * time * dusk;
-        // The 1.21.11 torch tint measured on the real client: orange at low levels (green 0.65,
-        // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
-        let warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
-        c = saturate((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03);
-    } else {
-        let s = level_brightness(sky) * time;
-        let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
-        c = (vec3<f32>(s * dusk, s * dusk, s) + warm) * 0.96 + 0.03;
-    }
+    // (measured on the real client).
     if frame.extra.x > 0.5 {
         c = saturate(vec3<f32>(0.22, 0.28, 0.25) + saturate(c) * 0.75);
     }
@@ -151,8 +231,7 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     return saturate(c * 0.96 + 0.03);
 }
 
-@vertex
-fn vs_main(in: VertexInput) -> VertexOutput {
+fn terrain_vertex(in: VertexInput) -> TerrainCorner {
     let w0 = in.packed.x;
     let w1 = in.packed.y;
     let w2 = in.packed.z;
@@ -190,10 +269,15 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     var tint_index: u32;
     var cuv: vec2<f32>;
     var shade_face = face;
+    var entity_shade = 1.0;
     if model {
         tint_index = ((w1 >> 26u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
         cuv = vec2<f32>(f32((w1 >> 12u) & 0x7Fu), f32((w1 >> 19u) & 0x7Fu)) * (1.0 / 64.0);
         shade_face = (w2 >> 28u) & 7u;
+        if shade_face == 7u {
+            entity_shade = entity_lamps(f32(tint_index) / 63.0);
+            tint_index = 0u;
+        }
     } else {
         overlay_tile = (w1 >> 12u) & 0xFFFu;
         tint_index = ((w1 >> 24u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
@@ -202,24 +286,46 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let r0 = statics.tiles[tile];
     let r1 = statics.tiles[overlay_tile];
 
-    var out: VertexOutput;
+    var out: TerrainCorner;
     let section = origins[in.section];
     let world = vec3<f32>(section.xyz - frame.origin.xyz) + local;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
-    out.rel = world - frame.eye.xyz;
+    out.rel = corner_fog(world - frame.eye.xyz);
     out.uv0 = mix(r0.xy, r0.zw, cuv);
     out.uv1 = mix(r1.xy, r1.zw, cuv);
     // Boss bar darkening: the terrain's light is multiplied by (0.85, 0.73, 0.73) at full strength,
     // fitted on the real client's wither frames. The amount rides in the origin's fourth lane.
     let boss = bitcast<f32>(frame.origin.w);
-    let shade = lightmap(sky, block) * (occlusion * face_shade(shade_face))
+    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face) * entity_shade)
         * mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.73, 0.73), boss);
-    let tint = palette_tint(bitcast<u32>(section.w), tint_index);
+    // The palette's place, and over it when a new section came into view (0: long ago).
+    let lane = bitcast<u32>(section.w);
+    let stamp = lane >> 24u;
+    out.packed_tint = palette_tint(lane & 0xFFFFFFu, tint_index);
+    out.tint = tint_rgb(out.packed_tint);
+    out.shown = 1.0;
+    if stamp > 0u {
+        let age = (frame.fade.x - f32(stamp - 1u) + 255.0) % 255.0;
+        out.shown = clamp(age / frame.fade.y, 0.0, 1.0);
+    }
+    out.overlaid = overlay_tile != 0u;
+    out.model = model;
+    return out;
+}
+
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+    let corner = terrain_vertex(in);
+    var out: VertexOutput;
+    out.clip = corner.clip;
+    out.uv0 = corner.uv0;
+    out.uv1 = corner.uv1;
     // Only the grass block's sides carry an overlay, and only the overlay takes their tint.
-    let overlaid = overlay_tile != 0u;
-    out.shade = select(shade * tint_rgb(tint), shade, overlaid);
+    out.shade = select(corner.shade * corner.tint, corner.shade, corner.overlaid);
+    out.rel = corner.rel;
     // Model quads are one-sided like the vanilla block models: the back is culled.
-    out.tint = tint | select(0u, OVERLAID, overlaid) | select(0u, ONE_SIDED, model);
+    out.tint = corner.packed_tint | select(0u, OVERLAID, corner.overlaid)
+        | select(0u, ONE_SIDED, corner.model);
     return out;
 }
 

@@ -447,10 +447,11 @@ fn run_client() -> Result<()> {
 
     startup::mark("arguments read");
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
-    event_loop.set_control_flow(ControlFlow::Poll);
-    startup::mark("event loop created");
     let mut app = App::new(options);
     startup::mark("app created");
+    event_loop.set_control_flow(ControlFlow::Poll);
+    startup::mark("event loop created");
+    app.open_graphics_early();
     event_loop.run_app(&mut app)?;
     app.finish()
 }

@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use glam::{Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image};
 
 use crate::blur::{BackgroundBlur, BlurLook, BlurPipelines};
@@ -36,6 +36,9 @@ use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
 use crate::render_scale::{self, ScaledScene, UpscalePipeline};
+use crate::v774::end_flash::{EndFlash, FlashRenderer};
+
+mod handover;
 
 pub const POST_MOTION_BLUR: u8 = 1;
 pub const POST_PANORAMA: u8 = 2;
@@ -182,8 +185,12 @@ pub struct Renderer {
     hand_entities: EntityMesh,
     entity_renderer: EntityRenderer,
     entities_v774_renderer: crate::v774::EntitiesV774,
+    glow_outline: crate::v774::GlowOutline,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
+    outline_block: IVec3,
+    outline_contrast: bool,
+    outline_shape: crate::v774::outline_edges::OutlineShape,
     sky: SkyRenderer,
     water_overlay: WaterOverlay,
     screen_overlay: ScreenOverlay,
@@ -213,6 +220,17 @@ pub struct Renderer {
     panorama_time: f64,
     /// Whether the panorama has its pictures: without them it draws nothing.
     panorama_loaded: bool,
+    /// The End's starfield, once a 1.21.11 client has given its pictures.
+    starfield: Option<crate::v774::starfield::Starfield>,
+    /// The world's age in ticks the starfield moves with.
+    starfield_ticks: f64,
+    /// The starfield covers the whole screen.
+    starfield_backdrop: bool,
+    /// The End's sky is drawn over the flat one.
+    end_sky: bool,
+    /// The glow of the End's flashes, and the flash of this frame with its strength.
+    end_flash: Option<FlashRenderer>,
+    flash_now: Option<(EndFlash, f32)>,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -799,6 +817,7 @@ impl FoundGpu {
         surface: wgpu::Surface<'static>,
         size: (u32, u32),
         vsync: bool,
+        low_latency: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
         let Self {
@@ -816,6 +835,7 @@ impl FoundGpu {
         }
         config.present_mode =
             choose_present_mode(&capabilities.present_modes, vsync, gpu.adapter_info.backend);
+        config.desired_maximum_frame_latency = frame_latency(config.present_mode, low_latency);
         log::info!(
             "present mode {:?} (the surface offers {:?})",
             config.present_mode,
@@ -823,7 +843,7 @@ impl FoundGpu {
         );
         config.usage = metal::surface_usage(gpu.adapter_info.backend, capabilities.usages);
         surface.configure(&gpu.device, &config);
-        let pacing = create_pacing(&config, vsync, refresh_millihertz, false, false);
+        let pacing = create_pacing(&config, vsync, refresh_millihertz, false, low_latency);
         Ok(OpenedGpu {
             surface,
             gpu,
@@ -832,6 +852,7 @@ impl FoundGpu {
             present_modes: capabilities.present_modes,
             size,
             vsync,
+            low_latency,
             refresh_millihertz,
             adapter_time,
             device_time,
@@ -879,6 +900,7 @@ impl EarlyGpu {
         window: impl Into<wgpu::SurfaceTarget<'static>>,
         size: (u32, u32),
         vsync: bool,
+        low_latency: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
         let (instance, found) = self
@@ -888,7 +910,7 @@ impl EarlyGpu {
         let surface = instance
             .create_surface(window)
             .map_err(|_| RenderError::UnsupportedSurface)?;
-        found.attach(surface, size, vsync, refresh_millihertz)
+        found.attach(surface, size, vsync, low_latency, refresh_millihertz)
     }
 }
 
@@ -900,6 +922,7 @@ pub struct OpenedGpu {
     present_modes: Vec<wgpu::PresentMode>,
     size: (u32, u32),
     vsync: bool,
+    low_latency: bool,
     refresh_millihertz: Option<u32>,
     adapter_time: Duration,
     device_time: Duration,
@@ -921,7 +944,8 @@ impl Renderer {
         refresh_millihertz: Option<u32>,
     ) -> Result<Self, RenderError> {
         check_atlas(atlas)?;
-        let opened = Self::connect(instance, surface, size, vsync, refresh_millihertz).await?;
+        let opened =
+            Self::connect(instance, surface, size, vsync, false, refresh_millihertz).await?;
         Self::from_opened(opened, atlas)
     }
 
@@ -930,11 +954,16 @@ impl Renderer {
         surface: wgpu::Surface<'static>,
         size: (u32, u32),
         vsync: bool,
+        low_latency: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
-        find_gpu(instance, Some(&surface))
-            .await?
-            .attach(surface, size, vsync, refresh_millihertz)
+        find_gpu(instance, Some(&surface)).await?.attach(
+            surface,
+            size,
+            vsync,
+            low_latency,
+            refresh_millihertz,
+        )
     }
 
     pub fn from_opened(opened: OpenedGpu, atlas: &BlockAtlas) -> Result<Self, RenderError> {
@@ -947,6 +976,7 @@ impl Renderer {
             present_modes,
             size,
             vsync,
+            low_latency,
             refresh_millihertz,
             adapter_time,
             device_time,
@@ -967,6 +997,8 @@ impl Renderer {
             UploadRing::new(&renderer.device, renderer.adapter_info.backend),
         );
         renderer.queue.set_deferred(renderer.worker.is_some());
+        renderer.low_latency = low_latency;
+        renderer.latency.store(low_latency, Ordering::Relaxed);
         renderer.present_modes = present_modes;
         renderer.refresh_millihertz = refresh_millihertz;
         renderer.vsync = vsync;
@@ -1141,6 +1173,7 @@ impl Renderer {
         };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
+        let glow_outline = crate::v774::GlowOutline::new(&device, format);
         let tile_depth = depth_stays_in_tiles(
             std::env::var_os("MAKO_TILE_DEPTH"),
             adapter_info.backend,
@@ -1175,6 +1208,7 @@ impl Renderer {
             box_renderer,
             entities: EntityMesh::with_box_instances(),
             entities_v774: crate::v774::EntityMeshV774::default(),
+            glow_outline,
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
@@ -1185,6 +1219,9 @@ impl Renderer {
             entities_v774_renderer,
             outline,
             outline_target: Vec::new(),
+            outline_block: IVec3::ZERO,
+            outline_contrast: false,
+            outline_shape: Default::default(),
             sky,
             water_overlay,
             screen_overlay,
@@ -1212,6 +1249,12 @@ impl Renderer {
             panorama_plain: false,
             panorama_time: 0.0,
             panorama_loaded: false,
+            starfield: None,
+            starfield_ticks: 0.0,
+            starfield_backdrop: false,
+            end_sky: false,
+            end_flash: None,
+            flash_now: None,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1366,6 +1409,11 @@ impl Renderer {
 
     pub fn set_brightness(&mut self, gamma: f32) {
         self.world.set_gamma(gamma);
+    }
+
+    /// See `WorldRenderer::set_darkness`.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.world.set_darkness(light, option);
     }
 
     pub fn set_ambient_light(&mut self, ambient: f32) {
@@ -1551,34 +1599,34 @@ impl Renderer {
 
     pub fn set_sky_state(&mut self, state: SkyState) {
         self.sky_state = state;
-        self.world.set_end_light(state.dimension == Dimension::End);
+        self.world.set_end_light(
+            state
+                .dimension_light
+                .map_or(state.dimension == Dimension::End, |light| light.end),
+        );
+        if let Some(light) = state.dimension_light {
+            self.world.set_ambient_light(light.ambient);
+        }
         self.world
-            .set_nether_faces(state.modern_water_fog && state.dimension == Dimension::Nether);
+            .set_nether_faces(state.sight.is_some() && state.dimension == Dimension::Nether);
         self.world.set_night_vision(state.night_vision);
         Self::apply_sun(
             &mut self.world,
             celestial_angle(state.time),
             self.weather,
-            state.modern_water_fog,
+            &state,
         );
     }
 
-    /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
-    /// scales the sky light level per channel with the weather (`rain_light`).
-    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
-        if !modern {
-            world.set_sun_brightness(weathered_sun_brightness(angle, weather));
-            world.set_sky_scale(0.0, 0.0);
-            return;
-        }
-        let time_only = WeatherView {
-            rain: 0.0,
-            thunder: 0.0,
-            ..weather
-        };
-        world.set_sun_brightness(weathered_sun_brightness(angle, time_only));
-        let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
-        world.set_sky_scale(red_green, blue);
+    /// The sky light of the lightmap: the sun brightness in 1.8.9, the colour of the dimension's
+    /// sky light in 1.21.11.
+    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, state: &SkyState) {
+        world.set_sun_brightness(weathered_sun_brightness(angle, weather));
+        world.set_sky_light(
+            state
+                .dimension_light
+                .map(|light| light.sky(state.time, weather)),
+        );
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
@@ -1591,6 +1639,10 @@ impl Renderer {
 
     pub fn set_rain_columns(&mut self, columns: &[RainColumn], radius: i32) {
         self.weather_renderer.set_columns(columns, radius);
+    }
+
+    pub fn set_modern_bolts(&mut self, bolts: &[Bolt]) {
+        self.weather_renderer.set_modern_bolts(bolts);
     }
 
     pub fn set_bolts(&mut self, bolts: &[Bolt]) {
@@ -1730,6 +1782,60 @@ impl Renderer {
         if seconds.is_none() {
             self.panorama.release_targets();
         }
+    }
+
+    /// The End's starfield pictures, `end_portal.png` and `end_sky.png`.
+    pub fn set_starfield_textures(&mut self, stars: &Image, ground: &Image) -> bool {
+        let mut field = crate::v774::starfield::Starfield::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+        );
+        let whole = field.set_textures(stars, ground);
+        self.starfield = whole.then_some(field);
+        whole
+    }
+
+    pub fn has_starfield(&self) -> bool {
+        self.starfield.is_some()
+    }
+
+    /// The world's age in ticks the starfield moves with.
+    pub fn set_starfield_ticks(&mut self, ticks: f64) {
+        self.starfield_ticks = ticks;
+    }
+
+    /// Whether the starfield covers the world.
+    pub fn set_starfield_backdrop(&mut self, active: bool) {
+        self.starfield_backdrop = active;
+    }
+
+    /// Whether the End's textured sky is drawn (a blind player sees the flat fog instead).
+    pub fn set_end_sky(&mut self, shown: bool) {
+        self.end_sky = shown;
+    }
+
+    /// The picture of the End's flashes, `end_flash.png`.
+    pub fn set_end_flash_texture(&mut self, picture: &Image) -> bool {
+        self.end_flash = FlashRenderer::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+            picture,
+        );
+        self.end_flash.is_some()
+    }
+
+    /// The End's flash of this frame and how far it has come up.
+    pub fn set_end_flash(&mut self, flash: Option<(EndFlash, f32)>) {
+        self.flash_now = flash;
+    }
+
+    /// Something other than the world fills the screen under the interface.
+    fn backdrop_active(&self) -> bool {
+        self.panorama_active || self.starfield_backdrop
     }
 
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
@@ -1909,6 +2015,19 @@ impl Renderer {
     pub fn set_outline_boxes(&mut self, boxes: &[(Vec3, Vec3)]) {
         self.outline_target.clear();
         self.outline_target.extend_from_slice(boxes);
+    }
+
+    /// Outlines the 1.21.11 block at `block`: the edges of all its boxes (in block units) together.
+    /// `high_contrast` is the option High Contrast Block Outline.
+    pub fn set_outline_shape(
+        &mut self,
+        block: [i32; 3],
+        boxes: &[[[f32; 3]; 2]],
+        high_contrast: bool,
+    ) {
+        self.outline_contrast = high_contrast;
+        self.outline_block = IVec3::from_array(block);
+        self.outline_shape.set(boxes);
     }
 
     pub fn set_outline_style(&mut self, style: OutlineStyle) {
@@ -2196,9 +2315,9 @@ impl Renderer {
         };
         let motion = self
             .motion_weight
-            .filter(|_| blur.is_none() && !self.panorama_active);
+            .filter(|_| blur.is_none() && !self.backdrop_active());
         // A menu only pauses it: building its pipeline again made the frame after the menu late.
-        let paused = self.motion_weight.is_some() && !self.panorama_active;
+        let paused = self.motion_weight.is_some() && !self.backdrop_active();
         match motion {
             Some(_) => {
                 let size = self.size();
@@ -2263,7 +2382,7 @@ impl Renderer {
             &mut self.world,
             environment.angle,
             environment.weather,
-            self.sky_state.modern_water_fog,
+            &self.sky_state,
         );
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
@@ -2324,6 +2443,14 @@ impl Renderer {
             (camera.eye_offset(), origin.as_vec3()),
             environment.weather,
             sun,
+            (
+                &fog,
+                self.sky_state
+                    .dimension_light
+                    .is_some()
+                    .then(|| self.world.lighting())
+                    .as_ref(),
+            ),
             self.sky_state.dimension == Dimension::Overworld,
         );
         if self.entity_shadows {
@@ -2380,6 +2507,23 @@ impl Renderer {
             &view_proj,
             &self.entities_v774,
         );
+        if let Some(field) = &mut self.starfield {
+            let look = camera.sky_view_proj_with(aspect, SKY_NEAR, SKY_FAR, bob);
+            field.prepare(
+                &mut self.frame_arena,
+                self.entities_v774.starfield(),
+                &view_proj,
+                self.frame_uniforms.offset(self.entities_v774.origin()),
+                &fog,
+                self.starfield_ticks,
+                (self.end_sky && !environment.bodies_hidden).then_some(&look),
+            );
+        }
+        if let Some(flash) = &mut self.end_flash {
+            let look = camera.sky_view_proj_with(aspect, SKY_NEAR, SKY_FAR, bob);
+            let seen = self.end_sky && !environment.bodies_hidden;
+            flash.prepare(&look, self.flash_now.filter(|_| seen));
+        }
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
@@ -2404,6 +2548,13 @@ impl Renderer {
                 &self.face_crack_list,
             );
         }
+        let place = (self.outline_block - self.frame_uniforms.render_origin()).as_vec3();
+        self.outline.set_segments(
+            &self.queue,
+            (place, camera.eye_offset()),
+            self.outline_shape.lines(),
+            self.outline_contrast,
+        );
         self.outline.prepare(
             &mut self.frame_uniforms,
             &view_proj,
@@ -2452,6 +2603,12 @@ impl Renderer {
                 * hand_bob_correction(self.view_bobbing, self.view_bob)),
             &self.hand_entities,
         );
+        let glowing = self.entities_v774_renderer.has_glowing();
+        if glowing {
+            self.glow_outline.prepare(&self.device, scene_size);
+        } else {
+            self.glow_outline.rest();
+        }
         let gui_layer = self.entity_renderer.has_gui()
             || self.entities_v774_renderer.has_gui()
             || self.sky.has_preview();
@@ -2459,8 +2616,9 @@ impl Renderer {
         let merge_overlay = blur.is_none()
             && motion.is_none()
             && scaled.is_none()
+            && !glowing
             // The panorama is a post pass: without one it was never drawn.
-            && !self.panorama_active;
+            && !self.backdrop_active();
         self.ui_renderer.prepare(
             &self.device,
             &self.queue,
@@ -2476,9 +2634,9 @@ impl Renderer {
         let timer = &self.gpu_timer;
         timer.start(&mut encoder);
         let clear = wgpu::Color {
-            r: f64::from(environment.fog[0]),
-            g: f64::from(environment.fog[1]),
-            b: f64::from(environment.fog[2]),
+            r: f64::from(environment.backdrop[0]),
+            g: f64::from(environment.backdrop[1]),
+            b: f64::from(environment.backdrop[2]),
             a: 1.0,
         };
         let world_store = if merge_overlay {
@@ -2574,11 +2732,20 @@ impl Renderer {
             }
             if !lod_draw {
                 self.sky.draw_behind(&mut pass);
+                if let Some(field) = &self.starfield {
+                    field.draw_sky(&mut pass);
+                }
+                if let Some(flash) = &self.end_flash {
+                    flash.draw(&mut pass);
+                }
                 timer.mark(&mut pass, Section::Sky);
             }
             self.box_renderer.draw(&mut pass);
             if self.entity_shadows {
                 self.shadow_renderer.draw(&mut pass);
+            }
+            if let Some(field) = &self.starfield {
+                field.draw_surfaces(&mut pass);
             }
             // 1.21.11 bodies first: its name tags live in the shared entity
             // pass and their see-through layer has to land on top of them.
@@ -2592,6 +2759,10 @@ impl Renderer {
             self.outline.draw(&mut pass);
             timer.mark(&mut pass, Section::BlockEntities);
             self.entities_v774_renderer.draw_water_masks(&mut pass);
+            let beams_first = self.world.see_through_hides();
+            if beams_first {
+                self.tiles.draw_beams(&mut pass);
+            }
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
             self.weather_renderer.draw(&mut pass);
@@ -2599,7 +2770,9 @@ impl Renderer {
             self.clouds.draw(&mut pass);
             timer.mark(&mut pass, Section::Clouds);
             self.particles.draw(&mut pass);
-            self.tiles.draw_beams(&mut pass);
+            if !beams_first {
+                self.tiles.draw_beams(&mut pass);
+            }
             timer.mark(&mut pass, Section::Particles);
             if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
                 self.entity_renderer.reset_depth(&mut pass);
@@ -2626,6 +2799,14 @@ impl Renderer {
         if merge_overlay {
             return encoder;
         }
+        if glowing && !panorama_only {
+            self.glow_outline.draw(
+                &mut encoder,
+                &self.entities_v774_renderer,
+                world_view,
+                world_depth,
+            );
+        }
         let motion_reads_scaled = motion.is_some()
             && self
                 .motion_blur
@@ -2635,7 +2816,7 @@ impl Renderer {
             .upscaler
             .as_ref()
             .filter(|_| scaled.is_some() && motion.is_none() && blur.is_none())
-            .filter(|_| !self.panorama_active);
+            .filter(|_| !self.backdrop_active());
         if let Some(scaled) = scaled
             && !motion_reads_scaled
             && !panorama_only
@@ -2662,7 +2843,7 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some();
+        let post = motion.is_some() || self.backdrop_active() || blur.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             let weight = if self.motion_running { weight } else { 0.0 };
             motion.draw(&mut encoder, &self.queue, view, weight);
@@ -2681,6 +2862,9 @@ impl Renderer {
                 self.panorama_plain,
                 &self.queue,
             );
+        }
+        if let Some(field) = self.starfield.as_ref().filter(|_| self.starfield_backdrop) {
+            field.draw_backdrop(&mut encoder, view);
         }
         // Without models the interface pass starts with the blurred picture itself. A pass of its own
         // would store the full-size picture and load it again right after.

@@ -361,6 +361,13 @@ impl Hanging {
         self.uploads.push((slot, image));
     }
 
+    /// The width and height of a painting in blocks, 1 by 1 until its size is known.
+    pub fn painting_size(&self, world: &World, entity: &Entity) -> (i32, i32) {
+        look_up(world, entity)
+            .and_then(|(name, given)| given.or_else(|| self.sizes.get(name).copied().flatten()))
+            .unwrap_or((1, 1))
+    }
+
     /// Draws a painting centred at `position` (relative to the render origin).
     pub fn draw_painting(
         &mut self,

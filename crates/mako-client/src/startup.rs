@@ -4,11 +4,12 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mako_assets::MinecraftDir;
+pub use mako_client_base::startup::{begin, mark};
 use mako_protocol::ProtocolVersion;
 
 use crate::game_options::GameOptions;
@@ -25,21 +26,7 @@ const MAX_SETTINGS_FILE: u64 = 256 * 1024;
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 const READ_BUDGET: u64 = 160 * 1024 * 1024;
 
-static START: OnceLock<Instant> = OnceLock::new();
 static FIRST_FRAME: Gate = Gate::new();
-
-pub fn begin() {
-    let _ = START.set(Instant::now());
-}
-
-pub fn mark(stage: &str) {
-    if let Some(start) = START.get() {
-        log::info!(
-            "startup {:.1} ms: {stage}",
-            start.elapsed().as_secs_f64() * 1000.0
-        );
-    }
-}
 
 /// Opens once and lets everyone through from then on.
 struct Gate {
@@ -235,6 +222,8 @@ fn pack_file(name: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     #[test]

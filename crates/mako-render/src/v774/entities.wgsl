@@ -7,6 +7,7 @@ struct Fog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
     hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -45,6 +46,18 @@ fn fog_factor(distance: f32) -> f32 {
     );
 }
 
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog.edge` holds the second one; 1.8.9 leaves it at zero.
+fn fog_at(rel: vec3<f32>) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    let air = (length(rel) - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w);
+    let across = max(length(rel.xz), abs(rel.y));
+    let far = (across - fog.edge.x) / (fog.edge.y - fog.edge.x);
+    return clamp(max(air, far), 0.0, 1.0);
+}
+
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
@@ -77,7 +90,7 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     let shaded = mix(texel.rgb * v.color.rgb, v.hit.rgb, v.hit.a);
-    let f = fog_factor(length(v.rel));
+    let f = fog_at(v.rel);
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }
 
@@ -85,6 +98,17 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_mask() -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
+}
+
+// The mask of a glowing entity's outline, in the outline's colour. It has the holes of the texture.
+@fragment
+fn fs_glowing(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let texel = textureSample(sheet, sheet_sampler, v.uv);
+    // An alpha of 2 marks a solid layer, one of 0 a block, whose faces are seen from the front.
+    if ((v.color.a < 1.5 && texel.a < 0.1) || (v.color.a < 0.5 && !front)) {
+        discard;
+    }
+    return vec4<f32>(v.color.rgb, 1.0);
 }
 
 // The enchantment glint: v.uv holds glint tiles (turned and moved on the CPU), v.color.xy the
@@ -96,6 +120,17 @@ const GLINT_TILE: vec2<f32> = vec2<f32>(64.0 / 2048.0, 64.0 / 3072.0);
 fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * GLINT_TILE, 0.0);
     let c = texel.rgb * v.color.z;
-    let f = fog_factor(length(v.rel));
+    let f = fog_at(v.rel);
     return vec4<f32>(c * c * (1.0 - f), 1.0);
+}
+
+// The charge around a creeper: v.uv in textures, v.color the sheet position and size of the texture.
+@fragment
+fn fs_charge(v: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * v.color.zw, 0.0);
+    if texel.a < 0.1 {
+        discard;
+    }
+    let f = fog_factor(length(v.rel));
+    return vec4<f32>(texel.rgb * 0.5 * (1.0 - f), 0.0);
 }

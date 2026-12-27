@@ -164,6 +164,7 @@ pub(crate) mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         }
     }
 

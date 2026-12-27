@@ -200,6 +200,12 @@ impl InventoryState {
         out
     }
 
+    /// The hotbar was sent to the server whole, so the creative screen has nothing new about it.
+    pub fn hotbar_told(&mut self) {
+        let hotbar = 36..45;
+        self.creative_sent[hotbar.clone()].clone_from_slice(&self.player_slots[hotbar]);
+    }
+
     /// A new player entity (join, respawn): nothing on the cursor, nothing told.
     pub fn new_player(&mut self) {
         self.cursor = Slot::empty();

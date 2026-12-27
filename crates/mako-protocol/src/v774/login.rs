@@ -2,12 +2,12 @@ use std::io::Read;
 
 use super::wire;
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_byte_array, read_remaining, read_string, read_uuid,
+    MAX_STRING_CHARS, read_bool, read_byte_array, read_remaining, read_string, read_u16, read_uuid,
     read_var_int, write_bool, write_byte_array, write_string, write_uuid, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::frame::MAX_FRAME_LEN;
-use crate::packet::Packet;
+use crate::packet::{Handshake, NextState, Packet};
 
 pub const MAX_KEY_BYTES: usize = 1024;
 pub const MAX_COOKIE_BYTES: usize = 5120;
@@ -15,6 +15,40 @@ pub const MAX_PROFILE_PROPERTIES: usize = 16;
 const MAX_PROPERTY_NAME: usize = 64;
 const MAX_PROPERTY_SIGNATURE: usize = 1024;
 const MAX_SERVER_ID: usize = 20;
+
+/// The next state of a connection a Transfer packet asked for (protocol wiki, Handshake).
+const NEXT_STATE_TRANSFER: i32 = 3;
+
+/// The handshake of a client another server sent here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferHandshake(pub Handshake);
+
+impl Packet for TransferHandshake {
+    const ID: i32 = Handshake::ID;
+
+    fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+        self.0.encode_body(out)?;
+        // Login and transfer both take one byte.
+        out.pop();
+        write_var_int(out, NEXT_STATE_TRANSFER);
+        Ok(())
+    }
+
+    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+        let protocol_version = read_var_int(r)?;
+        let server_address = read_string(r, 255)?;
+        let server_port = read_u16(r)?;
+        match read_var_int(r)? {
+            NEXT_STATE_TRANSFER => Ok(Self(Handshake {
+                protocol_version,
+                server_address,
+                server_port,
+                next_state: NextState::Login,
+            })),
+            other => Err(Error::InvalidNextState(other)),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginStart {

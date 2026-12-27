@@ -2,7 +2,8 @@ use mako_world::SectionPos;
 use mako_world_v774::{BlockRegistry, BlockState, Section, World};
 
 use crate::mesher::{
-    FACE_SLOTS, PASS_OPAQUE, SectionMesh, TerrainSettings, pack_lists, vertex_bounds,
+    FACE_SLOTS, PASS_OPAQUE, PASS_TRANSLUCENT, SectionMesh, TerrainSettings, pack_lists,
+    vertex_bounds,
 };
 use crate::occlusion::Connectivity;
 use crate::vertex::{
@@ -10,7 +11,7 @@ use crate::vertex::{
     POS_SCALE, PackedVertex, Y_SHIFT, Z_SHIFT,
 };
 
-use super::models::{EMISSIVE, EMITS, Fluid, ModelSetV774, QuadShape, TintKind, cell};
+use super::models::{EMISSIVE, EMITS, Fluid, Joined, ModelSetV774, QuadShape, TintKind, cell};
 use super::surroundings::{
     FACE_OFFSETS, PAD, PAD_LAYER, SECTION_ROWS, SECTION_SIZE, Surroundings, brighter, cell_light,
     columns_around, pad_index,
@@ -372,7 +373,7 @@ impl MesherV774 {
     pub fn mesh_section(
         &mut self,
         world: &World,
-        _registry: &BlockRegistry,
+        registry: &BlockRegistry,
         models: &ModelSetV774,
         pos: SectionPos,
     ) -> SectionMesh {
@@ -490,6 +491,14 @@ impl MesherV774 {
                             {
                                 continue;
                             }
+                            let joined = match model.joined {
+                                Joined::None => false,
+                                Joined::Stacked => shape.cull < 2,
+                                Joined::All => true,
+                            };
+                            if joined && same_block(registry, state, around.states[next].into()) {
+                                continue;
+                            }
                         }
 
                         // A quad on the side of its cell is lit from the cell in front, every
@@ -503,6 +512,13 @@ impl MesherV774 {
                         };
                         // Light sources are lit flat.
                         let light = if model.ambient_occlusion && smooth > 0 && !emits {
+                            // The core of a slime block is lit like its sides: a full block does
+                            // not shade itself.
+                            let (side, front) = if model.shades {
+                                (face * 2 + 1, i.wrapping_add_signed(FACE_OFFSETS[face]))
+                            } else {
+                                (side, front)
+                            };
                             if known & (1 << side) == 0 {
                                 lit[side] = around.face_lights(front, face, smooth);
                                 known |= 1 << side;
@@ -540,7 +556,15 @@ impl MesherV774 {
         self.finish(connectivity)
     }
 
-    fn finish(&self, connectivity: Connectivity) -> SectionMesh {
+    fn finish(&mut self, connectivity: Connectivity) -> SectionMesh {
+        let see_through = &mut self.lists[PASS_TRANSLUCENT];
+        let sorted = super::see_through::overlap(see_through);
+        if sorted && let Some((last, others)) = see_through.split_last_mut() {
+            // One list: faces of all directions follow each other by distance.
+            for list in others {
+                last.append(list);
+            }
+        }
         let Some((vertices, counts, face_counts)) = pack_lists(&self.lists) else {
             return SectionMesh {
                 connectivity,
@@ -554,8 +578,18 @@ impl MesherV774 {
             face_counts,
             connectivity,
             tints: self.tinter.palette(),
+            sorted,
         }
     }
+}
+
+/// Whether two states are of one block.
+fn same_block(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
+    a == b
+        || registry
+            .block(a)
+            .zip(registry.block(b))
+            .is_some_and(|(a, b)| a.short_name == b.short_name)
 }
 
 /// Which sides of a section see each other, from its open cells.
@@ -801,7 +835,7 @@ mod tests {
     use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES};
     use mako_world_v774::{BiomeSection, Column, Dimension, LightSection};
 
-    use crate::mesher::{PASS_CUTOUT, PASS_TRANSLUCENT};
+    use crate::mesher::PASS_CUTOUT;
     use crate::visibility::layout_position;
 
     use super::*;
@@ -1006,6 +1040,50 @@ mod tests {
         let columns = mesh_column(&mut mesher, &world, &reg, &models, 0, 0);
         assert_eq!(columns.len(), 1);
         assert_eq!(columns[0].0, bottom);
+    }
+
+    /// How many faces a pair of blocks of these states shows, beside or on top of each other.
+    fn pair_faces(first: u32, second: u32, on_top: bool) -> u32 {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 1, "default": true}]},
+            "minecraft:copper_grate": {"states": [
+                {"id": 2, "default": true, "properties": {"waterlogged": "false"}},
+                {"id": 3, "properties": {"waterlogged": "true"}}
+            ]},
+            "minecraft:mangrove_roots": {"states": [{"id": 4, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 5, "default": true}]},
+            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut assets = sample_assets();
+        for name in ["glass", "copper_grate", "mangrove_roots"] {
+            assets.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec(),
+            );
+        }
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        assert!(world.set_block(5, -62, 5, first));
+        let [x, y] = if on_top { [5, -61] } else { [6, -62] };
+        assert!(world.set_block(x, y, 5, second));
+        let mut mesher = MesherV774::with_settings(TerrainSettings::default());
+        let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
+        mesh.counts[PASS_CUTOUT] / 4
+    }
+
+    #[test]
+    fn some_see_through_blocks_leave_out_the_faces_between_them() {
+        for on_top in [false, true] {
+            assert_eq!(pair_faces(1, 1, on_top), 10);
+            assert_eq!(pair_faces(2, 3, on_top), 10);
+            assert_eq!(pair_faces(5, 5, on_top), 12);
+            assert_eq!(pair_faces(1, 5, on_top), 12);
+        }
+        assert_eq!(pair_faces(4, 4, true), 10);
+        assert_eq!(pair_faces(4, 4, false), 12);
     }
 
     const FLUID_REPORT: &[u8] = br#"{

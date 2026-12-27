@@ -118,13 +118,15 @@ impl Skulls {
             };
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let brightness = f32::from(sky.max(block_light)) / 15.0;
+            let light = [sky, block_light];
             let tex_size = [texture as u32; 2];
             if powered {
                 self.quads.clear();
                 make((IVec3::from(pos) - origin).as_vec3(), &mut self.quads);
-                mesh.push(&self.quads, false, slot, tex_size, brightness, false);
+                mesh.push_in_cell(&self.quads, slot, tex_size, light);
             } else {
+                // The light of `push_in_cell`, by value: other light makes the head anew.
+                let (brightness, tint) = entities.light_levels(sky, block_light);
                 let block = StillBlock {
                     at: IVec3::from(pos),
                     shape: state,
@@ -132,7 +134,9 @@ impl Skulls {
                     tex_size,
                     brightness,
                 };
+                mesh.set_light_tint(Some(tint));
                 mesh.push_still(block, |quads| make(Vec3::ZERO, quads));
+                mesh.set_light_tint(None);
             }
         }
     }

@@ -1,17 +1,11 @@
-//! What can be typed next on a command line, from the server's command tree, and the list of
-//! suggestions above the chat input.
+//! The server's command tree and the list of suggestions above the chat input.
 
-use mako_protocol::v774::play::{
-    COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, CommandNode, CommandProperties,
-};
+use mako_protocol::v774::play::{CommandNode, CommandProperties};
 
 /// A hostile tree can branch and redirect without end.
 pub(crate) const MAX_VISITS: usize = 512;
 pub(crate) const MAX_DEPTH: usize = 64;
 const SHOWN: usize = 10;
-/// `minecraft:gamemode` in the parser ids of the wiki's Command Data page. The real client
-/// knows these words itself and asks the server nothing (recorded packets).
-const GAMEMODE_PARSER: i32 = 42;
 pub(crate) const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
 
 pub struct CommandTree {
@@ -19,98 +13,10 @@ pub struct CommandTree {
     pub(crate) root: usize,
 }
 
-/// What stands at the end of a command line.
-#[derive(Debug, Default, PartialEq)]
-pub struct Next {
-    /// Byte offset of the word being typed.
-    pub start: usize,
-    /// Command words that fit there.
-    pub literals: Vec<String>,
-    /// An argument stands there, so only the server knows what fits.
-    pub ask: bool,
-}
-
 impl CommandTree {
     pub fn new(nodes: Vec<CommandNode>, root: i32) -> Self {
         let root = usize::try_from(root).unwrap_or(usize::MAX);
         Self { nodes, root }
-    }
-
-    /// `line` is the text before the cursor, with its slash.
-    pub fn next(&self, line: &str) -> Next {
-        let mut next = Next::default();
-        if line.starts_with('/') {
-            let mut visits = 0;
-            self.walk(self.root, line, 1, 0, &mut visits, &mut next);
-        }
-        next.literals.sort_by_key(|word| word.to_lowercase());
-        next.literals.dedup();
-        next
-    }
-
-    fn walk(
-        &self,
-        node: usize,
-        line: &str,
-        at: usize,
-        depth: usize,
-        visits: &mut usize,
-        next: &mut Next,
-    ) {
-        *visits += 1;
-        if *visits > MAX_VISITS || depth > MAX_DEPTH {
-            return;
-        }
-        let Some(mut node) = self.nodes.get(node) else {
-            return;
-        };
-        if node.children.is_empty()
-            && let Some(target) = node.redirect.and_then(|i| usize::try_from(i).ok())
-            && let Some(target) = self.nodes.get(target)
-        {
-            node = target;
-        }
-        let rest = &line[at..];
-        for &child in &node.children {
-            let Ok(index) = usize::try_from(child) else {
-                continue;
-            };
-            let Some(child) = self.nodes.get(index) else {
-                continue;
-            };
-            match child.kind {
-                COMMAND_NODE_LITERAL => {
-                    let Some(name) = child.name.as_deref() else {
-                        continue;
-                    };
-                    if let Some(after) = rest.strip_prefix(name)
-                        && after.starts_with(' ')
-                    {
-                        self.walk(index, line, at + name.len() + 1, depth + 1, visits, next);
-                    } else if !rest.contains(' ') && name.starts_with(rest) {
-                        next.start = at;
-                        next.literals.push(name.to_string());
-                    }
-                }
-                COMMAND_NODE_ARGUMENT => match argument_length(child, rest) {
-                    Some(length) => {
-                        self.walk(index, line, at + length + 1, depth + 1, visits, next);
-                    }
-                    None if child.parser == Some(GAMEMODE_PARSER) && child.suggestion.is_none() => {
-                        let words = GAMEMODES.iter().filter(|word| word.starts_with(rest));
-                        for word in words {
-                            next.start = at;
-                            next.literals.push((*word).to_string());
-                        }
-                    }
-                    None => {
-                        next.start = at + rest.rfind(' ').map_or(0, |space| space + 1);
-                        next.ask = true;
-                    }
-                },
-                _ => {}
-            }
-        }
     }
 }
 
@@ -237,7 +143,11 @@ impl SuggestList {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mako_protocol::v774::play::COMMAND_NODE_ROOT;
+    use crate::v774_command_line::KnownNames;
+    use crate::v774_offers::{Names, Offers};
+    use mako_protocol::v774::play::{
+        COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT,
+    };
 
     fn node(kind: u8, name: &str, parser: Option<i32>, children: &[i32]) -> CommandNode {
         CommandNode {
@@ -271,32 +181,37 @@ mod tests {
         )
     }
 
-    #[test]
-    fn command_words_fit_at_the_start() {
-        let next = tree().next("/g");
-        assert_eq!(next.literals, ["gamemode", "give"]);
-        assert_eq!((next.start, next.ask), (1, false));
-        assert!(tree().next("/x").literals.is_empty());
-        assert_eq!(tree().next("g"), Next::default());
+    fn offers(tree: &CommandTree, line: &str) -> Offers {
+        tree.offers(&KnownNames::default(), &Names::default(), line)
     }
 
     #[test]
-    fn an_argument_asks_the_server_and_long_ones_take_their_words() {
-        let next = tree().next("/give diam");
-        assert!(next.ask);
-        assert_eq!(next.start, 6);
-        assert!(tree().next("/tp 1 2 ").ask);
-        let next = tree().next("/tp 1 2 3 sto");
-        assert_eq!((next.start, next.ask), (10, true));
-        let next = tree().next("/give stone[a=1, b=2");
-        assert_eq!((next.start, next.ask), (17, true));
+    fn command_words_fit_at_the_start() {
+        let next = offers(&tree(), "/g");
+        assert_eq!(next.items, ["gamemode", "give"]);
+        assert_eq!((next.start, next.ask), (1, false));
+        assert!(offers(&tree(), "/x").items.is_empty());
+        assert_eq!(offers(&tree(), "g"), Offers::default());
+    }
+
+    #[test]
+    fn a_marked_argument_asks_the_server_and_long_ones_take_their_words() {
+        let mut tree = tree();
+        assert!(!offers(&tree, "/give diam").ask);
+        tree.nodes[5].suggestion = Some("minecraft:ask_server".into());
+        assert!(offers(&tree, "/give diam").ask);
+        let next = offers(&tree, "/tp 1 2 ");
+        assert_eq!((next.start, next.ask), (4, false));
+        assert_eq!(next.items, ["1 2 ~"]);
+        assert!(offers(&tree, "/tp 1 2 3 sto").ask);
+        assert!(offers(&tree, "/give stone[a=1, b=2").ask);
     }
 
     #[test]
     fn only_a_message_or_a_greedy_string_takes_the_rest_of_the_line() {
         let next = |parser| {
             let arg = COMMAND_NODE_ARGUMENT;
-            CommandTree::new(
+            let tree = CommandTree::new(
                 vec![
                     node(COMMAND_NODE_ROOT, "", None, &[1]),
                     node(COMMAND_NODE_LITERAL, "say", None, &[2]),
@@ -304,12 +219,12 @@ mod tests {
                     node(COMMAND_NODE_LITERAL, "loud", None, &[]),
                 ],
                 0,
-            )
-            .next("/say {a: 1} l")
+            );
+            offers(&tree, "/say {a: 1} l")
         };
-        assert_eq!(next(20).literals, Vec::<String>::new());
+        assert_eq!(next(20).items, Vec::<String>::new());
         for parser in [18, 19, 21, 22, 23] {
-            assert_eq!(next(parser).literals, ["loud"], "parser {parser}");
+            assert_eq!(next(parser).items, ["loud"], "parser {parser}");
         }
     }
 
@@ -323,10 +238,11 @@ mod tests {
             ],
             0,
         );
-        let next = tree.next("/gamemode ");
-        assert_eq!(next.literals.len(), 4);
+        let next = offers(&tree, "/gamemode ");
+        assert_eq!(next.items.len(), 4);
         assert_eq!((next.start, next.ask), (10, false));
-        assert_eq!(tree.next("/gamemode s").literals, ["spectator", "survival"]);
+        let typed = offers(&tree, "/gamemode s");
+        assert_eq!(typed.items, ["spectator", "survival"]);
     }
 
     #[test]
@@ -342,8 +258,8 @@ mod tests {
         let mut root = node(COMMAND_NODE_ROOT, "", None, &[0, 0, 7, -1]);
         root.redirect = Some(0);
         let loops = CommandTree::new(vec![root], 0);
-        assert!(loops.next("/a b c ").literals.is_empty());
-        CommandTree::new(Vec::new(), -1).next("/a");
+        assert!(offers(&loops, "/a b c ").items.is_empty());
+        offers(&CommandTree::new(Vec::new(), -1), "/a");
     }
 
     #[test]

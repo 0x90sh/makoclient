@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
+use crate::v774_sight::SightState;
 use crate::v774_spectator_view::Watched;
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
@@ -84,6 +85,8 @@ const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_POSE: u8 = 6;
 const METADATA_FROZEN_TICKS: u8 = 7;
+const METADATA_ARROWS: u8 = 12;
+const METADATA_STINGS: u8 = 13;
 const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
@@ -100,6 +103,7 @@ const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
 const SHARED_FLAG_SPRINTING: u8 = 0x08;
 const SHARED_FLAG_SWIMMING: u8 = 0x10;
+const SHARED_FLAG_GLOWING: u8 = 0x40;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
@@ -185,6 +189,7 @@ pub enum Outgoing {
     PlayerLoaded(PlayerLoaded),
     PickBlock(PickItemFromBlock),
     PickEntity(PickItemFromEntity),
+    AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
 }
 
@@ -213,6 +218,7 @@ impl Outgoing {
             Self::PlayerLoaded(packet) => sender.send(packet),
             Self::PickBlock(packet) => sender.send(packet),
             Self::PickEntity(packet) => sender.send(packet),
+            Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
         }
     }
@@ -519,11 +525,23 @@ struct DigEffects {
     mining_fatigue: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VitalSigns {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+}
+
+impl Default for VitalSigns {
+    /// What the real client shows until the server says otherwise: full hearts and hunger
+    /// (`state_reconfigure` in `scenarios/1.21.11-network`), saturation 5 (Minecraft Wiki, Hunger).
+    fn default() -> Self {
+        Self {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        }
+    }
 }
 
 /// The wire placed at `at` and the wires around it, which turn their arms to it at once.
@@ -637,6 +655,7 @@ pub struct LocalPlayer {
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
     nausea: [f32; 2],
+    sight: SightState,
     /// The angle of the distortion's turning axis, degrees, `[last tick, this tick]`.
     turn: [f32; 2],
     /// Ticks since joining, which turns the distortion.
@@ -672,10 +691,9 @@ pub struct LocalPlayer {
     /// The hotbar slot the server last heard about. A tick starts by telling it a new one, so a
     /// number key, handled inside a tick, is told one tick later (`1.21.11-held-key`).
     sent_slot: i16,
-    /// The slot the held item name is of (the one selected when the last tick began), and the
-    /// ticks the HUD has not counted yet.
-    named_slot: i16,
+    /// The ticks the HUD has not counted yet.
     hud_ticks: u32,
+    /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     /// The stack that started the last dig.
     dig_tool: Slot,
@@ -712,6 +730,8 @@ pub struct LocalPlayer {
     /// it drops the modifiers.
     attribute_bases: BTreeMap<i32, f64>,
     absorption: f32,
+    /// The arrows and the bee stings in the body.
+    stuck: [i32; 2],
     air: i32,
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
@@ -732,6 +752,7 @@ pub struct LocalPlayer {
     /// Vehicles near the player as the real client has them before anyone sits on them.
     waiting: Vec<Waiting>,
     on_fire: bool,
+    glowing: bool,
     /// The bed the player lies in.
     bed: Option<[i32; 3]>,
     /// Ticks in bed up to 100; after waking it runs on to 110 while the darkness fades.
@@ -1065,6 +1086,7 @@ const PUSH_REACH: f64 = 4.0;
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
+const GAME_MODE_ADVENTURE: i8 = 2;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
 const LIVING_HEALTH: u8 = 9;
@@ -1660,6 +1682,7 @@ impl LocalPlayer {
         Self {
             portal: [0.0; 2],
             nausea: [0.0; 2],
+            sight: SightState::default(),
             turn: [0.0; 2],
             screen_ticks: 0,
             first_person: true,
@@ -1683,7 +1706,6 @@ impl LocalPlayer {
             held_use: HeldUse::default(),
             held_attack: HeldAttack::default(),
             sent_slot: 0,
-            named_slot: 0,
             hud_ticks: 0,
             held: Slot::empty(),
             dig_tool: Slot::empty(),
@@ -1710,6 +1732,7 @@ impl LocalPlayer {
             armor: 0.0,
             max_health: DEFAULT_MAX_HEALTH,
             absorption: 0.0,
+            stuck: [0; 2],
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
@@ -1724,6 +1747,7 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             waiting: Vec::new(),
             on_fire: false,
+            glowing: false,
             bed: None,
             sleep_ticks: 0,
             dead_ticks: 0,
@@ -1752,14 +1776,20 @@ impl LocalPlayer {
     }
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
+        self.leave_world();
+        self.entity_id = entity_id;
+        self.game_mode = game_mode;
+        self.hardcore = hardcore;
+    }
+
+    /// The server took the player out of the world. Like a player that never joined one, it does
+    /// nothing until the next Join Game, and nothing of the old world is left on it.
+    pub fn leave_world(&mut self) {
         let dig_data = self.dig_data.clone();
         let entity_names = std::mem::take(&mut self.entity_names);
         *self = Self::new();
         self.dig_data = dig_data;
         self.entity_names = entity_names;
-        self.entity_id = entity_id;
-        self.game_mode = game_mode;
-        self.hardcore = hardcore;
     }
 
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
@@ -1815,6 +1845,8 @@ impl LocalPlayer {
                 self.air,
                 self.player.ticks_frozen,
                 self.on_fire,
+                self.stuck,
+                self.glowing,
                 self.player.fall_flying,
             )
         });
@@ -1841,12 +1873,16 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+        if let Some((health, absorption, air, frozen_ticks, on_fire, stuck, glowing, fall_flying)) =
+            data
+        {
             self.vitals.health = health;
             self.absorption = absorption;
             self.air = air;
             self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
+            self.stuck = stuck;
+            self.glowing = glowing;
             self.player.fall_flying = fall_flying;
         }
     }
@@ -1948,12 +1984,24 @@ impl LocalPlayer {
     }
 
     /// How far into the next tick the clock is, from 0 to 1.
-    fn tick_fraction(&self) -> f32 {
+    pub(crate) fn tick_fraction(&self) -> f32 {
         #[cfg(feature = "dev")]
         if let Some(partial) = self.shot_partial {
             return partial;
         }
         self.clock.partial()
+    }
+
+    /// Where the entity `id` stands, the player included; `None` for one the client does not know.
+    pub fn feet_of(
+        &self,
+        id: i32,
+        entities: &mako_world_v774::entities::EntityStore,
+    ) -> Option<[f64; 3]> {
+        if id == self.entity_id() {
+            return Some(self.position());
+        }
+        entities.get(id).map(|entity| entity.position)
     }
 
     pub fn position(&self) -> [f64; 3] {
@@ -2281,7 +2329,7 @@ impl LocalPlayer {
         self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
     }
 
-    /// What the view narrows to with the camera under water: 6/7 (FOV 70 draws as 60), blended
+    /// What the view narrows to with the camera under water or in lava (`1.21.11-vision-media`): 6/7 (FOV 70 draws as 60), blended
     /// by FOV Effects (real frames at 0.5 and 1, `1.21.11-shots-underfov`).
     pub fn water_fov_scale(&self) -> f32 {
         1.0 - self.fov_effects / 7.0
@@ -2338,6 +2386,11 @@ impl LocalPlayer {
     /// The hand an item is in use in (`true`: the off hand), for the player's own model.
     pub fn use_hand(&self) -> Option<bool> {
         self.item_user.is_using().then_some(self.using_offhand)
+    }
+
+    /// The arrows and the bee stings in the player's body.
+    pub fn stuck(&self) -> [i32; 2] {
+        self.stuck
     }
 
     /// The portal and nausea strengths and the turning of the distortion (Minecraft Wiki,
@@ -2483,6 +2536,10 @@ impl LocalPlayer {
 
     /// Whether the fire overlay covers the view: the server says the player burns and the
     /// player is no spectator. Fire resistance does not hide it.
+    pub fn is_glowing(&self) -> bool {
+        self.glowing
+    }
+
     pub fn fire_overlay(&self) -> bool {
         self.on_fire && self.game_mode != GAME_MODE_SPECTATOR
     }
@@ -2504,6 +2561,16 @@ impl LocalPlayer {
         self.status
             .iter()
             .filter_map(|(id, effect)| Some((self.dig_data.effects.name(*id)?, *effect)))
+    }
+
+    fn effect_left(&self, name: &str) -> Option<i32> {
+        self.status_effects()
+            .find_map(|(effect, status)| (effect == name).then_some(status.duration))
+    }
+
+    /// What blindness, darkness and the water do to the view.
+    pub fn sight(&self) -> SightState {
+        self.sight
     }
 
     pub fn has_effect(&self, name: &str) -> bool {
@@ -2538,7 +2605,7 @@ impl LocalPlayer {
     /// The slot whose item the name above the hotbar is of: a key's change reaches it one tick
     /// after the hotbar (`1.21.11-shots-held-name`).
     pub fn named_slot(&self) -> i16 {
-        self.named_slot
+        self.sent_slot
     }
 
     /// The ticks run since the last call.
@@ -2558,6 +2625,12 @@ impl LocalPlayer {
                     self.chunk_ack = ChunkAck::Idle;
                 }
                 out.push(Outgoing::Pong(Pong { id: *id }));
+            }
+            // The acknowledgement is the last packet; the player is gone until the next join.
+            PlayEvent::StartConfiguration => {
+                out.push(Outgoing::AcknowledgeConfiguration);
+                self.leave_world();
+                return false;
             }
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
             PlayEvent::Abilities(abilities) => self.apply_abilities(
@@ -2704,6 +2777,7 @@ impl LocalPlayer {
                     self.player.swimming = (*flags as u8) & SHARED_FLAG_SWIMMING != 0;
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
+                    self.glowing = (*flags as u8) & SHARED_FLAG_GLOWING != 0;
                 }
                 // Sleeping and dying have their own handling.
                 (METADATA_POSE, EntityDataValue::Pose(id)) => {
@@ -2723,6 +2797,8 @@ impl LocalPlayer {
                 (METADATA_ADDITIONAL_HEARTS, EntityDataValue::Float(hearts)) => {
                     self.absorption = *hearts;
                 }
+                (METADATA_ARROWS, EntityDataValue::Int(arrows)) => self.stuck[0] = *arrows,
+                (METADATA_STINGS, EntityDataValue::Int(stings)) => self.stuck[1] = *stings,
                 (METADATA_LIVING_FLAGS, EntityDataValue::Byte(flags)) => {
                     // The server ends a meal or drink by clearing the flag.
                     let active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
@@ -2777,10 +2853,12 @@ impl LocalPlayer {
                 show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
-        if packet.flags & EFFECT_FLAG_BLEND == 0
-            && self.dig_data.effects.name(packet.effect_id) == Some("minecraft:nausea")
-        {
-            self.nausea = [1.0; 2];
+        if packet.flags & EFFECT_FLAG_BLEND == 0 {
+            match self.dig_data.effects.name(packet.effect_id) {
+                Some("minecraft:nausea") => self.nausea = [1.0; 2],
+                Some("minecraft:darkness") => self.sight.darken_at_once(),
+                _ => {}
+            }
         }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
             *slot = level;
@@ -3297,6 +3375,36 @@ impl LocalPlayer {
         }
         self.player.push_apart(&pushers);
         self.pushers = pushers;
+    }
+
+    /// Whether the block under the crosshair gets its outline (`1.21.11-shots-outline`, oracle run
+    /// 52132018792): not behind an entity, for a spectator only when it opens a screen, and in
+    /// Adventure Mode only when the held item works on it.
+    pub fn outline_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        block: &BlockHit,
+    ) -> bool {
+        let targets = self.targets_in_reach(world);
+        if self.crosshair_entity(Some(block), targets).is_some() {
+            return false;
+        }
+        let Some(state) = world.block(block.pos[0], block.pos[1], block.pos[2]) else {
+            return false;
+        };
+        match self.game_mode {
+            GAME_MODE_SPECTATOR => registry.block_name(state).is_some_and(|name| {
+                spectator_opens_block(name, registry.property(state, "has_book"))
+            }),
+            GAME_MODE_ADVENTURE => crate::v774_adventure::works_on(
+                world.inventory.hotbar_item(self.selected_slot()),
+                state,
+                registry,
+                &world.registries,
+            ),
+            _ => true,
+        }
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
@@ -4128,7 +4236,6 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        self.named_slot = self.selected_slot();
         self.hud_ticks = self.hud_ticks.saturating_add(1);
         self.tick_fov();
         self.tick_distortion(world);
@@ -4217,6 +4324,11 @@ impl LocalPlayer {
             ..input
         };
         self.expire_effects();
+        self.sight.tick(
+            self.effect_left("minecraft:blindness"),
+            self.effect_left("minecraft:darkness"),
+            self.eyes_in_water,
+        );
         self.previous = self.player.position;
         // The bob reads the motion, the ground flag and the pose the tick started with, not the
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
@@ -5720,6 +5832,38 @@ mod tests {
         assert_eq!(local.player().velocity, [1.0, 2.0, 3.0]);
     }
 
+    /// `state_reconfigure` in `scenarios/1.21.11-network`: not even a Client Tick End goes out
+    /// between the acknowledgement and the next Join Game.
+    #[test]
+    fn a_player_taken_out_of_the_world_is_silent_until_the_next_join() {
+        let (mut local, mut out) = joined();
+        let world = world();
+        local.apply_experience(&SetExperience {
+            progress: 0.5,
+            level: 12,
+            total: 200,
+        });
+        local.advance(0.05, Input::default(), &world, &mut out);
+        out.clear();
+        local.apply_event(&PlayEvent::StartConfiguration, &mut out);
+        assert!(matches!(
+            out.as_slice(),
+            [Outgoing::AcknowledgeConfiguration]
+        ));
+        out.clear();
+        for _ in 0..40 {
+            local.advance(0.05, Input::default(), &world, &mut out);
+        }
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(local.velocity(), [0.0; 3]);
+        assert_eq!(local.xp_level(), 0);
+        local.join(1, 0, false);
+        local.apply_position(&sync([0.5, 64.0, 0.5]), &mut out);
+        out.clear();
+        local.advance(0.05, Input::default(), &world, &mut out);
+        assert!(matches!(out.last(), Some(Outgoing::TickEnd(_))));
+    }
+
     #[test]
     fn abilities_flags_are_decoded() {
         let (mut local, _) = joined();
@@ -5935,6 +6079,24 @@ mod tests {
         }
         assert!(local.player().on_ground);
         local
+    }
+
+    /// `1.21.11-vibration/03_targets`, run 52142083810: a vibration to a sneaking player ends the
+    /// packet's height over the feet.
+    #[test]
+    fn the_feet_of_a_sneaking_player_are_where_it_stands() {
+        let mut local = LocalPlayer::new();
+        local.player.position = [0.5, 4.0, 0.5];
+        local.previous = local.player.position;
+        local.player.pose = mako_physics_v774::pose::Pose::Crouching;
+        let feet = local
+            .feet_of(local.entity_id(), &Default::default())
+            .unwrap();
+        assert!((feet[1] - 4.0).abs() < 1e-6, "{feet:?}");
+        assert_eq!(
+            local.feet_of(local.entity_id() + 1, &Default::default()),
+            None
+        );
     }
 
     fn dig_until_stop(local: &mut LocalPlayer) -> u32 {
@@ -6724,6 +6886,7 @@ mod tests {
         local.player.ticks_frozen = 40;
         local.absorption = 4.0;
         local.on_fire = true;
+        local.glowing = true;
         local.player.fall_flying = true;
         local
     }
@@ -6742,6 +6905,7 @@ mod tests {
         assert_eq!(local.vitals(), VitalSigns::default());
         assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
+        assert!(!local.is_glowing());
         assert!(!local.is_positioned());
 
         // 0x01: attributes only.
@@ -6765,13 +6929,14 @@ mod tests {
             (local.air, local.player.ticks_frozen, local.absorption),
             (100, 40, 4.0)
         );
-        assert!(local.on_fire && local.player.fall_flying);
+        assert!(local.on_fire && local.is_glowing() && local.player.fall_flying);
 
         // 0x03 (a dimension change) keeps both; the position is the server's to send again.
         let mut local = worn_player();
         local.respawn(9, 1, true, 0x03);
         assert!((local.player.attributes.movement_speed - speed).abs() < 1e-12);
         assert_eq!(local.vitals().health, 7.5);
+        assert!(local.is_glowing());
         assert_eq!(
             (local.entity_id(), local.game_mode(), local.hardcore()),
             (9, 1, true)

@@ -1,9 +1,10 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 use std::sync::LazyLock;
 
 use glam::{Mat4, Vec3, Vec4};
 use mako_assets::{Image, VersionJar};
 
+use super::animal_poses::{Line, along};
 use super::by_name::ByName;
 use super::swim_stroke;
 pub use crate::mob_parts::MAX_PARTS;
@@ -11,7 +12,6 @@ use crate::mob_parts::{Cube, NO_PARENT, c};
 use crate::player_model::{FACE_POINTS, Joint, PIXEL, PartKind, SkinBox, box_points, box_uvs};
 
 const HALF_PI: f32 = FRAC_PI_2;
-const FRAC_PI_9: f32 = PI / 9.0;
 const LIMB_FREQUENCY: f32 = 0.6662;
 /// How far above the feet a model's origin sits, before the entity's scale
 /// (`1.21.11-model-pose`; 1.8.9 lifts by a little more).
@@ -25,6 +25,7 @@ pub enum Baby {
     Quad,
     /// A quadruped whose baby head shrinks less than its body (polar bear).
     Bear,
+    Hoglin,
     Chicken,
     Whole,
 }
@@ -78,10 +79,6 @@ pub enum PartAnim {
         side: f32,
     },
     Tail,
-    /// A guardian's tail segment wagging about the vertical axis with this amplitude (radians).
-    GuardianTail {
-        amp: f32,
-    },
     Stand {
         slot: u8,
     },
@@ -661,8 +658,8 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    LEFT_WING,
+    RIGHT_WING,
 ];
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
@@ -674,14 +671,8 @@ const WING_SNEAK_DROP: f32 = 3.0;
 /// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
 /// 51038635567, `hold_side`), where any other item's arm is at 18.
 const SPEAR_ARM: f32 = FRAC_PI_4;
-const WING_REST_X: f32 = 0.2618;
-const WING_REST_Z: f32 = 0.2618;
-/// What a glider in level flight tends to: 20 degrees back and straight out.
-const WING_GLIDE_X: f32 = FRAC_PI_9;
-const WING_GLIDE_Z: f32 = HALF_PI;
-const WING_SNEAK_X: f32 = 0.6981;
-const WING_SNEAK_Y: f32 = 0.0873;
-const WING_SNEAK_Z: f32 = FRAC_PI_4;
+/// The turns of folded wings, see [`MobPose::wings`].
+const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 // The art's long slope lies on each wing's outer side (real frames, run 50960564122), so it is the
 // right wing that takes the mirrored copy.
@@ -690,7 +681,13 @@ const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
     .flip()];
 
-/// The elytra's own texture cell holds the picture only; the wings are parts of the players.
+const LEFT_WING: MobPart =
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 });
+const RIGHT_WING: MobPart =
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 });
+
+/// The elytra's own texture cell holds the picture only; the wings are parts of the players and
+/// hang on other wearers through [`MobModel::wing_quads`].
 static ELYTRA_PARTS: [MobPart; 0] = [];
 
 // The slim player: arms three pixels wide, same texture cells as the wide model.
@@ -714,8 +711,8 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    LEFT_WING,
+    RIGHT_WING,
 ];
 
 const SLIME_CUBE: [Cube; 1] = [c([0.0, 16.0], [-3.0, 17.0, -3.0], [6.0, 6.0, 6.0])];
@@ -787,7 +784,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 32],
         1.0,
         &CREEPER_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/creeper/creeper_armor.png"),
     model(
         "minecraft:spider",
         "assets/minecraft/textures/entity/spider/spider.png",
@@ -965,7 +963,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 64],
         1.0,
         &PIGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Biped),
     model(
         "minecraft:piglin_brute",
         "assets/minecraft/textures/entity/piglin/piglin_brute.png",
@@ -1016,14 +1015,16 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [128, 64],
         1.0,
         &HOGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Hoglin),
     model(
         "minecraft:zoglin",
         "assets/minecraft/textures/entity/hoglin/zoglin.png",
         [128, 64],
         1.0,
         &HOGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Hoglin),
     model(
         "minecraft:silverfish",
         "assets/minecraft/textures/entity/silverfish.png",
@@ -1064,14 +1065,14 @@ pub const MOB_MODELS: [MobModel; 51] = [
         "minecraft:guardian",
         "assets/minecraft/textures/entity/guardian.png",
         [64, 64],
-        1.2,
+        1.0,
         &GUARDIAN_PARTS,
     ),
     model(
         "minecraft:elder_guardian",
         "assets/minecraft/textures/entity/guardian_elder.png",
         [64, 64],
-        2.7,
+        2.35,
         &GUARDIAN_PARTS,
     ),
     model(
@@ -1178,14 +1179,20 @@ pub(crate) fn push_cube(
         if face == UNDERSIDE {
             std::mem::swap(&mut v0, &mut v1);
         }
+        let corners = FACE_POINTS[face].map(|point| points[point]);
+        let mut uvs = [
+            [u0 * u_inv, v0 * v_inv],
+            [u1 * u_inv, v0 * v_inv],
+            [u1 * u_inv, v1 * v_inv],
+            [u0 * u_inv, v1 * v_inv],
+        ];
+        // The narrow sides of a plane show nothing, and their net may lie beside the texture.
+        if corners[0] == corners[1] || corners[0] == corners[3] {
+            uvs = [[0.0; 2]; 4];
+        }
         MobQuad {
-            corners: FACE_POINTS[face].map(|point| points[point]),
-            uvs: [
-                [u0 * u_inv, v0 * v_inv],
-                [u1 * u_inv, v0 * v_inv],
-                [u1 * u_inv, v1 * v_inv],
-                [u0 * u_inv, v1 * v_inv],
-            ],
+            corners,
+            uvs,
             normal: normals[face],
             part: name,
             overlay,
@@ -1280,8 +1287,20 @@ fn armour_cubes(piece: ArmourPiece) -> &'static [(&'static str, Cube)] {
     }
 }
 
-static BY_NAME: LazyLock<ByName<MobModel>> =
-    LazyLock::new(|| ByName::new(MOB_MODELS.iter().map(|model| (model.name, model))));
+/// The zombie six times as big (recorded matrices of `1.21.11-shots-newmobs/giant_front`), with the
+/// zombie's texture and so without a sheet cell of its own.
+static GIANT: MobModel = model(
+    "minecraft:giant",
+    "assets/minecraft/textures/entity/zombie/zombie.png",
+    [64, 64],
+    6.0,
+    &ZOMBIE_PARTS,
+);
+
+static BY_NAME: LazyLock<ByName<MobModel>> = LazyLock::new(|| {
+    let models = MOB_MODELS.iter().chain([&GIANT]);
+    ByName::new(models.map(|model| (model.name, model)))
+});
 
 pub fn mob_model(name: &str) -> Option<&'static MobModel> {
     BY_NAME.get(name)
@@ -1360,8 +1379,29 @@ pub struct MobPose {
     pub glide_lean: f32,
     /// A glider's roll about its own axis, radians.
     pub glide_roll: f32,
-    /// How far the elytra wings are spread, 0 to 1.
-    pub wing_spread: f32,
+    /// The x, y and z turns of the left elytra wing; the right one mirrors them.
+    pub wings: [f32; 3],
+    pub guardian: GuardianPose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GuardianPose {
+    /// How far the tail's swing has gone, in radians.
+    pub tail: f32,
+    /// How far the spikes stand out, 0 to 1.
+    pub spikes: f32,
+    /// Where the pupil sits: pixels to the side and down.
+    pub eye: [f32; 2],
+}
+
+impl Default for GuardianPose {
+    fn default() -> Self {
+        Self {
+            tail: 0.0,
+            spikes: 1.0,
+            eye: [0.0; 2],
+        }
+    }
 }
 
 impl Default for MobPose {
@@ -1401,7 +1441,8 @@ impl Default for MobPose {
             gliding: false,
             glide_lean: 0.0,
             glide_roll: 0.0,
-            wing_spread: 0.0,
+            wings: WINGS_FOLDED,
+            guardian: GuardianPose::default(),
         }
     }
 }
@@ -1430,19 +1471,14 @@ const VEX_WING_PHASE: f32 = 0.6;
 /// How far the wing plane is turned from the body (fitted at 1.2 against 1.57 and 0.9).
 const VEX_WING_YAW: f32 = 1.2;
 
-/// Guardian tail wag: 2.0 rad per tick fitted to the tail's centroid in 24 real frames one tick
-/// apart (explains 65 % of its variance).
-const GUARDIAN_TAIL_RATE: f32 = 2.0;
-const GUARDIAN_TAIL_PHASE: f32 = 0.0;
-
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
 
-/// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
-/// `1.21.11-shots-passive2/p2_rider*`.
-const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
-const RIDING_ARM: f32 = -0.343;
+/// A rider's legs (pitch, spread, roll) and the pitch added to its arms, as recorded in
+/// `1.21.11-model-riders`.
+const RIDING_LEG: Vec3 = Vec3::new(-1.4137, 0.3142, 0.0785);
+const RIDING_ARM: f32 = -0.6283;
 /// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
 const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// How far an admiring piglin bows its head.
@@ -1590,7 +1626,14 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::Limb { phase, gain, clamp } => {
                 a.x = (stride + phase).cos() * gain * amount;
                 if clamp > 0.0 {
-                    a.x = a.x.clamp(-clamp, clamp);
+                    // An enderman's long arms sway like any other, but bend half as far.
+                    let mirror = match part.name {
+                        "right_arm" => 1.0,
+                        "left_arm" => -1.0,
+                        _ => 0.0,
+                    };
+                    a.x = (a.x + mirror * bob * 0.5).clamp(-clamp, clamp);
+                    a.z = mirror * sway;
                 }
             }
             PartAnim::Arm { phase } => {
@@ -1704,22 +1747,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::GolemArm { side } => {
                 a.x = (-0.2 + side * 1.5 * triangle(pose.limb_swing, 13.0)) * amount;
             }
-            PartAnim::GuardianTail { amp } => {
-                a.y = amp * (pose.age * GUARDIAN_TAIL_RATE + GUARDIAN_TAIL_PHASE).sin();
-            }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
                     // Turned half round, so the hem goes back on a negative pitch.
                     a.x = -(CAPE_REST + pose.cape[0]);
                     a.z = -pose.cape[1];
-                } else if pose.sneaking {
-                    a.x = WING_SNEAK_X;
-                    a.y = side * WING_SNEAK_Y;
-                    a.z = -side * WING_SNEAK_Z;
                 } else {
-                    let spread = pose.wing_spread;
-                    a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
-                    a.z = -side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
+                    *a = wing_turn(pose, side);
                 }
             }
             PartAnim::Tail => {
@@ -1741,8 +1775,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             let phase = pose.age * rate + pose.limb_swing * step;
             joints[i].angles.z = -side * (FRAC_PI_6 + (0.08 + 0.4 * amount) * phase.cos());
         }
-        if (player || undead || piglin)
-            && let PartAnim::Limb { .. } = part.anim
+        if let PartAnim::Limb { clamp, .. } = part.anim
+            && (player || undead || piglin || clamp > 0.0)
+            && part.name.ends_with("_leg")
         {
             let mirror = match part.name {
                 "right_leg" => 1.0,
@@ -1761,13 +1796,28 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         if pose.riding && !pose.sneaking {
             let joint = &mut joints[i];
             match part.name {
-                "right_leg" => joint.angles = Vec3::new(RIDING_LEG.0, -RIDING_LEG.1, 0.0),
-                "left_leg" => joint.angles = Vec3::new(RIDING_LEG.0, RIDING_LEG.1, 0.0),
-                "right_arm" | "left_arm" if matches!(part.anim, PartAnim::Arm { .. }) => {
-                    joint.angles.x += RIDING_ARM;
-                }
+                "right_leg" => joint.angles = RIDING_LEG,
+                "left_leg" => joint.angles = RIDING_LEG * Vec3::new(1.0, -1.0, -1.0),
+                "right_arm" | "left_arm" => match part.anim {
+                    PartAnim::Arm { .. } => joint.angles.x += RIDING_ARM,
+                    PartAnim::SkeletonArm { .. } if !pose.aggressive => {
+                        joint.angles.x += RIDING_ARM;
+                    }
+                    PartAnim::CrossbowArm { .. } if !pose.holding[0] && !pose.holding[1] => {
+                        joint.angles.x += RIDING_ARM;
+                    }
+                    // An enderman's limbs move half as far, and no further than its clamp.
+                    PartAnim::Limb { .. } => joint.angles.x += RIDING_ARM * 0.5,
+                    _ => {}
+                },
                 _ => {}
             }
+        }
+        if pose.riding
+            && let PartAnim::Limb { clamp, .. } = part.anim
+            && clamp > 0.0
+        {
+            joints[i].angles.x = joints[i].angles.x.max(-clamp);
         }
         if pose.sneaking {
             let joint = &mut joints[i];
@@ -1846,6 +1896,11 @@ impl MobPose {
     fn piglin_fights(&self) -> bool {
         self.aggressive && self.holding[usize::from(self.left_handed)]
     }
+}
+
+fn wing_turn(pose: &MobPose, side: f32) -> Vec3 {
+    let [x, y, z] = pose.wings;
+    Vec3::new(x, side * y, side * z)
 }
 
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
@@ -2000,6 +2055,11 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
             shift(0.0, 5.0, 2.0),
             Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
         )),
+        // The recorded parts of a baby (`1.21.11-model-mobs/a4_baby`).
+        Baby::Hoglin => Some((
+            Mat4::from_scale(Vec3::splat(0.7895)) * shift(0.0, 8.0, 6.0),
+            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
+        )),
         Baby::Whole | Baby::None => None,
     }
 }
@@ -2084,6 +2144,92 @@ impl MobModel {
         self.parts.iter().position(|part| part.name == name)
     }
 
+    /// The matrix the parts hang from in a model of this scale, and a baby's own matrices for its
+    /// head and its body.
+    fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
+        let whole_baby = if pose.baby && self.baby == Baby::Whole {
+            0.5
+        } else {
+            1.0
+        };
+        let scale = scale * pose.scale * whole_baby;
+        let flip = if pose.upside_down > 0.0 {
+            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
+                * Mat4::from_rotation_z(std::f32::consts::PI)
+        } else {
+            Mat4::IDENTITY
+        };
+        let root = body_frame(pose)
+            * flip
+            * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
+            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
+        let babied = if pose.baby {
+            baby_matrices(self.baby)
+        } else {
+            None
+        };
+        (root, babied)
+    }
+
+    /// Whether the real client draws an elytra on this mob or armour stand (oracle run
+    /// 51215852669: not on illagers, villagers and witches; run 52103824979: not on an enderman).
+    pub fn wears_wings(&self) -> bool {
+        matches!(
+            self.name,
+            "minecraft:zombie"
+                | "minecraft:husk"
+                | "minecraft:drowned"
+                | "minecraft:zombie_villager"
+                | "minecraft:skeleton"
+                | "minecraft:stray"
+                | "minecraft:bogged"
+                | "minecraft:parched"
+                | "minecraft:wither_skeleton"
+                | "minecraft:piglin"
+                | "minecraft:piglin_brute"
+                | "minecraft:zombified_piglin"
+                | "minecraft:armor_stand"
+        )
+    }
+
+    /// The two wings of an elytra on a mob that [`Self::wears_wings`], with UVs on the 64 x 32
+    /// elytra texture. They hang from the model's root, so no turn of the body moves them, and
+    /// those of a husk and a wither skeleton are no bigger than a zombie's.
+    pub fn wing_quads(&self, pose: &MobPose, out: &mut Vec<MobQuad>) {
+        out.clear();
+        let (root, babied) = self.root(pose, 1.0);
+        let group = babied.map_or(root, |(_, body)| root * body);
+        for (wing, side) in [(&LEFT_WING, 1.0), (&RIGHT_WING, -1.0)] {
+            let joint = Joint {
+                pivot: Vec3::from(wing.pivot),
+                angles: wing_turn(pose, side),
+            };
+            for cube in wing.cubes {
+                push_cube(
+                    out,
+                    group * joint.matrix(),
+                    cube,
+                    [1.0 / 64.0, 1.0 / 32.0],
+                    wing.name,
+                    false,
+                    false,
+                );
+            }
+        }
+    }
+
+    /// The model again on the matrices of its parts, every box `grow` pixels bigger to each side.
+    pub fn grown_quads(&self, mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<MobQuad>) {
+        out.clear();
+        let inv = self.tex_size.map(|side| 1.0 / side as f32);
+        for (part, matrix) in self.parts.iter().zip(mats) {
+            for cube in part.cubes {
+                let grown = cube.grow(cube.inflate + grow);
+                push_cube(out, *matrix, &grown, inv, part.name, false, false);
+            }
+        }
+    }
+
     /// Like [`Self::quads_into`], also writing each part's model matrix
     /// (block units, entity-relative like the quads) into `mats`.
     pub fn quads_and_parts(
@@ -2128,27 +2274,7 @@ impl MobModel {
                 names,
             );
         }
-        let whole_baby = if pose.baby && self.baby == Baby::Whole {
-            0.5
-        } else {
-            1.0
-        };
-        let scale = self.scale * pose.scale * whole_baby;
-        let flip = if pose.upside_down > 0.0 {
-            Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
-                * Mat4::from_rotation_z(std::f32::consts::PI)
-        } else {
-            Mat4::IDENTITY
-        };
-        let root = body_frame(pose)
-            * flip
-            * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
-            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
-        let babied = if pose.baby {
-            baby_matrices(self.baby)
-        } else {
-            None
-        };
+        let (root, babied) = self.root(pose, self.scale);
         let u_inv = 1.0 / self.tex_size[0] as f32;
         let v_inv = 1.0 / self.tex_size[1] as f32;
         let armor_stand = self.name == "minecraft:armor_stand";
@@ -2251,6 +2377,13 @@ pub enum HostileAnim {
     LookFrom(f32),
     /// One of the blaze's twelve rods, circling the head.
     BlazeRod(u8),
+    GuardianSpike(u8),
+    /// A segment of a guardian's tail, which swings by this share of half a turn.
+    GuardianTail(f32),
+    GuardianEye,
+    BreezeHead,
+    BreezeRods,
+    Creaking(&'static WalkLines),
 }
 
 fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
@@ -2260,7 +2393,45 @@ fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
             joint.angles.x = base + pose.head_pitch.to_radians();
         }
         HostileAnim::BlazeRod(index) => blaze_rod(index, joint, pose.age),
+        HostileAnim::GuardianSpike(index) => {
+            let way = Vec3::from(SPIKE_WAY[usize::from(index) % SPIKE_WAY.len()]);
+            joint.pivot += way * spike_reach(index, pose);
+        }
+        HostileAnim::GuardianTail(share) => {
+            joint.angles.y = pose.guardian.tail.sin() * PI * share;
+        }
+        HostileAnim::GuardianEye => {
+            joint.pivot.x = pose.guardian.eye[0];
+            joint.pivot.y = pose.guardian.eye[1];
+        }
+        HostileAnim::BreezeHead => {
+            joint.pivot.y -= breeze_rise(breeze_idle(pose.age));
+        }
+        HostileAnim::BreezeRods => {
+            let t = breeze_idle(pose.age);
+            joint.pivot.y += 1.0 - (t - 1.0).abs();
+            joint.angles.y = t * PI * 3.0;
+        }
+        HostileAnim::Creaking(walk) => {
+            if walk == &CREAKING_WALK_HEAD {
+                joint.angles.x = pose.head_pitch.to_radians();
+                joint.angles.y = pose.head_yaw.to_radians();
+            }
+            creaking_walk(walk, joint, pose);
+        }
     }
+}
+
+/// Seconds into the two seconds a breeze hovers; they began at its first tick
+/// (`1.21.11-model-mobs`, oracle run 52117287179).
+fn breeze_idle(age: f32) -> f32 {
+    ((age - 1.0) / 20.0).rem_euclid(2.0)
+}
+
+/// How far the head has risen: a smooth curve through 0, 1 and 0 pixels.
+fn breeze_rise(t: f32) -> f32 {
+    let u = 1.0 - (t - 1.0).abs();
+    0.5 * (u + 4.0 * u * u - 3.0 * u * u * u)
 }
 
 const PIGLIN_HEAD: [Cube; 4] = [
@@ -2393,7 +2564,8 @@ static HOGLIN_PARTS: [MobPart; 11] = [
     part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0]).of(0),
     part("head", &HOGLIN_HEAD, [0.0, 2.0, -12.0])
         .rot(0.872_664_6, 0.0, 0.0)
-        .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6))),
+        .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6)))
+        .head(),
     part("right_ear", &HOGLIN_EAR_R, [-6.0, -2.0, -3.0])
         .rot(0.0, 0.0, -0.698_131_7)
         .of(2),
@@ -2561,54 +2733,89 @@ static GHAST_PARTS: [MobPart; 10] = [
     part("t8", &GHAST_T1, [5.0, 25.6, 5.0]),
 ];
 
-// ---- Guardians: the head is six 12x12 panels (the 1.21.11 texture has no classic net) ----------
+// ---- Guardians (texture 64x64): the body is a 12 x 12 x 16 box with four 2 thick plates ----------
 
-const GUARDIAN_PANEL_FRONT: [Cube; 1] = [c([16.0, 16.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
-const GUARDIAN_PANEL_BACK: [Cube; 1] = [c([30.0, 16.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
-const GUARDIAN_PANEL_SIDE: [Cube; 1] = [c([26.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
-const GUARDIAN_PANEL_TOP: [Cube; 1] = [c([28.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
-const GUARDIAN_PANEL_BOTTOM: [Cube; 1] = [c([40.0, 40.0], [-6.0, -6.0, 0.0], [12.0, 12.0, 0.0])];
-const GUARDIAN_EYE: [Cube; 1] = [c([8.0, 0.0], [-1.0, -1.0, 0.0], [2.0, 2.0, 1.0])];
-// The real spikes extend and retract at random; the span across the mid spikes in 24 real
-// frames averaged 112 px against 96 px with the cube centred on the surface, so the mean sits
-// 1.5 units further out.
-const GUARDIAN_SPIKE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -4.5, -1.0], [2.0, 6.0, 2.0])];
-const GUARDIAN_TAIL0: [Cube; 1] = [c([40.0, 0.0], [-2.0, -2.0, 0.0], [4.0, 4.0, 8.0])];
-const GUARDIAN_TAIL1: [Cube; 1] = [c([0.0, 54.0], [-1.5, -1.5, 0.0], [3.0, 3.0, 7.0])];
-const GUARDIAN_TAIL2: [Cube; 1] = [c([41.0, 32.0], [-1.0, -1.0, 0.0], [2.0, 2.0, 6.0])];
-const GUARDIAN_FIN: [Cube; 1] = [c([25.0, 19.0], [-0.5, -4.5, 0.0], [1.0, 9.0, 9.0])];
+const GUARDIAN_BODY: [Cube; 5] = [
+    c([0.0, 0.0], [-6.0, 10.0, -8.0], [12.0, 12.0, 16.0]),
+    c([0.0, 28.0], [-8.0, 10.0, -6.0], [2.0, 12.0, 12.0]),
+    c([0.0, 28.0], [6.0, 10.0, -6.0], [2.0, 12.0, 12.0]).flip(),
+    c([16.0, 40.0], [-6.0, 8.0, -6.0], [12.0, 2.0, 12.0]),
+    c([16.0, 40.0], [-6.0, 22.0, -6.0], [12.0, 2.0, 12.0]),
+];
+const GUARDIAN_EYE: [Cube; 1] = [c([8.0, 0.0], [-1.0, 15.0, 0.0], [2.0, 2.0, 1.0])];
+const GUARDIAN_SPIKE: [Cube; 1] = [c([0.0, 0.0], [-1.0, -4.5, -1.0], [2.0, 9.0, 2.0])];
+const GUARDIAN_TAIL0: [Cube; 1] = [c([40.0, 0.0], [-2.0, 14.0, 7.0], [4.0, 4.0, 8.0])];
+const GUARDIAN_TAIL1: [Cube; 1] = [c([0.0, 54.0], [0.0, 14.0, 0.0], [3.0, 3.0, 7.0])];
+const GUARDIAN_TAIL2: [Cube; 2] = [
+    c([41.0, 32.0], [0.0, 14.0, 0.0], [2.0, 2.0, 6.0]),
+    c([25.0, 19.0], [1.0, 10.5, 3.0], [1.0, 9.0, 9.0]),
+];
 
 const QUARTER: f32 = std::f32::consts::FRAC_PI_2;
 const EIGHTH: f32 = std::f32::consts::FRAC_PI_4;
 
-static GUARDIAN_PARTS: [MobPart; 22] = [
-    part("front", &GUARDIAN_PANEL_FRONT, [0.0, 17.9, -6.0]),
-    part("back", &GUARDIAN_PANEL_BACK, [0.0, 17.9, 6.0]),
-    part("left", &GUARDIAN_PANEL_SIDE, [6.0, 17.9, 0.0]).rot(0.0, -QUARTER, 0.0),
-    part("right", &GUARDIAN_PANEL_SIDE, [-6.0, 17.9, 0.0]).rot(0.0, QUARTER, 0.0),
-    part("top", &GUARDIAN_PANEL_TOP, [0.0, 11.9, 0.0]).rot(QUARTER, 0.0, 0.0),
-    part("bottom", &GUARDIAN_PANEL_BOTTOM, [0.0, 23.9, 0.0]).rot(-QUARTER, 0.0, 0.0),
-    part("eye", &GUARDIAN_EYE, [0.0, 17.9, -6.5]),
-    part("tail0", &GUARDIAN_TAIL0, [0.0, 17.9, 6.0]).anim(PartAnim::GuardianTail { amp: 0.15 }),
-    part("tail1", &GUARDIAN_TAIL1, [0.0, 0.0, 8.0])
-        .of(7)
-        .anim(PartAnim::GuardianTail { amp: 0.2 }),
-    part("tail2", &GUARDIAN_TAIL2, [0.0, 0.0, 7.0])
-        .of(8)
-        .anim(PartAnim::GuardianTail { amp: 0.2 }),
-    part("fin", &GUARDIAN_FIN, [0.0, 0.0, 6.0]).of(9),
-    part("spike0", &GUARDIAN_SPIKE, [6.0, 11.9, 0.0]).rot(0.0, 0.0, -EIGHTH),
-    part("spike1", &GUARDIAN_SPIKE, [-6.0, 11.9, 0.0]).rot(0.0, 0.0, EIGHTH),
-    part("spike2", &GUARDIAN_SPIKE, [6.0, 23.9, 0.0]).rot(0.0, 0.0, -3.0 * EIGHTH),
-    part("spike3", &GUARDIAN_SPIKE, [-6.0, 23.9, 0.0]).rot(0.0, 0.0, 3.0 * EIGHTH),
-    part("spike4", &GUARDIAN_SPIKE, [0.0, 11.9, -6.0]).rot(-EIGHTH, 0.0, 0.0),
-    part("spike5", &GUARDIAN_SPIKE, [0.0, 11.9, 6.0]).rot(EIGHTH, 0.0, 0.0),
-    part("spike6", &GUARDIAN_SPIKE, [0.0, 23.9, -6.0]).rot(-3.0 * EIGHTH, 0.0, 0.0),
-    part("spike7", &GUARDIAN_SPIKE, [0.0, 23.9, 6.0]).rot(3.0 * EIGHTH, 0.0, 0.0),
-    part("spike8", &GUARDIAN_SPIKE, [6.0, 17.9, -6.0]).rot(-QUARTER / 2.0, 0.0, -QUARTER),
-    part("spike9", &GUARDIAN_SPIKE, [-6.0, 17.9, -6.0]).rot(-QUARTER / 2.0, 0.0, QUARTER),
-    part("spike10", &GUARDIAN_SPIKE, [6.0, 17.9, 6.0]).rot(QUARTER / 2.0, 0.0, -QUARTER),
+/// A spike's rest is at the middle of the body; it moves out along its own axis.
+const fn guardian_spike(name: &'static str, index: u8, x: f32, y: f32, z: f32) -> MobPart {
+    part(name, &GUARDIAN_SPIKE, [0.0, 16.0, 0.0])
+        .rot(x, y, z)
+        .of(0)
+        .anim(PartAnim::Hostile(HostileAnim::GuardianSpike(index)))
+}
+
+const fn guardian_tail(share: f32) -> PartAnim {
+    PartAnim::Hostile(HostileAnim::GuardianTail(share))
+}
+
+static GUARDIAN_PARTS: [MobPart; 17] = [
+    part("head", &GUARDIAN_BODY, [0.0; 3]).look(),
+    part("eye", &GUARDIAN_EYE, [0.0, 0.0, -8.25])
+        .of(0)
+        .anim(PartAnim::Hostile(HostileAnim::GuardianEye)),
+    part("tail0", &GUARDIAN_TAIL0, [0.0; 3])
+        .of(0)
+        .anim(guardian_tail(0.05)),
+    part("tail1", &GUARDIAN_TAIL1, [-1.5, 0.5, 14.0])
+        .of(2)
+        .anim(guardian_tail(0.1)),
+    part("tail2", &GUARDIAN_TAIL2, [0.5, 0.5, 6.0])
+        .of(3)
+        .anim(guardian_tail(0.15)),
+    guardian_spike("spike0", 0, 7.0 * EIGHTH, 0.0, 0.0),
+    guardian_spike("spike1", 1, EIGHTH, 0.0, 0.0),
+    guardian_spike("spike2", 2, 0.0, 0.0, EIGHTH),
+    guardian_spike("spike3", 3, 0.0, 0.0, 7.0 * EIGHTH),
+    guardian_spike("spike4", 4, QUARTER, EIGHTH, 0.0),
+    guardian_spike("spike5", 5, QUARTER, 7.0 * EIGHTH, 0.0),
+    guardian_spike("spike6", 6, QUARTER, 5.0 * EIGHTH, 0.0),
+    guardian_spike("spike7", 7, QUARTER, 3.0 * EIGHTH, 0.0),
+    guardian_spike("spike8", 8, 5.0 * EIGHTH, 0.0, 0.0),
+    guardian_spike("spike9", 9, 3.0 * EIGHTH, 0.0, 0.0),
+    guardian_spike("spike10", 10, 0.0, 0.0, 3.0 * EIGHTH),
+    guardian_spike("spike11", 11, 0.0, 0.0, 5.0 * EIGHTH),
 ];
+
+/// Where a spike's middle lies for each pixel it stands out: sideways, down and back.
+const SPIKE_WAY: [[f32; 3]; 12] = [
+    [0.0, -1.0, 1.0],
+    [0.0, -1.0, -1.0],
+    [1.0, -1.0, 0.0],
+    [-1.0, -1.0, 0.0],
+    [-1.0, 0.0, -1.0],
+    [1.0, 0.0, -1.0],
+    [1.0, 0.0, 1.0],
+    [-1.0, 0.0, 1.0],
+    [0.0, 1.0, 1.0],
+    [0.0, 1.0, -1.0],
+    [1.0, 1.0, 0.0],
+    [-1.0, 1.0, 0.0],
+];
+
+/// Fitted to 863 recorded guardians within 0.0003 pixels (`1.21.11-model-mobs`, oracle run
+/// 52117287179, and `1.21.11-model-moves/c_guardians`, 52124889723).
+fn spike_reach(index: u8, pose: &MobPose) -> f32 {
+    let tremble = (pose.age * 1.5 + f32::from(index)).cos();
+    3.6 + 4.4 * pose.guardian.spikes + 0.08 * tremble
+}
 
 // ---- Shulker -------------------------------------------------------------------------------
 
@@ -2837,8 +3044,11 @@ static WARDEN_PARTS: [MobPart; 10] = [
 
 // ---- Breeze (texture 32x32): head 8x8x8 at (0,0), three rods 2x9x2 at (0,17) --------------------
 
-const BREEZE_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
-const BREEZE_ROD: [Cube; 1] = [c([0.0, 17.0], [-1.0, 0.0, -1.0], [2.0, 9.0, 2.0])];
+const BREEZE_HEAD: [Cube; 2] = [
+    c([4.0, 24.0], [-5.0, -5.0, -4.2], [10.0, 3.0, 4.0]),
+    c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]),
+];
+const BREEZE_ROD: [Cube; 1] = [c([0.0, 17.0], [-1.0, 0.0, -3.0], [2.0, 8.0, 2.0])];
 
 // The wind: five open rings, one per band of breeze_wind.png (128x128, UVs in its own
 // texels), drawn translucent; the real wind scrolls, this one stands still.
@@ -2848,11 +3058,19 @@ const BREEZE_WIND_C: [Cube; 1] = [c([0.0, 62.0], [-9.50, -4.0, 0.0], [19.0, 8.0,
 const BREEZE_WIND_D: [Cube; 1] = [c([0.0, 40.0], [-9.20, -4.0, 0.0], [18.4, 8.0, 0.0])];
 const BREEZE_WIND_E: [Cube; 1] = [c([0.0, 18.0], [-7.25, -4.0, 0.0], [14.5, 8.0, 0.0])];
 
-static BREEZE_PARTS: [MobPart; 24] = [
-    part("head", &BREEZE_HEAD, [0.0, 3.0, 0.0]).look(),
-    part("rod0", &BREEZE_ROD, [0.0, 4.0, 3.0]).rot(-0.35, 0.0, 0.0),
-    part("rod1", &BREEZE_ROD, [2.6, 4.0, -1.5]).rot(0.18, 2.094_395, 0.0),
-    part("rod2", &BREEZE_ROD, [-2.6, 4.0, -1.5]).rot(0.18, -2.094_395, 0.0),
+static BREEZE_PARTS: [MobPart; 25] = [
+    // Its head does not follow its look.
+    part("head", &BREEZE_HEAD, [0.0, 4.0, 0.0]).anim(PartAnim::Hostile(HostileAnim::BreezeHead)),
+    part("rods", &[], [0.0, 8.0, 0.0]).anim(PartAnim::Hostile(HostileAnim::BreezeRods)),
+    part("rod_1", &BREEZE_ROD, [2.5981, -3.0, 1.5])
+        .rot(-PI + FRAC_PI_8, -FRAC_PI_3, PI)
+        .of(1),
+    part("rod_2", &BREEZE_ROD, [-2.5981, -3.0, 1.5])
+        .rot(-PI + FRAC_PI_8, FRAC_PI_3, PI)
+        .of(1),
+    part("rod_3", &BREEZE_ROD, [0.0, -3.0, -3.0])
+        .rot(FRAC_PI_8, 0.0, 0.0)
+        .of(1),
     part("wind_a_f", &BREEZE_WIND_A, [0.00, 15.2, -3.75])
         .rot(0.0, 0.0, 0.0)
         .over()
@@ -2935,27 +3153,271 @@ static BREEZE_PARTS: [MobPart; 24] = [
         .translucent(),
 ];
 
-// ---- Creaking (texture 64x64): the first fit, to be measured against real frames --------------
+// ---- Creaking (texture 64x64): every place drawn over the real pictures -------------------------
 
-// The real head stands 2.8 units taller than the box (77 px against 62 px in the white-background
-// frames): a 4 x 3 x 4 crown from the body bark.
-const CREAKING_HEAD: [Cube; 2] = [
+const CREAKING_HEAD: [Cube; 4] = [
+    c([28.0, 31.0], [-3.0, -13.0, -3.0], [6.0, 3.0, 6.0]),
     c([0.0, 0.0], [-3.0, -10.0, -3.0], [6.0, 10.0, 6.0]),
-    c([0.0, 16.0], [-2.0, -12.3, -2.0], [4.0, 2.5, 4.0]),
+    c([39.0, 14.0], [-7.0, -12.0, 0.0], [4.0, 11.0, 0.0]),
+    c([12.0, 44.0], [3.0, -9.0, 0.0], [4.0, 10.0, 0.0]),
 ];
-const CREAKING_BODY: [Cube; 1] = [c([0.0, 16.0], [-3.0, -16.0, -3.0], [6.0, 16.0, 6.0])];
-const CREAKING_ARM_R: [Cube; 1] = [c([0.0, 36.0], [-3.0, 0.0, 0.0], [6.0, 24.0, 0.0])];
-const CREAKING_ARM_L: [Cube; 1] = [c([22.0, 12.0], [-3.0, 0.0, 0.0], [6.0, 24.0, 0.0])];
-const CREAKING_LEG: [Cube; 1] = [c([40.0, 38.0], [-1.5, 0.0, -2.0], [3.0, 13.0, 4.0])];
+const CREAKING_BODY: [Cube; 2] = [
+    c([0.0, 16.0], [0.0, -3.0, -3.0], [6.0, 13.0, 5.0]),
+    c([24.0, 0.0], [-6.0, -4.0, -3.0], [6.0, 7.0, 5.0]),
+];
+const CREAKING_ARM_R: [Cube; 2] = [
+    c([22.0, 13.0], [-2.0, -1.5, -1.5], [3.0, 21.0, 3.0]),
+    c([46.0, 0.0], [-2.0, 19.5, -1.5], [3.0, 2.0, 3.0]),
+];
+const CREAKING_ARM_L: [Cube; 3] = [
+    c([30.0, 40.0], [0.0, -1.0, -1.5], [3.0, 16.0, 3.0]),
+    c([52.0, 13.0], [0.0, -4.0, -1.5], [3.0, 3.0, 3.0]),
+    c([52.0, 19.0], [0.0, 15.0, -1.5], [3.0, 3.0, 3.0]),
+];
+const CREAKING_LEG_L: [Cube; 2] = [
+    c([42.0, 40.0], [-1.5, 0.0, -1.5], [3.0, 16.0, 3.0]),
+    c([45.0, 55.0], [-1.5, 15.7, -4.5], [5.0, 0.0, 9.0]),
+];
+const CREAKING_LEG_R: [Cube; 3] = [
+    c([12.0, 34.0], [-3.0, -4.5, -1.5], [3.0, 3.0, 3.0]),
+    c([0.0, 34.0], [-3.0, -1.5, -1.5], [3.0, 19.0, 3.0]),
+    c([45.0, 46.0], [-5.0, 17.2, -4.5], [5.0, 0.0, 9.0]),
+];
 
-static CREAKING_PARTS: [MobPart; 6] = [
-    part("body", &CREAKING_BODY, [0.0, 11.0, 0.0]),
-    part("head", &CREAKING_HEAD, [0.0, -16.0, 0.0]).of(0).look(),
-    part("right_arm", &CREAKING_ARM_R, [-6.0, -14.0, 0.0]).of(0),
-    part("left_arm", &CREAKING_ARM_L, [6.0, -14.0, 0.0]).of(0),
-    part("right_leg", &CREAKING_LEG, [-2.0, 11.0, 0.0]).limb(0.0, LEG_SWING),
-    part("left_leg", &CREAKING_LEG, [2.0, 11.0, 0.0]).limb(PI, LEG_SWING),
+static CREAKING_PARTS: [MobPart; 7] = [
+    creaking("upper_body", &[], [-1.0, 5.0, 0.0], &CREAKING_WALK_UPPER),
+    part("body", &CREAKING_BODY, [0.0, -7.0, 1.0]).of(0),
+    creaking(
+        "head",
+        &CREAKING_HEAD,
+        [-3.0, -11.0, 0.0],
+        &CREAKING_WALK_HEAD,
+    )
+    .of(0)
+    .head(),
+    creaking(
+        "right_arm",
+        &CREAKING_ARM_R,
+        [-7.0, -9.5, 1.5],
+        &CREAKING_WALK_ARM_R,
+    )
+    .of(0),
+    creaking(
+        "left_arm",
+        &CREAKING_ARM_L,
+        [6.0, -9.0, 0.5],
+        &CREAKING_WALK_ARM_L,
+    )
+    .of(0),
+    creaking(
+        "right_leg",
+        &CREAKING_LEG_R,
+        [-1.0, 6.5, 0.5],
+        &CREAKING_WALK_LEG_R,
+    ),
+    creaking(
+        "left_leg",
+        &CREAKING_LEG_L,
+        [1.5, 8.0, 0.5],
+        &CREAKING_WALK_LEG_L,
+    ),
 ];
+
+const fn creaking(
+    name: &'static str,
+    cubes: &'static [Cube],
+    pivot: [f32; 3],
+    walk: &'static WalkLines,
+) -> MobPart {
+    part(name, cubes, pivot).anim(PartAnim::Hostile(HostileAnim::Creaking(walk)))
+}
+
+/// A part's walk: pixels along y and z, then degrees about x, y and z, over the seconds of a walk.
+/// Straight lines between the points went through 113 recorded frames within 0.4 degrees and 0.02
+/// pixels (`1.21.11-model-mobs/b3_walk_big`, oracle run 52117287179).
+type WalkLines = [Line; 5];
+
+const STILL: Line = &[];
+const CREAKING_WALK_SECONDS: f32 = 1.125;
+
+const CREAKING_WALK_UPPER: WalkLines = [
+    STILL,
+    STILL,
+    &[
+        (0.0, 26.9),
+        (0.125, -2.2),
+        (0.5417, 23.2),
+        (0.7083, -10.0),
+        (0.875, 7.5),
+        (1.125, 26.9),
+    ],
+    &[
+        (0.0, -23.4),
+        (0.125, 5.9),
+        (0.5417, 14.3),
+        (0.7083, 0.0),
+        (0.875, 0.0),
+        (1.125, -23.4),
+    ],
+    &[
+        (0.0, -9.1),
+        (0.125, 0.0),
+        (0.5417, 4.6),
+        (0.7083, 0.0),
+        (0.875, 0.0),
+        (1.125, -9.1),
+    ],
+];
+const CREAKING_WALK_HEAD: WalkLines = [
+    STILL,
+    STILL,
+    &[
+        (0.0, 0.0),
+        (0.0417, -17.4),
+        (0.0833, 0.0),
+        (1.0417, 0.0),
+        (1.0833, -36.8),
+        (1.125, 0.0),
+    ],
+    &[
+        (0.0, 0.0),
+        (0.0417, -62.0),
+        (0.0833, 0.0),
+        (0.4167, 0.0),
+        (0.4583, 15.0),
+        (0.5, 0.0),
+        (1.0417, 0.0),
+        (1.0833, 80.4),
+        (1.125, 0.0),
+    ],
+    &[(0.0, 0.0), (1.0417, 0.0), (1.0833, -28.1), (1.125, 0.0)],
+];
+const CREAKING_WALK_ARM_R: WalkLines = [
+    STILL,
+    STILL,
+    &[(0.0, 12.5), (0.25, -32.0), (0.875, 12.0), (1.125, -15.0)],
+    STILL,
+    STILL,
+];
+const CREAKING_WALK_ARM_L: WalkLines = [
+    STILL,
+    STILL,
+    &[
+        (0.0, -15.0),
+        (0.125, 10.0),
+        (0.5417, -25.0),
+        (0.75, -9.1),
+        (0.7917, -15.2),
+        (0.8333, -9.1),
+        (1.0, 10.0),
+        (1.125, -15.0),
+    ],
+    &[
+        (0.0, 0.0),
+        (0.75, 0.0),
+        (0.7917, -67.0),
+        (0.8333, 0.0),
+        (1.125, 0.0),
+    ],
+    &[
+        (0.0, 0.0),
+        (0.75, 0.0),
+        (0.7917, 14.0),
+        (0.8333, 0.0),
+        (1.125, 0.0),
+    ],
+];
+const CREAKING_WALK_LEG_R: WalkLines = [
+    &[(0.0, -0.97), (0.125, 0.3), (0.4583, 0.3), (1.125, -0.97)],
+    &[
+        (0.0, -3.67),
+        (0.125, -0.94),
+        (0.25, -0.94),
+        (0.4583, 1.06),
+        (1.125, -3.67),
+    ],
+    &[
+        (0.0, 25.7),
+        (0.125, -49.6),
+        (0.25, 0.0),
+        (0.4583, 0.0),
+        (0.9167, 29.9),
+        (1.0417, 54.9),
+        (1.125, 25.6),
+    ],
+    &[
+        (0.0, 11.3),
+        (0.125, 7.4),
+        (0.25, 0.0),
+        (1.0417, 0.0),
+        (1.125, 11.3),
+    ],
+    &[
+        (0.0, 5.3),
+        (0.125, 6.8),
+        (0.25, 0.0),
+        (1.0417, 0.0),
+        (1.125, 5.3),
+    ],
+];
+const CREAKING_WALK_LEG_L: WalkLines = [
+    &[
+        (0.0, 0.0),
+        (0.25, -0.18),
+        (0.375, 0.07),
+        (0.5, -1.36),
+        (0.625, -0.11),
+        (0.9167, 0.0),
+        (1.125, 0.0),
+    ],
+    &[
+        (0.0, 2.0),
+        (0.25, 0.6),
+        (0.375, -2.21),
+        (0.5, -4.35),
+        (0.625, -1.66),
+        (0.9167, -1.0),
+        (1.125, 2.0),
+    ],
+    &[
+        (0.0, 0.0),
+        (0.25, 30.0),
+        (0.375, 50.0),
+        (0.5, 17.6),
+        (0.625, -56.6),
+        (0.9167, 0.0),
+        (1.125, 0.0),
+    ],
+    &[
+        (0.0, 0.0),
+        (0.25, 0.0),
+        (0.375, -3.8),
+        (0.5, 0.0),
+        (0.625, -12.2),
+        (0.9167, 0.0),
+        (1.125, 0.0),
+    ],
+    &[
+        (0.0, 0.0),
+        (0.25, 0.0),
+        (0.375, 3.2),
+        (0.5, 0.0),
+        (0.625, -8.7),
+        (0.9167, 0.0),
+        (1.125, 0.0),
+    ],
+];
+
+fn creaking_walk(walk: &WalkLines, joint: &mut Joint, pose: &MobPose) {
+    let amount = pose.limb_amount.min(1.0);
+    let t = (pose.limb_swing * 0.05).rem_euclid(CREAKING_WALK_SECONDS);
+    let [down, back, x, y, z] = walk.map(|line| along(line, t) * amount);
+    joint.pivot.y += down;
+    joint.pivot.z += back;
+    joint.angles.x += x.to_radians();
+    joint.angles.y += y.to_radians();
+    joint.angles.z += z.to_radians();
+}
 
 // ---- hostile block end ----
 
@@ -3042,7 +3504,7 @@ mod tests {
             let pose = MobPose {
                 accessories: 2,
                 gliding: true,
-                wing_spread: 1.0,
+                wings: [PI / 9.0, 0.0, -HALF_PI],
                 ..MobPose::default()
             };
             let mut quads = Vec::new();
@@ -3063,6 +3525,76 @@ mod tests {
         }
     }
 
+    /// Real frames (oracle runs 51215852669 and 52103824979): the wings of a baby zombie and of a
+    /// small armour stand are half as big as a grown one's and hang from the smaller neck.
+    #[test]
+    fn small_wearers_have_wings_of_half_the_size() {
+        let extent = |name: &str, pose: &MobPose| {
+            let mut quads = Vec::new();
+            mob_model(name).unwrap().wing_quads(pose, &mut quads);
+            assert_eq!(quads.len(), 12, "{name}");
+            quads
+                .iter()
+                .flat_map(|quad| quad.corners.map(|corner| corner.y - pose.position.y))
+                .fold((f32::MAX, f32::MIN), |(low, high), y| {
+                    (low.min(y), high.max(y))
+                })
+        };
+        let (low, high) = extent("minecraft:zombie", &pose());
+        let baby = MobPose {
+            baby: true,
+            ..pose()
+        };
+        let small = MobPose {
+            scale: 0.5,
+            ..pose()
+        };
+        for (name, pose) in [
+            ("minecraft:zombie", &baby),
+            ("minecraft:piglin", &baby),
+            ("minecraft:armor_stand", &small),
+        ] {
+            let (small_low, small_high) = extent(name, pose);
+            assert!(
+                (small_low - low / 2.0).abs() < 2e-3 && (small_high - high / 2.0).abs() < 2e-3,
+                "{name}: {small_low} to {small_high}, grown {low} to {high}"
+            );
+        }
+    }
+
+    /// Oracle run 51215852669: the wings of a husk (`01_undead`) and of a wither skeleton
+    /// (`02_undead_more`) look like those of the mobs beside them, though their models are bigger.
+    #[test]
+    fn big_models_have_no_bigger_wings() {
+        let wings = |name: &str| {
+            let mut quads = Vec::new();
+            mob_model(name).unwrap().wing_quads(&pose(), &mut quads);
+            quads
+        };
+        for name in ["minecraft:husk", "minecraft:wither_skeleton"] {
+            assert_eq!(wings(name), wings("minecraft:zombie"), "{name}");
+        }
+    }
+
+    #[test]
+    fn mobs_wear_wings_like_the_real_client() {
+        for name in [
+            "pillager",
+            "vindicator",
+            "evoker",
+            "villager",
+            "witch",
+            "enderman",
+        ] {
+            let model = mob_model(&format!("minecraft:{name}")).unwrap();
+            assert!(!model.wears_wings(), "{name}");
+        }
+        for name in ["zombie", "stray", "parched", "piglin_brute", "armor_stand"] {
+            let model = mob_model(&format!("minecraft:{name}")).unwrap();
+            assert!(model.wears_wings(), "{name}");
+        }
+    }
+
     #[test]
     fn folded_and_crouching_wings_sit_where_the_real_clients_model_puts_them() {
         let model = mob_model("minecraft:player").unwrap();
@@ -3079,6 +3611,7 @@ mod tests {
             let pose = MobPose {
                 sneaking,
                 accessories: 2,
+                wings: turns,
                 ..pose()
             };
             model.quads_and_parts(&pose, &mut quads, &mut mats);
@@ -3408,12 +3941,19 @@ mod tests {
             "/../mako-difftest/traces/1.21.11-model-pose/"
         );
         let mut compared = 0;
+        let mut rounded = 0;
         let mut off = Vec::new();
-        for name in ["swing_mobs", "undead_arms", "left_undead", "melee_undead"] {
+        for name in [
+            "swing_mobs",
+            "undead_arms",
+            "left_undead",
+            "melee_undead",
+            "zpiglins",
+        ] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
-                for record in tick["models"].as_array().unwrap() {
+                for record in tick["models"].as_array().into_iter().flatten() {
                     let Some(model) = mob_model(record["type"].as_str().unwrap()) else {
                         continue;
                     };
@@ -3423,6 +3963,17 @@ mod tests {
                     let state = &record["state"];
                     let number = |key: &str| state[key].as_f64().unwrap() as f32;
                     let flag = |key: &str| state[key].as_bool().unwrap_or(false);
+                    // Babies have joints of their own; `animal_pose_1211` compares them.
+                    if flag("isBaby") {
+                        continue;
+                    }
+                    // The recorder rounds the first instant of a swing to 0, but the shoulder has
+                    // already left its place.
+                    let shoulder = record["parts"]["right_arm"][2].as_f64();
+                    if name == "zpiglins" && swing(record) == 0.0 && shoulder != Some(0.0) {
+                        rounded += 1;
+                        continue;
+                    }
                     let camera = Vec3::new(0.5, 5.62, 0.5);
                     let pose = MobPose {
                         position: Vec3::new(number("x"), number("y"), number("z")) - camera,
@@ -3519,6 +4070,7 @@ mod tests {
             }
         }
         assert!(compared > 500, "{compared}");
+        assert!(rounded <= 1, "{rounded}");
         assert!(
             off.is_empty(),
             "{} of {compared} differ: {:#?}",
@@ -3898,20 +4450,24 @@ mod tests {
     }
 
     #[test]
-    fn the_guardian_tail_wags_and_the_creaking_arms_are_long() {
+    fn a_guardian_wags_its_tail_and_draws_in_its_spikes() {
         let guardian = mob_model("minecraft:guardian").unwrap();
-        let tip = |age: f32| {
+        let find = |part: &str, state: GuardianPose| {
             let pose = MobPose {
-                age,
+                guardian: state,
                 ..MobPose::default()
             };
             let mut quads = Vec::new();
             guardian.quads_and_parts(&pose, &mut quads, &mut [Mat4::IDENTITY; MAX_PARTS]);
-            quads.iter().find(|q| q.part == "fin").unwrap().corners[0].x
+            quads.iter().find(|q| q.part == part).unwrap().corners[0]
         };
-        assert!((tip(0.0) - tip(0.8)).abs() > 0.01);
-        assert_eq!(CREAKING_ARM_L[0].size[1], 24.0);
-        assert_eq!(CREAKING_ARM_R[0].size[1], 24.0);
+        let state = |tail, spikes| GuardianPose {
+            tail,
+            spikes,
+            ..GuardianPose::default()
+        };
+        assert!((find("tail2", state(0.0, 1.0)).x - find("tail2", state(0.8, 1.0)).x).abs() > 0.1);
+        assert!(find("spike0", state(0.0, 1.0)).y > find("spike0", state(0.0, 0.0)).y + 0.2);
     }
 
     #[test]

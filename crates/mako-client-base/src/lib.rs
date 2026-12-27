@@ -63,6 +63,7 @@ pub mod server_ui;
 pub mod sign_editor;
 pub mod skins;
 pub mod smooth_scroll;
+pub mod startup;
 pub mod statistics;
 pub mod stats_data;
 pub mod text;

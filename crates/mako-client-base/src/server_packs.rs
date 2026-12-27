@@ -66,6 +66,9 @@ pub enum Step {
 enum State {
     Asking,
     Downloading,
+    /// This download has ended, others that were asked for with it have not.
+    Fetched,
+    Failed,
     /// Downloaded and waiting for the reload that brings it in.
     Applying,
     Active,
@@ -131,16 +134,17 @@ impl Flow {
         }
     }
 
-    /// The connection is in play state from now on. A download that the configuration state
-    /// left unfinished starts again. A question it left unanswered is gone and never answered
-    /// (recorded: `quick_finish_then_second` in `traces/1.21.11-server-play/config_packs.json`).
-    pub fn enter_play(&mut self) -> Vec<Step> {
+    /// The connection is in play state from now on. A question the configuration state left
+    /// unanswered is gone and never answered (recorded: `quick_finish_then_second` in
+    /// `traces/1.21.11-server-play/config_packs.json`).
+    pub fn enter_play(&mut self) {
         self.play = true;
-        self.running = None;
         self.entries.retain(|entry| entry.state != State::Asking);
-        let mut steps = Vec::new();
-        self.start_next(&mut steps);
-        steps
+    }
+
+    /// The server configures the client again.
+    pub fn enter_configuration(&mut self) {
+        self.play = false;
     }
 
     /// True while the running download belongs to a pack that was removed or replaced, so the
@@ -326,15 +330,52 @@ impl Flow {
             _ => false,
         };
         if !stale {
-            self.finish_download(uuid, result, &mut steps);
+            self.finish_download(uuid, result);
         }
         self.start_next(&mut steps);
         self.reload_when_downloaded(&mut steps);
         steps
     }
 
+    /// Packs asked for together are answered once the last download has ended: all of them are
+    /// downloaded, or the failed ones fail and the others are discarded (recorded:
+    /// `three_at_once`, `three_middle_bad` and `failed_packs.json`). Packs that are on the stack
+    /// already stay.
+    fn settle_downloads(&mut self, steps: &mut Vec<Step>) {
+        let has = |state| self.entries.iter().any(|entry| entry.state == state);
+        if has(State::Downloading) {
+            return;
+        }
+        if !has(State::Failed) {
+            for entry in &mut self.entries {
+                if entry.state == State::Fetched {
+                    entry.state = State::Applying;
+                    steps.push(Step::Reply(entry.offer.uuid, DOWNLOADED));
+                }
+            }
+            return;
+        }
+        let (settled, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| matches!(entry.state, State::Fetched | State::Failed));
+        self.entries = kept;
+        let alone = settled.len() == 1;
+        for entry in settled {
+            if entry.state == State::Fetched {
+                steps.push(Step::Reply(entry.offer.uuid, DISCARDED));
+            } else if self.play && !alone {
+                // Together with others a required pack gets its status too, and nobody leaves
+                // (`required_one_bad`).
+                steps.push(Step::Reply(entry.offer.uuid, FAILED_DOWNLOAD));
+            } else {
+                self.refuse(&entry.offer, FAILED_DOWNLOAD, steps);
+            }
+        }
+    }
+
     /// One reload brings in everything that was asked for together: it waits for the last download.
     fn reload_when_downloaded(&mut self, steps: &mut Vec<Step>) {
+        self.settle_downloads(steps);
         let waits = |state| self.entries.iter().any(|entry| entry.state == state);
         if !self.reloading && waits(State::Applying) && !waits(State::Downloading) {
             self.reloading = true;
@@ -342,12 +383,7 @@ impl Flow {
         }
     }
 
-    fn finish_download(
-        &mut self,
-        uuid: u128,
-        result: Result<ResourcePack, String>,
-        steps: &mut Vec<Step>,
-    ) {
+    fn finish_download(&mut self, uuid: u128, result: Result<ResourcePack, String>) {
         let Some(i) = self.position(uuid) else {
             return;
         };
@@ -370,13 +406,9 @@ impl Flow {
         match result {
             Ok(pack) => {
                 self.entries[i].pack = Some(pack);
-                self.entries[i].state = State::Applying;
-                steps.push(Step::Reply(uuid, DOWNLOADED));
+                self.entries[i].state = State::Fetched;
             }
-            Err(_) => {
-                let offer = self.entries.remove(i).offer;
-                self.refuse(&offer, FAILED_DOWNLOAD, steps);
-            }
+            Err(_) => self.entries[i].state = State::Failed,
         }
     }
 
@@ -438,7 +470,11 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Publishes the packs the server has on the stack now; the game reads them when it builds its
 /// assets.
 pub fn publish(packs: Vec<ResourcePack>) {
-    *ACTIVE.lock().unwrap_or_else(PoisonError::into_inner) = packs;
+    let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    if active.is_empty() && packs.is_empty() {
+        return;
+    }
+    *active = packs;
     GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -450,7 +486,8 @@ pub fn active() -> Vec<ResourcePack> {
         .clone()
 }
 
-/// Changes every time [`publish`] runs.
+/// Changes every time [`publish`] puts another stack in place. A server without packs leaves it as
+/// it is, so joining one keeps the assets that are loaded.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::SeqCst)
 }
@@ -596,11 +633,17 @@ mod tests {
             assert_eq!(replies(&steps), [ACCEPTED]);
             assert!(downloads(&steps).is_empty());
         }
+        // The answers wait for the last download; one failure discards the others.
         let steps = flow.downloaded(1, Ok(pack()));
-        assert_eq!(replies(&steps), [DOWNLOADED]);
+        assert!(replies(&steps).is_empty());
         assert_eq!(downloads(&steps), [2]);
-        assert_eq!(downloads(&flow.downloaded(2, Err("x".into()))), [3]);
-        assert!(downloads(&flow.downloaded(3, Ok(pack()))).is_empty());
+        let steps = flow.downloaded(2, Err("x".into()));
+        assert!(replies(&steps).is_empty());
+        assert_eq!(downloads(&steps), [3]);
+        let steps = flow.downloaded(3, Ok(pack()));
+        assert_eq!(replies(&steps), [DISCARDED, FAILED_DOWNLOAD, DISCARDED]);
+        assert_eq!(steps.len(), 3);
+        assert!(flow.pending_stack().is_empty());
     }
 
     #[test]
@@ -624,7 +667,7 @@ mod tests {
     fn a_question_left_over_from_configuration_is_dropped() {
         let mut flow = Flow::new();
         flow.push(numbered(1));
-        assert!(flow.enter_play().is_empty());
+        flow.enter_play();
         assert!(matches!(flow.push(numbered(2)).as_slice(), [Step::Ask(_)]));
         assert_eq!(replies(&flow.answer(2, true)), [ACCEPTED]);
     }
@@ -705,10 +748,19 @@ mod tests {
         flow.push(numbered(1));
         flow.push(numbered(2));
         flow.push(numbered(3));
-        assert_eq!(replies(&flow.downloaded(1, Ok(pack()))), [DOWNLOADED]);
-        assert_eq!(replies(&flow.downloaded(2, Ok(pack()))), [DOWNLOADED]);
-        assert_eq!(replies(&flow.downloaded(3, Ok(pack()))), [FAILED_DOWNLOAD]);
+        flow.downloaded(1, Ok(pack()));
+        flow.downloaded(2, Ok(pack()));
+        assert_eq!(
+            replies(&flow.downloaded(3, Ok(pack()))),
+            [DISCARDED, DISCARDED, FAILED_DOWNLOAD]
+        );
+        for id in [1, 2] {
+            flow.push(numbered(id));
+            assert_eq!(replies(&flow.downloaded(id, Ok(pack()))), [DOWNLOADED]);
+        }
         assert_eq!(flow.pending_stack().len(), 2);
+        flow.push(numbered(3));
+        assert_eq!(replies(&flow.downloaded(3, Ok(pack()))), [FAILED_DOWNLOAD]);
 
         let mut flow = allowed(Flow::with_limits(MAX_PACKS, size - 1));
         flow.push(numbered(1));
@@ -718,10 +770,15 @@ mod tests {
 
     #[test]
     fn publishing_changes_the_generation() {
+        publish(Vec::new());
         let before = generation();
+        publish(Vec::new());
+        assert_eq!(generation(), before);
         publish(vec![pack()]);
         assert_eq!(active().len(), 1);
-        assert_ne!(generation(), before);
+        let with_pack = generation();
+        assert_ne!(with_pack, before);
         publish(Vec::new());
+        assert_ne!(generation(), with_pack);
     }
 }
