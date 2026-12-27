@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
-use mako_assets::{Animator, BlockAtlas, Image};
+use mako_assets::{Animator, BlockAtlas, Image, UvRect};
 use mako_world::SectionPos;
 use mako_world::blocks::render_tables;
 use wgpu::util::DeviceExt;
@@ -25,6 +25,9 @@ use crate::visibility::{facing_mask, for_each_run, layout_mask};
 
 pub const MAX_TILES: usize = 4096;
 pub const MAX_SECTION_SLOTS: usize = 1 << 18;
+/// The most smaller copies of the block atlas the mipmap setting offers. The texture always holds
+/// them all, so a new setting only takes a new view and the picture need not stay in memory.
+const ATLAS_LEVELS: u8 = 4;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
 const PALETTE_ENTRIES: u32 = 1 << 23;
@@ -361,7 +364,7 @@ pub struct WorldRenderer {
     palette_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     section_ids: wgpu::Buffer,
-    atlas: BlockAtlas,
+    atlas_tiles: HashMap<String, UvRect>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
     pages: Vec<Page>,
@@ -446,13 +449,12 @@ pub fn within_render_distance(pos: SectionPos, eye: Vec3, chunks: Option<u32>) -
     dx.max(dz) <= u64::from(chunks)
 }
 
-fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
+fn tile_table(atlas_tiles: &HashMap<String, UvRect>, fancy: bool) -> [[f32; 4]; MAX_TILES] {
     let tables = render_tables();
-    let rect = |name: &str| atlas.tiles.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
+    let rect = |name: &str| atlas_tiles.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
     let fallback = rect("stone")
         .or_else(|| {
-            atlas
-                .tiles
+            atlas_tiles
                 .values()
                 .next()
                 .map(|r| [r.u0, r.v0, r.u1, r.v1])
@@ -522,14 +524,8 @@ fn write_tile(
     );
 }
 
-fn atlas_view_and_sampler(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    image: &Image,
-    levels: u8,
-) -> (wgpu::Texture, wgpu::TextureView, wgpu::Sampler) {
-    let chain = mip_chain(image, levels);
-    let mip_level_count = chain.len() as u32;
+fn atlas_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> wgpu::Texture {
+    let chain = mip_chain(image, ATLAS_LEVELS);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("block atlas"),
         size: wgpu::Extent3d {
@@ -537,7 +533,7 @@ fn atlas_view_and_sampler(
             height: image.height,
             depth_or_array_layers: 1,
         },
-        mip_level_count,
+        mip_level_count: chain.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -565,7 +561,20 @@ fn atlas_view_and_sampler(
             },
         );
     }
-    let view = texture.create_view(&Default::default());
+    texture
+}
+
+fn atlas_view_and_sampler(
+    device: &wgpu::Device,
+    texture: &wgpu::Texture,
+    levels: u8,
+) -> (wgpu::TextureView, wgpu::Sampler) {
+    let mip_level_count = (u32::from(levels) + 1).min(texture.mip_level_count());
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("block atlas"),
+        mip_level_count: Some(mip_level_count),
+        ..Default::default()
+    });
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("block atlas"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -579,7 +588,7 @@ fn atlas_view_and_sampler(
         },
         ..Default::default()
     });
-    (texture, view, sampler)
+    (view, sampler)
 }
 
 fn index_data() -> Vec<u32> {
@@ -667,8 +676,9 @@ impl WorldRenderer {
             u64::from(largest_page) * VERTEX_SIZE / (1024 * 1024)
         );
         let terrain = TerrainSettings::default();
-        let (atlas_texture, atlas_view, sampler) =
-            atlas_view_and_sampler(device, queue, &atlas.image, terrain.mipmap_levels);
+        let atlas_texture = atlas_texture(device, queue, &atlas.image);
+        let (atlas_view, sampler) =
+            atlas_view_and_sampler(device, &atlas_texture, terrain.mipmap_levels);
 
         let fog_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fog"),
@@ -676,7 +686,7 @@ impl WorldRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let statics = StaticsUniform {
-            tiles: tile_table(atlas, terrain.fancy),
+            tiles: tile_table(&atlas.tiles, terrain.fancy),
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("statics"),
@@ -861,7 +871,7 @@ impl WorldRenderer {
             palette_buffer,
             index_buffer,
             section_ids: instance_ids(device, FIRST_SECTION_SLOTS),
-            atlas: atlas.clone(),
+            atlas_tiles: atlas.tiles.clone(),
             tile_override: None,
             terrain,
             pages: Vec::new(),
@@ -1191,8 +1201,9 @@ impl WorldRenderer {
     }
 
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
-        self.atlas = atlas.clone();
-        self.rebuild_atlas();
+        self.atlas_tiles.clone_from(&atlas.tiles);
+        self.atlas_texture = atlas_texture(&self.device, &self.queue, &atlas.image);
+        self.view_atlas();
         self.update_tiles();
     }
 
@@ -1302,7 +1313,7 @@ impl WorldRenderer {
     pub fn set_terrain_settings(&mut self, settings: TerrainSettings) {
         let settings = TerrainSettings {
             smooth_lighting: settings.smooth_lighting.min(2),
-            mipmap_levels: settings.mipmap_levels.min(4),
+            mipmap_levels: settings.mipmap_levels.min(ATLAS_LEVELS),
             ..settings
         };
         if settings == self.terrain {
@@ -1311,21 +1322,19 @@ impl WorldRenderer {
         let old = self.terrain;
         self.terrain = settings;
         if settings.mipmap_levels != old.mipmap_levels {
-            self.rebuild_atlas();
+            self.view_atlas();
         }
         if settings.fancy != old.fancy {
             self.update_tiles();
         }
     }
 
-    fn rebuild_atlas(&mut self) {
-        let (texture, view, sampler) = atlas_view_and_sampler(
+    fn view_atlas(&mut self) {
+        let (view, sampler) = atlas_view_and_sampler(
             &self.device,
-            &self.queue,
-            &self.atlas.image,
+            &self.atlas_texture,
             self.terrain.mipmap_levels,
         );
-        self.atlas_texture = texture;
         self.atlas_view = view;
         self.atlas_sampler = sampler;
         self.bind();
@@ -1357,7 +1366,7 @@ impl WorldRenderer {
                 }
                 out
             }
-            None => tile_table(&self.atlas, self.terrain.fancy),
+            None => tile_table(&self.atlas_tiles, self.terrain.fancy),
         };
         let statics = StaticsUniform { tiles };
         self.queue
@@ -2736,10 +2745,13 @@ mod tests {
         assert_eq!(s.smooth_lighting, 2);
         assert_eq!(s.mipmap_levels, 4);
         assert!(!s.fancy);
+        let texture = r.atlas_texture.clone();
+        assert_eq!(texture.mip_level_count(), u32::from(ATLAS_LEVELS) + 1);
         r.set_terrain_settings(TerrainSettings {
             mipmap_levels: 0,
             ..s
         });
+        assert!(r.atlas_texture == texture);
         r.set_terrain_settings(TerrainSettings {
             mipmap_levels: 4,
             fancy: true,
@@ -2761,8 +2773,8 @@ mod tests {
         let atlas = crate::checker_atlas();
         let tables = render_tables();
         let leaf = tables.texture_id("leaves_oak").unwrap() as usize;
-        let fancy = tile_table(&atlas, true);
-        let fast = tile_table(&atlas, false);
+        let fancy = tile_table(&atlas.tiles, true);
+        let fast = tile_table(&atlas.tiles, false);
         let cutout = atlas.tiles["leaves_oak"];
         let opaque = atlas.tiles["leaves_oak_opaque"];
         assert_eq!(fancy[leaf], [cutout.u0, cutout.v0, cutout.u1, cutout.v1]);
