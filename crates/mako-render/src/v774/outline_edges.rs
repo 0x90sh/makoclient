@@ -3,8 +3,6 @@
 
 use glam::Vec3;
 
-use crate::outline::OUTLINE_GROW;
-
 type Box3 = [[f32; 3]; 2];
 type Segment = [Vec3; 2];
 
@@ -33,9 +31,8 @@ impl OutlineShape {
     }
 }
 
-/// The lines around the joined boxes, a hair outside of them. A line runs where the four cells
-/// around it are neither all alike nor split by one flat face (`1.21.11-shots-outline`, run
-/// 52128118586).
+/// The lines around the joined boxes. A line runs where the four cells around it are neither all
+/// alike nor split by one flat face (`1.21.11-shots-outline`, run 52128118586).
 pub fn edges(boxes: &[Box3]) -> Vec<Segment> {
     let cuts: [Vec<f32>; 3] = std::array::from_fn(|axis| {
         let mut cuts: Vec<f32> = boxes.iter().flat_map(|[a, b]| [a[axis], b[axis]]).collect();
@@ -61,7 +58,7 @@ pub fn edges(boxes: &[Box3]) -> Vec<Segment> {
         let (u, v) = ((along + 1) % 3, (along + 2) % 3);
         for i in 0..cuts[u].len() {
             for j in 0..cuts[v].len() {
-                let mut run: Option<(Segment, [f32; 2])> = None;
+                let mut run: Option<Segment> = None;
                 for k in 0..cuts[along].len().saturating_sub(1) {
                     let around: [bool; 4] = std::array::from_fn(|side| {
                         let mut cell = [0; 3];
@@ -70,43 +67,31 @@ pub fn edges(boxes: &[Box3]) -> Vec<Segment> {
                         cell[v] = j as i32 - i32::from(side & 2 == 0);
                         filled(cell)
                     });
-                    let Some(push) = corner_push(around) else {
-                        out.extend(run.take().map(|(line, _)| line));
+                    if !is_edge(around) {
+                        out.extend(run.take());
                         continue;
-                    };
-                    let mut point = Vec3::ZERO;
-                    point[u] = cuts[u][i] + push[0] * OUTLINE_GROW;
-                    point[v] = cuts[v][j] + push[1] * OUTLINE_GROW;
-                    point[along] = cuts[along][k] - OUTLINE_GROW;
-                    let end = cuts[along][k + 1] + OUTLINE_GROW;
+                    }
+                    let mut from = Vec3::ZERO;
+                    from[u] = cuts[u][i];
+                    from[v] = cuts[v][j];
+                    from[along] = cuts[along][k];
+                    let mut to = from;
+                    to[along] = cuts[along][k + 1];
                     match &mut run {
-                        Some((line, was)) if *was == push => line[1][along] = end,
-                        _ => {
-                            out.extend(run.take().map(|(line, _)| line));
-                            let mut to = point;
-                            to[along] = end;
-                            run = Some(([point, to], push));
-                        }
+                        Some(line) => line[1] = to,
+                        None => run = Some([from, to]),
                     }
                 }
-                out.extend(run.map(|(line, _)| line));
+                out.extend(run);
             }
         }
     }
     out
 }
 
-/// Which way out of the shape a line goes, `None` where there is none. The cells lie around the
-/// line in the order low low, high low, low high, high high.
-fn corner_push(around: [bool; 4]) -> Option<[f32; 2]> {
-    let [ll, hl, lh, hh] = around;
-    if (ll == hl && lh == hh) || (ll == lh && hl == hh) {
-        return None;
-    }
-    let weight = |filled: bool| if filled { -1.0 } else { 1.0_f32 };
-    let [ll, hl, lh, hh] = around.map(weight);
-    let sign = |v: f32| if v == 0.0 { 0.0 } else { v.signum() };
-    Some([sign(hl + hh - ll - lh), sign(lh + hh - ll - hl)])
+/// Whether a line runs between these cells, in the order low low, high low, low high, high high.
+fn is_edge([ll, hl, lh, hh]: [bool; 4]) -> bool {
+    !((ll == hl && lh == hh) || (ll == lh && hl == hh))
 }
 
 #[cfg(test)]
@@ -114,12 +99,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cube_has_its_twelve_edges_a_hair_outside() {
+    fn a_cube_has_its_twelve_edges() {
         let lines = edges(&[[[0.0; 3], [1.0; 3]]]);
         assert_eq!(lines.len(), 12);
         for [a, b] in lines {
             for v in [a, b].iter().flat_map(|p| p.to_array()) {
-                assert!(v == -OUTLINE_GROW || v == 1.0 + OUTLINE_GROW, "{v}");
+                assert!(v == 0.0 || v == 1.0, "{v}");
             }
         }
     }
