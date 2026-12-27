@@ -1295,6 +1295,13 @@ impl ItemIcons {
         self
     }
 
+    /// Forgets which cell of the icon atlas holds what, for when somebody else drew into them.
+    pub fn forget_cells(&mut self) {
+        self.entries.clear();
+        self.owners.fill(None);
+        self.last_used.fill(0);
+    }
+
     /// The average colour of each quarter of the item's icon (top left, top right, bottom left,
     /// bottom right) over its visible pixels, for item crack particles. Cached per item.
     pub fn quarter_colours(&mut self, item: &str) -> Option<[[f32; 3]; 4]> {
@@ -1634,6 +1641,22 @@ mod tests {
         assert_eq!(icons.slot("minecraft:nothing", &mut upload), None);
         assert_eq!(icons.slot("minecraft:nothing", &mut upload), None);
         assert_eq!(*uploads.borrow(), vec![apple]);
+    }
+
+    #[test]
+    fn forgotten_cells_are_drawn_again() {
+        let (mut icons, uploads) = icons_with_slots(4);
+        let log = uploads.clone();
+        let mut upload = move |slot: u16, _: &Image| {
+            log.borrow_mut().push(slot);
+            true
+        };
+        let stone = icons.slot("minecraft:stone", &mut upload).unwrap();
+        let apple = icons.slot("minecraft:apple", &mut upload).unwrap();
+        assert_ne!(stone, apple);
+        icons.forget_cells();
+        assert_eq!(icons.slot("minecraft:apple", &mut upload), Some(stone));
+        assert_eq!(*uploads.borrow(), [stone, apple, stone]);
     }
 
     #[test]

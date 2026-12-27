@@ -107,6 +107,7 @@ use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Places, Situation};
+use crate::v774_options::Lang;
 use crate::v774_overlay;
 use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
@@ -319,6 +320,8 @@ pub struct Assets {
     glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
+    /// The language `language` is in.
+    locale: String,
     entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
@@ -355,6 +358,19 @@ pub struct Assets {
     fire: Option<entities::FireAnimation>,
     /// The resource packs these assets were built with.
     stamp: v774_packs::Stamp,
+}
+
+impl Assets {
+    /// Gets assets ready for a game. An earlier game may have used them: since then the title
+    /// screen drew its own pictures into the icon cells, and the options may have changed.
+    fn begin_game(&mut self, locale: &str, fancy: bool, load: impl FnOnce(&str) -> Lang) {
+        self.icons.forget_cells();
+        self.tiles = self.models.tile_table(&self.atlas, fancy);
+        if self.locale != locale {
+            self.language = load(locale);
+            self.locale = locale.to_string();
+        }
+    }
 }
 
 pub struct Net {
@@ -1262,19 +1278,17 @@ impl Game {
         let mut mod_hud = ModHud::new(mods, Instant::now());
         mod_hud.set_packs(options.resource_packs.iter().map(String::as_str));
         let mut assets = assets;
-        let mut language = std::mem::take(&mut assets.language);
         let locale = v774_settings::locale(&options);
-        if locale != "en_us" {
-            language = crate::v774_options::load_translations(&locale);
-        }
+        let terrain = terrain_settings(&options);
+        assets.begin_game(
+            &locale,
+            terrain.fancy,
+            crate::v774_options::load_translations,
+        );
+        // Item names, creative tab names, the recipe book and dialogs read the same table.
+        let language = assets.language.clone();
         let mut pause = Pause::new(singleplayer);
         pause.set_language(language.clone());
-        // Item names, creative tab names, the recipe book and dialogs read this table.
-        assets.language.clone_from(&language);
-        let terrain = terrain_settings(&options);
-        if !terrain.fancy {
-            assets.tiles = assets.models.tile_table(&assets.atlas, false);
-        }
         let sent_information = net
             .as_ref()
             .map(|_| v774_settings::client_information(&options));
@@ -1880,6 +1894,7 @@ pub fn load_assets_with(
         glint_sprites,
         containers,
         language,
+        locale: "en_us".into(),
         entity_textures,
         default_faces,
         particle_sheet,
@@ -7694,6 +7709,7 @@ impl Game {
             crate::v774_options::load_translations(&locale)
         };
         self.assets.language.clone_from(&lang);
+        self.assets.locale = locale;
         self.mod_hud
             .name_tools(|key| lang.get(key).map(String::as_str));
         self.chat.set_language(lang.clone());
@@ -9673,6 +9689,7 @@ impl Game {
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
             self.assets.language.clone_from(&lang);
+            self.assets.locale.clone_from(&information.locale);
             self.mod_hud
                 .name_tools(|key| lang.get(key).map(String::as_str));
             self.chat.set_language(lang.clone());
@@ -11108,5 +11125,157 @@ mod cloud_option_tests {
         assert!(!of("renderClouds:false").0);
         assert_eq!(of("renderClouds:fast"), (true, false));
         assert_eq!(of("renderClouds:true"), (true, true));
+    }
+}
+
+#[cfg(test)]
+mod second_game_tests {
+    use std::io::Write;
+
+    use super::*;
+
+    /// Assets of a game with one item, made without a graphics device.
+    fn assets() -> (tempfile::TempDir, Assets) {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("versions").join(VERSION_ID);
+        std::fs::create_dir_all(&folder).unwrap();
+        let picture = |side: u32| mako_assets::Image {
+            width: side,
+            height: side,
+            rgba: vec![255; (side * side * 4) as usize],
+        };
+        let png = mako_assets::encode_png(&picture(16)).unwrap();
+        let file = std::fs::File::create(folder.join(format!("{VERSION_ID}.jar"))).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        for (name, bytes) in [
+            (
+                "items/apple.json",
+                &br#"{"model": {"type": "minecraft:model", "model": "minecraft:item/apple"}}"#[..],
+            ),
+            (
+                "models/item/apple.json",
+                br#"{"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/apple"}}"#,
+            ),
+            ("textures/item/apple.png", &png),
+        ] {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(format!("assets/minecraft/{name}"), options)
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        let open = || MinecraftDir::at(root.path()).version(VERSION_ID).unwrap();
+
+        let registry = BlockRegistry::from_blocks_report(
+            br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+                "minecraft:oak_leaves": {"states": [{"id": 1, "default": true}]}}"#,
+        )
+        .unwrap();
+        let models = ModelSetV774::build(&registry, &mut |path| {
+            Some(match path {
+                "assets/minecraft/blockstates/oak_leaves.json" => {
+                    br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec()
+                }
+                "assets/minecraft/models/block/oak_leaves.json" => {
+                    br##"{"textures": {"all": "minecraft:block/oak_leaves"}, "elements": [
+                        {"from": [0, 0, 0], "to": [16, 16, 16],
+                         "faces": {"up": {"texture": "#all"}}}]}"##
+                        .to_vec()
+                }
+                _ => return None,
+            })
+        });
+        let atlas = mako_assets::pack_atlas(vec![
+            ("stone".into(), picture(16)),
+            ("oak_leaves".into(), picture(16)),
+        ])
+        .unwrap();
+        let mut jar = open();
+        let mut reader = open();
+        let assets = Assets {
+            physics: BlockPhysicsTable::new(&registry),
+            registry,
+            items: ItemRegistry::empty(),
+            tiles: models.tile_table(&atlas, true),
+            models,
+            atlas,
+            animations: Vec::new(),
+            sprites: SpriteSheet::load(&mut jar),
+            locator: LocatorSprites::load(&mut jar),
+            icons: ItemIcons::new(move |path| reader.read(path).ok()),
+            containers: ContainerTextures::empty(),
+            language: Lang::from([("key".into(), "English".into())]),
+            locale: "en_us".into(),
+            entity_textures: Vec::new(),
+            default_faces: Vec::new(),
+            particle_sheet: picture(1),
+            glint: None,
+            weather_textures: None,
+            shadow: Vec::new(),
+            underwater: None,
+            panorama: None,
+            portal_frames: Vec::new(),
+            vignette: None,
+            cloud_mask: None,
+            celestial: None,
+            freeze_overlay: None,
+            spyglass: None,
+            portal_strip: None,
+            nausea: None,
+            jar,
+            label_font: None,
+            text_font: None,
+            fire: None,
+            stamp: Default::default(),
+        };
+        (root, assets)
+    }
+
+    fn load(code: &str) -> Lang {
+        Lang::from([("key".into(), code.into())])
+    }
+
+    #[test]
+    fn a_second_game_draws_its_icons_over_those_of_the_server_list() {
+        let (_root, mut assets) = assets();
+        let cells = std::cell::RefCell::new([""; 8]);
+        let mut draw = |slot: u16, _: &mako_assets::Image| {
+            cells.borrow_mut()[usize::from(slot)] = "item";
+            true
+        };
+        assets.begin_game("en_us", true, load);
+        let slot = assets.icons.slot("minecraft:apple", &mut draw).unwrap();
+        assert_eq!(cells.borrow()[usize::from(slot)], "item");
+
+        cells.borrow_mut().fill("server");
+        assets.begin_game("en_us", true, load);
+        let slot = assets.icons.slot("minecraft:apple", &mut draw).unwrap();
+        assert_eq!(cells.borrow()[usize::from(slot)], "item");
+    }
+
+    #[test]
+    fn a_second_game_follows_the_options_changed_in_between() {
+        let (_root, mut assets) = assets();
+        let fancy = assets.models.tile_table(&assets.atlas, true);
+        let fast = assets.models.tile_table(&assets.atlas, false);
+        assert_ne!(fancy, fast);
+
+        assets.begin_game("de_de", false, load);
+        assert_eq!(assets.tiles, fast);
+        assert_eq!(assets.language["key"], "de_de");
+
+        assets.begin_game("en_us", true, load);
+        assert_eq!(assets.tiles, fancy);
+        assert_eq!(assets.language["key"], "en_us");
+    }
+
+    #[test]
+    fn the_language_is_loaded_only_when_it_changes() {
+        let (_root, mut assets) = assets();
+        assets.begin_game("en_us", true, |_| unreachable!());
+        assert_eq!(assets.language["key"], "English");
+        assets.begin_game("de_de", true, load);
+        assets.begin_game("de_de", true, |_| unreachable!());
+        assert_eq!(assets.language["key"], "de_de");
     }
 }
