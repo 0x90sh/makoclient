@@ -1,26 +1,139 @@
 {
- "swim": true,
- "fall": true,
- "settle": 2,
  "name": "current_past_wet",
  "start": {
   "x": 1.5,
-  "y": 5.0,
+  "y": 4.0,
   "z": 1.5,
   "yaw": 0.0,
   "pitch": 0.0
  },
+ "free_start": true,
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   1,
+   4,
+   0
+  ],
+  [
+   0,
+   4,
+   1
+  ],
+  [
+   1,
+   4,
+   1
+  ],
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   1,
+   4,
+   2
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   1,
+   4,
+   3
+  ],
+  [
+   0,
+   4,
+   4
+  ],
+  [
+   1,
+   4,
+   4
+  ],
+  [
+   0,
+   4,
+   5
+  ],
+  [
+   1,
+   4,
+   5
+  ],
+  [
+   0,
+   4,
+   6
+  ],
+  [
+   1,
+   4,
+   6
+  ],
+  [
+   0,
+   4,
+   7
+  ],
+  [
+   1,
+   4,
+   7
+  ],
+  [
+   0,
+   4,
+   8
+  ],
+  [
+   1,
+   4,
+   8
+  ],
+  [
+   0,
+   4,
+   9
+  ],
+  [
+   1,
+   4,
+   9
+  ],
+  [
+   0,
+   4,
+   10
+  ],
+  [
+   1,
+   4,
+   10
+  ]
+ ],
+ "swim": true,
+ "fall": true,
+ "settle": 2,
  "blocks": [
   {
    "from": [
-    -6,
+    -2,
     3,
-    -6
+    -2
    ],
    "to": [
-    6,
     3,
-    20
+    3,
+    12
    ],
    "state": "minecraft:stone"
   },
@@ -33,7 +146,46 @@
    "to": [
     3,
     6,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    11
+   ],
+   "to": [
+    3,
+    6,
     12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    0
+   ],
+   "to": [
+    -1,
+    6,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    6,
+    10
    ],
    "state": "minecraft:stone"
   },
@@ -44,15 +196,15 @@
     0
    ],
    "to": [
-    1,
-    5,
-    10
+    0,
+    4,
+    0
    ],
-   "state": "minecraft:air"
+   "state": "minecraft:water[level=0]"
   },
   {
    "from": [
-    0,
+    1,
     4,
     0
    ],
@@ -70,6 +222,19 @@
     1
    ],
    "to": [
+    0,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    1
+   ],
+   "to": [
     1,
     4,
     1
@@ -79,6 +244,19 @@
   {
    "from": [
     0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    1,
     4,
     2
    ],
@@ -96,11 +274,24 @@
     3
    ],
    "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_fence[north=false,east=false,south=false,west=true,waterlogged=true]"
+  },
+  {
+   "from": [
     1,
     4,
     3
    ],
-   "state": "minecraft:water[level=3]"
+   "to": [
+    1,
+    4,
+    3
+   ],
+   "state": "minecraft:water[level=1]"
   },
   {
    "from": [
@@ -109,11 +300,24 @@
     4
    ],
    "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
     1,
     4,
     4
    ],
-   "state": "minecraft:water[level=4]"
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:water[level=1]"
   },
   {
    "from": [
@@ -122,50 +326,11 @@
     5
    ],
    "to": [
-    1,
+    0,
     4,
     5
    ],
-   "state": "minecraft:water[level=5]"
-  },
-  {
-   "from": [
-    0,
-    4,
-    6
-   ],
-   "to": [
-    1,
-    4,
-    6
-   ],
-   "state": "minecraft:water[level=6]"
-  },
-  {
-   "from": [
-    0,
-    4,
-    7
-   ],
-   "to": [
-    1,
-    4,
-    7
-   ],
-   "state": "minecraft:water[level=7]"
-  },
-  {
-   "from": [
-    0,
-    4,
-    3
-   ],
-   "to": [
-    0,
-    4,
-    3
-   ],
-   "state": "minecraft:oak_fence[waterlogged=true]"
+   "state": "minecraft:water[level=1]"
   },
   {
    "from": [
@@ -179,6 +344,136 @@
     5
    ],
    "state": "minecraft:stone_slab[type=bottom,waterlogged=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:water[level=2]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    0,
+    4,
+    7
+   ],
+   "state": "minecraft:water[level=3]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    7
+   ],
+   "to": [
+    1,
+    4,
+    7
+   ],
+   "state": "minecraft:water[level=2]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    8
+   ],
+   "state": "minecraft:water[level=4]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:water[level=3]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    9
+   ],
+   "to": [
+    0,
+    4,
+    9
+   ],
+   "state": "minecraft:water[level=5]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    9
+   ],
+   "to": [
+    1,
+    4,
+    9
+   ],
+   "state": "minecraft:water[level=4]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    10
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:water[level=6]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:water[level=5]"
   }
  ],
  "steps": [

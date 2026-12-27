@@ -1,7 +1,4 @@
 {
- "swim": true,
- "fall": true,
- "settle": 2,
  "name": "slab_pit",
  "start": {
   "x": 0.5,
@@ -10,6 +7,9 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
+ "swim": true,
+ "fall": true,
+ "settle": 2,
  "blocks": [
   {
    "from": [
@@ -85,7 +85,46 @@
    "to": [
     5,
     4,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    1
+   ],
+   "to": [
+    5,
+    4,
     5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    0
+   ],
+   "to": [
+    -1,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    0
+   ],
+   "to": [
+    5,
+    4,
+    0
    ],
    "state": "minecraft:stone"
   },

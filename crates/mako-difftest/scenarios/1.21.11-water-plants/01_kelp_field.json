@@ -1,7 +1,4 @@
 {
- "swim": true,
- "fall": true,
- "settle": 2,
  "name": "kelp_field",
  "start": {
   "x": 0.5,
@@ -10,6 +7,31 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   0,
+   8,
+   0
+  ],
+  [
+   0,
+   9,
+   0
+  ],
+  [
+   2,
+   9,
+   -3
+  ]
+ ],
+ "swim": true,
+ "fall": true,
+ "settle": 2,
  "blocks": [
   {
    "from": [
@@ -84,19 +106,6 @@
    ],
    "to": [
     5,
-    9,
-    5
-   ],
-   "state": "minecraft:water[level=0]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    -5
-   ],
-   "to": [
-    5,
     8,
     5
    ],
@@ -144,38 +153,38 @@
   {
    "ticks": 30,
    "keys": "WR",
-   "yaw": 0,
-   "pitch": 30
+   "yaw": 0.0,
+   "pitch": 30.0
   },
   {
    "ticks": 30,
    "keys": "WR",
-   "yaw": 90,
-   "pitch": -20
+   "yaw": 90.0,
+   "pitch": -20.0
   },
   {
    "ticks": 20,
    "keys": "WR",
-   "yaw": 180,
-   "pitch": 40
+   "yaw": 180.0,
+   "pitch": 40.0
   },
   {
    "ticks": 20,
    "keys": "W",
-   "yaw": -90,
-   "pitch": 0
+   "yaw": -90.0,
+   "pitch": 0.0
   },
   {
    "ticks": 20,
    "keys": "WJ",
-   "yaw": 45,
-   "pitch": 0
+   "yaw": 45.0,
+   "pitch": 0.0
   },
   {
    "ticks": 20,
    "keys": "N",
-   "yaw": 45,
-   "pitch": 0
+   "yaw": 45.0,
+   "pitch": 0.0
   }
  ]
 }

@@ -1,7 +1,4 @@
 {
- "swim": true,
- "fall": true,
- "settle": 2,
  "name": "stairs_wet",
  "start": {
   "x": 0.5,
@@ -10,6 +7,26 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
+ "probe": [
+  [
+   -3,
+   4,
+   -3
+  ],
+  [
+   0,
+   4,
+   0
+  ],
+  [
+   3,
+   4,
+   3
+  ]
+ ],
+ "swim": true,
+ "fall": true,
+ "settle": 2,
  "blocks": [
   {
    "from": [
@@ -119,20 +136,20 @@
   {
    "ticks": 20,
    "keys": "WJ",
-   "yaw": 90,
+   "yaw": 90.0,
    "pitch": 0.0
   },
   {
    "ticks": 20,
    "keys": "S",
-   "yaw": 90,
+   "yaw": 90.0,
    "pitch": 0.0
   },
   {
    "ticks": 20,
    "keys": "WR",
-   "yaw": 180,
-   "pitch": 20
+   "yaw": 180.0,
+   "pitch": 20.0
   },
   {
    "ticks": 20,
@@ -143,13 +160,13 @@
   {
    "ticks": 20,
    "keys": "A",
-   "yaw": 0,
+   "yaw": 0.0,
    "pitch": 0.0
   },
   {
    "ticks": 30,
    "keys": "",
-   "yaw": 0,
+   "yaw": 0.0,
    "pitch": 0.0
   }
  ]
