@@ -1088,6 +1088,11 @@ impl ServerScreens {
     }
 
     /// Server Links: the known label ids and custom labels, translated once.
+    /// The player is on another server: the links of the old one are gone.
+    pub fn clear_links(&mut self) {
+        self.links.clear();
+    }
+
     pub fn set_links(&mut self, packet: &ServerLinks, lang: &Lang) {
         self.links = packet
             .links
