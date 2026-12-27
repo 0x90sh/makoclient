@@ -146,6 +146,19 @@ mod tests {
             .unwrap();
         assert_eq!(text, "player");
         assert!(make(&root.join("gone"), &to, "x").is_err());
+        // A second Mako has the world open and may write to it at any moment.
+        let open = mako_integrated_server::v774::SaveLock::acquire(&world).unwrap();
+        assert!(make(&world, &to, "open").is_err());
+        drop(open);
+        assert!(!to.join("open_My World.zip").exists());
+        // Nothing is left out without a word.
+        let mut deep = world.clone();
+        for level in 0..MAX_DEPTH + 2 {
+            deep.push(level.to_string());
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("far.json"), "far").unwrap();
+        assert!(make(&world, &to, "deep").is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 }
