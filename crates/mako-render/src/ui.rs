@@ -20,6 +20,56 @@ const GUI_UPLOADS: [(u32, u32); 2] = [
         mako_assets::GUI_ICONS_EXTRA_HEIGHT,
     ),
 ];
+
+/// The GUI sheet is spread over textures, so that the parts few players need take memory only when they are used.
+struct GuiPart {
+    /// Which of [`GUI_SHEETS`].
+    sheet: usize,
+    /// The first row in the GUI sheet and the number of rows.
+    top: u32,
+    rows: u32,
+    /// The first row in the texture.
+    to: u32,
+}
+
+/// Label and height of each texture; all are as wide as the GUI sheet.
+const GUI_SHEETS: [(&str, u32); 3] = [
+    ("ui gui sheets", mako_assets::GUI_GLYPH_TOP + SKULL_ROWS),
+    ("ui glyph cells", CELL_ROWS),
+    (
+        "ui high resolution icons",
+        mako_assets::GUI_ICONS_EXTRA_HEIGHT,
+    ),
+];
+const CELL_ROWS: u32 = mako_assets::GUI_SKULL_TOP - mako_assets::GUI_GLYPH_TOP;
+const SKULL_ROWS: u32 = mako_assets::GUI_ICONS_EXTRA_TOP - mako_assets::GUI_SKULL_TOP;
+const GUI_PARTS: [GuiPart; 4] = [
+    GuiPart {
+        sheet: 0,
+        top: 0,
+        rows: mako_assets::GUI_GLYPH_TOP,
+        to: 0,
+    },
+    GuiPart {
+        sheet: 1,
+        top: mako_assets::GUI_GLYPH_TOP,
+        rows: CELL_ROWS,
+        to: 0,
+    },
+    GuiPart {
+        sheet: 0,
+        top: mako_assets::GUI_SKULL_TOP,
+        rows: SKULL_ROWS,
+        to: mako_assets::GUI_GLYPH_TOP,
+    },
+    GuiPart {
+        sheet: 2,
+        top: mako_assets::GUI_ICONS_EXTRA_TOP,
+        rows: mako_assets::GUI_ICONS_EXTRA_HEIGHT,
+        to: 0,
+    },
+];
+
 /// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
 pub const ICON_SIZE: u32 = 64;
 /// One slot of the icon texture. 128 keeps a 128x128 picture (the unknown server and pack icons) sharp, as the real
@@ -42,11 +92,13 @@ const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
 mod glyph_table;
 mod glyph_uploads;
+mod lazy_texture;
 mod mc_text;
 mod quad;
 mod retained;
 use glyph_table::GlyphTable;
 use glyph_uploads::GlyphUploads;
+use lazy_texture::LazyTexture;
 pub use mc_text::{TextStyle, mc_factor};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
 use retained::Retained;
@@ -95,6 +147,9 @@ struct Face {
     glyphs: GlyphTable<Option<Glyph>>,
 }
 
+/// A new glyph cell: its slot and its pixels.
+type GlyphCell = (u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>);
+
 pub const LINE_HEIGHT: f32 = 1.5;
 const CAP_HEIGHT: f32 = 0.7;
 
@@ -126,7 +181,7 @@ pub struct Ui {
     item_glint: (crate::v774::GlintClock, f32),
     cells: HashMap<u64, u32>,
     cells_full: bool,
-    cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
+    cell_uploads: Vec<GlyphCell>,
     blurs: bool,
     mc: Option<mc_text::McState>,
     /// The game font while it is set aside, see `swap_mc_font`.
@@ -1276,19 +1331,18 @@ pub struct UiRenderer {
     screen: wgpu::Buffer,
     atlas: wgpu::Texture,
     atlas_view: wgpu::TextureView,
-    gui: wgpu::Texture,
+    gui: [LazyTexture; GUI_SHEETS.len()],
     /// The buffer with the quads of this frame, and where they start in it.
     quads: Option<(wgpu::Buffer, u64)>,
     retained: Retained,
-    gui_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     linear: wgpu::Sampler,
     backdrop: wgpu::TextureView,
     theme: wgpu::TextureView,
-    icons: wgpu::Texture,
-    icons_view: wgpu::TextureView,
-    capes: wgpu::Texture,
-    capes_view: wgpu::TextureView,
+    icons: LazyTexture,
+    capes: LazyTexture,
+    /// A clear texel, for the textures that hold nothing yet.
+    empty: wgpu::TextureView,
     glint: wgpu::Texture,
     glint_view: wgpu::TextureView,
     repeat: wgpu::Sampler,
@@ -1322,6 +1376,10 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
+const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
+const TEXTURE_BINDINGS: [u32; 9] = [1, 3, 4, 6, 7, 8, 10, 11, 12];
+
 impl UiRenderer {
     pub fn new(
         device: &wgpu::Device,
@@ -1345,21 +1403,8 @@ impl UiRenderer {
             view_formats: &[],
         });
         let view = atlas.create_view(&Default::default());
-        let gui = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ui gui sheets"),
-            size: wgpu::Extent3d {
-                width: GUI_WIDTH,
-                height: GUI_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let gui_view = gui.create_view(&Default::default());
+        let gui =
+            GUI_SHEETS.map(|(label, rows)| LazyTexture::new(device, label, (GUI_WIDTH, rows)));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ui glyphs"),
             mag_filter: wgpu::FilterMode::Nearest,
@@ -1375,47 +1420,14 @@ impl UiRenderer {
             ..Default::default()
         });
         let backdrop = Self::pixel_texture(device, queue, [0, 0, 0, 255]);
-        let theme = Self::pixel_texture(device, queue, [0, 0, 0, 0]);
-        let icons = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("ui server icons"),
-                size: wgpu::Extent3d {
-                    width: ICON_SHEET.0,
-                    height: ICON_SHEET.1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &vec![0; (ICON_SHEET.0 * ICON_SHEET.1 * 4) as usize],
+        let empty = Self::pixel_texture(device, queue, [0, 0, 0, 0]);
+        let theme = empty.clone();
+        let icons = LazyTexture::new(device, "ui server icons", ICON_SHEET);
+        let capes = LazyTexture::new(
+            device,
+            "ui cape faces",
+            (CAPE_FACE.0, CAPE_FACE.1 * CAPE_SLOTS),
         );
-        let icons_view = icons.create_view(&Default::default());
-        let capes = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("ui cape faces"),
-                size: wgpu::Extent3d {
-                    width: CAPE_FACE.0,
-                    height: CAPE_FACE.1 * CAPE_SLOTS,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &vec![0; (CAPE_FACE.0 * CAPE_FACE.1 * CAPE_SLOTS * 4) as usize],
-        );
-        let capes_view = capes.create_view(&Default::default());
         let glint = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -1492,22 +1504,26 @@ impl UiRenderer {
                     count: None,
                 },
                 texture_entry(10),
+                texture_entry(11),
+                texture_entry(12),
             ],
         });
         let bind_group = Self::make_bind_group(
             device,
             &layout,
             &screen,
-            &view,
-            &sampler,
-            &gui_view,
-            &backdrop,
-            &linear,
-            &theme,
-            &icons_view,
-            &glint_view,
-            &repeat,
-            &capes_view,
+            [&sampler, &linear, &repeat],
+            [
+                &view,
+                &empty,
+                &backdrop,
+                &theme,
+                &empty,
+                &glint_view,
+                &empty,
+                &empty,
+                &empty,
+            ],
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui"),
@@ -1591,15 +1607,13 @@ impl UiRenderer {
             gui,
             quads: None,
             retained: Retained::from_env(),
-            gui_view,
             sampler,
             linear,
             backdrop,
             theme,
             icons,
-            icons_view,
             capes,
-            capes_view,
+            empty,
             glint,
             glint_view,
             repeat,
@@ -1634,112 +1648,77 @@ impl UiRenderer {
         {
             return false;
         }
-        let mut destination = self.gui.as_image_copy();
-        destination.origin = wgpu::Origin3d { x, y, z: 0 };
-        queue.write_texture(
-            destination,
-            rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        for part in &GUI_PARTS {
+            let top = y.max(part.top);
+            let bottom = (y + height).min(part.top + part.rows);
+            if top < bottom {
+                let bytes = (top - y) * width * 4..(bottom - y) * width * 4;
+                self.gui[part.sheet].write(
+                    queue,
+                    [x, top - part.top + part.to, width, bottom - top],
+                    &rgba[bytes.start as usize..bytes.end as usize],
+                );
+            }
+        }
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn make_bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         screen: &wgpu::Buffer,
-        atlas: &wgpu::TextureView,
-        sampler: &wgpu::Sampler,
-        gui: &wgpu::TextureView,
-        backdrop: &wgpu::TextureView,
-        linear: &wgpu::Sampler,
-        theme: &wgpu::TextureView,
-        icons: &wgpu::TextureView,
-        glint: &wgpu::TextureView,
-        repeat: &wgpu::Sampler,
-        capes: &wgpu::TextureView,
+        samplers: [&wgpu::Sampler; SAMPLER_BINDINGS.len()],
+        textures: [&wgpu::TextureView; TEXTURE_BINDINGS.len()],
     ) -> wgpu::BindGroup {
+        let screen = wgpu::BindGroupEntry {
+            binding: 0,
+            resource: slot_binding(
+                screen,
+                Slot::Screen,
+                std::mem::size_of::<ScreenUniform>() as u64,
+            ),
+        };
+        let samplers = SAMPLER_BINDINGS.into_iter().zip(samplers);
+        let samplers = samplers.map(|(binding, sampler)| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        });
+        let textures = TEXTURE_BINDINGS.into_iter().zip(textures);
+        let textures = textures.map(|(binding, view)| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        });
+        let entries: Vec<_> = std::iter::once(screen)
+            .chain(samplers)
+            .chain(textures)
+            .collect();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ui"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: slot_binding(
-                        screen,
-                        Slot::Screen,
-                        std::mem::size_of::<ScreenUniform>() as u64,
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(atlas),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(gui),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(backdrop),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(linear),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(theme),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(icons),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(glint),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::Sampler(repeat),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::TextureView(capes),
-                },
-            ],
+            entries: &entries,
         })
     }
 
     fn rebuild_bind_group(&mut self, device: &wgpu::Device) {
+        let view = |texture: &LazyTexture| texture.view().unwrap_or_else(|| self.empty.clone());
+        let [gui, cells, large_icons] = self.gui.each_ref().map(view);
+        let (icons, capes) = (view(&self.icons), view(&self.capes));
         self.bind_group = Self::make_bind_group(
             device,
             &self.layout,
             &self.screen,
-            &self.atlas_view,
-            &self.sampler,
-            &self.gui_view,
-            &self.backdrop,
-            &self.linear,
-            &self.theme,
-            &self.icons_view,
-            &self.glint_view,
-            &self.repeat,
-            &self.capes_view,
+            [&self.sampler, &self.linear, &self.repeat],
+            [
+                &self.atlas_view,
+                &gui,
+                &self.backdrop,
+                &self.theme,
+                &icons,
+                &self.glint_view,
+                &capes,
+                &cells,
+                &large_icons,
+            ],
         );
     }
 
@@ -1821,22 +1800,16 @@ impl UiRenderer {
             return false;
         }
         for (top, rows) in GUI_UPLOADS {
-            let mut destination = self.gui.as_image_copy();
-            destination.origin.y = top;
-            queue.write_texture(
-                destination,
-                &rgba[(GUI_WIDTH * top * 4) as usize..(GUI_WIDTH * (top + rows) * 4) as usize],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(GUI_WIDTH * 4),
-                    rows_per_image: Some(rows),
-                },
-                wgpu::Extent3d {
-                    width: GUI_WIDTH,
-                    height: rows,
-                    depth_or_array_layers: 1,
-                },
-            );
+            let bytes = GUI_WIDTH * top * 4..GUI_WIDTH * (top + rows) * 4;
+            let rgba = &rgba[bytes.start as usize..bytes.end as usize];
+            if let Some(part) = GUI_PARTS
+                .iter()
+                .find(|part| part.top == top && GUI_SHEETS[part.sheet].1 == rows)
+            {
+                self.gui[part.sheet].replace(queue, rgba);
+            } else {
+                self.write_gui_region(queue, [0, top, GUI_WIDTH, rows], rgba);
+            }
         }
         true
     }
@@ -1868,28 +1841,10 @@ impl UiRenderer {
         if u32::from(slot) >= CAPE_SLOTS || rgba.len() != (CAPE_FACE.0 * CAPE_FACE.1 * 4) as usize {
             return false;
         }
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.capes,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: u32::from(slot) * CAPE_FACE.1,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
+        self.capes.write(
+            queue,
+            [0, u32::from(slot) * CAPE_FACE.1, CAPE_FACE.0, CAPE_FACE.1],
             rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(CAPE_FACE.0 * 4),
-                rows_per_image: Some(CAPE_FACE.1),
-            },
-            wgpu::Extent3d {
-                width: CAPE_FACE.0,
-                height: CAPE_FACE.1,
-                depth_or_array_layers: 1,
-            },
         );
         true
     }
@@ -1906,30 +1861,38 @@ impl UiRenderer {
             return false;
         }
         let slot = u32::from(slot);
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.icons,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: slot % ICON_COLS * ICON_CELL,
-                    y: slot / ICON_COLS * ICON_CELL,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
+        self.icons.write(
+            queue,
+            [
+                slot % ICON_COLS * ICON_CELL,
+                slot / ICON_COLS * ICON_CELL,
+                ICON_CELL,
+                ICON_CELL,
+            ],
             rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(ICON_CELL * 4),
-                rows_per_image: Some(ICON_CELL),
-            },
-            wgpu::Extent3d {
-                width: ICON_CELL,
-                height: ICON_CELL,
-                depth_or_array_layers: 1,
-            },
         );
         true
+    }
+
+    /// Glyph cells take their slots in order, so the new ones of a frame go up in runs along a row.
+    fn send_cells(&self, queue: &GatedQueue, cells: &mut Vec<GlyphCell>) {
+        const CELL: u32 = mako_assets::GLYPH_CELL;
+        const STRIDE: usize = CELL as usize * 4;
+        for run in cells.chunk_by(|(a, _), (b, _)| *b == a + 1 && b % GLYPH_COLUMNS != 0) {
+            let Some((slot, _)) = run.first() else {
+                continue;
+            };
+            let mut rgba = Vec::with_capacity(run.len() * mako_assets::GLYPH_CELL_BYTES);
+            for row in 0..CELL as usize {
+                for (_, pixels) in run {
+                    rgba.extend_from_slice(&pixels[row * STRIDE..(row + 1) * STRIDE]);
+                }
+            }
+            let x = slot % GLYPH_COLUMNS * CELL;
+            let y = mako_assets::GUI_GLYPH_TOP + slot / GLYPH_COLUMNS * CELL;
+            self.write_gui_region(queue, [x, y, run.len() as u32 * CELL, CELL], &rgba);
+        }
+        cells.clear();
     }
 
     pub fn prepare(
@@ -1942,28 +1905,17 @@ impl UiRenderer {
     ) {
         uniforms.set(Slot::Screen, bytemuck::bytes_of(&ScreenUniform::new(ui)));
         ui.uploads.send(queue, &self.atlas);
-        for (slot, pixels) in ui.cell_uploads.drain(..) {
-            let cell = mako_assets::GLYPH_CELL;
-            let mut destination = self.gui.as_image_copy();
-            destination.origin = wgpu::Origin3d {
-                x: (slot % GLYPH_COLUMNS) * cell,
-                y: mako_assets::GUI_GLYPH_TOP + (slot / GLYPH_COLUMNS) * cell,
-                z: 0,
-            };
-            queue.write_texture(
-                destination,
-                pixels.as_slice(),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(cell * 4),
-                    rows_per_image: Some(cell),
-                },
-                wgpu::Extent3d {
-                    width: cell,
-                    height: cell,
-                    depth_or_array_layers: 1,
-                },
-            );
+        self.send_cells(queue, &mut ui.cell_uploads);
+        let mut changed = false;
+        for texture in self
+            .gui
+            .iter_mut()
+            .chain([&mut self.icons, &mut self.capes])
+        {
+            changed |= texture.take_changed();
+        }
+        if changed {
+            self.rebuild_bind_group(device);
         }
         self.quads = if ui.quads.is_empty() {
             None
@@ -2175,8 +2127,34 @@ mod tests {
         assert!(shader.contains("rotate(local, 10.0) + vec2<f32>(-t / 4.873, 0.0)"));
         let tile = crate::entities::GLINT_TEXELS_PER_TILE;
         assert!(shader.contains(&format!("const GLINT_TEXELS_PER_TILE: f32 = {tile:.1};")));
-        let sheet = format!("vec2<f32>({GUI_WIDTH}.0, {GUI_HEIGHT}.0);");
-        assert!(shader.contains(&format!("const GUI_SIZE: vec2<f32> = {sheet}")));
+    }
+
+    #[test]
+    fn the_parts_of_the_gui_sheet_cover_it_and_the_shader_knows_them() {
+        let mut row = 0;
+        for part in &GUI_PARTS {
+            assert_eq!(part.top, row);
+            assert!(part.to + part.rows <= GUI_SHEETS[part.sheet].1);
+            row += part.rows;
+        }
+        assert_eq!(row, GUI_HEIGHT);
+
+        let shader = include_str!("ui.wgsl");
+        for (name, (_, rows)) in ["GUI_SIZE", "CELLS_SIZE", "LARGE_ICONS_SIZE"]
+            .into_iter()
+            .zip(GUI_SHEETS)
+        {
+            let line = format!("const {name}: vec2<f32> = vec2<f32>({GUI_WIDTH}.0, {rows}.0);");
+            assert!(shader.contains(&line), "{line}");
+        }
+        for (name, top) in [
+            ("CELLS_TOP", mako_assets::GUI_GLYPH_TOP),
+            ("SKULLS_TOP", mako_assets::GUI_SKULL_TOP),
+            ("LARGE_ICONS_TOP", mako_assets::GUI_ICONS_EXTRA_TOP),
+        ] {
+            let line = format!("const {name}: f32 = {top}.0;");
+            assert!(shader.contains(&line), "{line}");
+        }
     }
 
     #[test]

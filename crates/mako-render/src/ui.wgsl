@@ -21,6 +21,8 @@ struct Screen {
 @group(0) @binding(8) var glint: texture_2d<f32>;
 @group(0) @binding(9) var repeat_sampler: sampler;
 @group(0) @binding(10) var capes: texture_2d<f32>;
+@group(0) @binding(11) var cells: texture_2d<f32>;
+@group(0) @binding(12) var large_icons: texture_2d<f32>;
 
 // The same as in `ui/quad.rs`.
 const FLAT: u32 = 0u;
@@ -44,7 +46,13 @@ const GRADIENT: u32 = 4096u;
 const SHAPE_PAD: f32 = 1.0;
 const MASK_STEPS: f32 = 8.0;
 
-const GUI_SIZE: vec2<f32> = vec2<f32>(1024.0, 5120.0);
+// The rows of the GUI sheet lie in three textures, see `GUI_PARTS` in `ui.rs`.
+const GUI_SIZE: vec2<f32> = vec2<f32>(1024.0, 2304.0);
+const CELLS_SIZE: vec2<f32> = vec2<f32>(1024.0, 1024.0);
+const LARGE_ICONS_SIZE: vec2<f32> = vec2<f32>(1024.0, 1792.0);
+const CELLS_TOP: f32 = 2048.0;
+const SKULLS_TOP: f32 = 3072.0;
+const LARGE_ICONS_TOP: f32 = 3328.0;
 const GLINT_TEXELS_PER_TILE: f32 = 64.0;
 
 struct QuadIn {
@@ -182,7 +190,19 @@ fn glint_color(local: vec2<f32>, tint: vec3<f32>) -> vec3<f32> {
 
 /// A texel of the GUI sheet, by its place in texels.
 fn gui_texel(at: vec2<f32>) -> vec4<f32> {
-    return textureSampleLevel(gui, glyph_sampler, at / GUI_SIZE, 0.0);
+    if (at.y < CELLS_TOP) {
+        return textureSampleLevel(gui, glyph_sampler, at / GUI_SIZE, 0.0);
+    }
+    if (at.y < SKULLS_TOP) {
+        let cell = vec2<f32>(at.x, at.y - CELLS_TOP);
+        return textureSampleLevel(cells, glyph_sampler, cell / CELLS_SIZE, 0.0);
+    }
+    if (at.y < LARGE_ICONS_TOP) {
+        let skull = vec2<f32>(at.x, at.y - SKULLS_TOP + CELLS_TOP);
+        return textureSampleLevel(gui, glyph_sampler, skull / GUI_SIZE, 0.0);
+    }
+    let icon = vec2<f32>(at.x, at.y - LARGE_ICONS_TOP);
+    return textureSampleLevel(large_icons, glyph_sampler, icon / LARGE_ICONS_SIZE, 0.0);
 }
 
 fn covered(color: vec4<f32>, coverage: f32) -> vec4<f32> {
