@@ -10,7 +10,8 @@
  "settle": 20,
  "blocks": [
   {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
-  {"from": [-3, 4, -3], "to": [3, 9, 3], "state": "minecraft:water"}
+  {"from": [-4, 4, -4], "to": [4, 9, 21], "state": "minecraft:stone"},
+  {"from": [-3, 4, -3], "to": [3, 9, 20], "state": "minecraft:water"}
  ],
  "events": [
   {"tick": 14, "commands": ["gamemode spectator @p"]},
