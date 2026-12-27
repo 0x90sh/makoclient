@@ -16,6 +16,7 @@ pub mod passive_models;
 mod passive_more;
 pub mod primed;
 pub mod projectiles;
+pub mod stuck;
 mod swim_stroke;
 pub mod vehicles;
 

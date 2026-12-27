@@ -31,10 +31,12 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
-    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim, PiglinArms,
+    SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model,
+    villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -1442,6 +1444,9 @@ impl Default for LightingState {
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+/// How many arrows and stings stick in a living entity.
+const META_ARROWS: u8 = 12;
+const META_STINGS: u8 = 13;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.
@@ -2652,6 +2657,37 @@ impl EntitiesV774Client {
         self.own = own;
     }
 
+    /// The arrows and stings in a player's or mannequin's body, by the numbers the server counts.
+    fn draw_stuck(
+        &mut self,
+        world: &World,
+        entity: &mako_world_v774::Entity,
+        model: &MobModel,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        // The own body carries what the server says of the local player.
+        let told = world.entities.get(entity.id).unwrap_or(entity);
+        for (kind, index, cell, size) in [
+            (Stuck::Arrow, META_ARROWS, 0, PROJECTILE_TEX_SIZE),
+            (
+                Stuck::Sting,
+                META_STINGS,
+                projectiles::STING_CELL,
+                STING_TEX_SIZE,
+            ),
+        ] {
+            let Some(EntityDataValue::Int(count)) = told.metadata.get(&index) else {
+                continue;
+            };
+            let slot = projectile_start() + cell;
+            for matrix in stuck_matrices(kind, *count, entity.id, model, &self.part_mats.0) {
+                stuck_quads(kind, matrix, &mut self.armour_quads);
+                mesh.push(&self.armour_quads, false, slot, size, brightness, false);
+            }
+        }
+    }
+
     /// Draws one entity that has a pose: a dropped item or a model with its armour, held items,
     /// shadow and flames. `position` is `absolute` relative to the render origin.
     #[allow(clippy::too_many_arguments)]
@@ -3245,6 +3281,9 @@ impl EntitiesV774Client {
         }
         if let Some(part) = model.part_index("head") {
             self.draw_worn_head(world, entity, part, brightness, mesh);
+        }
+        if humanoid {
+            self.draw_stuck(world, entity, model, brightness, mesh);
         }
         let shadow = Shadow {
             feet: absolute,

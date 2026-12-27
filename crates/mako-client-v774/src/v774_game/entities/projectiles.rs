@@ -45,16 +45,19 @@ const THROWN_SIZE: f32 = 0.5;
 const THROWN_LIFT: f32 = 0.125;
 
 /// The textures of the arrow-like projectiles, in texture-cell order.
-pub const PROJECTILE_TEXTURES: [&str; 4] = [
+pub const PROJECTILE_TEXTURES: [&str; 5] = [
     "assets/minecraft/textures/entity/projectiles/arrow.png",
     "assets/minecraft/textures/entity/projectiles/spectral_arrow.png",
     "assets/minecraft/textures/entity/projectiles/tipped_arrow.png",
     "assets/minecraft/textures/entity/trident.png",
+    STING_TEXTURE,
 ];
+pub const STING_TEXTURE: &str = "assets/minecraft/textures/entity/bee/bee_stinger.png";
 const ARROW_CELL: u16 = 0;
 const SPECTRAL_CELL: u16 = 1;
 const TIPPED_CELL: u16 = 2;
 const TRIDENT_CELL: u16 = 3;
+pub const STING_CELL: u16 = 4;
 /// The cell of the glint texture, right after the projectile textures (`entities::glint_slot`).
 pub const GLINT_CELL: u16 = PROJECTILE_TEXTURES.len() as u16;
 /// Arrow metadata index 11: the potion colour, -1 for a plain arrow.

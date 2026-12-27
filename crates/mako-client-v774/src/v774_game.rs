@@ -1630,7 +1630,11 @@ pub fn load_assets_with(
         })
         .collect();
     for (slot, path) in entities::projectile_textures() {
-        let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
+        let [w, h] = if path == entities::projectiles::STING_TEXTURE {
+            mako_render::v774::stuck::STING_TEX_SIZE
+        } else {
+            mako_render::v774::PROJECTILE_TEX_SIZE
+        };
         if let Some(image) = jar.entity_texture(path, w, h) {
             entity_textures.push((slot, [w, h], image.rgba));
         } else {
