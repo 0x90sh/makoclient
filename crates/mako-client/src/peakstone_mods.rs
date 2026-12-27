@@ -765,8 +765,9 @@ impl PeakstoneMods {
         }
     }
 
+    /// Whether no mod runs, so the game need not gather anything for them.
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        !self.slots.iter().any(Slot::running)
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool) {
@@ -1755,6 +1756,7 @@ mod tests {
         mods.reload(&BitmapFont::from_atlas(&[]));
         assert!(!mods.statuses()[0].enabled);
         assert!(mods.slots[0].module.is_none());
+        assert!(mods.is_empty());
         mods.set_enabled("drawing-mod", true);
         assert!(mods.slots[0].running());
     }
