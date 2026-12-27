@@ -33,7 +33,9 @@ pub enum Trail {
         /// Its first tick.
         first: bool,
     },
-    ItemSpawner { at: [f64; 3] },
+    ItemSpawner {
+        at: [f64; 3],
+    },
 }
 
 fn bubbles(effects: &mut Effects, at: [f64; 3], motion: [f64; 3]) {
