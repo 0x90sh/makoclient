@@ -1647,21 +1647,25 @@ pub fn load_assets_with(
         log::warn!("missing entity texture {path}");
     }
     let [w, h] = mako_render::v774::BEAM_TEX_SIZE;
-    if let Some(cell) = jar
+    let beam = jar
         .entity_texture(entities::beam_texture(), w, h)
-        .and_then(|image| mako_render::v774::beam_cell(&image.rgba))
-    {
-        entity_textures.push((
-            entities::beam_slot(),
-            mako_render::v774::BEAM_CELL_SIZE,
-            cell,
-        ));
-    } else {
+        .and_then(|image| mako_render::v774::beam_cell(&image.rgba));
+    if beam.is_none() {
         log::warn!("missing end crystal beam texture");
     }
     entity_textures.extend(entities::shot_object_cells(|path, [w, h]| {
         Some(jar.entity_texture(path, w, h)?.rgba)
     }));
+    let (path, [w, h]) = entities::knot_texture();
+    let knot = jar.entity_texture(path, w, h).map(|image| image.rgba);
+    if knot.is_none() {
+        log::warn!("missing entity texture {path}");
+    }
+    entity_textures.push((
+        entities::beam_slot(),
+        entities::LEASH_CELL_SIZE,
+        entities::leash_cell(beam.as_deref(), knot.as_deref()),
+    ));
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
         // The item glint and, right of it in the same cell, the armour one.
@@ -5410,6 +5414,17 @@ impl Game {
                     self.options.modern.int(Setting::MainHand) == 0,
                     self.options.skin_parts_byte(),
                 )
+            }));
+            self.entities.set_own_hand(Some(entities::OwnHand {
+                id: self.local.entity_id(),
+                feet: self.local.feet(),
+                yaw: self.local.yaw(),
+                pitch: self.local.pitch(),
+                pose: self.local.physics().pose,
+                crouching: self.local.crouching(),
+                scale: self.local.physics().attributes.scale as f32,
+                left_handed: self.options.modern.int(Setting::MainHand) == 0,
+                burning: self.local.fire_overlay(),
             }));
             let scene = entities::EntityScene {
                 world: &self.world,

@@ -12,6 +12,7 @@ pub mod glide;
 pub mod glint_sprites;
 pub mod hand;
 pub mod hanging;
+pub mod leash;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;

@@ -723,6 +723,8 @@ pub struct Shots {
     summoned: Vec<(i32, u128, String, Vec<String>)>,
     /// Where each summoned entity stood when it was made, for `ride`.
     summoned_at: HashMap<i32, [f64; 3]>,
+    /// The knots on fences, by block.
+    knots: HashMap<[i32; 3], i32>,
     /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
     with_uuid: Vec<i32>,
     /// The game mode id of the last `gamemode`, which a respawn keeps.
@@ -803,8 +805,13 @@ struct Fake {
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
 /// The `UUID:[I;a,b,c,d]` of a summon command.
+/// `leash:{UUID:[I;a,b,c,d]}` in a summon: the holder's own UUID.
+const LEASHED_TO: &str = "leash:{UUID:[I;";
+
 fn summon_uuid(line: &str) -> Option<u128> {
-    let list = line.split("UUID:[I;").nth(1)?.split(']').next()?;
+    // The holder of the entity's lead is named the same way.
+    let own = line.replace(LEASHED_TO, "");
+    let list = own.split("UUID:[I;").nth(1)?.split(']').next()?;
     let mut parts = list.split(',').map(|part| part.trim().parse::<i32>().ok());
     let mut uuid = 0u128;
     for _ in 0..4 {
@@ -1704,6 +1711,7 @@ impl Shots {
             team_text: HashMap::new(),
             summoned: Vec::new(),
             summoned_at: HashMap::new(),
+            knots: HashMap::new(),
             with_uuid: Vec::new(),
             game_mode: 0,
             weather: WeatherRamp::default(),
@@ -3691,6 +3699,8 @@ impl Shots {
                     && word(2).parse::<f64>().is_ok() =>
             {
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                // A later step that only turns the player keeps it there.
+                self.start.position = [number(2), number(3), number(4)];
                 out.push(PlayEvent::Position(play_cb::SyncPosition {
                     teleport_id: TELEPORT_ID + 200,
                     position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
@@ -4434,6 +4444,7 @@ impl Shots {
                         status: 4,
                     }));
                 }
+                self.tie_summoned(line, entity_id, &mut out);
                 if raw_type == "minecraft:end_crystal" {
                     let entries = crystal_data(line);
                     if !entries.is_empty() {
@@ -5058,6 +5069,30 @@ impl Shots {
             // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
             ("tp", target) if target.contains("distance=") => {}
             ("kill", "@p") => self.die(entity_id, &mut out),
+            // `data modify entity @e[tag=x,limit=1] leash.UUID set from entity <holder> UUID`
+            ("data", "modify") if word(4) == "leash.UUID" => {
+                let tag = word(3).split("tag=").nth(1).unwrap_or("");
+                let tag = tag.split([',', ']']).next().unwrap_or("");
+                let holder = match word(8) {
+                    "@p" => Some(player_id),
+                    name => self
+                        .fakes
+                        .iter()
+                        .find(|fake| fake_selected(fake, name))
+                        .and_then(|fake| fake.entity),
+                };
+                let tied = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tags.iter().any(|t| t == tag))
+                    .map(|(id, ..)| *id);
+                if let (Some(entity_id), Some(holder_id)) = (tied, holder) {
+                    out.push(PlayEvent::AttachEntity(entity_cb::AttachEntity {
+                        entity_id,
+                        holder_id,
+                    }));
+                }
+            }
             // `tp @e[tag=w,limit=1] x y z`: moves a summoned entity that has its own UUID.
             ("tp", target) if !self.with_uuid.is_empty() && target.starts_with("@e[tag=") => {
                 let tag = target["@e[tag=".len()..]
@@ -5107,6 +5142,7 @@ impl Shots {
                 }
                 self.summoned.clear();
                 self.with_uuid.clear();
+                self.knots.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
                         entity_ids: std::mem::take(&mut self.spawned),
@@ -5116,6 +5152,57 @@ impl Shots {
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
+    }
+
+    /// Ties an entity whose summon names a holder (`leash:{UUID:[I;...]}`) or a fence
+    /// (`leash:[I;x,y,z]`), with the knot the server makes there.
+    fn tie_summoned(&mut self, line: &str, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        let numbers = |key: &str| -> Option<Vec<i32>> {
+            let list = line.split(key).nth(1)?.split(']').next()?;
+            list.split(',').map(|n| n.trim().parse().ok()).collect()
+        };
+        let holder = if let Some(parts) = numbers(LEASHED_TO) {
+            let uuid = parts
+                .iter()
+                .fold(0u128, |uuid, part| uuid << 32 | u128::from(*part as u32));
+            self.summoned
+                .iter()
+                .find(|(_, known, ..)| *known == uuid)
+                .map(|(id, ..)| *id)
+        } else if let Some(&[x, y, z]) = numbers("leash:[I;").as_deref() {
+            let known = self.knots.get(&[x, y, z]).copied();
+            known.or_else(|| {
+                let kind = *self.names.entity_types.get("minecraft:leash_knot")?;
+                let knot = self.next_entity_id;
+                self.next_entity_id += 1;
+                self.spawned.push(knot);
+                self.knots.insert([x, y, z], knot);
+                out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                    entity_id: knot,
+                    uuid: 0x1ead_0000_0000_0000_0000_0000_0000_0000 + knot as u128,
+                    kind,
+                    position: [
+                        f64::from(x) + 0.5,
+                        f64::from(y + Y_SHIFT) + 0.375,
+                        f64::from(z) + 0.5,
+                    ],
+                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 0,
+                })));
+                Some(knot)
+            })
+        } else {
+            None
+        };
+        if let Some(holder_id) = holder {
+            out.push(PlayEvent::AttachEntity(entity_cb::AttachEntity {
+                entity_id,
+                holder_id,
+            }));
+        }
     }
 
     /// What the real server sends a player who dies: the message for the screen and the chat,
