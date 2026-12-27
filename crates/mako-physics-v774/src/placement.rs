@@ -137,28 +137,3 @@ pub fn one_more(
     }
     registry.with_property(current, key, &(count + 1).to_string())
 }
-
-/// Whether a slab click merges into a same-type slab already occupying the
-/// target cell. `audit_slab_separated_merge` pins the reachable upward click
-/// into a top slab; the downward/bottom pair follows the same missing-half
-/// geometry.
-pub fn slab_merge_target(
-    registry: &BlockRegistry,
-    face: Direction,
-    placed: BlockState,
-    target: Option<BlockState>,
-) -> bool {
-    let Some(target) = target else {
-        return false;
-    };
-    let Some(short) = registry.short_name(placed) else {
-        return false;
-    };
-    if !short.ends_with("_slab") || registry.block_name(placed) != registry.block_name(target) {
-        return false;
-    }
-    matches!(
-        (face, registry.property(target, "type")),
-        (Direction::Up, Some("top")) | (Direction::Down, Some("bottom"))
-    )
-}

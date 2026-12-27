@@ -7,12 +7,13 @@ use std::error::Error;
 use mako_integrated_server::v774::{PlacementClick, PlacementWorld, predict_placement};
 use mako_physics_v774::{Direction, Spot};
 use mako_protocol::v774::play::BlockPos;
-use mako_world_v774::{BlockRegistry, BlockState};
-use serde_json::{Map, Value, json};
+use mako_world_v774::BlockState;
+
+mod game_blocks;
+use game_blocks::{Game, game};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const BLOCKS: &str = include_str!("../traces/1.21.11-block-place-probe/blocks.txt");
 const ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
 const LOOKS: &str = include_str!("../traces/1.21.11-block-place-probe/looks.txt");
 
@@ -28,55 +29,6 @@ const CELLS: [(char, [i32; 3]); 7] = [
     ('w', [-1, 0, 0]),
     ('e', [1, 0, 0]),
 ];
-
-/// Every block of the game with its real state ids.
-struct Game {
-    registry: BlockRegistry,
-    /// The default states, in block order.
-    defaults: Vec<BlockState>,
-    states: u32,
-}
-
-fn game() -> Result<Game> {
-    let mut report = Map::new();
-    let mut defaults = Vec::new();
-    let mut next = 0;
-    for line in BLOCKS.lines() {
-        let fields: Vec<&str> = line.split('|').collect();
-        let [name, properties, first, default] = fields[..] else {
-            return Err(line.into());
-        };
-        let properties: Vec<(&str, Vec<&str>)> = properties
-            .split(';')
-            .filter_map(|p| p.split_once(':'))
-            .map(|(key, values)| (key, values.split(',').collect()))
-            .collect();
-        let default: u32 = default.parse()?;
-        defaults.push(default);
-        next = first.parse()?;
-        let count: usize = properties.iter().map(|(_, values)| values.len()).product();
-        let states: Vec<Value> = (0..count)
-            .map(|index| {
-                let mut rest = index;
-                let mut given = Map::new();
-                for (key, values) in properties.iter().rev() {
-                    given.insert((*key).into(), values[rest % values.len()].into());
-                    rest /= values.len();
-                }
-                let id = next;
-                next += 1;
-                json!({"id": id, "default": id == default, "properties": given})
-            })
-            .collect();
-        report.insert(format!("minecraft:{name}"), json!({ "states": states }));
-    }
-    let registry = BlockRegistry::from_blocks_report(Value::Object(report).to_string().as_bytes())?;
-    Ok(Game {
-        registry,
-        defaults,
-        states: next,
-    })
-}
 
 const FACES: [(&str, Direction); 6] = [
     ("down", Direction::Down),

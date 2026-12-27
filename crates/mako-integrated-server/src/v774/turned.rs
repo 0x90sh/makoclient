@@ -248,19 +248,6 @@ impl Turn<'_> {
             .flatten()
     }
 
-    /// Bamboo grows as a shoot unless it goes on top of bamboo.
-    fn bamboo(&mut self) -> Option<BlockState> {
-        let below = self.near(Direction::Down)?;
-        match self.registry.short_name(below) {
-            Some("bamboo") => {
-                let thin = self.registry.property(below, "age") == Some("0");
-                self.with(self.base, &[("age", if thin { "0" } else { "1" })])
-            }
-            Some("bamboo_sapling") => Some(self.base),
-            _ => self.registry.default_state("minecraft:bamboo_sapling"),
-        }
-    }
-
     /// How far it is from ground, and whether nothing is below.
     fn scaffolding(&mut self) -> Option<BlockState> {
         let distance = |turn: &Self, state: BlockState| -> Option<u8> {
@@ -450,7 +437,6 @@ impl Turn<'_> {
             "lever" | "grindstone" => self.on_any_side(),
             "bell" => self.bell(),
             "pointed_dripstone" => self.dripstone(),
-            "bamboo" => self.bamboo(),
             "scaffolding" => self.scaffolding(),
             "farmland" | "dirt_path" => self.covered_soil(),
             "mangrove_propagule" => self.with(self.base, &[("age", "4")]),
@@ -524,6 +510,38 @@ impl Turn<'_> {
     fn has(&self, key: &str) -> bool {
         self.registry.property(self.base, key).is_some()
     }
+}
+
+/// Vines, glow lichen and the like get one more face in the first free direction that holds it, as
+/// long as all the old ones hold.
+pub(super) fn another_face(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    current: BlockState,
+    click: PlacementClick,
+) -> Option<BlockState> {
+    let name = registry.short_name(current)?;
+    if !matches!(name, "vine" | "glow_lichen" | "resin_clump" | "sculk_vein") {
+        return None;
+    }
+    let mut turn = Turn {
+        registry,
+        tags,
+        world,
+        base: current,
+        click,
+        face: Direction::from_id(click.face)?,
+    };
+    let mut free = None;
+    for side in turn.order() {
+        match registry.property(current, name_of(side)) {
+            Some("true") if !turn.held(current, side) => return None,
+            Some("false") if free.is_none() && turn.held(current, side) => free = Some(side),
+            _ => {}
+        }
+    }
+    registry.with_property(current, name_of(free?), "true")
 }
 
 /// The state `base` gets from the click; `None` when nothing holds it.

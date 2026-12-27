@@ -13,10 +13,9 @@ use mako_physics_v774::{
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
     Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes,
     WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, one_more,
-    passenger_attachment, pick_entity, raycast_pick_block_in, raycast_still_water, rider_keys,
-    seat_offset, slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle,
-    view_vector, wire_state,
+    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
+    pick_entity, raycast_pick_block_in, raycast_still_water, rider_keys, seat_offset,
+    turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -3095,6 +3094,23 @@ impl LocalPlayer {
         }
     }
 
+    fn placement_click(
+        &self,
+        hit: &BlockHit,
+        target: [i32; 3],
+    ) -> mako_integrated_server::v774::PlacementClick {
+        let cell = |[x, y, z]: [i32; 3]| BlockPos { x, y, z };
+        mako_integrated_server::v774::PlacementClick {
+            clicked: cell(hit.pos),
+            target: cell(target),
+            face: hit.face.id(),
+            cursor: [0, 1, 2].map(|i| hit.hit[i] - f64::from(hit.pos[i])),
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            sneaking: self.player.crouching,
+        }
+    }
+
     /// Works out the cells the real client shows on the tick of the click, with the server's own
     /// rules (`mako_integrated_server::v774::predict_placement`).
     fn plan_placement(
@@ -3113,27 +3129,7 @@ impl LocalPlayer {
             plan_wire(view, target, &mut plan);
             return;
         }
-        let click = mako_integrated_server::v774::PlacementClick {
-            clicked: BlockPos {
-                x: hit.pos[0],
-                y: hit.pos[1],
-                z: hit.pos[2],
-            },
-            target: BlockPos {
-                x: target[0],
-                y: target[1],
-                z: target[2],
-            },
-            face: hit.face.id(),
-            cursor: [
-                hit.hit[0] - f64::from(hit.pos[0]),
-                hit.hit[1] - f64::from(hit.pos[1]),
-                hit.hit[2] - f64::from(hit.pos[2]),
-            ],
-            yaw: self.player.yaw,
-            pitch: self.player.pitch,
-            sneaking: self.player.crouching,
-        };
+        let click = self.placement_click(hit, target);
         let placement = mako_integrated_server::v774::predict_placement(
             view.registry,
             Some(&view.world.registries),
@@ -3154,41 +3150,25 @@ impl LocalPlayer {
         hit: &BlockHit,
         state: mako_world_v774::BlockState,
     ) -> bool {
-        let (dx, dy, dz) = hit.face.offset();
-        let clicked = view.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
-        let snow_target = snow_layer_target_override(view.registry, hit.face, clicked, state);
-        let sneaking = self.player.crouching;
-        let one_more = |current| one_more(view.registry, state, current, sneaking);
-        let use_clicked = snow_target.unwrap_or_else(|| {
-            clicked.is_some_and(|current| {
-                view.registry.can_replace(current, state) || one_more(current).is_some()
-            })
-        });
-        let (x, y, z) = if use_clicked {
-            (hit.pos[0], hit.pos[1], hit.pos[2])
-        } else {
-            (hit.pos[0] + dx, hit.pos[1] + dy, hit.pos[2] + dz)
+        let click = self.placement_click(hit, hit.pos);
+        let found = mako_integrated_server::v774::find_target(
+            view.registry,
+            Some(&view.world.registries),
+            &mut ClientPlacementWorld(view.world),
+            state,
+            click,
+        );
+        let Some(found) = found else {
+            return false;
         };
-        // Missing/out-of-height cells are not evidence of air, so they fail closed here.
-        // The oracle-pinned snow-stacking target is already occupied by the layer it
-        // increments (`stack_snow_layer_two` and `stack_snow_layer_seven`); that does
-        // not make layers two through eight replaceable for other items. A same-type
-        // slab target is also occupied when the click fills its missing half
-        // (`audit_slab_separated_merge`).
-        let target_state = view.world.block(x, y, z);
-        let slab_merge = slab_merge_target(view.registry, hit.face, state, target_state);
-        let grown = target_state.and_then(one_more);
-        let replaceable = snow_target == Some(true)
-            || slab_merge
-            || grown.is_some()
-            || target_state.is_some_and(|current| view.registry.can_replace(current, state));
-        if !replaceable || !self.can_stand(view, state, [x, y, z], hit.face) {
+        let at = [found.at.x, found.at.y, found.at.z];
+        if !self.can_stand(view, state, at, hit.face) {
             return false;
         }
-        if let Some(grown) = grown {
-            self.plan_single(grown, [x, y, z]);
+        if let Some(grown) = found.grown {
+            self.plan_single(grown, at);
         } else {
-            self.plan_placement(view, hit, state, [x, y, z]);
+            self.plan_placement(view, hit, state, at);
             let bed = view
                 .registry
                 .short_name(state)
@@ -3198,7 +3178,7 @@ impl LocalPlayer {
                 return false;
             }
         }
-        self.placed.set(Some((state, [x, y, z])));
+        self.placed.set(Some((state, at)));
         true
     }
 

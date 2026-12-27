@@ -50,7 +50,7 @@ pub use mount::{
     JumpCharge, Mount, MountKind, MountStats, Posture, Rear, RiderKeys, default_stats, mob_seat,
     rider_keys,
 };
-pub use placement::{one_more, slab_merge_target, snow_layer_target_override, wire_state};
+pub use placement::{one_more, snow_layer_target_override, wire_state};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,

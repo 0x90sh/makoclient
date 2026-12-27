@@ -36,6 +36,8 @@ use mako_world_v774::{
 };
 use serde_json::{Map, Value, json};
 
+mod game_blocks;
+
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-placement";
@@ -51,10 +53,11 @@ const SPECIAL: &str = "1.21.11-placement-special";
 /// server's tags.
 const SUPPORT: &str = "1.21.11-placement-support";
 const SUPPORT_TAGS: &str = "1.21.11-placement-support-tags";
-const FOLDERS: [&str; 4] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS];
+/// What a placed block turns to and builds on.
+const STATES: &str = "1.21.11-placement-states";
+const FOLDERS: [&str; 5] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS, STATES];
 
-/// Every block of the game with its properties, and the block every item places.
-const GAME_BLOCKS: &str = include_str!("../traces/1.21.11-block-place-probe/blocks.txt");
+/// The block every item places.
 const GAME_ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
 
 fn dir(kind: &str) -> PathBuf {
@@ -73,38 +76,6 @@ fn trace_path(name: &str) -> PathBuf {
     } else {
         dir("traces").join(format!("{name}.json"))
     }
-}
-
-/// Every block of the game with its real state ids, which light and tags go by.
-fn game_blocks() -> Result<Vec<u8>> {
-    let mut report = Map::new();
-    for line in GAME_BLOCKS.lines() {
-        let fields: Vec<&str> = line.split('|').collect();
-        let [name, properties, first, default] = fields[..] else {
-            return Err(line.into());
-        };
-        let properties: Vec<(&str, Vec<&str>)> = properties
-            .split(';')
-            .filter_map(|property| property.split_once(':'))
-            .map(|(key, values)| (key, values.split(',').collect()))
-            .collect();
-        let (first, default): (usize, usize) = (first.parse()?, default.parse()?);
-        let count: usize = properties.iter().map(|(_, values)| values.len()).product();
-        let states: Vec<Value> = (0..count)
-            .map(|index| {
-                let mut rest = index;
-                let mut given = Map::new();
-                for (key, values) in properties.iter().rev() {
-                    given.insert((*key).into(), values[rest % values.len()].into());
-                    rest /= values.len();
-                }
-                let id = first + index;
-                json!({"id": id, "default": id == default, "properties": given})
-            })
-            .collect();
-        report.insert(format!("minecraft:{name}"), json!({ "states": states }));
-    }
-    Ok(serde_json::to_vec(&Value::Object(report))?)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -278,7 +249,7 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
 
 /// The default state of a block in the real client's list.
 fn game_properties(short: &str) -> BTreeMap<String, String> {
-    let Some(line) = GAME_BLOCKS
+    let Some(line) = game_blocks::BLOCKS
         .lines()
         .find(|line| line.split('|').next() == Some(short))
     else {
@@ -571,12 +542,12 @@ impl Fixture {
         let items = scenario_items(scenario);
         let whole_game = scenario["name"]
             .as_str()
-            .is_some_and(|name| name.starts_with("support_"));
-        let blocks = BlockRegistry::from_blocks_report(&if whole_game {
-            game_blocks()?
+            .is_some_and(|name| name.starts_with("support_") || name.starts_with("state_"));
+        let blocks = if whole_game {
+            game_blocks::game()?.registry
         } else {
-            block_report(&items, &states)
-        })?;
+            BlockRegistry::from_blocks_report(&block_report(&items, &states))?
+        };
         let items_report = item_report(&items);
         let items = ItemRegistry::from_items_report(&items_report)?;
 
@@ -1213,7 +1184,10 @@ fn without_random_age(state: &str) -> String {
     if name != "minecraft:kelp" && !name.ends_with("_vines") {
         return state.to_string();
     }
-    let digits = |rest: &str| rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let digits = |rest: &str| {
+        rest.find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len())
+    };
     match state.split_once("age=") {
         Some((before, rest)) => format!("{before}age=?{}", &rest[digits(rest)..]),
         None => state.to_string(),
@@ -1825,7 +1799,7 @@ fn numbered_directional(path: &Path) -> bool {
 fn is_support(path: &Path) -> bool {
     path.parent()
         .and_then(Path::file_name)
-        .is_some_and(|folder| folder == SUPPORT || folder == SUPPORT_TAGS)
+        .is_some_and(|folder| folder == SUPPORT || folder == SUPPORT_TAGS || folder == STATES)
 }
 
 fn server_replay(path: &Path) -> Result<Vec<String>> {
@@ -2114,7 +2088,7 @@ fn the_client_shows_only_blocks_that_stay() -> Result {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 30, "support scenario count");
+    assert_eq!(scenarios, 41, "support scenario count");
     failures.extend(predictions);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())

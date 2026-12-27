@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use mako_physics_v774::{Direction, is_full_of_water};
+use mako_physics_v774::{Direction, is_full_of_water, one_more, snow_layer_target_override};
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, RegistryLookups};
 
-use super::turned::turned;
+use super::turned::{another_face, turned};
 use super::world::ServerWorld;
 
 /// What a placement needs to know about the world: the block at a cell. The integrated server
@@ -39,6 +39,136 @@ pub struct PlacementClick {
     pub yaw: f32,
     pub pitch: f32,
     pub sneaking: bool,
+}
+
+/// The cell a click places into, and the state of the block that is already there and takes the
+/// placed one in: one more candle, a second slab, another face of glow lichen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target {
+    pub at: BlockPos,
+    pub grown: Option<BlockState>,
+}
+
+fn beside(at: BlockPos, direction: Direction) -> BlockPos {
+    let (dx, dy, dz) = direction.offset();
+    BlockPos {
+        x: at.x + dx,
+        y: at.y + dy,
+        z: at.z + dz,
+    }
+}
+
+/// Finds the cell for a click; `click.target` does not matter. `None` when it is taken.
+pub fn find_target(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    mut click: PlacementClick,
+) -> Option<Target> {
+    let face = Direction::from_id(click.face)?;
+    let clicked = click.clicked;
+    let there = world.block(clicked.x, clicked.y, clicked.z)?;
+    let stacks = snow_layer_target_override(registry, face, Some(there), base);
+    if stacks == Some(true) {
+        let layers: u8 = property(registry, there, "layers")?.parse().ok()?;
+        return Some(Target {
+            at: clicked,
+            grown: Some(state_with(
+                registry,
+                there,
+                &[("layers", &(layers + 1).to_string())],
+            )?),
+        });
+    }
+    if stacks.is_none() {
+        click.target = clicked;
+        let grown = grown(registry, tags, world, base, click);
+        if grown.is_some() || registry.can_replace(there, base) {
+            return Some(Target { at: clicked, grown });
+        }
+        let scaffolding = registry.short_name(base) == Some("scaffolding");
+        if scaffolding && !click.sneaking && same_block(registry, there, base) {
+            return scaffolding_target(registry, world, base, clicked, face, click.yaw);
+        }
+    }
+    click.target = beside(clicked, face);
+    let at = click.target;
+    let current = world.block(at.x, at.y, at.z)?;
+    let grown = grown(registry, tags, world, base, click);
+    (grown.is_some() || registry.can_replace(current, base)).then_some(Target { at, grown })
+}
+
+fn grown(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    click: PlacementClick,
+) -> Option<BlockState> {
+    let at = click.target;
+    let current = world.block(at.x, at.y, at.z)?;
+    if !same_block(registry, current, base) {
+        return None;
+    }
+    if registry
+        .short_name(base)
+        .is_some_and(|name| name.ends_with("_slab"))
+    {
+        return full_slab(registry, current, click);
+    }
+    one_more(registry, base, current, click.sneaking)
+        .or_else(|| another_face(registry, tags, world, current, click))
+}
+
+/// A half slab takes the other half. One that is clicked itself takes it only on its open side.
+fn full_slab(
+    registry: &BlockRegistry,
+    current: BlockState,
+    click: PlacementClick,
+) -> Option<BlockState> {
+    let half = property(registry, current, "type")?;
+    let upper_half = click.cursor[1] > 0.5;
+    let side = horizontal_face(click.face).is_some();
+    let open = match half {
+        "bottom" => click.face == 1 || (side && upper_half),
+        "top" => click.face == 0 || (side && !upper_half),
+        _ => return None,
+    };
+    (open || click.clicked != click.target)
+        .then(|| state_with(registry, current, &[("type", "double")]))
+        .flatten()
+}
+
+/// Scaffolding builds on: upwards from a side, or outwards the way the player looks from its top.
+fn scaffolding_target(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    clicked: BlockPos,
+    face: Direction,
+    yaw: f32,
+) -> Option<Target> {
+    const REACH: usize = 7;
+    let along = if face == Direction::Up {
+        player_direction(yaw)
+    } else {
+        Direction::Up
+    };
+    let mut at = clicked;
+    for step in 0.. {
+        at = beside(at, along);
+        let current = world.block(at.x, at.y, at.z)?;
+        if !same_block(registry, current, base) {
+            return registry
+                .can_replace(current, base)
+                .then_some(Target { at, grown: None });
+        }
+        if along != Direction::Up && step >= REACH {
+            break;
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,50 +484,15 @@ fn stairs(
     Some(placement)
 }
 
-// slabs_faces and slabs_merge pin the half matrix and the same-type merge
-// through the exposed horizontal face of the clicked slab.
+// slabs_faces pins the half matrix.
 fn slab(
     registry: &BlockRegistry,
     world: &mut dyn PlacementWorld,
     base: BlockState,
-    clicked: BlockPos,
     target: BlockPos,
     face: i32,
     cursor: [f64; 3],
 ) -> Option<Placement> {
-    if let Some(clicked_state) = world.block(clicked.x, clicked.y, clicked.z)
-        && same_block(registry, base, clicked_state)
-    {
-        let merges = matches!(
-            (face, property(registry, clicked_state, "type")),
-            (1, Some("bottom")) | (0, Some("top"))
-        );
-        if merges {
-            let double = state_with(registry, base, &[("type", "double")])?;
-            return Some(Placement {
-                cells: vec![(clicked, double)],
-            });
-        }
-    }
-    // audit_slab_separated_merge and audit_slab_separated_merge_down pin the
-    // reachable cases where the click enters an already occupied target cell
-    // through the slab's missing half: clicking upward into a top slab adds
-    // its missing bottom half, and clicking downward into a bottom slab adds
-    // its missing top half.
-    if let Some(target_state) = world.block(target.x, target.y, target.z)
-        && same_block(registry, base, target_state)
-    {
-        let merges = matches!(
-            (face, property(registry, target_state, "type")),
-            (1, Some("top")) | (0, Some("bottom"))
-        );
-        if merges {
-            let double = state_with(registry, base, &[("type", "double")])?;
-            return Some(Placement {
-                cells: vec![(target, double)],
-            });
-        }
-    }
     let kind = vertical_half(face, cursor, "top", "bottom");
     let state = state_with(registry, base, &[("type", kind)])?;
     single(registry, world, target, state)
@@ -548,19 +643,88 @@ fn door(
     all_free(registry, world, vec![(target, lower), (above, upper)])
 }
 
+/// Bamboo is a shoot on the ground. The shoot below more bamboo becomes bamboo too.
+fn bamboo(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    target: BlockPos,
+) -> Option<Placement> {
+    let under = beside(target, Direction::Down);
+    let below = world.block(under.x, under.y, under.z)?;
+    match registry.short_name(below)? {
+        "bamboo" => {
+            let age = if property(registry, below, "age") == Some("0") {
+                "0"
+            } else {
+                "1"
+            };
+            let state = state_with(registry, base, &[("age", age)])?;
+            single(registry, world, target, state)
+        }
+        "bamboo_sapling" => {
+            let mut placement = single(registry, world, target, base)?;
+            placement.cells.push((under, base));
+            Some(placement)
+        }
+        _ => {
+            let shoot = registry.default_state("minecraft:bamboo_sapling")?;
+            single(registry, world, target, shoot)
+        }
+    }
+}
+
+/// A big dripleaf on another turns that one into its stem and looks the same way.
+fn big_dripleaf(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    target: BlockPos,
+    yaw: f32,
+) -> Option<Placement> {
+    let under = beside(target, Direction::Down);
+    let below = world.block(under.x, under.y, under.z)?;
+    let name = registry.short_name(below)?;
+    let facing = if matches!(name, "big_dripleaf" | "big_dripleaf_stem") {
+        property(registry, below, "facing")?
+    } else {
+        player_horizontal(yaw).opposite().name()
+    };
+    let leaf = state_with(registry, base, &[("facing", facing)])?;
+    let mut placement = single(registry, world, target, leaf)?;
+    if name == "big_dripleaf" {
+        let stem = registry.default_state("minecraft:big_dripleaf_stem")?;
+        let wet = property(registry, below, "waterlogged")?;
+        let stem = state_with(registry, stem, &[("facing", facing), ("waterlogged", wet)])?;
+        placement.cells.push((under, stem));
+    }
+    Some(placement)
+}
+
 // support_soil_b: both halves of a tall plant are there at once.
 fn tall_plant(
     registry: &BlockRegistry,
     world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
+    yaw: f32,
 ) -> Option<Placement> {
-    let lower = state_with(registry, base, &[("half", "lower")])?;
-    let upper = state_with(registry, base, &[("half", "upper")])?;
-    let above = BlockPos {
-        y: target.y + 1,
-        ..target
+    let base = if property(registry, base, "facing").is_some() {
+        let facing = player_horizontal(yaw).opposite().name();
+        state_with(registry, base, &[("facing", facing)])?
+    } else {
+        base
     };
+    let lower = state_with(registry, base, &[("half", "lower")])?;
+    let mut upper = state_with(registry, base, &[("half", "upper")])?;
+    let above = beside(target, Direction::Up);
+    if property(registry, upper, "waterlogged").is_some() {
+        let wet = world
+            .block(above.x, above.y, above.z)
+            .is_some_and(|state| is_full_of_water(registry, state));
+        let wet = if wet { "true" } else { "false" };
+        upper = state_with(registry, upper, &[("waterlogged", wet)])?;
+    }
     all_free(registry, world, vec![(target, lower), (above, upper)])
 }
 
@@ -1043,7 +1207,7 @@ fn resolve_family(
     if name.ends_with("_stairs") {
         stairs(registry, world, base, target, face, cursor, yaw)
     } else if name.ends_with("_slab") {
-        slab(registry, world, base, clicked, target, face, cursor)
+        slab(registry, world, base, target, face, cursor)
     } else if name.ends_with("_door") {
         // The aim counts from the door's own cell.
         let face = if clicked == target { 1 } else { face };
@@ -1074,7 +1238,11 @@ fn resolve_family(
             | "pitcher_plant"
             | "small_dripleaf"
     ) {
-        tall_plant(registry, world, base, target)
+        tall_plant(registry, world, base, target, yaw)
+    } else if name == "bamboo" {
+        bamboo(registry, world, base, target)
+    } else if name == "big_dripleaf" {
+        big_dripleaf(registry, world, base, target, yaw)
     } else {
         let state = turned(registry, tags, world, base, click)?;
         single(registry, world, target, state)
@@ -1369,24 +1537,27 @@ mod tests {
         cursor: [f64; 3],
         yaw: f32,
     ) -> Placement {
-        let (dx, dy, dz) = face_offset(face).unwrap();
-        let target = at(clicked.x + dx, clicked.y + dy, clicked.z + dz);
-        resolve(
-            registry,
-            None,
-            world,
-            base(registry, item),
-            PlacementClick {
-                clicked,
-                target,
-                face,
-                cursor,
-                yaw,
-                pitch: 0.0,
-                sneaking: false,
-            },
-        )
-        .unwrap()
+        let base = base(registry, item);
+        let click = PlacementClick {
+            clicked,
+            target: clicked,
+            face,
+            cursor,
+            yaw,
+            pitch: 0.0,
+            sneaking: false,
+        };
+        let found = find_target(registry, None, world, base, click).unwrap();
+        if let Some(grown) = found.grown {
+            return Placement {
+                cells: vec![(found.at, grown)],
+            };
+        }
+        let click = PlacementClick {
+            target: found.at,
+            ..click
+        };
+        resolve(registry, None, world, base, click).unwrap()
     }
 
     fn state_string(registry: &BlockRegistry, state: BlockState) -> String {
