@@ -598,6 +598,33 @@ mod fill_tests {
         assert!(footprint_alpha(&old, 0.0) < 0.2 * 0.2);
     }
 
+    /// `1.21.11-vibration/03_targets`, run 52142083810: to an entity the client never knew it is
+    /// gone at its first tick; one that dies on the way does not stop it.
+    #[test]
+    fn a_vibration_needs_a_target_only_at_its_start() {
+        let mut rng = Rng::new(1);
+        let mut p = make(spawn::HEART, [0.0; 3], [0.0; 3], None, &mut rng).unwrap();
+        p.max_age = 40;
+        p.behaviour = Behaviour::Signal {
+            target: [f64::NAN; 3],
+            entity: Some((7, 1.0)),
+            cell: 386,
+        };
+        let world = World::default();
+        let mut unknown = ParticleSystem::new(1);
+        unknown.push(p);
+        unknown.aim_signals(|_| None);
+        unknown.tick(&world);
+        assert!(unknown.is_empty());
+        let mut killed = ParticleSystem::new(1);
+        killed.push(p);
+        for tick in 0..39 {
+            killed.aim_signals(|_| (tick < 12).then_some([-6.0, -1.0, 0.0]));
+            killed.tick(&world);
+        }
+        assert!((killed.items[0].pos[0] + 6.0).abs() < 1e-9);
+    }
+
     #[test]
     fn a_vibration_lies_along_its_way_and_turns_to_a_moving_target() {
         let mut system = ParticleSystem::new(1);

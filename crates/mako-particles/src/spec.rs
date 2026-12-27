@@ -84,8 +84,8 @@ pub enum Behaviour {
         target: [f64; 3],
     },
     /// Vibration (1.21.11): glides like the trail, flat along its way and swinging about it.
-    /// `entity` is what it flies to and how high its eyes are, if that can move; `cell` is the
-    /// first of its pictures.
+    /// `entity` is what it flies to and how high its eyes are, if that can move; without a finite
+    /// `target` it ends at its next tick. `cell` is the first of its pictures.
     Signal {
         target: [f64; 3],
         entity: Option<(i32, f32)>,
@@ -414,7 +414,7 @@ pub(crate) fn tick(
             !dead
         }
         Behaviour::Signal { target, .. } => {
-            let dead = aged_out(p);
+            let dead = aged_out(p) || !target.iter().all(|v| v.is_finite());
             glide(p, target);
             p.prev_roll = signal_swing(p.age - 1);
             p.roll = signal_swing(p.age);

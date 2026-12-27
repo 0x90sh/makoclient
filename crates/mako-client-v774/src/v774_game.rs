@@ -4190,6 +4190,9 @@ impl Game {
                 self.ready_effects();
                 self.effects
                     .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
+                let (own, entities) = (&self.local, &self.world.entities);
+                self.effects
+                    .aim_signals(|entity| own.feet_of(entity, entities));
             }
             _ => {}
         }
@@ -8463,13 +8466,8 @@ impl Game {
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
             let (own, entities) = (&self.local, &self.world.entities);
-            self.effects.aim_signals(|entity| {
-                if entity == own.entity_id() {
-                    let eye = own.eye();
-                    return Some([eye.x, eye.y - EYE_HEIGHT, eye.z]);
-                }
-                entities.get(entity).map(|entity| entity.position)
-            });
+            self.effects
+                .aim_signals(|entity| own.feet_of(entity, entities));
             self.effects.tick_in(light, |x, y, z| {
                 CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
             });

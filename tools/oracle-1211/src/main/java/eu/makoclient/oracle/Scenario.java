@@ -432,6 +432,12 @@ final class Scenario {
 		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
 		@SerializedName("client_crack")
 		List<String> clientCrack = new ArrayList<>();
+		/**
+		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
+		 * the player and of the entity with that tag.
+		 */
+		@SerializedName("client_particles")
+		List<String> clientParticles = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
