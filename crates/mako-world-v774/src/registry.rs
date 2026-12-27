@@ -1,10 +1,17 @@
 use crate::environment::{self, Attributes, BiomeInfo};
+use std::borrow::{Borrow, Cow};
 use std::collections::BTreeMap;
+use std::fmt;
+use std::hash::Hash;
 use std::io::Read;
-use std::path::Path;
+use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::SystemTime;
 
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
+use serde::de::{Deserializer, MapAccess, Visitor};
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::configuration::{
@@ -82,6 +89,84 @@ fn read_report_bytes(path: &Path) -> Result<Vec<u8>, RegistryError> {
     Ok(bytes)
 }
 
+/// A report as it was when it was read, so a changed one is read again.
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    path: PathBuf,
+    len: u64,
+    modified: SystemTime,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Self {
+            path: path.to_path_buf(),
+            len: metadata.len(),
+            modified: metadata.modified().ok()?,
+        })
+    }
+}
+
+/// The tables read from report files that are still in use. The game, its player and the world it
+/// hosts each ask for the same reports: they get one table.
+struct SharedTables<T>(Mutex<Vec<(Vec<Stamp>, Weak<T>)>>);
+
+impl<T> SharedTables<T> {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn get(
+        &self,
+        paths: &[&Path],
+        read: impl FnOnce() -> Result<T, RegistryError>,
+    ) -> Result<Arc<T>, RegistryError> {
+        let stamps: Option<Vec<Stamp>> = paths.iter().map(|path| Stamp::of(path)).collect();
+        let Some(stamps) = stamps else {
+            return read().map(Arc::new);
+        };
+        // Held while reading: who asks meanwhile waits for this table instead of making another.
+        let mut tables = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = tables
+            .iter()
+            .find(|(known, _)| *known == stamps)
+            .and_then(|(_, table)| table.upgrade());
+        if let Some(table) = known {
+            return Ok(table);
+        }
+        let table = Arc::new(read()?);
+        tables.retain(|(_, table)| table.strong_count() > 0);
+        tables.push((stamps, Arc::downgrade(&table)));
+        Ok(table)
+    }
+}
+
+const NAMESPACE: &str = "minecraft:";
+
+/// Looks up `name` as it is and, when it names no namespace, in `minecraft:`.
+fn find<'a, K, V>(map: &'a FxHashMap<K, V>, name: &str) -> Option<&'a V>
+where
+    K: Borrow<str> + Eq + Hash,
+{
+    if let Some(value) = map.get(name) {
+        return Some(value);
+    }
+    if name.contains(':') {
+        return None;
+    }
+    let len = NAMESPACE.len() + name.len();
+    let mut buffer = [0u8; 64];
+    match buffer.get_mut(..len) {
+        Some(full) => {
+            full[..NAMESPACE.len()].copy_from_slice(NAMESPACE.as_bytes());
+            full[NAMESPACE.len()..].copy_from_slice(name.as_bytes());
+            map.get(std::str::from_utf8(full).ok()?)
+        }
+        None => map.get(format!("{NAMESPACE}{name}").as_str()),
+    }
+}
+
 fn strip_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
@@ -115,35 +200,85 @@ pub struct BlockEntry {
     pub render_class: BlockRenderClass,
 }
 
+/// The properties of a block state by name. States of different blocks share equal lists.
+type Properties = Arc<[(Box<str>, Box<str>)]>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockStateInfo {
     pub block: u16,
-    pub properties: Box<[(Box<str>, Box<str>)]>,
-    pub variant_key: Box<str>,
+    pub properties: Properties,
+    pub variant_key: Arc<str>,
 }
 
+/// The blocks and their states. A clone shares the tables.
 #[derive(Debug, Clone, Default)]
 pub struct BlockRegistry {
+    /// By state id, beside the table because the mesher asks for every block.
+    classes: Arc<[BlockRenderClass]>,
+    table: Arc<BlockTable>,
+}
+
+#[derive(Debug, Default)]
+struct BlockTable {
     blocks: Vec<BlockEntry>,
     states: Vec<Option<BlockStateInfo>>,
+    classes: Arc<[BlockRenderClass]>,
     by_name: FxHashMap<String, u16>,
-    by_state_name: FxHashMap<String, BlockState>,
+    /// The states of the first block, then those of the second and so on, by variant key.
+    by_variant: Vec<BlockState>,
+    /// Where each block's states end in `by_variant`.
+    variants_end: Vec<u32>,
     protocol_ids: Vec<i32>,
 }
 
 #[derive(Deserialize)]
-struct RawBlock {
-    #[serde(default)]
-    states: Vec<RawState>,
+struct RawBlock<'a> {
+    #[serde(borrow, default)]
+    states: Vec<RawState<'a>>,
 }
 
 #[derive(Deserialize)]
-struct RawState {
+struct RawState<'a> {
     id: u32,
     #[serde(default)]
     default: bool,
-    #[serde(default)]
-    properties: BTreeMap<String, String>,
+    #[serde(borrow, default)]
+    properties: RawProperties<'a>,
+}
+
+/// A string of the report itself, copied only when it has escapes.
+#[derive(Deserialize)]
+struct RawText<'a>(#[serde(borrow)] Cow<'a, str>);
+
+/// Sorted by name, a repeated name with its last value.
+#[derive(Default)]
+struct RawProperties<'a>(Vec<(Cow<'a, str>, Cow<'a, str>)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for RawProperties<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Pairs<'a>(PhantomData<&'a str>);
+
+        impl<'de: 'a, 'a> Visitor<'de> for Pairs<'a> {
+            type Value = RawProperties<'a>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a map of block state properties")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut pairs: Vec<(Cow<'a, str>, Cow<'a, str>)> = Vec::new();
+                while let Some((name, value)) = map.next_entry::<RawText<'a>, RawText<'a>>()? {
+                    match pairs.binary_search_by(|(known, _)| known.cmp(&name.0)) {
+                        Ok(at) => pairs[at].1 = value.0,
+                        Err(at) => pairs.insert(at, (name.0, value.0)),
+                    }
+                }
+                Ok(RawProperties(pairs))
+            }
+        }
+
+        deserializer.deserialize_map(Pairs(PhantomData))
+    }
 }
 
 impl BlockRegistry {
@@ -151,15 +286,34 @@ impl BlockRegistry {
         Self::default()
     }
 
+    /// Reads the block report. Two registries of the same unchanged file share their tables.
     pub fn from_file(path: &Path) -> Result<Self, RegistryError> {
-        Self::from_blocks_report(&read_report_bytes(path)?)
+        static TABLES: SharedTables<BlockTable> = SharedTables::new();
+        TABLES
+            .get(&[path], || {
+                BlockTable::from_report(&read_report_bytes(path)?)
+            })
+            .map(Self::from_table)
     }
 
     pub fn from_blocks_report(bytes: &[u8]) -> Result<Self, RegistryError> {
+        BlockTable::from_report(bytes).map(|table| Self::from_table(Arc::new(table)))
+    }
+
+    fn from_table(table: Arc<BlockTable>) -> Self {
+        Self {
+            classes: table.classes.clone(),
+            table,
+        }
+    }
+}
+
+impl BlockTable {
+    fn from_report(bytes: &[u8]) -> Result<Self, RegistryError> {
         if bytes.len() > MAX_REPORT_BYTES {
             return Err(RegistryError::FileTooLarge(bytes.len() as u64));
         }
-        let raw: BTreeMap<String, RawBlock> = serde_json::from_slice(bytes)?;
+        let raw: BTreeMap<String, RawBlock<'_>> = serde_json::from_slice(bytes)?;
         if raw.len() > MAX_BLOCKS {
             return Err(RegistryError::TooManyBlocks(raw.len()));
         }
@@ -178,12 +332,15 @@ impl BlockRegistry {
 
         let mut blocks = Vec::with_capacity(raw.len());
         let mut by_name = FxHashMap::default();
-        let mut by_state_name = FxHashMap::default();
-        let mut states = if any_state {
+        let mut by_variant = Vec::new();
+        let mut variants_end = Vec::with_capacity(raw.len());
+        let mut states: Vec<Option<BlockStateInfo>> = if any_state {
             vec![None; max_id as usize + 1]
         } else {
             Vec::new()
         };
+        let mut shared: FxHashMap<Arc<str>, Properties> = FxHashMap::default();
+        let mut variant = String::new();
 
         for (name, raw_block) in raw {
             let Some(default_raw) = raw_block
@@ -205,31 +362,53 @@ impl BlockRegistry {
                 render_class,
             });
 
+            let first = by_variant.len();
             for state in raw_block.states {
                 let slot = &mut states[state.id as usize];
                 if slot.is_some() {
                     return Err(RegistryError::DuplicateState(state.id));
                 }
-                let variant_key = format_variant_key(&state.properties).into_boxed_str();
-                let block_name = &blocks[usize::from(block_index)].name;
-                let state_name = if variant_key.is_empty() {
-                    block_name.clone()
-                } else {
-                    format!("{block_name}[{variant_key}]")
+                write_variant_key(&mut variant, &state.properties);
+                let known = shared.get_key_value(variant.as_str());
+                let (variant_key, properties) = match known {
+                    Some((key, properties)) => (key.clone(), properties.clone()),
+                    None => {
+                        let key: Arc<str> = variant.as_str().into();
+                        let properties: Properties = state
+                            .properties
+                            .0
+                            .iter()
+                            .map(|(k, v)| (Box::<str>::from(&**k), Box::<str>::from(&**v)))
+                            .collect();
+                        shared.insert(key.clone(), properties.clone());
+                        (key, properties)
+                    }
                 };
-                by_state_name.insert(state_name, state.id);
-                let properties: Box<[(Box<str>, Box<str>)]> = state
-                    .properties
-                    .into_iter()
-                    .map(|(k, v)| (k.into_boxed_str(), v.into_boxed_str()))
-                    .collect();
+                by_variant.push(state.id);
                 *slot = Some(BlockStateInfo {
                     block: block_index,
                     properties,
                     variant_key,
                 });
             }
+            by_variant[first..]
+                .sort_by(|&a, &b| variant_key(&states, a).cmp(variant_key(&states, b)));
+            variants_end.push(by_variant.len() as u32);
         }
+
+        let classes = states
+            .iter()
+            .enumerate()
+            .map(|(id, info)| {
+                let entry = info
+                    .as_ref()
+                    .and_then(|info| blocks.get(usize::from(info.block)));
+                entry.map_or_else(
+                    || unknown_render_class(id as BlockState),
+                    |entry: &BlockEntry| entry.render_class,
+                )
+            })
+            .collect();
 
         // Block state ids are handed out in block registry order, so a
         // block's network id is its rank by lowest state id.
@@ -253,14 +432,44 @@ impl BlockRegistry {
         Ok(Self {
             blocks,
             states,
+            classes,
             by_name,
-            by_state_name,
+            by_variant,
+            variants_end,
             protocol_ids,
         })
     }
 
+    /// The states of a block, sorted by variant key.
+    fn variants(&self, block: usize) -> Option<&[BlockState]> {
+        let end = *self.variants_end.get(block)? as usize;
+        let start = match block.checked_sub(1) {
+            Some(before) => *self.variants_end.get(before)? as usize,
+            None => 0,
+        };
+        self.by_variant.get(start..end)
+    }
+}
+
+fn variant_key(states: &[Option<BlockStateInfo>], id: BlockState) -> &str {
+    states
+        .get(id as usize)
+        .and_then(Option::as_ref)
+        .map_or("", |info| &*info.variant_key)
+}
+
+/// The class of a state id the report does not have.
+fn unknown_render_class(id: BlockState) -> BlockRenderClass {
+    if id == AIR {
+        BlockRenderClass::Air
+    } else {
+        BlockRenderClass::Opaque
+    }
+}
+
+impl BlockRegistry {
     pub fn state(&self, id: BlockState) -> Option<&BlockStateInfo> {
-        self.states.get(id as usize)?.as_ref()
+        self.table.states.get(id as usize)?.as_ref()
     }
 
     pub fn property(&self, id: BlockState, key: &str) -> Option<&str> {
@@ -273,12 +482,12 @@ impl BlockRegistry {
 
     pub fn block(&self, id: BlockState) -> Option<&BlockEntry> {
         let info = self.state(id)?;
-        self.blocks.get(usize::from(info.block))
+        self.table.blocks.get(usize::from(info.block))
     }
 
     pub fn block_protocol_id(&self, id: BlockState) -> Option<i32> {
         let block = self.state(id)?.block;
-        self.protocol_ids.get(usize::from(block)).copied()
+        self.table.protocol_ids.get(usize::from(block)).copied()
     }
 
     pub fn block_name(&self, id: BlockState) -> Option<&str> {
@@ -289,14 +498,15 @@ impl BlockRegistry {
         self.block(id).map(|b| b.short_name.as_str())
     }
 
+    #[inline]
     pub fn render_class(&self, id: BlockState) -> BlockRenderClass {
-        match self.block(id) {
-            Some(entry) => entry.render_class,
-            None if id == AIR => BlockRenderClass::Air,
-            None => BlockRenderClass::Opaque,
+        match self.classes.get(id as usize) {
+            Some(&class) => class,
+            None => unknown_render_class(id),
         }
     }
 
+    #[inline]
     pub fn is_air(&self, id: BlockState) -> bool {
         self.render_class(id) == BlockRenderClass::Air
     }
@@ -327,20 +537,13 @@ impl BlockRegistry {
     }
 
     pub fn default_state(&self, name: &str) -> Option<BlockState> {
-        let idx = if name.contains(':') {
-            self.by_name.get(name).copied()
-        } else {
-            self.by_name
-                .get(name)
-                .copied()
-                .or_else(|| self.by_name.get(&format!("minecraft:{name}")).copied())
-        }?;
-        Some(self.blocks[usize::from(idx)].default_state)
+        let block = *find(&self.table.by_name, name)?;
+        Some(self.table.blocks[usize::from(block)].default_state)
     }
 
     pub fn state_name(&self, id: BlockState) -> Option<String> {
         let info = self.state(id)?;
-        let name = &self.blocks[usize::from(info.block)].name;
+        let name = &self.table.blocks[usize::from(info.block)].name;
         if info.variant_key.is_empty() {
             Some(name.clone())
         } else {
@@ -349,36 +552,38 @@ impl BlockRegistry {
     }
 
     pub fn state_by_name(&self, name: &str) -> Option<BlockState> {
-        if !name.contains(':') {
-            return self.by_state_name.get(name).copied().or_else(|| {
-                self.by_state_name
-                    .get(&format!("minecraft:{name}"))
-                    .copied()
-            });
-        }
-        self.by_state_name.get(name).copied()
+        let (block, variant) = match name.split_once('[') {
+            Some((block, rest)) => (block, rest.strip_suffix(']').filter(|v| !v.is_empty())?),
+            None => (name, ""),
+        };
+        let states = &self.table.states;
+        let block = *find(&self.table.by_name, block)?;
+        let variants = self.table.variants(usize::from(block))?;
+        let after = variants.partition_point(|&id| variant_key(states, id) <= variant);
+        let id = *variants.get(after.checked_sub(1)?)?;
+        (variant_key(states, id) == variant).then_some(id)
     }
 
     pub fn state_count(&self) -> usize {
-        self.states.len()
+        self.table.states.len()
     }
 
     pub fn block_count(&self) -> usize {
-        self.blocks.len()
+        self.table.blocks.len()
     }
 }
 
-fn format_variant_key(properties: &BTreeMap<String, String>) -> String {
-    let mut out = String::new();
-    for (i, (k, v)) in properties.iter().enumerate() {
+/// Writes `a=1,b=2` for the properties to `out`, in place of what it held.
+fn write_variant_key(out: &mut String, properties: &RawProperties<'_>) {
+    out.clear();
+    for (i, (name, value)) in properties.0.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(k);
+        out.push_str(name);
         out.push('=');
-        out.push_str(v);
+        out.push_str(value);
     }
-    out
 }
 
 fn classify_render_class(short_name: &str) -> BlockRenderClass {
@@ -1362,6 +1567,56 @@ mod tests {
             let name = reg.state_name(id).unwrap();
             assert_eq!(reg.state_by_name(&name), Some(id));
         }
+    }
+
+    #[test]
+    fn equal_property_lists_are_stored_once_whatever_their_order() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+                "minecraft:oak_slab": {"states": [
+                    {"id": 1, "properties": {"type": "top", "waterlogged": "true"}},
+                    {"id": 2, "default": true, "properties": {"type": "bottom", "waterlogged": "true"}}
+                ]},
+                "minecraft:stone_slab": {"states": [
+                    {"id": 3, "properties": {"waterlogged": "true", "type": "t\u006fp"}},
+                    {"id": 4, "properties": {"type": "bottom", "waterlogged": "true"}}
+                ]}
+            }"#,
+        )
+        .unwrap();
+        let info = |id| reg.state(id).unwrap();
+        assert_eq!(info(3).properties, info(1).properties);
+        assert!(Arc::ptr_eq(&info(1).properties, &info(3).properties));
+        assert!(Arc::ptr_eq(&info(2).variant_key, &info(4).variant_key));
+        assert_eq!(reg.property(3, "type"), Some("top"));
+        assert_eq!(
+            reg.state_by_name("stone_slab[type=bottom,waterlogged=true]"),
+            Some(4)
+        );
+        assert_eq!(
+            reg.state_by_name("oak_slab[type=top,waterlogged=true]"),
+            Some(1)
+        );
+        assert_eq!(
+            reg.state_by_name("oak_slab[type=left,waterlogged=true]"),
+            None
+        );
+        assert_eq!(reg.state_by_name("oak_slab[]"), None);
+        assert_eq!(reg.default_state("stone_slab"), Some(3));
+    }
+
+    #[test]
+    fn registries_of_one_unchanged_file_share_their_tables() {
+        let path = std::env::temp_dir().join(format!("mako-blocks-{}.json", std::process::id()));
+        std::fs::write(&path, SAMPLE_REPORT).unwrap();
+        let first = BlockRegistry::from_file(&path).unwrap();
+        let second = BlockRegistry::from_file(&path).unwrap();
+        assert!(Arc::ptr_eq(&first.table, &second.table));
+        std::fs::write(&path, br#"{"minecraft:air": {"states": [{"id": 0}]}}"#).unwrap();
+        let changed = BlockRegistry::from_file(&path).unwrap();
+        assert_eq!(changed.block_count(), 1);
+        assert_eq!(first.block_count(), 6);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
