@@ -150,8 +150,8 @@ pub struct EatCrumbs {
 pub struct BrushStroke {
     pub hit: BlockHit,
     pub yaw: f32,
-    /// The brush is in the off hand.
-    pub offhand: bool,
+    /// The left arm holds the brush: the off hand of somebody right-handed.
+    pub left_arm: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -774,6 +774,7 @@ pub struct LocalPlayer {
     motion_sounds: Vec<MotionSound>,
     eat_crumbs: Vec<EatCrumbs>,
     brush_strokes: Vec<BrushStroke>,
+    left_handed: bool,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
@@ -1762,6 +1763,7 @@ impl LocalPlayer {
             motion_sounds: Vec::new(),
             eat_crumbs: Vec::new(),
             brush_strokes: Vec::new(),
+            left_handed: false,
             tick_count: 0,
             loading: false,
             view: None,
@@ -4244,7 +4246,7 @@ impl LocalPlayer {
                 self.brush_strokes.push(BrushStroke {
                     hit,
                     yaw: self.player.yaw,
-                    offhand: self.using_offhand,
+                    left_arm: self.using_offhand != self.left_handed,
                 });
             }
             if matches!(held.action, UseAction::Consume { .. })
@@ -4602,6 +4604,11 @@ impl LocalPlayer {
 
     /// Whether rain falls on the player now, worked out by the game from the weather, the
     /// biome and the sky above.
+    /// The Main Hand setting.
+    pub fn set_left_handed(&mut self, left: bool) {
+        self.left_handed = left;
+    }
+
     pub fn set_in_rain(&mut self, raining: bool) {
         self.in_rain = raining;
     }
