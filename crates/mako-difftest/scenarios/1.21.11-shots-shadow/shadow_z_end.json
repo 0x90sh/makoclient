@@ -1,0 +1,88 @@
+{
+ "name": "shadow_z_end",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_end run forceload add -16 -16 16 16",
+    "execute in minecraft:the_end run fill -2 203 -4 2 203 0 minecraft:white_concrete"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute in minecraft:the_end run fill -12 203 -4 12 203 14 minecraft:white_concrete",
+    "execute in minecraft:the_end run fill -12 212 -4 12 212 14 minecraft:white_concrete",
+    "execute in minecraft:the_end run fill -12 204 -4 -12 211 14 minecraft:white_concrete",
+    "execute in minecraft:the_end run fill 12 204 -4 12 211 14 minecraft:white_concrete",
+    "execute in minecraft:the_end run fill -12 204 -4 12 211 -4 minecraft:white_concrete",
+    "execute in minecraft:the_end run fill -12 204 14 12 211 14 minecraft:white_concrete"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "execute in minecraft:the_end run tp @p -0.5 204 -1.5 0 25"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "execute in minecraft:the_end run setblock -8 204 5 minecraft:light[level=15]",
+    "execute in minecraft:the_end run summon minecraft:text_display -6.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -5.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -4.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -3.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -2.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -1.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -0.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 0.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 1.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 2.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 3.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 4.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 5.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 6.5 204.0 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -6.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -5.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -4.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -3.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -2.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -1.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display -0.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 0.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 1.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 2.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 3.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 4.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 5.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}",
+    "execute in minecraft:the_end run summon minecraft:text_display 6.5 204.0 8.5 {text:\"\",shadow_radius:0.45f,shadow_strength:2.0f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 180,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [],
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": -0.5,
+  "y": 204.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [],
+ "dimension": "minecraft:the_end",
+ "loose": true
+}
