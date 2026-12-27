@@ -261,9 +261,6 @@ fn merged_display(models: &[Value]) -> Value {
     display
         .entry("thirdperson")
         .or_insert_with(|| json!({"rotation": [10, -45, 170], "translation": [0, 1.5, -2.75], "scale": [0.375, 0.375, 0.375]}));
-    display.entry("firstperson").or_insert_with(
-        || json!({"rotation": [0, -135, 25], "translation": [0, 4, 2], "scale": [0.4, 0.4, 0.4]}),
-    );
     Value::Object(display)
 }
 
@@ -424,6 +421,12 @@ mod tests {
         let bare = merged_display(&[item]);
         let held = ItemDisplay::from_json(bare.get("thirdperson"));
         assert_eq!(held.scale, [0.375; 3]);
+    }
+
+    #[test]
+    fn a_chest_without_its_own_first_person_pose_is_held_like_a_block() {
+        let (_, held) = bake(&chest_parts("tile_chest"), &merged_display(&[]), &icons()).unwrap();
+        assert_eq!(held.first_person, ItemDisplay::default());
     }
 
     #[test]
