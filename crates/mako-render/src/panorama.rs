@@ -355,6 +355,11 @@ impl PanoramaRenderer {
         })
     }
 
+    /// Frees the screen-sized blur textures while no panorama is shown; `draw` makes them again.
+    pub fn release_targets(&mut self) {
+        self.blur = None;
+    }
+
     pub fn draw(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
