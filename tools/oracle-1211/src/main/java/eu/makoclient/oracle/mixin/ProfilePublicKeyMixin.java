@@ -1,6 +1,7 @@
 package eu.makoclient.oracle.mixin;
 
 import eu.makoclient.oracle.NetSession;
+import java.util.UUID;
 import net.minecraft.util.SignatureValidator;
 import net.minecraft.world.entity.player.ProfilePublicKey;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ProfilePublicKey.class)
 public class ProfilePublicKeyMixin {
 	@Inject(method = "createValidated", at = @At("HEAD"), cancellable = true)
-	private static void makoOracleFixtureKey(SignatureValidator validator, ProfilePublicKey.Data data,
+	private static void makoOracleFixtureKey(SignatureValidator validator, UUID player, ProfilePublicKey.Data data,
 			CallbackInfoReturnable<ProfilePublicKey> info) {
 		if (NetSession.takesFixtureKeys()) {
 			info.setReturnValue(new ProfilePublicKey(data));
