@@ -1,0 +1,38 @@
+{
+ "name": "spear_mine_creative",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 60.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:iron_spear"},
+  {"slot": 1, "item": "minecraft:diamond_sword"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 10, "keys": "", "pitch": 60},
+  {"ticks": 30, "keys": "L"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 3, "keys": "L", "pitch": 0},
+  {"ticks": 30, "keys": "L", "pitch": 60},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 30, "keys": "L", "hotbar_keys": [2]},
+  {"ticks": 1, "keys": "L", "hotbar_keys": [1]},
+  {"ticks": 20, "keys": "L"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 1, "keys": "L", "hotbar_keys": [2]},
+  {"ticks": 12, "keys": "L"},
+  {"ticks": 8, "keys": ""}
+ ],
+ "creative": true
+}

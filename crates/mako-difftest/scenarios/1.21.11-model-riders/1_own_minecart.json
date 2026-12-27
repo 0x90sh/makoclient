@@ -1,0 +1,21 @@
+{
+ "name": "1_own_minecart",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 4, "server_mount": {"name": "minecraft:minecart", "x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0}}
+ ],
+ "steps": [
+  {"ticks": 20, "keys": "", "f5": 1},
+  {"ticks": 16, "keys": "", "yaw": 40.0, "screenshot": "a"},
+  {"ticks": 16, "keys": "", "yaw": -70.0, "screenshot": "b"},
+  {"ticks": 10, "keys": "", "f5": 2}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": false
+}

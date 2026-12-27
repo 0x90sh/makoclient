@@ -10,6 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -453,6 +454,98 @@ fn two_packs_asked_together_answer_like_the_real_client() {
     assert_eq!(frames, real);
 }
 
+/// Three packs at once, one after the other, and with one of them broken (oracle runs 52124751841
+/// and 52125569687): what was asked for together is answered together, and one failed download
+/// discards the others.
+#[test]
+fn packs_asked_together_are_settled_together_like_the_real_client() {
+    let pack = fs::read(root().join("fixtures/mako-test-pack.zip")).unwrap();
+    let base = serve(pack);
+    let mut seen = 0;
+    for file in ["three_packs.json", "failed_packs.json"] {
+        let recording = json(&format!("traces/1.21.11-server-play/{file}"));
+        let scripts = json(&format!("scenarios/1.21.11-server-play/{file}"));
+        let sha1 = recording["sha1"].as_str().unwrap();
+        for script in scripts.as_array().unwrap() {
+            let name = script["name"].as_str().unwrap();
+            let real = recording["scenarios"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["name"] == name)
+                .unwrap();
+            let real: Vec<(u128, i64)> = real["statuses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    let uuid = s["uuid"].as_str().unwrap().replace('-', "");
+                    (
+                        u128::from_str_radix(&uuid, 16).unwrap(),
+                        s["status"].as_i64().unwrap(),
+                    )
+                })
+                .collect();
+            let mut flow = Flow::new();
+            let mut events: Vec<&Value> = script["config"].as_array().unwrap().iter().collect();
+            if events.is_empty() {
+                flow.enter_play();
+                events.extend(script["script"].as_array().unwrap());
+            }
+            let accept = script["presses"].get(0) == Some(&Value::from(0));
+            assert_eq!(
+                replay(&mut flow, &events, accept, &base, sha1),
+                real,
+                "{name}"
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 15);
+}
+
+/// Gives the flow the events of one moment together, then does what it asks for until it is done.
+fn replay(
+    flow: &mut Flow,
+    events: &[&Value],
+    accept: bool,
+    base: &str,
+    sha1: &str,
+) -> Vec<(u128, i64)> {
+    let cancelled = AtomicBool::new(false);
+    let mut sent = Vec::new();
+    for moment in events.chunk_by(|a, b| a["at"] == b["at"]) {
+        let mut queue = VecDeque::new();
+        for event in moment {
+            let offer = offer_of(event, base, sha1);
+            queue.extend(match event["kind"].as_str().unwrap() {
+                "pack" => flow.push(offer),
+                "pop" => flow.pop(Some(offer.uuid)),
+                other => panic!("{other}"),
+            });
+        }
+        let mut asked = false;
+        while let Some(step) = queue.pop_front() {
+            match step {
+                Step::Reply(uuid, result) => sent.push((uuid, i64::from(result))),
+                Step::Ask(offer) => {
+                    if !std::mem::replace(&mut asked, true) {
+                        queue.extend(flow.answer(offer.uuid, accept));
+                    }
+                }
+                Step::Download(offer) => {
+                    let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
+                        .map_err(|error| format!("{error:#}"));
+                    queue.extend(flow.downloaded(offer.uuid, result));
+                }
+                Step::Reload => queue.extend(flow.reloaded(true)),
+                Step::Disconnect(text) => panic!("{text}"),
+            }
+        }
+    }
+    sent
+}
+
 /// A pack accepted in configuration state, then a second one in play state, then both removed one
 /// by one (oracle run 50913179606, `settled_then_second`): the play reload reports the first pack
 /// as loaded again, and removing it reports the second once more.
@@ -502,8 +595,7 @@ fn a_play_pack_after_a_configuration_pack_answers_like_the_real_client() {
     drive(&mut flow, steps);
     let steps = flow.answer(first.uuid, true);
     drive(&mut flow, steps);
-    let steps = flow.enter_play();
-    drive(&mut flow, steps);
+    flow.enter_play();
     let steps = flow.push(second.clone());
     drive(&mut flow, steps);
     let steps = flow.pop(Some(first.uuid));

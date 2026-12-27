@@ -1,0 +1,383 @@
+{
+ "name": "fog_swamp",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -14 16 -14 14 50 14 minecraft:plains"
+ ],
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 34.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 14.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    2
+   ],
+   "to": [
+    3,
+    3,
+    126
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    127
+   ],
+   "to": [
+    3,
+    3,
+    250
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    251
+   ],
+   "to": [
+    3,
+    3,
+    275
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    0,
+    33,
+    0
+   ],
+   "to": [
+    0,
+    33,
+    0
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -20,
+    46,
+    -20
+   ],
+   "to": [
+    20,
+    46,
+    20
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -2,
+    30,
+    2
+   ],
+   "to": [
+    -2,
+    38,
+    2
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    2,
+    30,
+    3
+   ],
+   "to": [
+    2,
+    38,
+    3
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -5,
+    30,
+    5
+   ],
+   "to": [
+    -5,
+    38,
+    5
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    5,
+    30,
+    8
+   ],
+   "to": [
+    5,
+    38,
+    8
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    30,
+    12
+   ],
+   "to": [
+    -10,
+    38,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    12,
+    30,
+    18
+   ],
+   "to": [
+    12,
+    38,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -20,
+    30,
+    26
+   ],
+   "to": [
+    -20,
+    38,
+    26
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 16 -14 14 50 14 minecraft:swamp",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 601,
+   "commands": [
+    "weather thunder 1000000"
+   ]
+  },
+  {
+   "tick": 803,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 863,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 1013,
+   "commands": [
+    "time set 12700"
+   ]
+  },
+  {
+   "tick": 1073,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 1133,
+   "commands": [
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1274,
+   "commands": [
+    "time set 12700"
+   ]
+  },
+  {
+   "tick": 1334,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "f1": true,
+   "screenshot": "dry",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "r025",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "r050",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "r075",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "r100",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "r100b",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 170,
+   "keys": "",
+   "screenshot": "r100c",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t050",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 52,
+   "keys": "",
+   "screenshot": "t100",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "t100c",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "t_night",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 150,
+   "keys": "",
+   "screenshot": "r_night",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "r_dusk",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "r_noon",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "c075",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "c050",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 51,
+   "keys": "",
+   "screenshot": "c000",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "c000b",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "dusk",
+   "yaw": 0.0,
+   "pitch": 14.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "night",
+   "yaw": 0.0,
+   "pitch": 14.0
+  }
+ ]
+}

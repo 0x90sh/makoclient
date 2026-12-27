@@ -52,6 +52,8 @@ pub enum ItemModel {
 }
 
 pub const TINT_NONE: u8 = 255;
+/// The tint of the faces of a [`HeldSprite`] that take the colour of the stack.
+pub const TINT_STACK: u8 = 254;
 const THICKNESS: f32 = 1.0 / 16.0;
 const SLAB_BACK: f32 = 0.5 - THICKNESS / 2.0;
 const SLAB_FRONT: f32 = 0.5 + THICKNESS / 2.0;
@@ -337,11 +339,18 @@ impl VersionJar {
             .filter(|n| !n.contains('/'))
             .map(str::to_string)
             .collect();
+        let baked: Vec<_> = names
+            .par_iter()
+            .with_min_len(crate::READS_PER_JOB)
+            .map_init(
+                || (self.clone(), FxHashMap::default()),
+                |(jar, json_cache), name| jar.bake_item(name, icons, atlas, atlas_size, json_cache),
+            )
+            .collect();
         let mut models = HashMap::new();
         let mut held = HashMap::new();
-        let mut json_cache: FxHashMap<String, Arc<Value>> = FxHashMap::default();
-        for name in names {
-            match self.bake_item(&name, icons, atlas, atlas_size, &mut json_cache) {
+        for (name, item) in names.into_iter().zip(baked) {
+            match item {
                 Ok(Some((model, hand))) => {
                     held.insert(name.clone(), hand);
                     models.insert(name, model);
@@ -948,9 +957,22 @@ pub struct HeldSprite {
     /// file: `model` then has no quads and only its displays.
     pub special: Option<SpecialItem>,
     pub atlas: Image,
+    /// Where the item's and block's textures lie in `atlas`; empty when it holds an entity's.
+    pub textures: Arc<[HeldTexture]>,
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
     pub contexts: Box<ContextDisplays>,
+    /// The colour of the faces with [`TINT_STACK`] when the stack has none of its own.
+    pub stack_colour: u32,
+}
+
+/// One texture (`minecraft:item/apple`) in the atlas of a [`HeldSprite`]: its first texel and how
+/// many it is drawn over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldTexture {
+    pub name: String,
+    pub at: [f32; 2],
+    pub span: f32,
 }
 
 /// The model's `ground`, `fixed`, `gui` and `thirdperson_lefthand` displays, for item displays.
@@ -980,13 +1002,13 @@ fn without_namespace(name: &str) -> &str {
 /// The model an item definition (`items/<name>.json`) shows by default:
 /// plain models, the fallback or first case of selects, conditions and range
 /// dispatches, and the first part of composites. Special (entity-drawn)
-/// models have none.
-fn definition_model(value: &Value, depth: u8) -> Option<&str> {
+/// models have none. With it comes the object that names it, which also lists its tints.
+fn definition_model(value: &Value, depth: u8) -> Option<(&Value, &str)> {
     if depth > MAX_DEFINITION_DEPTH {
         return None;
     }
     match value.get("model") {
-        Some(Value::String(model)) => return Some(model),
+        Some(Value::String(model)) => return Some((value, model)),
         Some(nested @ Value::Object(_)) => {
             if let Some(model) = definition_model(nested, depth + 1) {
                 return Some(model);
@@ -1053,6 +1075,7 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
             | "brush_brushing_0"
             | "brush_brushing_1"
             | "brush_brushing_2"
+            | "fishing_rod_cast"
             | "tooting_goat_horn"
     ) {
         return bake_model_v774(read, &format!("item/{item}"));
@@ -1062,34 +1085,103 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if let Some(sprite) = bake_special_head(read, &definition) {
         return Some(sprite);
     }
-    let model = without_namespace(definition_model(&definition, 0)?).to_string();
-    let mut sprite = bake_model_v774(read, &model)?;
-    tint_map_layers(&mut sprite.atlas, &definition);
+    let (node, model) = definition_model(&definition, 0)?;
+    let mut sprite = bake_model_v774(read, without_namespace(model))?;
+    let tints = definition_tints(read, node);
+    tint_faces(&mut sprite, &tints);
     Some(sprite)
 }
 
-/// A filled map's markings layer is grey in the jar: the item definition gives its map colour.
-/// Layer `n` of a flat item sits in atlas cell `n`.
-fn tint_map_layers(atlas: &mut Image, definition: &Value) {
-    let tints = definition
-        .pointer("/model/tints")
-        .and_then(Value::as_array)
+const WHITE: u32 = 0xff_ffff;
+
+/// What an item definition gives a tint index of its model.
+enum Tint {
+    Fixed(u32),
+    /// The colour the stack itself carries (a potion's, a dye's), or this one.
+    Stack(u32),
+}
+
+/// The tints an item definition lists, white where nobody can work out the colour here.
+fn definition_tints(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, node: &Value) -> Vec<Tint> {
+    let colour = |tint: &Value, key: &str| {
+        let value = tint.get(key)?;
+        match value.as_array() {
+            Some(parts) => parts.iter().take(3).try_fold(0, |all, part| {
+                Some(all << 8 | (part.as_f64()? * 255.0).round() as u32)
+            }),
+            None => value.as_i64().map(|value| value as u32 & WHITE),
+        }
+    };
+    let tints = node.get("tints").and_then(Value::as_array);
+    tints
         .into_iter()
-        .flatten();
-    for (layer, tint) in (0..HELD_COLUMNS * HELD_COLUMNS).zip(tints) {
-        let kind = tint.get("type").and_then(Value::as_str);
-        let Some(colour) = tint.get("default").and_then(Value::as_i64) else {
+        .flatten()
+        .map(|tint| {
+            let kind = tint.get("type").and_then(Value::as_str).unwrap_or_default();
+            let default = || colour(tint, "default").unwrap_or(WHITE);
+            match without_namespace(kind) {
+                "constant" => Tint::Fixed(colour(tint, "value").unwrap_or(WHITE)),
+                "grass" => {
+                    let climate = |key| tint.get(key).and_then(Value::as_f64).unwrap_or(0.5);
+                    let grass = grass_colour(read, climate("temperature"), climate("downfall"));
+                    Tint::Fixed(grass.unwrap_or(WHITE))
+                }
+                "potion" | "dye" | "firework" => Tint::Stack(default()),
+                _ => Tint::Fixed(default()),
+            }
+        })
+        .collect()
+}
+
+/// The pixel of the grass colour map for a climate (Minecraft Wiki, "Block colors").
+fn grass_colour(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    temperature: f64,
+    downfall: f64,
+) -> Option<u32> {
+    let map = read("assets/minecraft/textures/colormap/grass.png")?;
+    let map = crate::decode_png(&map).ok()?;
+    let warm = temperature.clamp(0.0, 1.0);
+    let wet = downfall.clamp(0.0, 1.0) * warm;
+    let x = ((1.0 - warm) * 255.0) as usize;
+    let y = ((1.0 - wet) * 255.0) as usize;
+    let at = (y * map.width as usize + x) * 4;
+    match map.rgba.get(at..at + 3)? {
+        [red, green, blue] => Some(u32::from_be_bytes([0, *red, *green, *blue])),
+        _ => None,
+    }
+}
+
+/// Colours the cells of the atlas that faces with a fixed tint take their texture from, and marks
+/// the faces that take the colour of the stack.
+fn tint_faces(sprite: &mut HeldSprite, tints: &[Tint]) {
+    let mut done = [false; (HELD_COLUMNS * HELD_COLUMNS) as usize];
+    for quad in &mut sprite.model.quads {
+        let index = usize::from(std::mem::replace(&mut quad.tint, TINT_NONE));
+        let tint = match tints.get(index) {
+            Some(Tint::Fixed(tint)) => tint,
+            Some(Tint::Stack(default)) => {
+                quad.tint = TINT_STACK;
+                sprite.stack_colour = *default;
+                continue;
+            }
+            None => continue,
+        };
+        let [x, y] = quad.uv.iter().fold([f32::MAX; 2], |low, uv| {
+            [low[0].min(uv[0]), low[1].min(uv[1])]
+        });
+        let (column, row) = (x as u32 / CELL, y as u32 / CELL);
+        let Some(done) = done.get_mut((row * HELD_COLUMNS + column) as usize) else {
             continue;
         };
-        if kind.map(without_namespace) != Some("map_color") {
+        if std::mem::replace(done, true) {
             continue;
         }
-        let (x0, y0) = (layer % HELD_COLUMNS * CELL, layer / HELD_COLUMNS * CELL);
-        let [_, red, green, blue] = (colour as u32).to_be_bytes();
-        for y in y0..y0 + CELL {
-            for x in x0..x0 + CELL {
-                let at = (y * atlas.width + x) as usize * 4;
-                let Some(pixel) = atlas.rgba.get_mut(at..at + 3) else {
+        let [_, red, green, blue] = tint.to_be_bytes();
+        for y in row * CELL..(row + 1) * CELL {
+            for x in column * CELL..(column + 1) * CELL {
+                let at = (y * sprite.atlas.width + x) as usize * 4;
+                let Some(pixel) = sprite.atlas.rgba.get_mut(at..at + 3) else {
                     continue;
                 };
                 for (channel, by) in pixel.iter_mut().zip([red, green, blue]) {
@@ -1123,6 +1215,8 @@ fn bake_held_trident(
     let display =
         |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads: Vec::new(),
             block: false,
@@ -1195,6 +1289,8 @@ fn bake_special_head(
         }))
     };
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads: Vec::new(),
             block: true,
@@ -1292,6 +1388,7 @@ fn bake_model_v774(
     }
     let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
     let mut icons = HashMap::new();
+    let mut held_textures = Vec::new();
     for (index, name) in wanted.iter().enumerate() {
         let Some(image) = read(&format!("assets/minecraft/textures/{name}.png"))
             .and_then(|bytes| crate::decode_png(&bytes).ok())
@@ -1314,6 +1411,15 @@ fn bake_model_v774(
             (*name).to_string(),
             [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
         );
+        held_textures.push(HeldTexture {
+            name: if name.contains(':') {
+                (*name).to_string()
+            } else {
+                format!("minecraft:{name}")
+            },
+            at: [(x0 + 1) as f32, (y0 + 1) as f32],
+            span: span as f32,
+        });
     }
     let mut quads = Vec::new();
     match elements {
@@ -1349,6 +1455,8 @@ fn bake_model_v774(
             .map(|value| ItemDisplay::from_json(Some(value))),
     });
     Some(HeldSprite {
+        textures: held_textures.into(),
+        stack_colour: WHITE,
         contexts,
         model: HeldModel {
             quads,
@@ -1443,6 +1551,8 @@ fn bake_state_v774(
         return None;
     }
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads,
             block: true,
@@ -1531,6 +1641,8 @@ fn bake_shield(
         push_box(origin, size, uv, &mut quads);
     }
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads,
             block: true,
@@ -1964,17 +2076,26 @@ mod tests {
     fn definitions_resolve_plain_fallback_and_first_case_models() {
         let parse = |text: &str| serde_json::from_str::<Value>(text).unwrap();
         let plain = parse(r#"{"model":{"type":"minecraft:model","model":"minecraft:item/stick"}}"#);
-        assert_eq!(definition_model(&plain, 0), Some("minecraft:item/stick"));
+        assert_eq!(
+            definition_model(&plain, 0).map(|found| found.1),
+            Some("minecraft:item/stick")
+        );
         let select = parse(
             r#"{"model":{"type":"minecraft:select","cases":[{"when":"a","model":{"type":"minecraft:model","model":"item/a"}}],"fallback":{"type":"minecraft:model","model":"item/b"}}}"#,
         );
-        assert_eq!(definition_model(&select, 0), Some("item/b"));
+        assert_eq!(
+            definition_model(&select, 0).map(|found| found.1),
+            Some("item/b")
+        );
         let cases = parse(
             r#"{"model":{"type":"minecraft:select","cases":[{"when":"a","model":{"type":"minecraft:model","model":"item/a"}}]}}"#,
         );
-        assert_eq!(definition_model(&cases, 0), Some("item/a"));
+        assert_eq!(
+            definition_model(&cases, 0).map(|found| found.1),
+            Some("item/a")
+        );
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
-        assert_eq!(definition_model(&special, 0), None);
+        assert_eq!(definition_model(&special, 0).map(|found| found.1), None);
     }
 
     #[test]
@@ -2003,6 +2124,56 @@ mod tests {
         };
         assert_eq!(pixel(0), [255; 4]);
         assert_eq!(pixel(1), [0x46, 0x40, 0x2e, 255]);
+    }
+
+    #[test]
+    fn a_potion_leaves_its_colour_to_the_stack_and_a_block_only_tints_the_faces_that_ask_for_it() {
+        let mut map = files(&[
+            (
+                "assets/minecraft/items/potion.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:item/potion","tints":[{"type":"minecraft:potion","default":-13083194}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/potion.json",
+                r#"{"parent":"builtin/generated","textures":{"layer0":"item/overlay","layer1":"item/bottle"}}"#,
+            ),
+            (
+                "assets/minecraft/items/turf.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:block/turf","tints":[{"type":"minecraft:grass","downfall":1.0,"temperature":0.5}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/turf.json",
+                r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#top","tintindex":0},"down":{"texture":"#dirt"}}}],"textures":{"top":"block/top","dirt":"block/dirt"}}"##,
+            ),
+        ]);
+        let white = png(16, 16, &[255; 16 * 16 * 4]);
+        for name in ["item/overlay", "item/bottle", "block/top", "block/dirt"] {
+            map.insert(
+                format!("assets/minecraft/textures/{name}.png"),
+                white.clone(),
+            );
+        }
+        let mut climate = vec![0; 256 * 256 * 4];
+        climate[(127 * 256 + 127) * 4..][..4].copy_from_slice(&[10, 200, 30, 255]);
+        map.insert(
+            "assets/minecraft/textures/colormap/grass.png".into(),
+            png(256, 256, &climate),
+        );
+        let colour = |sprite: &HeldSprite, quad: usize| {
+            let uv = sprite.model.quads[quad].uv[0];
+            let (x, y) = (uv[0] as u32 / CELL, uv[1] as u32 / CELL);
+            let at = (((y * CELL + 1) * sprite.atlas.width + x * CELL + 1) * 4) as usize;
+            sprite.atlas.rgba[at..at + 3].to_vec()
+        };
+        let plain = bake(&map, "potion").expect("a potion bakes");
+        assert_eq!(colour(&plain, 0), [255; 3], "the picture stays as it is");
+        assert_eq!(plain.model.quads[0].tint, TINT_STACK);
+        assert_eq!(plain.stack_colour, 0x38_5dc6);
+        let last = plain.model.quads.len() - 1;
+        assert_eq!(plain.model.quads[last].tint, TINT_NONE, "the glass");
+        let turf = bake(&map, "turf").expect("a block bakes");
+        let tinted: Vec<_> = (0..2).map(|quad| colour(&turf, quad)).collect();
+        assert!(tinted.contains(&vec![10, 200, 30]) && tinted.contains(&vec![255; 3]));
     }
 
     #[test]

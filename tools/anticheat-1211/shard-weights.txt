@@ -6,6 +6,7 @@ break-creative 13
 break-front 16
 break-instant 13
 break-nocube 14
+break-section 22
 break-sweep 15
 break-under 14
 break-water 16
@@ -95,6 +96,7 @@ strafe-diagonal 19
 strafe-hit 30
 swim 17
 swim-dive 15
+swim-kelp 30
 swing 13
 the 30
 tp-then-move 19

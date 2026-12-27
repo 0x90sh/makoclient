@@ -1,0 +1,139 @@
+{
+ "name": "bn_under",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "dimension": "minecraft:the_nether",
+ "start": {
+  "x": 400.5,
+  "y": 212.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -55.0
+ },
+ "blocks": [
+  {
+   "from": [
+    392,
+    211,
+    -8
+   ],
+   "to": [
+    408,
+    220,
+    10
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    391,
+    211,
+    -9
+   ],
+   "to": [
+    409,
+    211,
+    11
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    398,
+    216,
+    3
+   ],
+   "to": [
+    398,
+    216,
+    3
+   ],
+   "state": "minecraft:white_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    399,
+    216,
+    3
+   ],
+   "to": [
+    399,
+    216,
+    3
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    400,
+    216,
+    3
+   ],
+   "to": [
+    400,
+    216,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    401,
+    216,
+    3
+   ],
+   "to": [
+    401,
+    216,
+    3
+   ],
+   "state": "minecraft:skeleton_skull[rotation=8]"
+  },
+  {
+   "from": [
+    402,
+    216,
+    3
+   ],
+   "to": [
+    402,
+    216,
+    3
+   ],
+   "state": "minecraft:red_bed[part=head,facing=north]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 60,
+   "commands": [
+    "execute in minecraft:the_nether run summon minecraft:pig 399.5 217 0.5 {NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[180f,0f]}",
+    "execute in minecraft:the_nether run summon minecraft:pig 402.5 212 3.5 {NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "f1": true,
+   "screenshot": "under",
+   "yaw": 0.0,
+   "pitch": -55.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 20.0,
+   "yaw": -40.0,
+   "screenshot": "front"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": -85.0,
+   "yaw": 60.0,
+   "screenshot": "pig_under"
+  }
+ ]
+}

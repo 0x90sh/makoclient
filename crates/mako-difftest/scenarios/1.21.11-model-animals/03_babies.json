@@ -1,0 +1,43 @@
+{
+ "name": "03_babies",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:cat 8.00 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:ocelot 6.50 4.00 7.20 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:rabbit 5.00 4.00 8.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:fox 8.00 4.00 9.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:wolf 6.50 4.00 10.80 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:horse 5.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:donkey 8.00 4.00 13.20 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:llama 6.50 4.00 14.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:polar_bear 5.00 4.00 15.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:goat 8.00 4.00 16.80 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:mooshroom 6.50 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:pig 5.00 4.00 19.20 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:camel 8.00 4.00 20.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:turtle 6.50 4.00 21.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:panda 5.00 4.00 22.80 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}"
+   ]
+  },
+  {"tick": 6, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 7, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 8, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 9, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 10, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 11, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 12, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]},
+  {"tick": 13, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.15 ~ ~"]}
+ ],
+ "steps": [{"ticks": 15, "keys": ""}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": false
+}

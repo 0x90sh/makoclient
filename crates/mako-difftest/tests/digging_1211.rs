@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mako_client::v774_player::{LocalPlayer, Outgoing};
+use mako_client::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_physics_v774::{
     Input, InteractionPacket, MovePacket, Player, Pose, SentState, WorldCollider,
 };
@@ -1154,11 +1154,10 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                     .flatten()
             };
             if click {
-                let collider = world.collider();
-                local.press_attack(&collider, std::iter::empty(), &mut out);
+                local.press(Key::Attack);
             }
             if !step.attack_held {
-                local.release_attack(&mut out);
+                local.release_attack();
             }
             {
                 let collider = world.collider();

@@ -86,16 +86,41 @@ fn strip_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-/// The block a block-item places when its item id differs from the block id. These
-/// exceptions are oracle-pinned: `place_redstone`, `place_wheat_seeds` and `place_string`
-/// consume their main-hand item rather than passing to the offhand.
+/// Waterlogged blocks and the plants that always grow in water hold a water source.
+pub fn holds_water(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> bool {
+    matches!(
+        short_name,
+        "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
+    ) || properties
+        .iter()
+        .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true")
+}
+
+/// The items that place a block of another name, all of them (`placement_support_1211.rs`).
+const PLACES_OTHER_BLOCK: [(&str, &str); 14] = [
+    ("beetroot_seeds", "beetroots"),
+    ("carrot", "carrots"),
+    ("cocoa_beans", "cocoa"),
+    ("glow_berries", "cave_vines"),
+    ("melon_seeds", "melon_stem"),
+    ("pitcher_pod", "pitcher_crop"),
+    ("potato", "potatoes"),
+    ("powder_snow_bucket", "powder_snow"),
+    ("pumpkin_seeds", "pumpkin_stem"),
+    ("redstone", "redstone_wire"),
+    ("string", "tripwire"),
+    ("sweet_berries", "sweet_berry_bush"),
+    ("torchflower_seeds", "torchflower_crop"),
+    ("wheat_seeds", "wheat"),
+];
+
+/// The block an item places.
 pub fn placed_block_name(item_name: &str) -> &str {
-    match strip_minecraft_prefix(item_name) {
-        "redstone" => "redstone_wire",
-        "wheat_seeds" => "wheat",
-        "string" => "tripwire",
-        short => short,
-    }
+    let short = strip_minecraft_prefix(item_name);
+    PLACES_OTHER_BLOCK
+        .iter()
+        .find(|(item, _)| *item == short)
+        .map_or(short, |(_, block)| block)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -313,8 +338,8 @@ impl BlockRegistry {
             Some(
                 "water" | "lava" | "bubble_column" | "bush" | "dead_bush" | "fern" | "large_fern"
                 | "fire" | "soul_fire" | "glow_lichen" | "hanging_roots" | "leaf_litter" | "light"
-                | "nether_sprouts" | "red_shrub" | "resin_clump" | "crimson_roots" | "warped_roots"
-                | "seagrass" | "tall_seagrass" | "short_dry_grass" | "short_grass"
+                | "nether_sprouts" | "red_shrub" | "resin_clump" | "sculk_vein" | "crimson_roots"
+                | "warped_roots" | "seagrass" | "tall_seagrass" | "short_dry_grass" | "short_grass"
                 | "tall_dry_grass" | "structure_void" | "tall_grass" | "vine",
             ) => true,
             Some("snow") => self.state(id).is_some_and(|info| {
@@ -324,6 +349,41 @@ impl BlockRegistry {
             }),
             _ => false,
         }
+    }
+
+    /// `state` with one property changed.
+    pub fn with_property(&self, state: BlockState, key: &str, value: &str) -> Option<BlockState> {
+        self.with_properties(state, &[(key, value)])
+    }
+
+    /// `state` with these properties changed.
+    pub fn with_properties(
+        &self,
+        state: BlockState,
+        changes: &[(&str, &str)],
+    ) -> Option<BlockState> {
+        let info = self.state(state)?;
+        let mut name = self.block_name(state)?.to_string();
+        for (index, (name_of, old)) in info.properties.iter().enumerate() {
+            let value = changes
+                .iter()
+                .find(|(key, _)| *key == name_of.as_ref())
+                .map_or(old.as_ref(), |(_, value)| value);
+            name.push(if index == 0 { '[' } else { ',' });
+            name.push_str(name_of);
+            name.push('=');
+            name.push_str(value);
+        }
+        if !info.properties.is_empty() {
+            name.push(']');
+        }
+        self.state_by_name(&name)
+    }
+
+    /// Whether placing `placed` replaces `current`. A plant does not replace its own kind.
+    pub fn can_replace(&self, current: BlockState, placed: BlockState) -> bool {
+        self.is_replaceable(current)
+            && (self.is_air(current) || self.block_name(current) != self.block_name(placed))
     }
 
     pub fn default_state(&self, name: &str) -> Option<BlockState> {
@@ -520,19 +580,17 @@ impl ItemEntry {
     /// names most of those translations `block.minecraft.*`; wheat shows why the registry-name
     /// match alone is not enough, because its crop block is also `minecraft:wheat` while
     /// the item translation is `item.minecraft.wheat`. Nether wart and resin clumps are
-    /// pinned exceptions with item translations that place their same-named blocks;
-    /// redstone, wheat seeds and string are pinned exceptions whose block ids differ
-    /// (`place_redstone`, `place_wheat_seeds` and `place_string`).
+    /// pinned exceptions with item translations that place their same-named blocks, and
+    /// [`placed_block_name`] knows the items that place a block of another name.
     pub fn is_block_item(&self) -> bool {
-        matches!(
-            self.short_name.as_str(),
-            "nether_wart" | "resin_clump" | "redstone" | "wheat_seeds" | "string"
-        ) || self
-            .components
-            .get("minecraft:item_name")
-            .and_then(|name| name.get("translate"))
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|key| key.starts_with("block.minecraft."))
+        matches!(self.short_name.as_str(), "nether_wart" | "resin_clump")
+            || placed_block_name(&self.short_name) != self.short_name
+            || self
+                .components
+                .get("minecraft:item_name")
+                .and_then(|name| name.get("translate"))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|key| key.starts_with("block.minecraft."))
     }
 }
 
@@ -996,7 +1054,11 @@ pub struct RegistryLookups {
     biomes: Vec<Option<BiomeInfo>>,
     /// By dimension type registry id.
     dimension_types: Vec<Attributes>,
+    /// By dialog registry id; `None` where the server sent no data.
+    dialogs: Vec<Option<Nbt>>,
 }
+
+pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
 
@@ -1187,6 +1249,11 @@ impl RegistryLookups {
         self.dimension_types.get(usize::try_from(id).ok()?)
     }
 
+    /// The dialog with registry id `id`, as the server sent it.
+    pub fn dialog(&self, id: i32) -> Option<&Nbt> {
+        self.dialogs.get(usize::try_from(id).ok()?)?.as_ref()
+    }
+
     /// The song with registry id `id`, `None` for an unknown id.
     pub fn jukebox_song(&self, id: i32) -> Option<&JukeboxSong> {
         self.songs.get(usize::try_from(id).ok()?)
@@ -1213,6 +1280,7 @@ impl RegistryLookups {
         let mut enchantment_attributes = Vec::new();
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
+        let mut dialogs = Vec::new();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1252,6 +1320,13 @@ impl RegistryLookups {
                             .map(environment::attributes)
                             .unwrap_or_default()
                     })
+                    .collect();
+            }
+            if registry.id == REGISTRY_DIALOG {
+                dialogs = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.clone())
                     .collect();
             }
             if registry.id == REGISTRY_JUKEBOX_SONG {
@@ -1304,6 +1379,7 @@ impl RegistryLookups {
             enchantment_attributes,
             biomes,
             dimension_types,
+            dialogs,
         })
     }
 
@@ -1319,6 +1395,26 @@ impl RegistryLookups {
                 .collect(),
         };
         self.orders.insert(registry.to_string(), order);
+    }
+
+    /// Update Tags during play: the tags of each registry in it replace the ones it had.
+    pub fn update_tags(&mut self, registries: &[RegistryTags]) {
+        for registry in registries.iter().take(MAX_REGISTRIES) {
+            // A registry nobody has heard of would only be kept forever.
+            if !self.tags.contains_key(&registry.registry)
+                && !self.orders.contains_key(&registry.registry)
+            {
+                continue;
+            }
+            let sets = registry
+                .tags
+                .iter()
+                .take(MAX_REGISTRY_ENTRIES)
+                .filter(|tag| tag.entries.len() <= MAX_TAG_ENTRIES)
+                .map(|tag| (tag.name.clone(), tag.entries.as_slice().into()))
+                .collect();
+            self.tags.insert(registry.registry.clone(), sets);
+        }
     }
 
     /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
@@ -1405,6 +1501,12 @@ impl RegistryLookups {
                 .or_else(|| sets.get(&format!("minecraft:{name}")))
         }?;
         Some(tag.as_ref())
+    }
+
+    /// Every tag of a registry with the ids it holds.
+    pub fn tags(&self, registry: &str) -> impl Iterator<Item = (&str, &[i32])> {
+        let sets = self.tags.get(registry).into_iter().flatten();
+        sets.map(|(name, ids)| (name.as_str(), ids.as_ref()))
     }
 
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {

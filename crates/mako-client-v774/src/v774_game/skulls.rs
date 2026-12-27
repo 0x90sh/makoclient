@@ -137,9 +137,8 @@ impl Skulls {
             );
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let brightness = f32::from(sky.max(block_light)) / 15.0;
             let size = texture as u32;
-            mesh.push(&self.quads, false, slot, [size, size], brightness, false);
+            mesh.push_in_cell(&self.quads, slot, [size, size], [sky, block_light]);
         }
     }
 }
