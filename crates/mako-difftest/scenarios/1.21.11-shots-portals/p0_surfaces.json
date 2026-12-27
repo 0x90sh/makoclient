@@ -1,259 +1,46 @@
 {
  "name": "p0_surfaces",
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 0.0
- },
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
  "blocks": [
-  {
-   "from": [
-    -8,
-    3,
-    -4
-   ],
-   "to": [
-    8,
-    3,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -8,
-    3,
-    4
-   ],
-   "to": [
-    8,
-    3,
-    20
-   ],
-   "state": "minecraft:end_portal"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    0
-   ],
-   "to": [
-    -5,
-    8,
-    1
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-8, 3, -4], "to": [8, 3, 3], "state": "minecraft:stone"},
+  {"from": [-8, 3, 4], "to": [8, 3, 20], "state": "minecraft:end_portal"},
+  {"from": [-6, 4, 0], "to": [-5, 8, 1], "state": "minecraft:stone"}
  ],
  "events": [
-  {
-   "tick": 2,
-   "commands": [
-    "gamemode creative @p",
-    "fill -6 4 21 6 12 21 minecraft:end_gateway{Age:1000L}"
-   ]
-  },
-  {
-   "tick": 60,
-   "commands": [
-    "tick freeze",
-    "time query gametime"
-   ]
-  },
-  {
-   "tick": 130,
-   "commands": [
-    "tp @p 2.5 4 0.5 0 0"
-   ]
-  },
-  {
-   "tick": 150,
-   "commands": [
-    "tp @p -4.5 9 1.0 0 30"
-   ]
-  },
-  {
-   "tick": 170,
-   "commands": [
-    "tp @p 0.5 4 3.0 0 0"
-   ]
-  },
-  {
-   "tick": 190,
-   "commands": [
-    "tp @p 0.5 4 0.5 0 0",
-    "effect give @p minecraft:blindness 100 0 true"
-   ]
-  },
-  {
-   "tick": 230,
-   "commands": [
-    "effect clear @p",
-    "time set midnight"
-   ]
-  },
-  {
-   "tick": 262,
-   "commands": [
-    "time set noon",
-    "tick unfreeze",
-    "time query gametime"
-   ]
-  },
-  {
-   "tick": 288,
-   "commands": [
-    "time query gametime"
-   ]
-  }
+  {"tick": 2, "commands": ["gamemode creative @p", "fill -6 4 21 6 12 21 minecraft:end_gateway{Age:1000L}"]},
+  {"tick": 60, "commands": ["tick freeze", "time query gametime"]},
+  {"tick": 130, "commands": ["tp @p 2.5 4 0.5 0 0"]},
+  {"tick": 150, "commands": ["tp @p -4.5 9 1.0 0 30"]},
+  {"tick": 170, "commands": ["tp @p 0.5 4 3.0 0 0"]},
+  {"tick": 190, "commands": ["tp @p 0.5 4 0.5 0 0", "effect give @p minecraft:blindness 100 0 true"]},
+  {"tick": 230, "commands": ["effect clear @p", "time set midnight"]},
+  {"tick": 262, "commands": ["time set noon", "tick unfreeze", "time query gametime"]},
+  {"tick": 288, "commands": ["time query gametime"]}
  ],
- "cleanup": [
-  "tick unfreeze",
-  "time set noon",
-  "effect clear @a",
-  "gamemode survival @p",
-  "fill -12 4 -9 12 24 26 minecraft:air",
-  "fill -12 3 -9 12 3 26 minecraft:air"
- ],
+ "cleanup": ["tick unfreeze", "time set noon", "effect clear @a", "gamemode survival @p", "fill -12 4 -9 12 24 26 minecraft:air", "fill -12 3 -9 12 3 26 minecraft:air"],
  "steps": [
-  {
-   "ticks": 70,
-   "keys": "",
-   "f1": true
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 0,
-   "screenshot": "level"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 20,
-   "screenshot": "down20"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "yaw": 20,
-   "pitch": 10,
-   "screenshot": "turned"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 60,
-   "screenshot": "down60"
-  },
-  {
-   "ticks": 15,
-   "keys": "",
-   "yaw": -30,
-   "pitch": -10,
-   "screenshot": "left"
-  },
-  {
-   "ticks": 10,
-   "keys": ""
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 0,
-   "screenshot": "aside"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 30,
-   "screenshot": "above"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 0,
-   "screenshot": "near"
-  },
-  {
-   "ticks": 40,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 0,
-   "screenshot": "blind"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 0,
-   "screenshot": "night"
-  },
-  {
-   "ticks": 30,
-   "keys": "",
-   "yaw": 0,
-   "pitch": 0,
-   "screenshot": "run0"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run1"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run2"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run3"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run4"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run5"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run6"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run7"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run8"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run9"
-  },
-  {
-   "ticks": 1,
-   "keys": "",
-   "screenshot": "run10"
-  }
+  {"ticks": 70, "keys": "", "f1": true},
+  {"ticks": 10, "keys": "", "yaw": 0, "pitch": 0, "screenshot": "level"},
+  {"ticks": 10, "keys": "", "yaw": 0, "pitch": 20, "screenshot": "down20"},
+  {"ticks": 10, "keys": "", "yaw": 20, "pitch": 10, "screenshot": "turned"},
+  {"ticks": 10, "keys": "", "yaw": 0, "pitch": 60, "screenshot": "down60"},
+  {"ticks": 15, "keys": "", "yaw": -30, "pitch": -10, "screenshot": "left"},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 5, "keys": "", "yaw": 0, "pitch": 0, "screenshot": "aside"},
+  {"ticks": 20, "keys": "", "yaw": 0, "pitch": 30, "screenshot": "above"},
+  {"ticks": 20, "keys": "", "yaw": 0, "pitch": 0, "screenshot": "near"},
+  {"ticks": 40, "keys": "", "yaw": 0, "pitch": 0, "screenshot": "blind"},
+  {"ticks": 30, "keys": "", "yaw": 0, "pitch": 0, "screenshot": "night"},
+  {"ticks": 30, "keys": "", "yaw": 0, "pitch": 0, "screenshot": "run0"},
+  {"ticks": 1, "keys": "", "screenshot": "run1"},
+  {"ticks": 1, "keys": "", "screenshot": "run2"},
+  {"ticks": 1, "keys": "", "screenshot": "run3"},
+  {"ticks": 1, "keys": "", "screenshot": "run4"},
+  {"ticks": 1, "keys": "", "screenshot": "run5"},
+  {"ticks": 1, "keys": "", "screenshot": "run6"},
+  {"ticks": 1, "keys": "", "screenshot": "run7"},
+  {"ticks": 1, "keys": "", "screenshot": "run8"},
+  {"ticks": 1, "keys": "", "screenshot": "run9"},
+  {"ticks": 1, "keys": "", "screenshot": "run10"}
  ]
 }
