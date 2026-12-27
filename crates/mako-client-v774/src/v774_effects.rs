@@ -1288,6 +1288,8 @@ fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Part
         }
         SMOKE => {
             particle.scale *= 0.75;
+            // Greys from 0 to 76 of 255 in even spread, over an End portal (run 52104232642).
+            particle.colour = [(rng.unit() * 0.3) as f32; 3];
             particle.vel = born_slowly(vel, rng);
         }
         SMOKE_LARGE => {
@@ -1430,6 +1432,19 @@ mod tests {
 
     fn lit(_: i32, _: i32, _: i32) -> [u8; 2] {
         [12, 3]
+    }
+
+    #[test]
+    fn smoke_is_black_to_dark_grey() {
+        let mut rng = Rng::new(7);
+        let shades: Vec<f32> = (0..500)
+            .filter_map(|_| {
+                let smoke = make(SMOKE, [0.0; 3], [0.0; 3], None, &mut rng)?;
+                Some(modern(SMOKE, smoke, [0.0; 3], &mut rng).colour[0])
+            })
+            .collect();
+        assert!(shades.iter().all(|shade| (0.0..0.3).contains(shade)));
+        assert!(shades.iter().any(|&shade| shade > 0.28));
     }
 
     /// Prints what our particles of each hit and smoke type do, to set beside the real
