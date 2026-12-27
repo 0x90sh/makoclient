@@ -55,7 +55,9 @@ const SUPPORT: &str = "1.21.11-placement-support";
 const SUPPORT_TAGS: &str = "1.21.11-placement-support-tags";
 /// What a placed block turns to and builds on.
 const STATES: &str = "1.21.11-placement-states";
-const FOLDERS: [&str; 5] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS, STATES];
+/// Fences, panes and bars beside other blocks.
+const JOINS: &str = "1.21.11-placement-joins";
+const FOLDERS: [&str; 6] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS, STATES, JOINS];
 
 /// The block every item places.
 const GAME_ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
@@ -540,9 +542,11 @@ impl Fixture {
             }
         }
         let items = scenario_items(scenario);
-        let whole_game = scenario["name"]
-            .as_str()
-            .is_some_and(|name| name.starts_with("support_") || name.starts_with("state_"));
+        let whole_game = scenario["name"].as_str().is_some_and(|name| {
+            ["support_", "state_", "join_"]
+                .iter()
+                .any(|start| name.starts_with(start))
+        });
         let blocks = if whole_game {
             game_blocks::game()?.registry
         } else {
@@ -1799,7 +1803,11 @@ fn numbered_directional(path: &Path) -> bool {
 fn is_support(path: &Path) -> bool {
     path.parent()
         .and_then(Path::file_name)
-        .is_some_and(|folder| folder == SUPPORT || folder == SUPPORT_TAGS || folder == STATES)
+        .is_some_and(|folder| {
+            [SUPPORT, SUPPORT_TAGS, STATES, JOINS]
+                .iter()
+                .any(|known| folder == *known)
+        })
 }
 
 fn server_replay(path: &Path) -> Result<Vec<String>> {
@@ -2088,7 +2096,7 @@ fn the_client_shows_only_blocks_that_stay() -> Result {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 41, "support scenario count");
+    assert_eq!(scenarios, 44, "support scenario count");
     failures.extend(predictions);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())

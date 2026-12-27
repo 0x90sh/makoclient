@@ -276,9 +276,7 @@ fn place(
 /// (`placement_1211.rs`), by the client itself.
 fn leaves_out(first_item: &str, scene: &str) -> bool {
     match first_item {
-        "lily_pad" | "oak_fence" | "tuff_wall" | "pale_moss_carpet" | "note_block" | "redstone" => {
-            true
-        }
+        "lily_pad" | "tuff_wall" | "pale_moss_carpet" | "note_block" | "redstone" => true,
         "snow" | "snow_block" => scene.starts_with("grass_") || scene.starts_with("water_"),
         _ => false,
     }

@@ -4,6 +4,7 @@ use mako_physics_v774::{Direction, is_full_of_water, one_more, snow_layer_target
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, RegistryLookups};
 
+use super::joined::join;
 use super::turned::{another_face, turned};
 use super::world::ServerWorld;
 
@@ -49,7 +50,7 @@ pub struct Target {
     pub grown: Option<BlockState>,
 }
 
-fn beside(at: BlockPos, direction: Direction) -> BlockPos {
+pub(super) fn beside(at: BlockPos, direction: Direction) -> BlockPos {
     let (dx, dy, dz) = direction.offset();
     BlockPos {
         x: at.x + dx,
@@ -1155,7 +1156,9 @@ pub fn resolve(
     } else {
         base
     };
-    resolve_family(registry, tags, world, base, click)
+    let mut placement = resolve_family(registry, tags, world, base, click)?;
+    join(registry, world, &mut placement.cells);
+    Some(placement)
 }
 
 /// The cells the real client shows on the tick of the click, before the server answers: a rail
@@ -1537,26 +1540,28 @@ mod tests {
         cursor: [f64; 3],
         yaw: f32,
     ) -> Placement {
-        let base = base(registry, item);
+        let (dx, dy, dz) = face_offset(face).unwrap();
         let click = PlacementClick {
             clicked,
-            target: clicked,
+            target: at(clicked.x + dx, clicked.y + dy, clicked.z + dz),
             face,
             cursor,
             yaw,
             pitch: 0.0,
             sneaking: false,
         };
-        let found = find_target(registry, None, world, base, click).unwrap();
-        if let Some(grown) = found.grown {
+        let base = base(registry, item);
+        // The tests of whole blocks click on cells they never filled.
+        let found = find_target(registry, None, world, base, click);
+        if let Some(Target {
+            at,
+            grown: Some(grown),
+        }) = found
+        {
             return Placement {
-                cells: vec![(found.at, grown)],
+                cells: vec![(at, grown)],
             };
         }
-        let click = PlacementClick {
-            target: found.at,
-            ..click
-        };
         resolve(registry, None, world, base, click).unwrap()
     }
 

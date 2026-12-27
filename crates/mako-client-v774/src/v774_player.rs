@@ -3289,35 +3289,17 @@ impl LocalPlayer {
     }
 
     /// Puts the block of the last successful placement into the client's world.
-    fn show_placed(&mut self, world: &impl CollisionWorld, sequence: i32, offhand: bool) {
+    fn show_placed(&mut self, sequence: i32, offhand: bool) {
         if let Some((state, at)) = self.placed.take() {
             self.hand_motion.used(offhand);
-            // The real client puts the block in its world right away, so
-            // a sneaking bridger stands on it the same tick. Only plain full
-            // cubes are predicted: a block whose shape depends on the placement
-            // (stairs, slabs, fences, doors, logs) waits for the server's state,
-            // since a wrong guess would change collision for a tick. The
-            // server's block update, which it also sends to reject a
-            // placement, replaces the predicted state in the world.
-            let plain = world.dig_world().is_some_and(|view| {
-                view.registry
-                    .state(state)
-                    .is_some_and(|info| info.properties.is_empty())
-                    && classify_block(view.registry, state).kind
-                        == mako_physics_v774::BlockKind::Solid
-            });
+            // The real client puts the block in its world right away, so a sneaking bridger stands
+            // on it the same tick. The server's block update, which it also sends to reject a
+            // placement, replaces the predicted state.
             let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
-            if plain {
-                self.predicted_placements.push((state, at, sequence));
+            for (cell, at) in plan {
+                self.predicted_placements.push((cell, at, sequence));
                 if let Ok(mut cells) = self.predicted_cells.lock() {
                     cells.push(at);
-                }
-            } else {
-                for (cell, at) in plan {
-                    self.predicted_placements.push((cell, at, sequence));
-                    if let Ok(mut cells) = self.predicted_cells.lock() {
-                        cells.push(at);
-                    }
                 }
             }
             self.motion_sounds.push(MotionSound {
@@ -3383,7 +3365,7 @@ impl LocalPlayer {
                         if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
                             self.tool_use = Some(used);
                         }
-                        self.show_placed(world, sequence, offhand);
+                        self.show_placed(sequence, offhand);
                         return;
                     }
                     HitUseResult::Fail => return,
@@ -3411,7 +3393,7 @@ impl LocalPlayer {
             });
             if floated {
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-                self.show_placed(world, sequence, offhand);
+                self.show_placed(sequence, offhand);
                 return;
             }
             if world.dig_world().is_some_and(|view| {

@@ -95,6 +95,29 @@ def write_looks(probe):
     (OUT / "looks.txt").write_text("\n".join(answers_text + lines) + "\n", newline="\n")
 
 
+JOINING = ("oak_fence", "nether_brick_fence", "iron_bars")
+
+
+def write_joins(probe):
+    """For a fence of either kind and for bars: the states north of them they reach to, and the items
+    that make them reach south when placed there."""
+    codes, count = probe["codes"], len(probe["states"])
+    names = [state.split("[")[0] for state in probe["states"]]
+    lines = []
+    for kind in JOINING:
+        row = answers(probe["all_states"][kind]["north"], count)
+        reached = [i for i, code in enumerate(row) if " t:*[east=false,north=true" in codes[code]]
+        place = [names[default] for default in probe["defaults"]].index(kind)
+        items = []
+        for group in probe["blocks"]:
+            line = next(line for line in group["lines"] if line.startswith("north|"))
+            answer = codes[answers(line.partition("|")[2], len(probe["defaults"]))[place]]
+            if " n:[" in answer and "south=true" in answer.split(" n:[")[1]:
+                items += group["items"].split()
+        lines += [f"{kind}|reaches|{ranges(reached)}", f"{kind}|reached by|{' '.join(items)}"]
+    (OUT / "joins.txt").write_text("\n".join(lines) + "\n", newline="\n")
+
+
 def main():
     probe, dark = (json.loads(Path(path).read_text(encoding="utf-8")) for path in sys.argv[1:3])
     count = len(probe["states"])
@@ -135,6 +158,7 @@ def main():
     (OUT / "defaults.txt").write_text(
         "\n".join(f"{' '.join(where)}|{ids}" for ids, where in found.items()) + "\n", newline="\n")
     write_looks(probe)
+    write_joins(probe)
     ground = [0] * count
     for bit, record, item in ((1, probe, "oak_sign"), (2, probe, "sea_pickle"), (4, dark, "brown_mushroom")):
         for i in placed(record, item, "below"):
