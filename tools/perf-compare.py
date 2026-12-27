@@ -15,6 +15,7 @@ it runs.
 import argparse
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -54,6 +55,9 @@ CLIENT_SCENES = {
     "memory": client_scene("32 chunks: memory held once loaded", 14, 4, "1280x720", 32),
     "load": client_scene("16 chunks: time to first frame and to a loaded view", 6, 1, "1280x720", 16,
                          prime=True, load_only=True),
+    # 1.21.11 has no benchmark mode of its own: a flat world hosted in the client, measured by the frame stats.
+    "1211": {"help": "1.21.11, a hosted flat world over TCP, 1280x720", "warmup": 8, "seconds": 6,
+             "size": "1280x720", "cpus": None, "mobs": False, "prime": False, "load_only": False, "modern": True},
 }
 
 
@@ -296,9 +300,12 @@ def client_run(side, scene, out, tag, options):
     config = os.path.join(out, f"config-{side['name']}")
     os.makedirs(config, exist_ok=True)
     with open(os.path.join(config, "options.txt"), "w", encoding="utf-8") as handle:
-        handle.write("renderDistance:12\nenableVsync:false\nfancyGraphics:true\nao:2\npauseOnLostFocus:false\n")
+        handle.write("renderDistance:12\nmaxFps:260\nenableVsync:false\nfancyGraphics:true\nao:2\n"
+                     "pauseOnLostFocus:false\n")
     warmup = options.warmup if options.warmup is not None else scene["warmup"]
     seconds = options.seconds if options.seconds is not None else scene["seconds"]
+    if scene.get("modern"):
+        return modern_run(side, scene, out, tag, config, warmup, seconds)
     result = os.path.join(out, f"{tag}.json")
     command = [side["binary"], "--benchmark", "--no-crash-reports", "--warmup", str(warmup), "--seconds",
                str(seconds), "--result", result, *scene["args"], *side["args"]]
@@ -343,20 +350,7 @@ def client_values(report, stderr, sampler, warmup, out, tag):
                 pass
             break
     ended = next((at for at, line in stderr if line.startswith("frame stats (")), None)
-    frames, measured = summary.get("frames"), summary.get("seconds")
-    if ended and frames and measured:
-        begun = ended - measured
-        first, last = sampler.cpu_at(begun), sampler.cpu_at(ended)
-        if first is not None and last is not None:
-            values["cpu_ms"] = (last - first) * 1000 / frames
-        window = [row for row in sampler.rows if begun <= row[0] <= ended]
-        if window:
-            values["rss_mb"] = statistics.median(row[2] for row in window)
-            gpu = [row[4] for row in window if row[4] is not None]
-            if gpu:
-                values["gpu_mem_mb"] = max(gpu)
-    if sampler.rows:
-        values["peak_rss_mb"] = max(row[3] for row in sampler.rows)
+    values.update(outside_values(sampler, ended, summary.get("seconds"), summary.get("frames")))
     world = report.get("world") or {}
     gpu_info = report.get("gpu") or {}
     scene = report.get("scene") or {}
@@ -379,6 +373,58 @@ def client_values(report, stderr, sampler, warmup, out, tag):
         "shot": shot if os.path.isfile(shot) else None,
         "late": loaded is None or loaded > warmup * 1000,
     }
+
+
+def modern_run(side, scene, out, tag, config, warmup, seconds):
+    command = [side["binary"], "--benchmark", "--game-version", "1.21.11", "--host", "--host-port", "0",
+               "--no-crash-reports", "--warmup", str(warmup), "--seconds", str(seconds), "--size", scene["size"],
+               *side["args"]]
+    env = {"MAKO_CONFIG_DIR": config, "RUST_LOG": "info,wgpu_hal=off,wgpu_core=warn", "MAKO_FRAME_STATS": "1",
+           "MAKO_FRAME_STATS_SCENE": "still", "MAKO_FRAME_STATS_WARMUP": str(warmup),
+           "MAKO_FRAME_STATS_SECONDS": str(seconds), "MAKO_FRAME_STATS_WINDOW": scene["size"]}
+    env.update(side["env"])
+    # The warm-up starts once the world is in, so allow for a slow start on top.
+    _, stderr, sampler = run_process(command, clean_env(env), None, warmup + seconds + 150,
+                                     os.path.join(out, f"{tag}.log"))
+    ended, frames, measured, values = None, None, None, {}
+    drawn = {}
+    for at, line in stderr:
+        found = re.match(r"frame stats \(.*?\): (\d+) frames in ([\d.]+) s, (\d+) fps", line)
+        if found:
+            ended, frames, measured = at, int(found[1]), float(found[2])
+            values["fps"] = frames / measured if measured else float(found[3])
+        found = re.match(r"frame time: avg [\d.]+ ms, 1% low (\d+) fps, 0\.1% low (\d+) fps", line)
+        if found:
+            values["low1"], values["low01"] = float(found[1]), float(found[2])
+        found = re.match(r"gpu timing \(.*?\): \d+ frames, avg ([\d.]+) ms", line)
+        if found:
+            values["gpu_ms"] = float(found[1])
+        found = re.match(r"frame stats terrain: sections=(\d+) quads=(\d+)", line)
+        if found:
+            drawn = {"sections": int(found[1]), "quads": int(found[2])}
+    if not frames:
+        raise RuntimeError(f"no frame stats in the output, see {tag}.log")
+    values.update(outside_values(sampler, ended, measured, frames))
+    return {"values": values, "same": {}, "drawn": drawn, "shot": None, "late": False}
+
+
+def outside_values(sampler, ended, measured, frames):
+    """CPU per frame and memory over the measured window, as seen from outside the process."""
+    values = {}
+    if ended and frames and measured:
+        begun = ended - measured
+        first, last = sampler.cpu_at(begun), sampler.cpu_at(ended)
+        if first is not None and last is not None:
+            values["cpu_ms"] = (last - first) * 1000 / frames
+        window = [row for row in sampler.rows if begun <= row[0] <= ended]
+        if window:
+            values["rss_mb"] = statistics.median(row[2] for row in window)
+            gpu = [row[4] for row in window if row[4] is not None]
+            if gpu:
+                values["gpu_mem_mb"] = max(gpu)
+    if sampler.rows:
+        values["peak_rss_mb"] = max(row[3] for row in sampler.rows)
+    return values
 
 
 def bench_run(side, scene, out, tag, _options):
@@ -513,7 +559,8 @@ def check_scene(runs, scene, quads_may_differ):
         seen = {str(run["same"].get(key)) for run in a + b}
         if len(seen) > 1:
             problems.append(f"{key} differs between runs: {', '.join(sorted(seen))}")
-    for key in a[0]["drawn"]:
+    # Only what every run reports: the old binary may print less than the new one.
+    for key in [key for key in a[0]["drawn"] if all(key in run["drawn"] for run in a + b)]:
         for side, series in runs.items():
             counts = [run["drawn"].get(key) for run in series]
             if any(differs(counts[0], count) for count in counts[1:]):
@@ -528,7 +575,10 @@ def check_scene(runs, scene, quads_may_differ):
     if any(run["late"] for run in a + b):
         notes.append("the view was still loading when measuring began in some runs: raise --warmup")
     if a[0]["shot"] is None and b[0]["shot"] is None:
-        if scene["kind"] == "client":
+        if scene.get("modern"):
+            notes.append("1.21.11 gives no screenshot" + ("" if a[0]["drawn"] else " or quad count")
+                         + ": what was drawn is not fully checked")
+        elif scene["kind"] == "client":
             problems.append("no screenshots, so what was drawn cannot be checked")
         return problems, notes
     try:
