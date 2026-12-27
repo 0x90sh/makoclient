@@ -1,11 +1,24 @@
 //! What macOS does differently with the keyboard, the mouse and the window, in one place for both game versions.
 //! On the other systems every call here passes its input through or makes the plain winit call.
 
+use std::sync::OnceLock;
+
+use winit::dpi::PhysicalPosition;
+use winit::error::ExternalError;
 use winit::event::{
     DeviceId, ElementState, Ime, KeyEvent, Modifiers, MouseButton, MouseScrollDelta, WindowEvent,
 };
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
-use winit::window::Window;
+use winit::window::{CursorGrabMode, Window};
+
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(not(target_os = "macos"))]
+mod mac {
+    pub fn mouse_counts() -> Option<(f64, f64)> {
+        None
+    }
+}
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -15,6 +28,11 @@ pub struct PlatformInput {
     keys: ModifiersState,
     right_click: bool,
     typing: bool,
+    raw: bool,
+    skip_motion: bool,
+    /// The mouse event being handled already turned the view.
+    moved: bool,
+    counts: (f64, f64),
     last_key: Option<(DeviceId, KeyEvent)>,
 }
 
@@ -34,6 +52,12 @@ impl PlatformInput {
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.keys = modifiers.state();
                 WindowEvent::ModifiersChanged(Modifiers::from(command_as_control(self.keys)))
+            }
+            WindowEvent::CursorMoved { .. } => {
+                if grabbed {
+                    self.cursor_moved(mac::mouse_counts);
+                }
+                event
             }
             WindowEvent::MouseWheel {
                 device_id,
@@ -107,6 +131,75 @@ impl PlatformInput {
         }
     }
 
+    /// Holds the cursor; the caller hides it. `raw` asks for mouse counts without the acceleration of the system,
+    /// which is what winit reports everywhere but on macOS.
+    pub fn grab(&mut self, window: &Window, raw: bool) -> Result<(), ExternalError> {
+        if MAC {
+            // A locked cursor stays where it is. Outside the window the next click would go to another app.
+            let size = window.inner_size();
+            let middle = PhysicalPosition::new(size.width / 2, size.height / 2);
+            if let Err(error) = window.set_cursor_position(middle) {
+                log::debug!("cannot move the cursor to the centre: {error}");
+            }
+            self.start_look(raw && raw_mouse_allowed());
+        }
+        window
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
+    }
+
+    fn start_look(&mut self, raw: bool) {
+        self.raw = raw;
+        self.skip_motion = true;
+        self.moved = false;
+        self.counts = (0.0, 0.0);
+    }
+
+    /// The movement to turn the view by for a `DeviceEvent::MouseMotion`.
+    pub fn motion(&mut self, delta: (f64, f64)) -> Option<(f64, f64)> {
+        if MAC {
+            self.accept(delta, mac::mouse_counts)
+        } else {
+            Some(delta)
+        }
+    }
+
+    fn accept(
+        &mut self,
+        delta: (f64, f64),
+        counts: impl FnOnce() -> Option<(f64, f64)>,
+    ) -> Option<(f64, f64)> {
+        self.moved = true;
+        // The first movement after the cursor went to the middle still contains that jump.
+        if std::mem::take(&mut self.skip_motion) {
+            return None;
+        }
+        // Remote desktops and other software mice have no counts of their own.
+        Some(if self.raw {
+            counts().unwrap_or(delta)
+        } else {
+            delta
+        })
+    }
+
+    /// macOS scales a slow movement down to nothing, and winit then sends no `MouseMotion` for it. The cursor
+    /// event of the same movement still comes, so its counts are taken there.
+    fn cursor_moved(&mut self, counts: impl FnOnce() -> Option<(f64, f64)>) {
+        if std::mem::take(&mut self.moved) || !self.raw || self.skip_motion {
+            return;
+        }
+        if let Some((x, y)) = counts() {
+            self.counts.0 += x;
+            self.counts.1 += y;
+        }
+    }
+
+    /// Movement that came without a `MouseMotion`. Ask after every `event` while the cursor is grabbed.
+    pub fn slow_motion(&mut self) -> Option<(f64, f64)> {
+        let counts = std::mem::take(&mut self.counts);
+        (counts != (0.0, 0.0)).then_some(counts)
+    }
+
     /// Lets dead keys (´ then e) and input methods compose text while a text field has the keyboard. winit does
     /// that by itself on the other systems. Keep it off elsewhere: an input method swallows bound keys.
     pub fn typing(&mut self, window: &Window, typing: bool) {
@@ -115,6 +208,12 @@ impl PlatformInput {
             window.set_ime_allowed(typing);
         }
     }
+}
+
+/// `MAKO_RAW_MOUSE=0` keeps the acceleration of macOS, for comparing the two.
+fn raw_mouse_allowed() -> bool {
+    static ALLOWED: OnceLock<bool> = OnceLock::new();
+    *ALLOWED.get_or_init(|| std::env::var_os("MAKO_RAW_MOUSE").is_none_or(|value| value != "0"))
 }
 
 /// Command takes the place of Control in Mac shortcuts, as in the vanilla client. Control keeps working.
@@ -193,6 +292,42 @@ mod tests {
     }
 
     #[test]
+    fn the_view_turns_by_mouse_counts_when_there_are_any() {
+        let mut input = PlatformInput::default();
+        input.start_look(true);
+        assert_eq!(input.accept((640.0, 360.0), || Some((1.0, 0.0))), None);
+        assert_eq!(
+            input.accept((9.0, 4.0), || Some((3.0, 2.0))),
+            Some((3.0, 2.0))
+        );
+        assert_eq!(input.accept((9.0, 4.0), || None), Some((9.0, 4.0)));
+        input.start_look(false);
+        input.accept((640.0, 360.0), || None);
+        assert_eq!(
+            input.accept((9.0, 4.0), || Some((3.0, 2.0))),
+            Some((9.0, 4.0))
+        );
+    }
+
+    #[test]
+    fn a_movement_counts_once_and_slow_ones_are_not_lost() {
+        let mut input = PlatformInput::default();
+        input.start_look(true);
+        input.accept((640.0, 360.0), || None);
+        input.cursor_moved(|| Some((1.0, 0.0)));
+        assert_eq!(input.slow_motion(), None);
+        input.cursor_moved(|| Some((1.0, 0.0)));
+        input.cursor_moved(|| Some((1.0, -1.0)));
+        assert_eq!(input.slow_motion(), Some((2.0, -1.0)));
+        assert_eq!(input.slow_motion(), None);
+        input.start_look(false);
+        input.accept((640.0, 360.0), || None);
+        input.cursor_moved(|| None);
+        input.cursor_moved(|| Some((1.0, 0.0)));
+        assert_eq!(input.slow_motion(), None);
+    }
+
+    #[test]
     fn every_wheel_click_counts_and_shift_does_not_turn_it() {
         use MouseScrollDelta::LineDelta;
         assert_eq!(wheel(LineDelta(0.0, 0.1), false, true), LineDelta(0.0, 1.0));
@@ -209,7 +344,7 @@ mod tests {
             LineDelta(0.0, -1.0)
         );
         assert_eq!(wheel(LineDelta(1.0, 0.0), false, true), LineDelta(1.0, 0.0));
-        let touchpad = MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 3.0));
+        let touchpad = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 3.0));
         assert_eq!(wheel(touchpad, true, true), touchpad);
     }
 }
