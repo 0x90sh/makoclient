@@ -12,7 +12,8 @@ and, in "then", the ones that follow it (after a transfer). Keys of a connection
 "login": events before Login Success. "config": events after the registries. "script": play events with "at"
 (milliseconds after the join). "end": how long play runs. "known_packs": the list to offer as [namespace, id,
 version], or null to send none. "registries", "tags", "features": false leaves them out. "no_position",
-"no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server.
+"no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server; "enforce":
+false says that secure chat is not enforced.
 "then": the next connections. "stage": "list" answers server list pings instead: "status" is the JSON to send
 (text, or null to close at once), "pong": "ok"|"wrong"|"none", "silent": true to take the question and never answer, "legacy": the text to answer a 0xFE ping with.
 
@@ -175,6 +176,22 @@ def teleport(event):
     return body + struct.pack(">I", event.get("relative", 0))
 
 
+def sender_id(event):
+    return bytes([event.get("sender", 0)]) + bytes(range(1, 16))
+
+
+def packed_signature(which):
+    """A signature by its byte, or {"id": n} for a place in the client's cache."""
+    return varint(which["id"] + 1) if isinstance(which, dict) else b"\x00" + bytes([which]) * 256
+
+
+def chat_key(player):
+    """A chat session with a real public key but a certificate nobody signed."""
+    key = bytes.fromhex(player["key"])
+    expires = struct.pack(">q", int(time.time() * 1000) + 3_600_000)
+    return expires + varint(len(key)) + key + varint(512) + bytes(512)
+
+
 def event_bytes(event, state, extra):
     """The bytes of an event; the ids are those of its state (login, config or play)."""
     kind = event["kind"]
@@ -215,10 +232,24 @@ def event_bytes(event, state, extra):
     if kind == "teleport":
         return frame(0x46, teleport(event))
     if kind == "player_chat":
-        body = varint(event["global"]) + bytes(range(16)) + varint(event["index"])
+        body = varint(event["global"]) + sender_id(event) + varint(event["index"])
         body += b"\x01" + bytes([event["signature"]]) * 256 if "signature" in event else b"\x00"
-        body += string(event["text"]) + struct.pack(">qq", 1700000000000, 0) + varint(0) + b"\x00" + varint(0)
-        return frame(0x3F, body + varint(1) + base.nbt_text("Someone") + b"\x00")
+        sent = int(time.time() * 1000) if event.get("time") == "now" else 1700000000000
+        body += string(event["text"]) + struct.pack(">qq", sent, 0)
+        previous = event.get("previous", [])
+        body += varint(len(previous)) + b"".join(map(packed_signature, previous))
+        body += b"\x00" + varint(event.get("filter", 0))
+        return frame(0x3F, body + varint(1) + base.nbt_text(event.get("name", "Someone")) + b"\x00")
+    if kind == "delete_chat":
+        return frame(0x1F, packed_signature(event["signature"]))
+    if kind == "player_info":
+        body = b"\x0b" + varint(len(event["players"]))
+        for player in event["players"]:
+            body += sender_id(player) + string(player["name"]) + varint(0)
+            session = player.get("session")
+            body += b"\x00" if session is None else b"\x01" + bytes([session]) * 16 + chat_key(player)
+            body += b"\x01"
+        return frame(0x44, body)
     if kind == "wait_event":
         return frame(0x26, bytes([13]) + struct.pack(">f", 0.0))
     if kind == "abilities":
@@ -309,7 +340,8 @@ def join(conn, spec, extra):
     body = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     body += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
     body += varint(extra["dimensions"]["minecraft:overworld"]) + string("minecraft:overworld") + struct.pack(">q", 0)
-    body += struct.pack(">bBBB", spec.get("game_mode", 0), 255, 0, 0) + b"\x00" + varint(0) + varint(63) + b"\x01"
+    body += struct.pack(">bBBB", spec.get("game_mode", 0), 255, 0, 0) + b"\x00" + varint(0) + varint(63)
+    body += bytes([spec.get("enforce", True)])
     conn.send(frame(0x30, body), {"kind": "join"})
     if not spec.get("no_wait_event"):
         scripted(conn, {"kind": "wait_event"}, extra)
