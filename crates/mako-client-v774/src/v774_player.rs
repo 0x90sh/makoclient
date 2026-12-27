@@ -407,6 +407,17 @@ impl DigData {
             .is_some_and(|name| self.block_items.contains(name))
     }
 
+    fn stack_of(&self, name: &str, count: i32, lookups: &RegistryLookups) -> Option<Slot> {
+        let id = (0..)
+            .map_while(|id| self.item_name(id, lookups))
+            .position(|item| item == name)?;
+        Some(Slot {
+            count,
+            item_id: i32::try_from(id).ok()?,
+            ..Slot::empty()
+        })
+    }
+
     /// What stays in the hand when the last of `slot` is used up.
     fn remainder(&self, slot: &Slot, lookups: &RegistryLookups) -> Slot {
         let own = slot.added.iter().find_map(|component| match component {
@@ -417,14 +428,7 @@ impl DigData {
             let (name, count) = self
                 .remainders
                 .get(self.item_name(slot.item_id, lookups)?)?;
-            let id = (0..)
-                .map_while(|id| self.item_name(id, lookups))
-                .position(|item| item == &**name)?;
-            Some(Slot {
-                count: *count,
-                item_id: i32::try_from(id).ok()?,
-                ..Slot::empty()
-            })
+            self.stack_of(name, *count, lookups)
         })
         .unwrap_or_else(Slot::empty)
     }
@@ -3381,6 +3385,10 @@ impl LocalPlayer {
             Some(Click::Consume) => Some(HitUseResult::Consume),
             None => None,
         };
+        // Fire that cannot burn there ends the click as well (`use_flint_match`).
+        if takes.is_none() && item_name.is_some_and(v774_item_use::lights_fire) {
+            return HitUseResult::Fail;
+        }
         let block_item = !slot.is_empty()
             && self
                 .dig_data
@@ -3765,13 +3773,23 @@ impl LocalPlayer {
             && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
+        let bucket = pours
+            .then(|| {
+                let lookups = &world.dig_world()?.world.registries;
+                self.dig_data.stack_of("minecraft:bucket", 1, lookups)
+            })
+            .flatten();
         // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
         // `water_bucket_floor`).
         if thrown || pours || rocket {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.hand_motion.used(offhand);
-            if used_up {
+            if used_up || pours {
                 self.spend(offhand);
+            }
+            // The empty bucket is in the hand at once (`use_water_match`).
+            if let Some(bucket) = bucket {
+                self.leave(offhand, bucket);
             }
             return true;
         }
