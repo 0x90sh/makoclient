@@ -18,6 +18,7 @@ use crate::gpu_timing::Readback;
 use crate::mesher::{FACE_SLOTS, SectionMesh, TerrainSettings};
 use crate::occlusion::Occlusion;
 use crate::queue_gate::GatedQueue;
+use crate::v774::see_through::SeeThrough;
 use crate::vertex::PackedVertex;
 use crate::visibility::{facing_mask, for_each_run, layout_mask};
 
@@ -337,6 +338,7 @@ pub struct WorldRenderer {
     culling_now: bool,
     translucent: Vec<u32>,
     translucent_at: Vec<u32>,
+    see_through: SeeThrough,
 }
 
 fn section_origin(pos: SectionPos, tint_base: u32) -> [u32; 4] {
@@ -590,6 +592,7 @@ fn terrain_pipelines(
     source: std::borrow::Cow<'static, str>,
     [vertex, opaque, cutout, translucent]: [&'static str; 4],
     cutout_cull: Option<wgpu::Face>,
+    see_through_depth: bool,
 ) -> Deferred<[wgpu::RenderPipeline; 3]> {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("world"),
@@ -654,7 +657,7 @@ fn terrain_pipelines(
                 translucent,
                 back,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
-                false,
+                see_through_depth,
             ),
         ]
     })
@@ -677,6 +680,7 @@ fn v774_pipelines(
             "fs_v774_translucent",
         ],
         Some(wgpu::Face::Back),
+        true,
     )
 }
 
@@ -842,6 +846,7 @@ impl WorldRenderer {
             include_str!("shader.wgsl").into(),
             ["vs_main", "fs_opaque", "fs_cutout", "fs_translucent"],
             None,
+            false,
         );
 
         Self {
@@ -913,6 +918,7 @@ impl WorldRenderer {
             culling_now: false,
             translucent: Vec::new(),
             translucent_at: Vec::new(),
+            see_through: SeeThrough::default(),
         }
     }
 
@@ -922,6 +928,12 @@ impl WorldRenderer {
             Some(pipelines) if self.atlas.mips.is_some() => &pipelines[kind],
             _ => &self.pipelines[kind],
         }
+    }
+
+    /// Whether see-through terrain hides what is drawn after it: in 1.21.11 clouds, rain and
+    /// particles behind stained glass, ice or water are not seen.
+    pub fn see_through_hides(&self) -> bool {
+        self.atlas.mips.is_some()
     }
 
     pub fn atlas_view(&self) -> &wgpu::TextureView {
@@ -1060,16 +1072,29 @@ impl WorldRenderer {
             self.drop_resident(pos);
             return;
         };
-        self.queue.write_buffer(
-            &self.pages[page].buffer,
-            u64::from(offset) * VERTEX_SIZE,
-            bytemuck::cast_slice(&mesh.vertices),
-        );
         let min = Vec3::new(
             (pos.x * 16) as f32,
             (pos.y * 16) as f32,
             (pos.z * 16) as f32,
         );
+        let mut plain = mesh.vertices.as_slice();
+        if mesh.sorted {
+            let see_through;
+            (plain, see_through) = plain.split_at((mesh.counts[0] + mesh.counts[1]) as usize);
+            let faces = self.see_through.insert(slot, min, see_through);
+            self.queue.write_buffer(
+                &self.pages[page].buffer,
+                (u64::from(offset) + plain.len() as u64) * VERTEX_SIZE,
+                bytemuck::cast_slice(&faces),
+            );
+        }
+        if !plain.is_empty() {
+            self.queue.write_buffer(
+                &self.pages[page].buffer,
+                u64::from(offset) * VERTEX_SIZE,
+                bytemuck::cast_slice(plain),
+            );
+        }
         self.queue.write_buffer(
             &self.origin_buffer,
             u64::from(slot) * 16,
@@ -1488,6 +1513,7 @@ impl WorldRenderer {
             }
             if s.counts[2] > 0 {
                 self.untrack_translucent(slot);
+                self.see_through.remove(slot);
             }
         }
     }
@@ -1586,6 +1612,16 @@ impl WorldRenderer {
                 self.occlusion_enabled,
             );
         }
+        self.see_through.take(|slot, faces| {
+            if let Some(s) = self.slots.get(slot as usize).and_then(Option::as_ref) {
+                let start = s.offset + s.counts[0] + s.counts[1];
+                self.queue.write_buffer(
+                    &self.pages[s.page as usize].buffer,
+                    u64::from(start) * VERTEX_SIZE,
+                    bytemuck::cast_slice(faces),
+                );
+            }
+        });
         let key = (*view_proj, eye, self.generation);
         if self.prepared == Some(key) {
             if self.culling_now {
@@ -1630,6 +1666,8 @@ impl WorldRenderer {
                 self.prepared = None;
             }
             self.visible.sort_unstable_by_key(|v| v.dist.to_bits());
+            self.see_through
+                .follow(eye, self.visible.iter().map(|v| v.slot));
             self.gpu_stats();
             return;
         }
@@ -1676,6 +1714,8 @@ impl WorldRenderer {
             self.prepared = None;
         }
         self.visible.sort_unstable_by_key(|v| v.dist.to_bits());
+        self.see_through
+            .follow(eye, self.visible.iter().map(|v| v.slot));
         self.sort_by_page();
 
         let (draw_calls, draw_api_calls, quads) = if self.multi_draw {
@@ -2112,6 +2152,7 @@ mod tests {
                 connectivity: Connectivity::OPEN,
                 tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
                 bounds: crate::mesher::SECTION_BOUNDS,
+                sorted: false,
             },
         );
         assert_eq!(r.section_count(), 1);
@@ -2135,6 +2176,7 @@ mod tests {
             connectivity: Connectivity::OPEN,
             tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
             bounds: crate::mesher::SECTION_BOUNDS,
+            sorted: false,
         }
     }
 

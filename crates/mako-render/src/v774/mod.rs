@@ -16,6 +16,7 @@ pub mod passive_models;
 mod passive_more;
 pub mod primed;
 pub mod projectiles;
+pub(crate) mod see_through;
 mod swim_stroke;
 pub mod vehicles;
 

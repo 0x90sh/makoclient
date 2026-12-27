@@ -2,7 +2,8 @@ use mako_world::SectionPos;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Column, Section, World};
 
 use crate::mesher::{
-    FACE_SLOTS, PALETTE_SIZE, PASS_OPAQUE, SectionMesh, TerrainSettings, pack_lists, vertex_bounds,
+    FACE_SLOTS, PALETTE_SIZE, PASS_OPAQUE, PASS_TRANSLUCENT, SectionMesh, TerrainSettings,
+    pack_lists, vertex_bounds,
 };
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
@@ -1036,7 +1037,15 @@ impl MesherV774 {
         }
     }
 
-    fn finish(&self, connectivity: Connectivity) -> SectionMesh {
+    fn finish(&mut self, connectivity: Connectivity) -> SectionMesh {
+        let see_through = &mut self.lists[PASS_TRANSLUCENT];
+        let sorted = super::see_through::overlap(see_through);
+        if sorted && let Some((last, others)) = see_through.split_last_mut() {
+            // One list: faces of all directions follow each other by distance.
+            for list in others {
+                last.append(list);
+            }
+        }
         let Some((vertices, counts, face_counts)) = pack_lists(&self.lists) else {
             return SectionMesh {
                 connectivity,
@@ -1051,6 +1060,7 @@ impl MesherV774 {
             face_counts,
             connectivity,
             tints,
+            sorted,
         }
     }
 }
@@ -1296,7 +1306,7 @@ mod tests {
     use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES};
     use mako_world_v774::Dimension;
 
-    use crate::mesher::{PASS_CUTOUT, PASS_TRANSLUCENT};
+    use crate::mesher::PASS_CUTOUT;
     use crate::visibility::layout_position;
 
     use super::*;
