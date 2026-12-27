@@ -222,7 +222,7 @@ pub fn slot_icon(
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
-        .or_else(|| potion_slot_icon(slot, lookups, resolve))
+        .or_else(|| coloured_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
     icon.bar = item_bars::bar(slot, items);
@@ -257,29 +257,16 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     })
 }
 
-/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
-/// the colour of its effects.
-fn potion_slot_icon(
+/// A potion, tipped arrow or piece of dyed leather is asked for as `minecraft:potion|tint:RRGGBB`, so
+/// it shows the colour of its effects or its dye.
+fn coloured_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
     use std::fmt::Write;
     let name = lookups.item_name(slot.item_id)?;
-    if !matches!(
-        name,
-        "minecraft:potion"
-            | "minecraft:splash_potion"
-            | "minecraft:lingering_potion"
-            | "minecraft:tipped_arrow"
-    ) {
-        return None;
-    }
-    let contents = slot.added.iter().find_map(|c| match c {
-        DataComponent::PotionContents(contents) => Some(contents),
-        _ => None,
-    })?;
-    let color = crate::v774_tooltip::potion_color(contents, lookups);
+    let color = crate::v774_hand::stack_colour(name, slot, lookups)?;
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();

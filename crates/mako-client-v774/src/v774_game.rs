@@ -5621,16 +5621,18 @@ impl Game {
                         return None;
                     }
                     let name = self.world.item_name(slot.item_id)?;
-                    Some(
-                        v774_item_use::loaded_crossbow_model(name, slot, |id| {
-                            self.world.item_name(id)
-                        })
-                        .unwrap_or(name),
-                    )
+                    let loaded = v774_item_use::loaded_crossbow_model(name, slot, |id| {
+                        self.world.item_name(id)
+                    });
+                    Some(match loaded {
+                        Some(loaded) => loaded.into(),
+                        None => crate::v774_hand::coloured(name, slot, &self.world.registries),
+                    })
                 };
+                let (main_name, off_name) = (name(frame.visible), name(off.visible));
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
-                    [name(frame.visible), name(off.visible)],
+                    [main_name.as_deref(), off_name.as_deref()],
                 );
                 let scene = HandScene {
                     main: HandItem {

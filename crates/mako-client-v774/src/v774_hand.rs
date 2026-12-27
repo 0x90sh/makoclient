@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
 use mako_render::v774::hand::{arm_part_quads, display_matrix, held_quads};
@@ -114,6 +115,38 @@ pub fn hand_model(item: &str) -> &str {
         "minecraft:netherite_spear" => "minecraft:netherite_spear_in_hand",
         _ => item,
     }
+}
+
+/// The item's name with the colour its stack gives it, as `minecraft:potion|tint:RRGGBB`: a potion
+/// or tipped arrow with an effect and dyed leather.
+pub fn coloured<'a>(
+    name: &'a str,
+    stack: &Slot,
+    lookups: &mako_world_v774::RegistryLookups,
+) -> std::borrow::Cow<'a, str> {
+    match stack_colour(name, stack, lookups) {
+        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
+        None => name.into(),
+    }
+}
+
+/// The colour a potion, a tipped arrow or a piece of leather has of its own.
+pub fn stack_colour(
+    name: &str,
+    stack: &Slot,
+    lookups: &mako_world_v774::RegistryLookups,
+) -> Option<u32> {
+    stack.added.iter().find_map(|component| match component {
+        DataComponent::PotionContents(contents)
+            if name.ends_with("potion") || name == "minecraft:tipped_arrow" =>
+        {
+            Some(crate::v774_tooltip::potion_color(contents, lookups))
+        }
+        DataComponent::DyedColor(rgb) if name.starts_with("minecraft:leather_") => {
+            Some(*rgb as u32 & 0xff_ffff)
+        }
+        _ => None,
+    })
 }
 
 /// Whether [`hand_model`] gave the item a spear's model.
@@ -389,6 +422,14 @@ impl Hand {
                 light,
                 &mut self.quads,
             );
+            // The real client leaves out the sides turned away, which show through leaves
+            // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
+            let mirrored = matrix.determinant() < 0.0;
+            self.quads.retain(|quad| {
+                let [corner, right, _, down] = quad.corners;
+                let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
+                away != mirrored
+            });
         }
         mesh.push(
             &self.quads,

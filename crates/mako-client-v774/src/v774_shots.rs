@@ -870,6 +870,28 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
     })
 }
 
+/// `custom_color` of a potion and the dye of leather, from a command's item components.
+fn colour_components(components: &str) -> Vec<DataComponent> {
+    let number = |key: &str| {
+        let (_, rest) = components.split_once(key)?;
+        let digits = rest
+            .trim_start_matches(['"', ':', '='])
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?;
+        digits.parse::<i32>().ok()
+    };
+    let potion = number("custom_color").map(|colour| {
+        DataComponent::PotionContents(Box::new(mako_protocol::v774::slot::PotionContents {
+            potion_id: None,
+            custom_color: Some(colour),
+            custom_effects: Vec::new(),
+            custom_name: None,
+        }))
+    });
+    let dye = number("dyed_color").map(DataComponent::DyedColor);
+    potion.into_iter().chain(dye).collect()
+}
+
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
 /// the head slot.
 fn camera_overlay_component(components: &str) -> Option<DataComponent> {
@@ -4086,6 +4108,7 @@ impl Shots {
                     Self::item_slot(items, item, 1).context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
+                stack.added.extend(colour_components(components));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
@@ -4722,6 +4745,7 @@ impl Shots {
                         .unwrap_or(1);
                     if let Some(mut slot) = Self::item_slot(items, name, count) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(colour_components(line));
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
