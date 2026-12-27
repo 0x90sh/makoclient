@@ -9,8 +9,13 @@ static LOGGED: AtomicBool = AtomicBool::new(false);
 static SLOTS: OnceLock<Slots> = OnceLock::new();
 
 struct Slots {
-    free: Mutex<usize>,
+    state: Mutex<SlotState>,
     wake: Condvar,
+}
+
+struct SlotState {
+    free: usize,
+    waiting: usize,
 }
 
 pub struct Slot {
@@ -19,12 +24,18 @@ pub struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        *self
+        let mut state = self
             .slots
-            .free
+            .state
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) += 1;
-        self.slots.wake.notify_one();
+            .unwrap_or_else(PoisonError::into_inner);
+        state.free += 1;
+        let wanted = state.waiting > 0;
+        drop(state);
+        // Waking is a system call even when nobody waits.
+        if wanted {
+            self.slots.wake.notify_one();
+        }
     }
 }
 
@@ -44,17 +55,22 @@ pub fn budget() -> usize {
 
 pub fn slot() -> Slot {
     let slots = SLOTS.get_or_init(|| Slots {
-        free: Mutex::new(budget()),
+        state: Mutex::new(SlotState {
+            free: budget(),
+            waiting: 0,
+        }),
         wake: Condvar::new(),
     });
-    let mut free = slots.free.lock().unwrap_or_else(PoisonError::into_inner);
-    while *free == 0 {
-        free = slots
+    let mut state = slots.state.lock().unwrap_or_else(PoisonError::into_inner);
+    while state.free == 0 {
+        state.waiting += 1;
+        state = slots
             .wake
-            .wait(free)
+            .wait(state)
             .unwrap_or_else(PoisonError::into_inner);
+        state.waiting -= 1;
     }
-    *free -= 1;
+    state.free -= 1;
     Slot { slots }
 }
 

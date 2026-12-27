@@ -3,6 +3,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+use crate::cores::cores;
+
+const FRAME_THREADS: usize = 2;
+
 /// Threads that help the calling thread through a list of numbered jobs.
 ///
 /// [`Helpers::run`] works through the jobs on the calling thread. Helpers that wake up
@@ -75,7 +79,10 @@ impl Drop for Withdraw<'_> {
 }
 
 impl Helpers {
+    /// Starts at most `threads` helpers: two hardware threads stay free for the frame, and on a
+    /// dual core the caller does all the work, because a helper would only take a core from it.
     pub fn new(name: &str, threads: usize) -> Self {
+        let threads = threads.min(cores().logical.saturating_sub(FRAME_THREADS));
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 task: None,
@@ -143,7 +150,12 @@ impl Helpers {
             state.panic = None;
         }
         let withdraw = Withdraw(shared);
-        shared.wake.notify_all();
+        // A helper that wakes up to find every job taken costs a core time and the caller the lock.
+        if count > self.threads {
+            shared.wake.notify_all();
+        } else {
+            (1..count).for_each(|_| shared.wake.notify_one());
+        }
         shared.work(task);
         drop(withdraw);
         let panic = shared.state().panic.take();
