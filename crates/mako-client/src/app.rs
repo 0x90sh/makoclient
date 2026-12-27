@@ -7599,13 +7599,17 @@ impl App {
         });
     }
 
-    fn push_tile_models(&self, mesh: &mut EntityMesh, lighting: Lighting, camera: &Camera) {
+    fn push_tile_models(&self, mesh: &mut EntityMesh, lighting: Lighting, view: EntityView<'_>) {
         let skins = &self.skins;
-        self.tile_view.push_models(
+        self.tile_view.push_models_in_view(
             mesh,
             &self.world,
-            camera.position.to_array(),
+            view.camera.position.to_array(),
             self.mobs_loaded,
+            |at, min, max| {
+                view.frustum
+                    .intersects_around(IVec3::from_array(at).as_dvec3(), min, max)
+            },
             |owner| skins.skull(owner),
             |at| lighting.at(&self.world, at),
         );
@@ -9439,7 +9443,7 @@ impl App {
             &mut label_scratch,
         );
         self.push_leashes(&mut figures, lighting, -view.forward, &buckets.leashed);
-        self.push_tile_models(&mut figures, lighting, &render_camera);
+        self.push_tile_models(&mut figures, lighting, view);
         self.push_fire(&mut figures, view, &buckets.burning);
         self.push_border(&mut figures, &render_camera);
         self.entity_buckets = buckets;
