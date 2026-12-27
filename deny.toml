@@ -3,7 +3,12 @@ all-features = false
 
 [advisories]
 unmaintained = "workspace"
-ignore = []
+ignore = [
+  # Patched only in zbus >= 6.9.0; Tauri, Slint and the keyring still pull 5.19.0. Local denial of
+  # service of the D-Bus connection on Linux. Remove when upstream moves:
+  # https://github.com/makoclient/makoclient/issues/1033
+  "RUSTSEC-2026-0724",
+]
 
 [licenses]
 allow = [
