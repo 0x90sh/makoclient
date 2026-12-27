@@ -72,11 +72,6 @@ const CORE_PACK_NAMESPACE: &str = "minecraft";
 const CORE_PACK_ID: &str = "core";
 const GAME_VERSION: &str = "1.21.11";
 const PREVIOUS_GAME_MODE_NONE: u8 = 255;
-const ABILITIES_CREATIVE: i8 = 0x0d;
-const ABILITIES_SURVIVAL: i8 = 0;
-/// Flying, able to and not to be hurt (`1.21.11-death-screen-hardcore`, run 52139126725).
-const ABILITIES_SPECTATOR: i8 = 0x07;
-const GAME_MODE_SPECTATOR: i8 = 3;
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 const MAX_COORDINATE: f64 = 3.0e7;
 const ACTION_START_DESTROY: i32 = 0;
@@ -229,6 +224,9 @@ impl Phase {
 #[cfg(test)]
 pub(super) mod bed_tests;
 mod beds;
+mod mode;
+
+pub use mode::PlayerMode;
 
 pub use beds::SleepConditions;
 
@@ -286,8 +284,9 @@ pub struct Session {
     attacker: Option<(&'static str, u64)>,
     score: i32,
     sleep: Option<beds::Sleep>,
-    /// Dead in a hardcore world and looking on.
-    spectator: bool,
+    /// The world's game mode, or the one a command or a hardcore death gave the player.
+    mode: PlayerMode,
+    previous_mode: Option<PlayerMode>,
     bed_spawn: Option<[i32; 3]>,
     phase: Phase,
     uuid: u128,
@@ -480,6 +479,7 @@ impl Session {
     }
 
     pub fn new(config: ServerConfig) -> Self {
+        let mode = PlayerMode::from(config.game_mode);
         Self {
             crafting: Crafting::new(config.maps.clone()),
             config,
@@ -487,7 +487,8 @@ impl Session {
             attacker: None,
             score: 0,
             sleep: None,
-            spectator: false,
+            mode,
+            previous_mode: None,
             bed_spawn: None,
             phase: Phase::Handshake,
             uuid: 0,
@@ -588,14 +589,15 @@ impl Session {
 
     /// Whether this player can be hurt: survival and alive.
     pub fn vulnerable(&self) -> bool {
-        self.phase == Phase::Play
-            && self.config.game_mode == GameMode::Survival
-            && !self.vitals.dead
-            && !self.spectator
+        self.phase == Phase::Play && self.mode.mortal() && !self.vitals.dead
     }
 
     pub fn is_spectator(&self) -> bool {
-        self.spectator
+        self.mode == PlayerMode::Spectator
+    }
+
+    pub fn mode(&self) -> PlayerMode {
+        self.mode
     }
 
     /// The name of the item in the main hand.
@@ -797,10 +799,7 @@ impl Session {
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
         }
-        if self.phase != Phase::Play
-            || self.config.game_mode != GameMode::Survival
-            || self.spectator
-        {
+        if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
         }
         let change = self.vitals.tick(self.difficulty);
@@ -1067,12 +1066,10 @@ impl Session {
             dimension_type: 0,
             dimension: registries::OVERWORLD.into(),
             hashed_seed: 0,
-            game_mode: if self.spectator {
-                GAME_MODE_SPECTATOR
-            } else {
-                self.config.game_mode.id() as i8
-            },
-            previous_game_mode: PREVIOUS_GAME_MODE_NONE,
+            game_mode: self.mode.id() as i8,
+            previous_game_mode: self
+                .previous_mode
+                .map_or(PREVIOUS_GAME_MODE_NONE, |mode| mode.id() as i8),
             debug: false,
             flat,
             death: None,
@@ -1086,22 +1083,23 @@ impl Session {
             return;
         };
         self.had_save = true;
-        self.spectator = data.spectator && self.config.hardcore;
+        let saved = data.mode.and_then(|id| PlayerMode::from_id(i32::from(id)));
+        if data.spectator && self.config.hardcore {
+            self.mode = PlayerMode::Spectator;
+        } else if let Some(mode) = saved {
+            self.mode = mode;
+        }
         self.saved_recipes = data.recipes.clone();
         if let Some(position) = &data.position {
             self.position = [position.x, position.y, position.z];
             self.yaw = position.yaw;
             self.pitch = position.pitch;
         }
-        if self.config.game_mode == GameMode::Survival
-            && let Some(vitals) = &data.vitals
-        {
+        if let Some(vitals) = &data.vitals {
             self.vitals = Vitals::from_saved(vitals, data.dead);
         }
-        if self.config.game_mode == GameMode::Survival {
-            self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
-            self.score = data.score.max(0);
-        }
+        self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
+        self.score = data.score.max(0);
         self.bed_spawn = data.bed;
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
@@ -1351,15 +1349,11 @@ impl Session {
             locked: false,
         })?;
         out.send(&play_cb::PlayerAbilities {
-            flags: match self.config.game_mode {
-                _ if self.spectator => ABILITIES_SPECTATOR,
-                GameMode::Creative => ABILITIES_CREATIVE,
-                GameMode::Survival => ABILITIES_SURVIVAL,
-            },
+            flags: self.mode.abilities(false),
             flying_speed: 0.05,
             walking_speed: 0.1,
         })?;
-        if self.config.game_mode == GameMode::Survival {
+        if self.mode.mortal() {
             self.send_health(out)?;
             if self.score > 0 {
                 self.send_data(DATA_SCORE, EntityDataValue::Int(self.score), out)?;
@@ -1488,7 +1482,10 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
-        self.spectator = self.config.hardcore;
+        if self.config.hardcore {
+            self.previous_mode = Some(self.mode);
+            self.mode = PlayerMode::Spectator;
+        }
         self.frozen = 0;
         self.xp_total = 0;
         self.score = 0;
@@ -1612,7 +1609,7 @@ impl Session {
         if self.vitals.dead {
             return Ok(());
         }
-        if self.config.game_mode == GameMode::Survival && !self.spectator {
+        if self.mode.mortal() {
             if let Some(from) = self.last_move {
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
@@ -1652,7 +1649,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         // Who looks on touches nothing.
-        if self.spectator
+        if self.is_spectator()
             && matches!(
                 id,
                 PlayerAction::ID | ContainerClick::ID | play_sb::PlaceRecipe::ID | UseItemOn::ID
@@ -1720,7 +1717,7 @@ impl Session {
             }
             SetCreativeModeSlot::ID => {
                 let set = SetCreativeModeSlot::decode(payload)?;
-                if self.config.game_mode != GameMode::Creative {
+                if self.mode != PlayerMode::Creative {
                     return Ok(());
                 }
                 if let Some(menu) = usize::try_from(set.slot)
@@ -2138,7 +2135,7 @@ impl Session {
                 for stack in stored {
                     self.drop_at(stack, pos, out);
                 }
-                if self.config.game_mode == GameMode::Survival {
+                if self.mode.mortal() {
                     self.vitals.broke_block();
                     if self.harvests(state) {
                         self.drop_block_items(state, pos, out);
@@ -2160,11 +2157,11 @@ impl Session {
         let ack = AcknowledgeBlockChange {
             sequence: action.sequence,
         };
-        match (self.config.game_mode, action.status) {
-            (GameMode::Creative, ACTION_START_DESTROY) => {
+        match (self.mode, action.status) {
+            (PlayerMode::Creative, ACTION_START_DESTROY) => {
                 self.break_block(pos, action.sequence, world, out)
             }
-            (GameMode::Survival, ACTION_START_DESTROY) => {
+            (PlayerMode::Survival, ACTION_START_DESTROY) => {
                 if self.dig_speed(pos, world) >= 1.0 {
                     self.digging = None;
                     return self.break_block(pos, action.sequence, world, out);
@@ -2172,7 +2169,7 @@ impl Session {
                 self.digging = Some((pos, self.ticks));
                 out.send(&ack)
             }
-            (GameMode::Survival, ACTION_STOP_DESTROY) => match self.digging.take() {
+            (PlayerMode::Survival, ACTION_STOP_DESTROY) => match self.digging.take() {
                 Some((started, since))
                     if started == pos
                         && (self.ticks - since) as f32 * self.dig_speed(pos, world)
@@ -2185,7 +2182,7 @@ impl Session {
                     out.send(&ack)
                 }
             },
-            (GameMode::Survival, ACTION_ABORT_DESTROY) => {
+            (PlayerMode::Survival, ACTION_ABORT_DESTROY) => {
                 if self.digging.is_some_and(|(started, _)| started == pos) {
                     self.digging = None;
                 }
@@ -2399,7 +2396,7 @@ impl Session {
 
     /// Whether the player can pick up items from the ground.
     pub fn can_collect(&self) -> bool {
-        self.phase == Phase::Play && !self.vitals.dead && !self.spectator
+        self.phase == Phase::Play && !self.vitals.dead && !self.is_spectator()
     }
 
     /// Picks up as much of `stack` as fits and reports the changed slots.
@@ -2417,10 +2414,7 @@ impl Session {
 
     fn held_state(&self, hand: i32) -> Option<u32> {
         if self.config.item_blocks.is_empty() {
-            return match self.config.game_mode {
-                GameMode::Creative => Some(self.config.place_state),
-                GameMode::Survival => None,
-            };
+            return (self.mode == PlayerMode::Creative).then_some(self.config.place_state);
         }
         if hand != MAIN_HAND {
             return None;
@@ -2588,7 +2582,7 @@ impl Session {
     }
 
     fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        if self.config.game_mode != GameMode::Survival || self.config.item_blocks.is_empty() {
+        if !self.mode.mortal() || self.config.item_blocks.is_empty() {
             return Ok(());
         }
         let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
@@ -3689,7 +3683,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             play_cb::PlayerAbilities::decode(abilities).unwrap().flags,
-            ABILITIES_CREATIVE
+            0x0d
         );
     }
 
@@ -3906,7 +3900,7 @@ mod tests {
             .find(|p| packet_id(p).unwrap() == play_cb::PlayerAbilities::ID)
             .unwrap();
         let abilities = play_cb::PlayerAbilities::decode(abilities).unwrap();
-        assert_eq!(abilities.flags, ABILITIES_SPECTATOR);
+        assert_eq!(abilities.flags, 7);
         assert!(session.is_spectator() && !session.vulnerable() && !session.can_collect());
         let before = world.block(1, -61, 0);
         for status in [0, 2] {

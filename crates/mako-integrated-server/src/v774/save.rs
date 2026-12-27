@@ -194,6 +194,9 @@ pub struct PlayerDataV774 {
     /// Died in a hardcore world and looks on.
     #[serde(default)]
     pub spectator: bool,
+    /// 0 survival, 1 creative, 2 adventure, 3 spectator; the world's own without one.
+    #[serde(default)]
+    pub mode: Option<u8>,
     #[serde(default)]
     pub vitals: Option<SavedVitalsV774>,
     #[serde(default)]
@@ -227,6 +230,7 @@ impl PlayerDataV774 {
             format: PLAYER_FORMAT,
             dead: false,
             spectator: false,
+            mode: None,
             vitals: None,
             position: None,
             selected: 0,
