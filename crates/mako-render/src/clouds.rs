@@ -444,7 +444,7 @@ impl CloudRenderer {
             settings.enabled
                 && env.dimension == Dimension::Overworld
                 && shown_at(env.far)
-                && !env.sky_gone
+                && env.clouds
         }) else {
             self.active = false;
             return;

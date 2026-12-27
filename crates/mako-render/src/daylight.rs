@@ -488,8 +488,10 @@ pub struct Environment {
     pub weather: WeatherView,
     pub shape: FogShape,
     pub bodies_hidden: bool,
-    /// 1.21.11 draws neither sky nor clouds for a player with blindness or darkness.
-    pub sky_gone: bool,
+    /// Where the fog of the sky is thickest.
+    pub sky_far: f32,
+    /// 1.21.11 shows no clouds from under water and none with blindness or darkness.
+    pub clouds: bool,
     pub fog_start: f32,
     /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
     /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
@@ -545,6 +547,8 @@ impl Environment {
         };
         let mut shape = FogShape::Distance;
         let mut hidden = false;
+        let mut sky_far = None;
+        let mut clouds = true;
         let density = fluid_fog_density(state.medium, state.respiration, state.water_breathing);
         if let Some(density) = density {
             fog = if state.medium == Medium::Lava {
@@ -598,9 +602,14 @@ impl Environment {
             let [start, end] = sight.range(view);
             shape = FogShape::Modern { start, end };
             fog = sight.color(fog, state.night_vision);
-            hidden = sight.medium != FogMedium::Air || sight.hides_sky();
+            let water = sight.medium == FogMedium::Water;
+            hidden = !(water || sight.medium == FogMedium::Air) || sight.hides_sky();
+            clouds = !hidden && !water;
             if hidden {
                 sky = fog;
+            } else if water {
+                // Looking up through the water, the sky's fog ends where the water's does.
+                sky_far = Some(end.min(view));
             }
         } else if state.night_vision > 0.0 {
             fog = night_vision_scale(fog, state.night_vision);
@@ -626,10 +635,14 @@ impl Environment {
             },
             shape,
             bodies_hidden: hidden,
-            sky_gone: state.sight.is_some_and(|sight| sight.hides_sky()),
+            sky_far: sky_far.unwrap_or(far),
+            clouds,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
             void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
-            void_plane: state.void_plane,
+            void_plane: state.void_plane
+                && state
+                    .sight
+                    .is_none_or(|sight| sight.medium == FogMedium::Air),
             modern_sky: state.modern_sky,
             stars: if state.modern_sky {
                 timeline_star_brightness(state.time)
