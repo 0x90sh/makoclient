@@ -3448,6 +3448,7 @@ impl Game {
     fn reset_world(&mut self, dimension: Dimension) {
         self.cracks.clear();
         self.world.reset(dimension);
+        self.local.world_emptied();
         self.entities.clear();
         self.watched = None;
         self.banners.clear();
@@ -3587,7 +3588,10 @@ impl Game {
                 );
                 self.set_render_distance(login.view_distance);
                 self.local
-                    .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                    .log_in(login.entity_id, login.spawn.game_mode, login.hardcore);
+                // The clocks start again until the server tells the time.
+                self.game_ticks = 0.0;
+                self.day = DayClock::default();
                 (self.seen_mode, self.previous_mode) =
                     spawn_modes(login.spawn.game_mode, login.spawn.previous_game_mode);
                 self.spectator_menu.close();

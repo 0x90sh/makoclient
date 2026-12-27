@@ -16,15 +16,17 @@ use std::collections::HashSet;
 
 use mako_client_v774::v774_player::{KEEP_METADATA, LocalPlayer, Outgoing};
 use mako_client_v774::v774_world_change::opens_new_world;
-use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, MovePacket};
+use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, InteractionPacket, MovePacket};
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound::{
-    RemoveEntities, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
+    RemoveEntities, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateMobEffect,
 };
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_protocol::v774::play::clientbound::{Login, PlayerAbilities, Respawn, SyncPosition};
-use mako_world_v774::{Dimension, World};
+use mako_protocol::v774::play::clientbound::{
+    Login, PlayerAbilities, Respawn, SetExperience, SetHealth, SyncPosition,
+};
+use mako_world_v774::{Dimension, ItemRegistry, ReportNames, World};
 use network_fixture::{connections, hex, json, unhex};
 use serde_json::Value;
 
@@ -128,6 +130,11 @@ impl Client {
         names[ITEM] = "minecraft:item".into();
         names[ARMOR_STAND] = "minecraft:armor_stand".into();
         local.set_entity_names(names);
+        let report =
+            br#"{"minecraft:mob_effect":{"entries":{"minecraft:speed":{"protocol_id":0}}}}"#;
+        let effects = ReportNames::from_registries_report(report, &["minecraft:mob_effect"]);
+        let effects = effects.unwrap().remove(0);
+        local.set_report_data(&ItemRegistry::empty(), ReportNames::default(), effects);
         Self {
             local,
             world: World::new(Dimension::OVERWORLD),
@@ -142,13 +149,14 @@ impl Client {
         if opens_new_world(&mut self.dimension, event) {
             self.chunks.floor.clear();
             self.world.reset(Dimension::OVERWORLD);
+            self.local.world_emptied();
         }
     }
 
     fn join(&mut self, event: &Value) {
         let login = Login::decode_body(&mut packets(event, 0x30)[0].as_slice()).unwrap();
         self.local
-            .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+            .log_in(login.entity_id, login.spawn.game_mode, login.hardcore);
         self.change_world(&PlayEvent::Joined(Box::new(login)));
         self.local.begin_loading();
     }
@@ -290,12 +298,25 @@ impl Client {
                     let data = SetEntityData::decode_body(&mut unhex(wire).as_slice()).unwrap();
                     self.take(PlayEvent::SetEntityData(data));
                 }
+                (0x65, wire) => self.take(PlayEvent::Experience(
+                    SetExperience::decode_body(&mut unhex(wire).as_slice()).unwrap(),
+                )),
+                (0x66, wire) => self.take(PlayEvent::Health(
+                    SetHealth::decode_body(&mut unhex(wire).as_slice()).unwrap(),
+                )),
+                (0x67, wire) => self.take(PlayEvent::HeldSlot(i32::from(unhex(wire)[0]))),
+                (0x82, wire) => self.take(PlayEvent::MobEffect(
+                    UpdateMobEffect::decode_body(&mut unhex(wire).as_slice()).unwrap(),
+                )),
+                // The spawn point, and what is not the player's: the lists, the weather, the text.
                 (0x5f, _) => {}
+                (0x09 | 0x26 | 0x2a | 0x44 | 0x55 | 0x60 | 0x68 | 0x6a | 0x6c, _) => {}
+                (0x6f..=0x71 | 0x77 | 0x78 | 0x7d, _) => {}
                 (id, _) => panic!("raw packet {id:#x}"),
             },
             // The camera goes to nobody and back to the player: the player goes on as before.
             "camera" => {}
-            "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" => {}
+            "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" | "player_chat" => {}
             // The player's own entity is not among the others: nothing moves.
             "move_entity" | "rotate_entity" => assert_eq!(int(&event["id"]), OWN_ID),
             other => panic!("event {other}"),
@@ -326,6 +347,7 @@ fn wire(packet: &Outgoing) -> (i64, String) {
         Outgoing::Pong(p) => body(p),
         Outgoing::Abilities(p) => body(p),
         Outgoing::Input(p) => body(p),
+        Outgoing::Interact(InteractionPacket::HeldSlot(p)) => body(p),
         other => panic!("our player sent {other:?}"),
     }
 }
@@ -364,7 +386,7 @@ fn replay(
     events: &[Value],
     late: &HashSet<usize>,
     track: Option<&Track>,
-) -> Result<usize, Mismatch> {
+) -> Result<(usize, LocalPlayer), Mismatch> {
     let mut client = Client::new();
     let mut expected: Vec<(i64, String)> = Vec::new();
     let mut given = Vec::new();
@@ -426,7 +448,7 @@ fn replay(
             }
         }
     }
-    Ok(ticks)
+    Ok((ticks, client.local))
 }
 
 /// How long before the end of a tick, in the server's log, a packet may still have missed it.
@@ -460,7 +482,7 @@ const MISSED: [(&str, usize); 12] = [
 /// Our player has to do what the real one did. The log is written on the server's side, so a
 /// packet sent just before the end of a tick may have reached the real client after it. Only such
 /// a packet may move, by one tick, and only as many as [`MISSED`] says.
-fn matches(scenario: &str, events: &[Value], track: Option<&Track>) {
+fn matches(scenario: &str, events: &[Value], track: Option<&Track>) -> LocalPlayer {
     let most = MISSED
         .iter()
         .find(|(name, _)| *name == scenario)
@@ -468,10 +490,10 @@ fn matches(scenario: &str, events: &[Value], track: Option<&Track>) {
     let mut late = HashSet::new();
     loop {
         match replay(events, &late, track) {
-            Ok(ticks) => {
+            Ok((ticks, player)) => {
                 assert!(ticks > 30, "{scenario} has only {ticks} ticks");
                 assert_eq!(late.len(), most, "{scenario}: packets that missed a tick");
-                return;
+                return player;
             }
             Err(mismatch) => {
                 let last = mismatch
@@ -509,8 +531,8 @@ fn scene(file: &str, scenario: &str) -> Vec<Value> {
     events
 }
 
-fn check(file: &str, scenario: &str) {
-    matches(scenario, &scene(file, scenario), None);
+fn check(file: &str, scenario: &str) -> LocalPlayer {
+    matches(scenario, &scene(file, scenario), None)
 }
 
 /// The same with the place of the player at every tick, which its packets do not tell while it
@@ -581,6 +603,21 @@ fn a_dropped_item_bounces_rests_and_slides_under_its_rider_like_the_real_one() {
 fn a_join_or_another_dimension_empties_the_world() {
     check("limbo-again", "respawn_other_name_and_back");
     check("limbo-again", "rejoin_same_world");
+}
+
+/// Join Game a second time, without a configuration between: the numbers are the ones the recorder
+/// read in the real client 45 ticks later (`state-1` of run 52133057656).
+#[test]
+fn a_second_join_keeps_what_the_real_one_keeps() {
+    let player = check("state", "state_rejoin");
+    assert_eq!(player.selected_slot(), 4);
+    let vitals = player.vitals();
+    assert_eq!((vitals.health, vitals.food), (20.0, 10));
+    assert_eq!(player.xp_level(), 12);
+    assert_eq!(player.status_effects().count(), 1);
+    for scenario in ["chat_rejoin", "seen_rejoin", "rejoin_chunks"] {
+        check("state", scenario);
+    }
 }
 
 #[test]
