@@ -716,7 +716,8 @@ public final class Oracle {
 				log("skin part " + part + " off");
 			}
 		}
-		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")) {
+		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")
+				|| target.options.containsKey("mainHand")) {
 			// The chat, hand, particle and listing options tell the server through Client Information only when
 			// the options screen is done: do what its Done button does.
 			try {
@@ -759,7 +760,16 @@ public final class Oracle {
 				log("cannot restore option " + entry.getKey() + ": " + e);
 			}
 		}
+		boolean mainHand = savedOptions.containsKey("mainHand");
 		savedOptions.clear();
+		if (mainHand) {
+			// The server holds the main hand the next scenario is drawn with.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (!hiddenParts.isEmpty()) {
 			hiddenParts.forEach(part -> mc.options.setModelPart(part, true));
 			hiddenParts.clear();
