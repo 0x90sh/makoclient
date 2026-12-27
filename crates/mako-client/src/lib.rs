@@ -118,7 +118,7 @@ use app::{App, Capture, Options};
 use mako_auth::GameSession;
 use mako_protocol::ProtocolVersion;
 use net::Target;
-use winit::event_loop::{ControlFlow, EventLoop};
+use winit::event_loop::ControlFlow;
 
 const OFFLINE_ALLOWED: bool = cfg!(any(debug_assertions, feature = "dev"));
 
@@ -426,10 +426,11 @@ fn run_client() -> Result<()> {
     };
 
     startup::mark("arguments read");
-    let event_loop = EventLoop::new()?;
+    let (event_loop, motion) = mako_rawinput::event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     startup::mark("event loop created");
     let mut app = App::new(options);
+    app.motion = motion;
     startup::mark("app created");
     event_loop.run_app(&mut app)?;
     app.finish()
