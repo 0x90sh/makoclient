@@ -15,6 +15,10 @@ use crate::net::{NetSession, PlayerUpdate, Target, WindowUpdate};
 use crate::sim::Sim;
 
 const TICK: Duration = Duration::from_millis(50);
+// GrimAC cannot tell which side of a bot tick the two halves of one server burst landed on
+// (sprint flag and movement speed after a hit) and flags the movement, so no tick starts inside one.
+const BURST_GAP: Duration = Duration::from_millis(5);
+const BURST_HOLD: Duration = Duration::from_millis(25);
 const ROUTE_TAIL_TICKS: u64 = 40;
 const AIM_HEIGHT: f64 = 1.3;
 const TRACE_TICKS: u64 = 20;
@@ -323,6 +327,10 @@ fn log_tick(tick: u64, frame: &Frame, p: &Player, output: &TickOutput) {
     );
 }
 
+fn tick_due(now: Instant, next_tick: Instant, last_event: Instant) -> bool {
+    now >= next_tick && (now >= last_event + BURST_GAP || now >= next_tick + BURST_HOLD)
+}
+
 pub fn run(config: &Config) -> Result<()> {
     let trace = std::env::var_os("MAKO_TICK_TRACE").is_some();
     let mut world = World::new();
@@ -343,6 +351,7 @@ pub fn run(config: &Config) -> Result<()> {
     let mut knockback_trace = 0u32;
     let mut death_screen: Option<u32> = None;
     let mut released_keys = 0u32;
+    let mut last_event = Instant::now();
     while Instant::now() < deadline {
         if let Some(route) = config.route
             && tick_number >= route.len() + ROUTE_TAIL_TICKS
@@ -352,6 +361,9 @@ pub fn run(config: &Config) -> Result<()> {
         if let Some(net) = &mut net {
             net.set_pose(&sim.player);
             let mut changes = net.poll(&mut world)?;
+            if changes.events > 0 {
+                last_event = Instant::now();
+            }
             if let Some(reason) = changes.disconnected {
                 return Err(anyhow::anyhow!(reason));
             }
@@ -399,7 +411,7 @@ pub fn run(config: &Config) -> Result<()> {
             }
         }
         let now = Instant::now();
-        if now >= next_tick {
+        if tick_due(now, next_tick, last_event) {
             next_tick += TICK;
             if next_tick < now {
                 next_tick = now + TICK;
@@ -527,6 +539,19 @@ mod tests {
     use mako_protocol::Packet;
     use mako_protocol::play::{clientbound as cb, players::EntityMetadata, serverbound as sb};
     use mako_world::{BlockState, Column, ColumnPos, Entity, FixedPos};
+
+    #[test]
+    fn tick_waits_until_the_server_burst_ends() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(!tick_due(at(99), at(100), start));
+        assert!(tick_due(at(100), at(100), start));
+        assert!(!tick_due(at(100), at(100), at(99)));
+        assert!(!tick_due(at(103), at(100), at(99)));
+        assert!(tick_due(at(104), at(100), at(99)));
+        assert!(!tick_due(at(124), at(100), at(123)));
+        assert!(tick_due(at(125), at(100), at(124)));
+    }
 
     #[test]
     fn sprint_hit_miss_sends_combat_before_movement() {

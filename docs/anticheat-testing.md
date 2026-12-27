@@ -267,3 +267,12 @@ GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something 
 | Camel walking off (`ride-camel`, run 51047891094, flagged once in 7 runs) | the mount slides on, about 0.54 of the speed left each tick (0.204671, 0.110340, 0.058835) | in `camel_pushed` the client receives a motion of 0.4 one tick before the ride, has no sideways motion on the first ridden tick, finishes the interpolation it had started and stands still |
 
 So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.
+
+### Flags in the scheduled run (2026-12-27)
+
+Runs 51924161710 (`ladder-hit`, 2026-12-26) and 52085259090 (`hit-sprint`, 2026-12-27) failed on the commit that had passed on 2026-12-24 and 25. Neither is a difference from vanilla.
+
+- `ladder-hit`: the Target knocked the Bot off the tower into the pool lane. There the Bot sank too slowly to send a position (under 0.03) and then got a velocity. GrimAC carries the unsent 0.028888 into the next tick: it expected (0.351125 - 0.028888) x 0.8 - 0.02 + 0.04 (swim jump) = 0.277790, the Bot moved 0.260900, and the flag was 0.016890. A vanilla client sends the same packets. The tower now stands in a glass box (x 196 to 207, z 38 to 42), so the Bot stays at the ladder.
+- `hit-sprint`: after a sprint hit the server sends the sprint flag and the movement speed in separate writes, with a GrimAC transaction before each and none after. A client tick between the two moves with only one of them. The first offset, 0.029400 = (0.13 - 0.10) x 0.98, matches this; the real 1.8.9 client gets the same flags when the packets are delayed (run 51066742540). The headless Bot now starts a tick only after 5 ms with nothing from the server (25 ms at most), so it does not tick inside a burst. The game client is unchanged and ticks like vanilla.
+
+Still possible: a velocity right after unsent motion can flag in other scenarios where a fighter stands nearly still, such as `fight-pool`.
