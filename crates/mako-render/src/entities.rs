@@ -16,7 +16,9 @@ use crate::cosmetic_animation::Animation;
 use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
-use crate::entity_boxes::{BOX_LAYOUT, BOX_SIZE, BoxInstance, QUADS_PER_BOX};
+use crate::entity_boxes::{
+    BOX_LAYOUT, BOX_SIZE, BoxInstance, QUADS_PER_BOX, WORN_GLINT, box_lights,
+};
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
@@ -207,16 +209,17 @@ pub(crate) enum Layer {
     DepthOnly = 4,
     Label = 5,
     Glint = 6,
-    Emissive = 7,
-    Border = 8,
+    /// To `Glint` what `Detail` is to `Model`.
+    DetailGlint = 7,
+    Emissive = 8,
+    DetailEmissive = 9,
+    Border = 10,
 }
 
-const LAYERS: usize = 9;
+const LAYERS: usize = 11;
 const INITIAL_ENTITY_QUADS: u32 = 16_384;
 /// Atlas texels per glint tile on 1.8.9 items: a 16 pixel icon shows a quarter of the picture.
 pub(crate) const GLINT_TEXELS_PER_TILE: f32 = 64.0;
-/// Marks worn armour for `fs_glint`, which draws it at other angles and a third of the scale.
-const WORN_GLINT: f32 = 0.5;
 /// The glint over armour is this much of the tint it has over items.
 const ARMOUR_GLINT_STRENGTH: f32 = 0.76;
 /// Armour textures per second the two layers over armour move down the texture.
@@ -701,19 +704,26 @@ impl EntityMesh {
         base: [[f32; 2]; 4],
     ) {
         let uv = texels.map(|t| t.map(|c| c / GLINT_TEXELS_PER_TILE));
-        self.glint_quad(corners, uv, base, self.glint_tint, 1.0);
+        let layer = self.loose(Layer::Glint);
+        self.glint_quad(layer, corners, uv, base, self.glint_color(1.0), 1.0);
     }
 
     /// `texels`: the quad's place in the 64 x 32 armour texture.
     fn armour_glint(&mut self, corners: [Vec3; 4], texels: [[f32; 2]; 4], base: [[f32; 2]; 4]) {
         let uv = texels.map(|[u, v]| [u / ARMOUR_WIDTH as f32, v / ARMOUR_HEIGHT as f32]);
-        let tint = self.glint_tint.map(|c| c * ARMOUR_GLINT_STRENGTH);
-        self.glint_quad(corners, uv, base, tint, WORN_GLINT);
+        let tint = self.glint_color(ARMOUR_GLINT_STRENGTH);
+        self.glint_quad(Layer::Glint, corners, uv, base, tint, WORN_GLINT);
+    }
+
+    /// The client lights the glint like what it lies on, before the square.
+    fn glint_color(&self, strength: f32) -> [f32; 3] {
+        std::array::from_fn(|i| self.glint_tint[i] * strength * self.lamp[i])
     }
 
     /// Static coordinates; `fs_glint` turns and scrolls them by the frame's glint clock.
     fn glint_quad(
         &mut self,
+        layer: Layer,
         corners: [Vec3; 4],
         uv: [[f32; 2]; 4],
         base: [[f32; 2]; 4],
@@ -723,16 +733,24 @@ impl EntityMesh {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        // The client lights the glint like what it lies on, before the square.
-        let [lr, lg, lb] = self.lamp;
-        let batch = &mut self.batches[Layer::Glint as usize];
-        for ((pos, uv), base) in corners.iter().zip(uv).zip(base) {
-            batch.vertices.push(EntityVertex {
-                pos: pos.to_array(),
-                uv,
-                color: [r * lr, g * lg, b * lb, kind],
-                extra: base,
-            });
+        let vertex = |i: usize| EntityVertex {
+            pos: corners[i].to_array(),
+            uv: uv[i],
+            color: [r, g, b, kind],
+            extra: base[i],
+        };
+        let batch = &mut self.batches[layer as usize];
+        batch.before_quads();
+        batch.vertices.extend((0..4).map(vertex));
+    }
+
+    /// Where quads that are no part of a box go, so that they do not cut a run of box records.
+    fn loose(&self, layer: Layer) -> Layer {
+        match layer {
+            Layer::Model if self.box_instances => Layer::Detail,
+            Layer::Glint if self.box_instances => Layer::DetailGlint,
+            Layer::Emissive if self.box_instances => Layer::DetailEmissive,
+            layer => layer,
         }
     }
 
@@ -1031,12 +1049,7 @@ impl EntityMesh {
         color: Color,
         extra: [f32; 2],
     ) {
-        let layer = if self.box_instances && layer == Layer::Model {
-            Layer::Detail
-        } else {
-            layer
-        };
-        self.face(layer, corners, uv, color, extra);
+        self.face(self.loose(layer), corners, uv, color, extra);
     }
 
     /// Adds a quad to exactly this layer.
@@ -1624,62 +1637,34 @@ impl EntityMesh {
         base: Color,
         extra: [f32; 2],
     ) {
-        self.scaled_box(layer, b, m, light, (origin, 1.0), base, extra);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn scaled_box(
-        &mut self,
-        layer: Layer,
-        b: &SkinBox,
-        m: Mat4,
-        light: Mat3,
-        (origin, scale): ((u32, u32), f32),
-        base: Color,
-        extra: [f32; 2],
-    ) {
         #[cfg(test)]
         if self.reference {
-            self.scaled_box_reference(layer, b, m, light, (origin, scale), base, extra);
+            self.reference_box(layer, b, m, light, origin, base, extra);
             return;
         }
-        let points = box_points(b);
-        let corners = points.map(|c| m.transform_point3(c * PIXEL));
+        // The box pipelines exist for the two layers lit boxes are drawn in.
+        if self.box_instances
+            && matches!(layer, Layer::Model | Layer::Translucent)
+            && light == Mat3::IDENTITY
+            && let Some(instance) = BoxInstance::lit(b, &m, origin, base, self.lamp, extra)
+        {
+            if self.glint_on {
+                let tint = self.glint_color(ARMOUR_GLINT_STRENGTH);
+                self.batches[Layer::Glint as usize].push_box(instance.glint(tint));
+            }
+            self.batches[layer as usize].push_box(instance);
+            return;
+        }
+        let corners = box_points(b).map(|c| m.transform_point3(c * PIXEL));
         // A box with a corner that is not finite goes through `face`, which drops the bad ones.
         let whole = corners.iter().all(|c| c.is_finite());
-        // Opposite faces share their normal up to the sign, so each axis is worked out once.
-        let [(x, neg_x), (y, neg_y), (z, neg_z)] = [Vec3::X, Vec3::Y, Vec3::Z]
-            .map(|axis| entity_lights(light * m.transform_vector3(axis).normalize_or_zero()));
-        let lights = [neg_z, z, neg_x, x, neg_y, y];
-        let uvs = box_uvs(b);
-        // The box pipelines exist for the two layers boxes are drawn in.
-        if self.box_instances
-            && whole
-            && matches!(layer, Layer::Model | Layer::Translucent)
-            && base.iter().chain(&self.lamp).all(|c| c.is_finite())
-        {
-            let instance =
-                BoxInstance::new(corners, b, (origin, scale), lights, base, self.lamp, extra);
-            self.batches[layer as usize].push_box(instance);
-            if self.glint_on {
-                for (face, rect) in FACE_POINTS.iter().zip(uvs) {
-                    let [u0, v0, u1, v1] = rect.map(|c| c * scale);
-                    let [left, top] = sheet_uv(origin, u0, v0);
-                    let [right, bottom] = sheet_uv(origin, u1, v1);
-                    let uv = [[left, top], [right, top], [right, bottom], [left, bottom]];
-                    let [u0, v0, u1, v1] = rect;
-                    let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-                    self.armour_glint(face.map(|i| corners[i]), texels, uv);
-                }
-            }
-            return;
-        }
         if whole {
             self.batches[layer as usize].vertices.reserve(24);
         }
-        for ((face, light), rect) in FACE_POINTS.iter().zip(lights).zip(uvs) {
+        let lights = box_lights(&m, light);
+        for ((face, light), rect) in FACE_POINTS.iter().zip(lights).zip(box_uvs(b)) {
             let color = lit(base, light, self.lamp);
-            let [u0, v0, u1, v1] = rect.map(|c| c * scale);
+            let [u0, v0, u1, v1] = rect;
             let [left, top] = sheet_uv(origin, u0, v0);
             let [right, bottom] = sheet_uv(origin, u1, v1);
             let uv = [[left, top], [right, top], [right, bottom], [left, bottom]];
@@ -1690,7 +1675,6 @@ impl EntityMesh {
                 self.face(layer, at, uv, color, extra);
             }
             if self.glint_on {
-                let [u0, v0, u1, v1] = rect;
                 self.armour_glint(at, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
             }
         }
@@ -1698,13 +1682,13 @@ impl EntityMesh {
 
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
-    fn scaled_box_reference(
+    fn reference_box(
         &mut self,
         layer: Layer,
         b: &SkinBox,
         m: Mat4,
         light: Mat3,
-        (origin, scale): ((u32, u32), f32),
+        origin: (u32, u32),
         base: Color,
         extra: [f32; 2],
     ) {
@@ -1713,17 +1697,12 @@ impl EntityMesh {
             let (light, _) = entity_lights(light * normal);
             let color = lit(base, light, self.lamp);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-            let [u0, v0, u1, v1] = face.uv.map(|c| c * scale);
-            let uv = [
-                sheet_uv(origin, u0, v0),
-                sheet_uv(origin, u1, v0),
-                sheet_uv(origin, u1, v1),
-                sheet_uv(origin, u0, v1),
-            ];
+            let [u0, v0, u1, v1] = face.uv;
+            let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+            let uv = texels.map(|[u, v]| sheet_uv(origin, u, v));
             self.face(layer, corners, uv, color, extra);
             if self.glint_on {
-                let [u0, v0, u1, v1] = face.uv;
-                self.armour_glint(corners, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
+                self.armour_glint(corners, texels, uv);
             }
         }
     }
@@ -1785,31 +1764,25 @@ impl EntityMesh {
         color: Color,
         scroll: [f32; 2],
     ) {
-        let cell = [origin.0 as f32, origin.1 as f32];
         #[cfg(test)]
-        if self.reference {
-            for face in box_faces(b) {
-                let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-                let [u0, v0, u1, v1] = face.uv;
-                let uv = [
-                    [u0 + scroll[0], v0 + scroll[1]],
-                    [u1 + scroll[0], v0 + scroll[1]],
-                    [u1 + scroll[0], v1 + scroll[1]],
-                    [u0 + scroll[0], v1 + scroll[1]],
-                ];
-                self.quad(Layer::Emissive, corners, uv, color, cell);
-            }
+        let records = self.box_instances && !self.reference;
+        #[cfg(not(test))]
+        let records = self.box_instances;
+        if records && let Some(instance) = BoxInstance::glow(b, &m, origin, color, scroll) {
+            self.batches[Layer::Emissive as usize].push_box(instance);
             return;
         }
-        let corners = box_points(b).map(|c| m.transform_point3(c * PIXEL));
-        for (face, [u0, v0, u1, v1]) in FACE_POINTS.iter().zip(box_uvs(b)) {
+        let cell = [origin.0 as f32, origin.1 as f32];
+        for face in box_faces(b) {
+            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
+            let [u0, v0, u1, v1] = face.uv;
             let uv = [
                 [u0 + scroll[0], v0 + scroll[1]],
                 [u1 + scroll[0], v0 + scroll[1]],
                 [u1 + scroll[0], v1 + scroll[1]],
                 [u0 + scroll[0], v1 + scroll[1]],
             ];
-            self.quad(Layer::Emissive, face.map(|i| corners[i]), uv, color, cell);
+            self.face(Layer::Emissive, corners, uv, color, cell);
         }
     }
 
@@ -2675,7 +2648,7 @@ impl Stream {
                     // The first six quads of the index buffer are the faces of one box.
                     pass.draw_indexed(0..QUADS_PER_BOX * 6, 0, instances);
                 } else {
-                    pass.set_pipeline(&pipelines[quad_pipeline(layer)]);
+                    pass.set_pipeline(&pipelines[QUAD_PIPELINE[layer]]);
                     pass.draw_indexed(0..draw.count / 4 * 6, draw.first as i32, 0..1);
                 }
             }
@@ -2684,17 +2657,23 @@ impl Stream {
     }
 }
 
-/// The pipelines that draw quads, then those that draw boxes in the model and translucent layers.
-const PIPELINES: usize = QUAD_PIPELINES + 2;
-/// The model and detail layers share theirs.
-const QUAD_PIPELINES: usize = LAYERS - 1;
-
-fn quad_pipeline(layer: usize) -> usize {
-    layer.saturating_sub(1)
-}
+/// The pipelines that draw quads, then those that draw boxes.
+const PIPELINES: usize = QUAD_PIPELINES + 4;
+const QUAD_PIPELINES: usize = 8;
+/// Which one each layer's quads are drawn with; the detail layers share theirs.
+const QUAD_PIPELINE: [usize; LAYERS] = [0, 0, 1, 2, 3, 4, 5, 5, 6, 6, 7];
 
 fn box_pipeline(layer: usize) -> usize {
-    QUAD_PIPELINES + usize::from(layer == Layer::Translucent as usize)
+    const TRANSLUCENT: usize = Layer::Translucent as usize;
+    const GLINT: usize = Layer::Glint as usize;
+    const EMISSIVE: usize = Layer::Emissive as usize;
+    QUAD_PIPELINES
+        + match layer {
+            TRANSLUCENT => 1,
+            GLINT => 2,
+            EMISSIVE => 3,
+            _ => 0,
+        }
 }
 
 pub struct EntityRenderer {
@@ -2824,7 +2803,7 @@ impl EntityRenderer {
                     source: wgpu::ShaderSource::Wgsl(
                         concat!(
                             include_str!("entities.wgsl"),
-                            include_str!("entity_boxes.wgsl")
+                            include_str!("entity_records.wgsl")
                         )
                         .into(),
                     ),
@@ -2968,6 +2947,24 @@ impl EntityRenderer {
                     ),
                     make_box("entity model boxes", Some(wgpu::Face::Back), true),
                     make_box("translucent entity boxes", None, false),
+                    make_full(
+                        "entity glint boxes",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_glint",
+                        additive,
+                        ("vs_box", &BOX_LAYOUT),
+                    ),
+                    make_full(
+                        "glowing entity boxes",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_emissive",
+                        additive,
+                        ("vs_box", &BOX_LAYOUT),
+                    ),
                 ]
             })
         };
@@ -4018,11 +4015,17 @@ mod tests {
     #[test]
     fn entity_shader_parses_and_validates() {
         use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
-        let module = wgpu::naga::front::wgsl::parse_str(include_str!("entities.wgsl")).unwrap();
+        let source = concat!(
+            include_str!("entities.wgsl"),
+            include_str!("entity_records.wgsl")
+        );
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap();
         Validator::new(ValidationFlags::all(), Capabilities::all())
             .validate(&module)
             .unwrap();
-        assert!(module.entry_points.iter().any(|e| e.name == "fs_emissive"));
+        for entry in ["fs_emissive", "vs_box"] {
+            assert!(module.entry_points.iter().any(|e| e.name == entry));
+        }
     }
 
     #[test]

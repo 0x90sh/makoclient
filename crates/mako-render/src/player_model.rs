@@ -716,8 +716,16 @@ pub fn inventory_light() -> glam::Mat3 {
         * glam::Mat3::from_diagonal(Vec3::new(1.0, -1.0, 1.0))
 }
 
-const LIGHT_AMBIENT: f32 = 0.4;
-const LIGHT_DIFFUSE: f32 = 0.6;
+pub(crate) const LIGHT_AMBIENT: f32 = 0.4;
+pub(crate) const LIGHT_DIFFUSE: f32 = 0.6;
+
+/// Where the two lamps that light every entity shine from.
+pub(crate) fn entity_lamps() -> [Vec3; 2] {
+    [
+        Vec3::new(0.2, 1.0, -0.7).normalize(),
+        Vec3::new(-0.2, 1.0, 0.7).normalize(),
+    ]
+}
 
 pub fn entity_shade(normal: Vec3) -> f32 {
     entity_lights(normal).0.min(1.0)
@@ -726,12 +734,8 @@ pub fn entity_shade(normal: Vec3) -> f32 {
 /// The light on a face with this normal and on the opposite one. A face turned to both lamps gets
 /// more than 1, which counts for a colour multiplied with it (see `lit`).
 pub(crate) fn entity_lights(normal: Vec3) -> (f32, f32) {
-    let lights = [
-        Vec3::new(0.2, 1.0, -0.7).normalize(),
-        Vec3::new(-0.2, 1.0, 0.7).normalize(),
-    ];
     let n = normal.normalize_or_zero();
-    let dots = lights.map(|l| n.dot(l));
+    let dots = entity_lamps().map(|l| n.dot(l));
     let light = |sign: f32| {
         let diffuse: f32 = dots.iter().map(|d| (sign * d).max(0.0)).sum();
         LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse
