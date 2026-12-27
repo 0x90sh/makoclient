@@ -71,7 +71,7 @@ impl Conduits {
     }
 
     /// Draws the conduit at `at` if it is active; `false` leaves its shell to the caller.
-    /// `cell` is where its pictures go, `brightness` the light of its block.
+    /// `cell` is where its pictures go, `light` the sky and block light of its block.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -79,7 +79,7 @@ impl Conduits {
         corner: Vec3,
         view: &View,
         cell: u16,
-        brightness: f32,
+        light: [u8; 2],
         quads: &mut Vec<MobQuad>,
         mesh: &mut EntityMeshV774,
         uploads: &mut Vec<(u16, Image)>,
@@ -106,7 +106,7 @@ impl Conduits {
         conduit::wind(middle, conduit.age, quads);
         let open = conduit.frame >= FRAME_WHOLE;
         conduit::eye(middle, age, open, view.camera, quads);
-        mesh.push(quads, false, cell, [PICTURE; 2], brightness, false);
+        mesh.push_in_cell(quads, cell, [PICTURE; 2], light);
         true
     }
 }
