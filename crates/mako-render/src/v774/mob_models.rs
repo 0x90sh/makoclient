@@ -71,6 +71,14 @@ pub enum PartAnim {
     VexWing {
         side: f32,
     },
+    /// A vex leans forward until it charges.
+    VexBody,
+    /// A vex's arm hangs out and lifts what it holds when it charges; `side` as for the wings.
+    VexArm {
+        side: f32,
+    },
+    /// A witch's nose wobbles and is lifted over what she holds.
+    WitchNose,
     GolemLeg {
         side: f32,
     },
@@ -561,7 +569,9 @@ const WITCH_NOSE: [Cube; 2] = [
 
 static WITCH_PARTS: [MobPart; 10] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
-    part("nose", &WITCH_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
+    part("nose", &WITCH_NOSE, [0.0, -2.0, 0.0])
+        .anim(PartAnim::WitchNose)
+        .of(BIPED_HEAD),
     part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
     part("arms", &VILLAGER_ARMS, [0.0, 3.0, -1.0]).rot(-0.75, 0.0, 0.0),
     part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
@@ -1372,6 +1382,8 @@ pub struct MobPose {
     /// How far the elytra wings are spread, 0 to 1.
     pub wing_spread: f32,
     pub guardian: GuardianPose,
+    /// How fast a witch's nose wobbles, in radians a tick.
+    pub nose_rate: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1433,6 +1445,7 @@ impl Default for MobPose {
             glide_roll: 0.0,
             wing_spread: 0.0,
             guardian: GuardianPose::default(),
+            nose_rate: 0.0,
         }
     }
 }
@@ -1453,13 +1466,16 @@ pub static VEX_WING_YAW_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 pub static VEX_WING_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
-/// Vex wing flap, measured on 24 real frames one tick apart: period 7.85 ticks.
+/// The beat of a vex's wings and the sway of its arms, from its recorded parts
+/// (`1.21.11-mob-items/12_vex`, oracle run 52146212719).
 const VEX_WING_RATE: f32 = 0.8;
-const VEX_WING_BASE: f32 = 0.7;
-const VEX_WING_SWING: f32 = 0.35;
-const VEX_WING_PHASE: f32 = 0.6;
-/// How far the wing plane is turned from the body (fitted at 1.2 against 1.57 and 0.9).
-const VEX_WING_YAW: f32 = 1.2;
+const VEX_WING_YAW: f32 = 0.35 * PI;
+const VEX_WING_SWING: f32 = 0.09 * PI;
+const VEX_WING_LIFT: f32 = 0.15 * PI;
+const VEX_ARM_RATE: f32 = 5.5 * PI / 180.0;
+const VEX_ARM_SPREAD: f32 = 0.2 * PI;
+const VEX_ARM_SWAY: f32 = 0.1;
+const VEX_LEAN: f32 = 0.05 * PI;
 
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
@@ -1686,18 +1702,36 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 a.y = SPIDER_Y[i] + sign * spider_d[i / 2];
             }
             PartAnim::VexWing { side } => {
-                let pin = f32::from_bits(VEX_WING_PIN.load(std::sync::atomic::Ordering::Relaxed));
-                let angle = if pin.is_nan() {
-                    VEX_WING_BASE
-                        + VEX_WING_SWING * (pose.age * VEX_WING_RATE + VEX_WING_PHASE).sin()
-                } else {
-                    pin
+                let pin = |of: &std::sync::atomic::AtomicU32| {
+                    let pin = f32::from_bits(of.load(std::sync::atomic::Ordering::Relaxed));
+                    (!pin.is_nan()).then_some(pin)
                 };
-                a.z = side * angle;
-                let yaw =
-                    f32::from_bits(VEX_WING_YAW_PIN.load(std::sync::atomic::Ordering::Relaxed));
-                if !yaw.is_nan() {
-                    a.y = -side * yaw;
+                let beat = VEX_WING_YAW + VEX_WING_SWING * (pose.age * VEX_WING_RATE).cos();
+                let yaw = pin(&VEX_WING_YAW_PIN).unwrap_or(beat);
+                let roll = pin(&VEX_WING_PIN).unwrap_or(VEX_WING_LIFT);
+                *a = Vec3::new(VEX_WING_LIFT, -side * yaw, side * roll);
+            }
+            PartAnim::VexBody => {
+                a.x = if pose.aggressive { 0.0 } else { VEX_LEAN };
+            }
+            PartAnim::VexArm { side } => {
+                let spread = VEX_ARM_SPREAD + VEX_ARM_SWAY * (pose.age * VEX_ARM_RATE).cos();
+                *a = Vec3::Z * side * spread;
+                if pose.aggressive && pose.holding[usize::from(side < 0.0)] {
+                    *a = Vec3::new(
+                        210.0 * PI / 180.0,
+                        side * PI / 12.0,
+                        side * (0.05 * PI - spread),
+                    );
+                }
+            }
+            PartAnim::WitchNose => {
+                let (sin, cos) = (pose.age * pose.nose_rate).sin_cos();
+                a.x = sin * 4.5 * PI / 180.0;
+                a.z = cos * 2.5 * PI / 180.0;
+                if pose.holding[0] || pose.holding[1] {
+                    joints[i].pivot = Vec3::new(0.0, 1.0, -1.5);
+                    joints[i].angles.x = -0.9;
                 }
             }
             PartAnim::Wing { side } => {
@@ -2728,16 +2762,18 @@ const VEX_WING_R: [Cube; 2] = [
 ];
 
 static VEX_PARTS: [MobPart; 6] = [
-    part("body", &VEX_BODY, [0.0, 17.8, 0.0]).rot(0.2, 0.0, 0.0),
-    part("head", &VEX_HEAD, [0.0, 17.8, 0.0]).look(),
-    part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0]).of(0),
-    part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0]).of(0),
+    part("body", &VEX_BODY, [0.0, 17.5, 0.0]).anim(PartAnim::VexBody),
+    part("head", &VEX_HEAD, [0.0, 17.5, 0.0]).look(),
+    part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0])
+        .anim(PartAnim::VexArm { side: 1.0 })
+        .of(0),
+    part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0])
+        .anim(PartAnim::VexArm { side: -1.0 })
+        .of(0),
     part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0])
-        .rot(0.0, VEX_WING_YAW, -0.8)
         .anim(PartAnim::VexWing { side: -1.0 })
         .of(0),
     part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0])
-        .rot(0.0, -VEX_WING_YAW, 0.8)
         .anim(PartAnim::VexWing { side: 1.0 })
         .of(0),
 ];

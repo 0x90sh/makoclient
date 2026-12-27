@@ -21,6 +21,10 @@ const GOAT_LOWERS: i8 = 58;
 const GOAT_LIFTS: i8 = 59;
 const RAM_TICKS: f32 = 20.0;
 
+/// An allay holds its item out within five ticks (`holdingAnimationProgress` of
+/// `1.21.11-mob-items/11_turned`, oracle run 52146212719).
+const HOLD_STEP: f32 = 0.2;
+
 const CAT_LIES: u8 = 20;
 const CAT_RELAXES: u8 = 21;
 
@@ -63,6 +67,7 @@ pub enum MoodKind {
     Parrot,
     Cat,
     Guardian,
+    Allay,
 }
 
 impl MoodKind {
@@ -73,6 +78,7 @@ impl MoodKind {
             "minecraft:goat" => Self::Goat,
             "minecraft:parrot" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
+            "minecraft:allay" => Self::Allay,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
             _ => return None,
         })
@@ -93,6 +99,7 @@ pub struct Moods {
     lie: Eased,
     lie_tail: Eased,
     relax: Eased,
+    holds: Eased,
     tail: Eased,
     tail_speed: f32,
     spikes: Eased,
@@ -118,6 +125,8 @@ pub struct Mood {
     pub lie: f32,
     pub lie_tail: f32,
     pub relax: f32,
+    /// How far an allay holds its item out, 0 to 1.
+    pub holds: f32,
     /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
     pub tail: f32,
     pub spikes: f32,
@@ -141,6 +150,7 @@ impl Moods {
             lie: Eased::default(),
             lie_tail: Eased::default(),
             relax: Eased::default(),
+            holds: Eased::default(),
             tail: Eased {
                 now: start,
                 before: start,
@@ -203,6 +213,11 @@ impl Moods {
                 self.lie_tail.walk(lies, 0.08, 0.13, 1.0);
                 self.relax.walk(flag(CAT_RELAXES), 0.1, 0.13, 1.0);
             }
+            MoodKind::Allay => {
+                let item = entity.equipment.get(&0);
+                let holds = item.is_some_and(|stack| !stack.is_empty());
+                self.holds.walk(holds, HOLD_STEP, HOLD_STEP, 1.0);
+            }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
         }
     }
@@ -248,6 +263,7 @@ impl Moods {
             lie: self.lie.at(t),
             lie_tail: self.lie_tail.at(t),
             relax: self.relax.at(t),
+            holds: self.holds.at(t),
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
         }
