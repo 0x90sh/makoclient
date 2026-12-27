@@ -1,6 +1,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::{Column, ColumnPos};
+use crate::{Column, ColumnPos, SECTIONS_PER_COLUMN};
 
 const FIRST_SIDE: usize = 8;
 const MAX_SIDE: usize = 256;
@@ -10,6 +10,9 @@ pub(crate) struct Loaded {
     pub(crate) pos: ColumnPos,
     pub(crate) revision: u32,
     pub(crate) column: Column,
+    /// Per section, the kinds of cells (inside, or at which faces) a running relight has
+    /// already reported as dirty. All zero between relights.
+    pub(crate) noted: [u32; SECTIONS_PER_COLUMN],
 }
 
 /// The loaded columns in a square grid that wraps around, so finding one is an index and a
@@ -99,6 +102,7 @@ impl Columns {
             pos,
             revision,
             column,
+            noted: [0; SECTIONS_PER_COLUMN],
         }));
     }
 

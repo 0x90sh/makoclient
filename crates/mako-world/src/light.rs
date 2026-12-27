@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock};
 use rustc_hash::FxHashMap;
 
 use crate::blocks::block_def;
+use crate::columns::Loaded;
 use crate::{
     BlockState, Column, ColumnPos, SECTION_SIZE, SECTION_VOLUME, Section, SectionPos, WORLD_HEIGHT,
     World,
@@ -31,11 +32,9 @@ pub enum LightData {
 
 impl LightData {
     pub fn from_bytes(bytes: &[u8; LIGHT_BYTES]) -> Self {
-        let first = bytes[0];
-        if first & 15 == first >> 4 && bytes.iter().all(|&b| b == first) {
-            Self::Uniform(first & 15)
-        } else {
-            Self::Packed(Arc::new(*bytes))
+        match uniform_level(bytes) {
+            Some(level) => Self::Uniform(level),
+            None => Self::Packed(Arc::new(*bytes)),
         }
     }
 
@@ -80,8 +79,10 @@ impl LightData {
     }
 
     pub fn compact(&mut self) {
-        if let Self::Packed(bytes) = self {
-            *self = Self::from_bytes(bytes);
+        if let Self::Packed(bytes) = self
+            && let Some(level) = uniform_level(bytes)
+        {
+            *self = Self::Uniform(level);
         }
     }
 
@@ -95,6 +96,18 @@ impl LightData {
     pub fn is_uniform(&self) -> bool {
         matches!(self, Self::Uniform(_))
     }
+}
+
+fn uniform_level(bytes: &[u8; LIGHT_BYTES]) -> Option<u8> {
+    let first = bytes[0];
+    (first & 15 == first >> 4
+        && bytes[LIGHT_BYTES - 1] == first
+        && bytes
+            .as_chunks::<64>()
+            .0
+            .iter()
+            .all(|chunk| chunk.iter().fold(0, |diff, b| diff | (b ^ first)) == 0))
+    .then_some(first & 15)
 }
 
 fn write_nibble(bytes: &mut [u8; LIGHT_BYTES], index: usize, level: u8) {
@@ -214,6 +227,21 @@ fn offset(p: [i32; 3], d: [i32; 3]) -> [i32; 3] {
     [p[0] + d[0], p[1] + d[1], p[2] + d[2]]
 }
 
+const fn column_of(p: [i32; 3]) -> ColumnPos {
+    ColumnPos {
+        x: p[0] >> 4,
+        z: p[2] >> 4,
+    }
+}
+
+const fn cell_of(p: [i32; 3]) -> usize {
+    Section::index(
+        (p[0] & 15) as usize,
+        (p[1] & 15) as usize,
+        (p[2] & 15) as usize,
+    )
+}
+
 impl Section {
     fn layer(&self, layer: Layer) -> &LightData {
         match layer {
@@ -257,16 +285,9 @@ impl World {
         if p[1] >= WORLD_HEIGHT {
             return Some(self.default_light(layer));
         }
-        let column = self.columns.get(ColumnPos {
-            x: p[0] >> 4,
-            z: p[2] >> 4,
-        })?;
+        let column = self.columns.get(column_of(p))?;
         Some(match &column.sections[(p[1] >> 4) as usize] {
-            Some(section) => section.layer(layer).get(Section::index(
-                (p[0] & 15) as usize,
-                (p[1] & 15) as usize,
-                (p[2] & 15) as usize,
-            )),
+            Some(section) => section.layer(layer).get(cell_of(p)),
             None => self.default_light(layer),
         })
     }
@@ -282,36 +303,22 @@ impl World {
         }
     }
 
-    fn put_light(&mut self, layer: Layer, p: [i32; 3], level: u8) -> bool {
+    fn put_light(&mut self, layer: Layer, p: [i32; 3], level: u8) {
         if !(0..WORLD_HEIGHT).contains(&p[1]) {
-            return false;
+            return;
         }
         let default = self.default_light(layer);
         let sky = self.default_sky_light();
-        let Some(column) = self.columns.get_mut(ColumnPos {
-            x: p[0] >> 4,
-            z: p[2] >> 4,
-        }) else {
-            return false;
+        let Some(column) = self.columns.get_mut(column_of(p)) else {
+            return;
         };
         let slot = &mut column.sections[(p[1] >> 4) as usize];
-        if slot.is_none() {
-            if level == default {
-                return true;
-            }
-            *slot = Some(Section::empty_lit(sky));
+        if slot.is_none() && level == default {
+            return;
         }
-        if let Some(section) = slot {
-            section.layer_mut(layer).set(
-                Section::index(
-                    (p[0] & 15) as usize,
-                    (p[1] & 15) as usize,
-                    (p[2] & 15) as usize,
-                ),
-                level,
-            );
-        }
-        true
+        slot.get_or_insert_with(|| Section::empty_lit(sky))
+            .layer_mut(layer)
+            .set(cell_of(p), level);
     }
 
     pub fn sky_light_at(&self, x: i32, y: i32, z: i32) -> u8 {
@@ -413,6 +420,7 @@ impl World {
         for &pos in positions {
             relight.cell(pos);
         }
+        relight.finish();
         let touched = &mut dirty[start..];
         touched.sort_unstable_by_key(|p| (p.x, p.y, p.z));
         let mut unique = 0usize;
@@ -489,9 +497,9 @@ impl World {
                             let a = relight.world.light_cell(layer, inside).unwrap_or(0);
                             let b = relight.world.light_cell(layer, outside).unwrap_or(0);
                             if a > b + 1 {
-                                relight.queue.push_back(inside);
+                                relight.queues.raise.push_back(inside);
                             } else if b > a + 1 {
-                                relight.queue.push_back(outside);
+                                relight.queues.raise.push_back(outside);
                             }
                         }
                     }
@@ -499,6 +507,7 @@ impl World {
             }
             relight.spread(layer);
         }
+        relight.finish();
     }
 
     pub fn compute_light(&mut self) {
@@ -546,10 +555,11 @@ impl World {
             }
         }
         let mut relight = Relight::new(self, None);
-        relight.queue = block_seeds;
+        relight.queues.raise = block_seeds;
         relight.spread(Layer::Block);
-        relight.queue = sky_seeds;
+        relight.queues.raise = sky_seeds;
         relight.spread(Layer::Sky);
+        relight.finish();
         for loaded in self.columns.all_mut() {
             for section in loaded.column.sections.iter_mut().flatten() {
                 section.block_light.compact();
@@ -637,46 +647,85 @@ fn step_down(level: u8, opacity: u8) -> u8 {
     level.saturating_sub(step_cost(Layer::Sky, true, level, opacity))
 }
 
+/// The work lists of a relight. The world keeps them, so a block change allocates nothing.
+#[derive(Debug, Default)]
+pub(crate) struct Queues {
+    raise: VecDeque<[i32; 3]>,
+    lower: VecDeque<([i32; 3], u8)>,
+    noted: Vec<(ColumnPos, u8)>,
+}
+
+const KEPT_QUEUE: usize = 4096;
+
 struct Relight<'a> {
     world: &'a mut World,
     tables: &'static LightTables,
     dirty: Option<&'a mut Vec<SectionPos>>,
-    last: Option<SectionPos>,
-    queue: VecDeque<[i32; 3]>,
-    removal: VecDeque<([i32; 3], u8)>,
+    queues: Queues,
+}
+
+/// Reports the sections that see a changed cell, once per section and kind of cell.
+fn note(
+    loaded: &mut Loaded,
+    p: [i32; 3],
+    dirty: &mut Vec<SectionPos>,
+    noted: &mut Vec<(ColumnPos, u8)>,
+) {
+    let side = |c: i32| match c & 15 {
+        0 => 0u32,
+        15 => 2,
+        _ => 1,
+    };
+    let kind = 1u32 << (side(p[0]) * 9 + side(p[1]) * 3 + side(p[2]));
+    let sy = (p[1] >> 4) as usize;
+    let seen = &mut loaded.noted[sy];
+    if *seen & kind != 0 {
+        return;
+    }
+    if *seen == 0 {
+        noted.push((loaded.pos, sy as u8));
+    }
+    *seen |= kind;
+    affected_sections(p[0], p[1], p[2], dirty);
 }
 
 impl<'a> Relight<'a> {
     fn new(world: &'a mut World, dirty: Option<&'a mut Vec<SectionPos>>) -> Self {
+        let queues = std::mem::take(&mut world.queues);
         Self {
             world,
             tables: light_tables(),
             dirty,
-            last: None,
-            queue: VecDeque::new(),
-            removal: VecDeque::new(),
+            queues,
         }
+    }
+
+    /// Gives the queues back and stores the light of touched sections that became even
+    /// (a torch that was placed and broken again) as a single level.
+    fn finish(mut self) {
+        for (pos, sy) in self.queues.noted.drain(..) {
+            let Some(loaded) = self.world.columns.loaded_mut(pos) else {
+                continue;
+            };
+            loaded.noted[usize::from(sy)] = 0;
+            if let Some(section) = &mut loaded.column.sections[usize::from(sy)] {
+                section.block_light.compact();
+                section.sky_light.compact();
+            }
+        }
+        self.queues.raise.clear();
+        self.queues.raise.shrink_to(KEPT_QUEUE);
+        self.queues.lower.clear();
+        self.queues.lower.shrink_to(KEPT_QUEUE);
+        self.world.queues = self.queues;
     }
 
     fn note(&mut self, p: [i32; 3]) {
-        let Some(dirty) = self.dirty.as_deref_mut() else {
-            return;
-        };
-        let section = SectionPos {
-            x: p[0] >> 4,
-            y: p[1] >> 4,
-            z: p[2] >> 4,
-        };
-        let edge = [p[0], p[1], p[2]].iter().any(|c| matches!(c & 15, 0 | 15));
-        if !edge && self.last == Some(section) {
-            return;
+        if let Some(dirty) = self.dirty.as_deref_mut()
+            && let Some(loaded) = self.world.columns.loaded_mut(column_of(p))
+        {
+            note(loaded, p, dirty, &mut self.queues.noted);
         }
-        self.last = Some(section);
-        affected_sections(p[0], p[1], p[2], dirty);
-    }
-
-    fn opacity(&self, p: [i32; 3]) -> u8 {
-        self.tables.opacity(self.world.block(p[0], p[1], p[2]))
     }
 
     fn required(&self, layer: Layer, p: [i32; 3]) -> u8 {
@@ -703,6 +752,9 @@ impl<'a> Relight<'a> {
     }
 
     fn cell(&mut self, p: [i32; 3]) {
+        if !(0..WORLD_HEIGHT).contains(&p[1]) {
+            return;
+        }
         let layers: &[Layer] = if self.world.skyless {
             &[Layer::Block]
         } else {
@@ -717,10 +769,10 @@ impl<'a> Relight<'a> {
                 continue;
             }
             self.note(p);
-            self.queue.clear();
+            self.queues.raise.clear();
             if old < required {
                 self.world.put_light(layer, p, required);
-                self.queue.push_back(p);
+                self.queues.raise.push_back(p);
                 self.spread(layer);
                 continue;
             }
@@ -729,7 +781,7 @@ impl<'a> Relight<'a> {
             let own = self.own(layer, p);
             if own > 0 {
                 self.world.put_light(layer, p, own);
-                self.queue.push_back(p);
+                self.queues.raise.push_back(p);
             }
             self.spread(layer);
         }
@@ -747,41 +799,53 @@ impl<'a> Relight<'a> {
     }
 
     fn unspread(&mut self, layer: Layer, origin: [i32; 3], old: u8) {
-        self.removal.clear();
-        self.removal.push_back((origin, old));
-        while let Some((p, level)) = self.removal.pop_front() {
+        let default = self.world.default_light(layer);
+        let sky = self.world.default_sky_light();
+        self.queues.lower.clear();
+        self.queues.lower.push_back((origin, old));
+        while let Some((p, level)) = self.queues.lower.pop_front() {
             for (i, d) in DIRS.iter().enumerate() {
                 let n = offset(p, *d);
-                if n[1] >= WORLD_HEIGHT {
+                if !(0..WORLD_HEIGHT).contains(&n[1]) {
                     continue;
                 }
-                let Some(current) = self.world.light_cell(layer, n) else {
+                let Some(loaded) = self.world.columns.loaded_mut(column_of(n)) else {
                     continue;
                 };
+                let slot = &mut loaded.column.sections[(n[1] >> 4) as usize];
+                let cell = cell_of(n);
+                let current = slot
+                    .as_ref()
+                    .map_or(default, |section| section.layer(layer).get(cell));
                 if current == 0 {
                     continue;
                 }
                 let derived = current < level || (layer == Layer::Sky && i == DOWN && level == 15);
                 if !derived {
-                    self.queue.push_back(n);
+                    self.queues.raise.push_back(n);
                     continue;
                 }
-                self.world.put_light(layer, n, 0);
-                self.note(n);
-                if layer == Layer::Block {
-                    let emission = self.tables.emission(self.world.block(n[0], n[1], n[2]));
-                    if emission > 0 {
-                        self.world.put_light(layer, n, emission);
-                        self.queue.push_back(n);
-                    }
+                let section = slot.get_or_insert_with(|| Section::empty_lit(sky));
+                let own = match layer {
+                    Layer::Sky => 0,
+                    Layer::Block => self.tables.emission(*section.states.at(cell)),
+                };
+                section.layer_mut(layer).set(cell, own);
+                if own > 0 {
+                    self.queues.raise.push_back(n);
                 }
-                self.removal.push_back((n, current));
+                self.queues.lower.push_back((n, current));
+                if let Some(dirty) = self.dirty.as_deref_mut() {
+                    note(loaded, n, dirty, &mut self.queues.noted);
+                }
             }
         }
     }
 
     fn spread(&mut self, layer: Layer) {
-        while let Some(p) = self.queue.pop_front() {
+        let default = self.world.default_light(layer);
+        let sky = self.world.default_sky_light();
+        while let Some(p) = self.queues.raise.pop_front() {
             let Some(level) = self.world.light_cell(layer, p) else {
                 continue;
             };
@@ -790,23 +854,33 @@ impl<'a> Relight<'a> {
             }
             for (i, d) in DIRS.iter().enumerate() {
                 let n = offset(p, *d);
-                if n[1] >= WORLD_HEIGHT {
+                if !(0..WORLD_HEIGHT).contains(&n[1]) {
                     continue;
                 }
-                let Some(current) = self.world.light_cell(layer, n) else {
+                let Some(loaded) = self.world.columns.loaded_mut(column_of(n)) else {
                     continue;
                 };
+                let slot = &mut loaded.column.sections[(n[1] >> 4) as usize];
+                let cell = cell_of(n);
+                let current = slot
+                    .as_ref()
+                    .map_or(default, |section| section.layer(layer).get(cell));
                 if current + 1 >= level {
                     continue;
                 }
-                let cost = step_cost(layer, i == DOWN, level, self.opacity(n));
-                if level <= cost {
+                let opacity = slot
+                    .as_ref()
+                    .map_or(0, |section| self.tables.opacity(*section.states.at(cell)));
+                let next = level.saturating_sub(step_cost(layer, i == DOWN, level, opacity));
+                if next <= current {
                     continue;
                 }
-                let next = level - cost;
-                if next > current && self.world.put_light(layer, n, next) {
-                    self.note(n);
-                    self.queue.push_back(n);
+                slot.get_or_insert_with(|| Section::empty_lit(sky))
+                    .layer_mut(layer)
+                    .set(cell, next);
+                self.queues.raise.push_back(n);
+                if let Some(dirty) = self.dirty.as_deref_mut() {
+                    note(loaded, n, dirty, &mut self.queues.noted);
                 }
             }
         }
@@ -1006,6 +1080,56 @@ mod tests {
         assert_eq!(world.block_light_at(3, 62, 3), 0);
         assert_eq!(world.block_light_at(4, 62, 3), 0);
         assert_eq!(world.block_light_at(3, 62, 8), 0);
+    }
+
+    #[test]
+    fn light_that_became_even_again_is_stored_as_one_level() {
+        let mut world = flat_world(1, 60);
+        let even = |world: &World| {
+            world
+                .columns()
+                .flat_map(|(_, column)| column.sections.iter().flatten())
+                .filter(|section| section.block_light().is_uniform())
+                .count()
+        };
+        let before = even(&world);
+        lit(&mut world, 15, 63, 3, TORCH);
+        assert!(even(&world) < before);
+        lit(&mut world, 15, 63, 3, BlockState::AIR);
+        for (_, column) in world.columns() {
+            for section in column.sections.iter().flatten() {
+                assert_eq!(section.block_light(), &LightData::Uniform(0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_relight_reports_every_section_it_changed_once() {
+        let mut world = flat_world(1, 60);
+        let mut dirty = vec![SectionPos { x: 9, y: 9, z: 9 }];
+        assert!(world.set_block_lit(8, 72, 8, TORCH, &mut dirty));
+        let reported = dirty.split_off(1);
+        assert_eq!(dirty, [SectionPos { x: 9, y: 9, z: 9 }]);
+        for (i, section) in reported.iter().enumerate() {
+            assert!(!reported[i + 1..].contains(section));
+        }
+        // 14 levels reach 13 blocks: into all four side neighbours, up and down, but not
+        // past the neighbours.
+        for (x, y, z) in [
+            (0, 4, 0),
+            (1, 4, 0),
+            (-1, 4, 0),
+            (0, 4, 1),
+            (0, 4, -1),
+            (0, 3, 0),
+            (0, 5, 0),
+        ] {
+            assert!(reported.contains(&SectionPos { x, y, z }), "{x} {y} {z}");
+        }
+        assert!(reported.iter().all(|section| (3..=5).contains(&section.y)));
+        let mut again = Vec::new();
+        assert!(world.set_block_lit(8, 72, 8, BlockState::AIR, &mut again));
+        assert_eq!(again, reported);
     }
 
     #[test]

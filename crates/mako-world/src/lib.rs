@@ -246,6 +246,7 @@ pub struct World {
     edited: FxHashSet<ColumnPos>,
     changes: Option<Vec<[i32; 3]>>,
     revision_clock: u32,
+    queues: light::Queues,
 }
 
 fn next_revision(clock: u32) -> u32 {
