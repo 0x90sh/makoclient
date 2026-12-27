@@ -438,6 +438,36 @@ impl ConfiguredSession {
         }
     }
 
+    /// What the registry data of the dimension type says about its light. Whatever the server
+    /// left out is `None`; the name tells which vanilla dimension type to fall back to.
+    pub fn dimension_light(&self, dimension_type: i32) -> DimensionLightData {
+        let Some(entry) = self
+            .registry("minecraft:dimension_type")
+            .zip(usize::try_from(dimension_type).ok())
+            .and_then(|(registry, index)| registry.entries.get(index))
+        else {
+            return DimensionLightData::default();
+        };
+        let data = entry.data.as_ref();
+        let get = |key: &str| data.and_then(|data| data.get(key));
+        let attribute = |key: &str| get("attributes").and_then(|all| all.get(key));
+        let number = |tag: &super::nbt::Nbt| {
+            tag.as_f64()
+                .map(|v| v as f32)
+                .filter(|value| value.is_finite())
+        };
+        DimensionLightData {
+            name: entry.id.clone(),
+            ambient: get("ambient_light").and_then(number),
+            sky_factor: attribute("minecraft:visual/sky_light_factor").and_then(number),
+            sky_color: attribute("minecraft:visual/sky_light_color").and_then(nbt_color),
+            day_cycle: get("timelines").map(runs_the_day),
+            end_sky: get("skybox")
+                .and_then(super::nbt::Nbt::as_str)
+                .map(|skybox| skybox == "end"),
+        }
+    }
+
     pub fn dimension_sections(&self, dimension_type: i32) -> Option<usize> {
         self.dimension_info(dimension_type)
             .map(|(_, height)| (height / 16) as usize)
@@ -1291,6 +1321,43 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
     Err(Error::ConfigurationTooLong)
 }
 
+/// The light of a dimension type as the server sent it (`dimension_light`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DimensionLightData {
+    pub name: String,
+    pub ambient: Option<f32>,
+    pub sky_factor: Option<f32>,
+    pub sky_color: Option<[f32; 3]>,
+    /// Whether the timeline of the day runs there.
+    pub day_cycle: Option<bool>,
+    pub end_sky: Option<bool>,
+}
+
+/// A colour written as `#rrggbb` or as a number.
+fn nbt_color(tag: &super::nbt::Nbt) -> Option<[f32; 3]> {
+    let rgb = match tag.as_str() {
+        Some(text) => {
+            let digits = text.strip_prefix('#').filter(|d| d.len() == 6)?;
+            u32::from_str_radix(digits, 16).ok()?
+        }
+        None => tag.as_f64()? as i64 as u32,
+    };
+    Some([16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF) as f32 / 255.0))
+}
+
+/// Whether a dimension type's `timelines` (a tag, a timeline or a list of them) has the day.
+fn runs_the_day(tag: &super::nbt::Nbt) -> bool {
+    match tag {
+        super::nbt::Nbt::String(name) => {
+            matches!(name.as_str(), "#minecraft:in_overworld" | "minecraft:day")
+        }
+        super::nbt::Nbt::List(names) => names
+            .iter()
+            .any(|name| name.as_str() == Some("minecraft:day")),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
@@ -1305,6 +1372,19 @@ mod tests {
     use crate::crypto;
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn colours_and_timelines_of_a_dimension_type_are_read() {
+        let text = |value: &str| Nbt::String(value.into());
+        assert_eq!(nbt_color(&text("#ff8000")), Some([1.0, 128.0 / 255.0, 0.0]));
+        assert_eq!(nbt_color(&Nbt::Int(-1)), Some([1.0; 3]));
+        assert_eq!(nbt_color(&text("#ff80")), None);
+        assert_eq!(nbt_color(&text("#\u{e9}\u{e9}\u{e9}")), None);
+        assert!(runs_the_day(&text("#minecraft:in_overworld")));
+        assert!(runs_the_day(&Nbt::List(vec![text("minecraft:day")])));
+        assert!(!runs_the_day(&text("#minecraft:in_nether")));
+        assert!(!runs_the_day(&Nbt::Int(3)));
+    }
 
     #[test]
     fn chunk_rate_starts_at_ten() {

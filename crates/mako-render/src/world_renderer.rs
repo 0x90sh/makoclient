@@ -299,12 +299,13 @@ pub struct WorldRenderer {
     eye_in_solid: bool,
     render_distance: Option<u32>,
     sun_brightness: f32,
-    /// The 1.21.11 lightmap's sky light level scales for red/green and blue (0.0: the 1.8.9 formula).
-    sky_rg: f32,
-    sky_b: f32,
+    /// The sky light's colour in the 1.21.11 light map; `None` is the 1.8.9 light map.
+    sky_light: Option<[f32; 3]>,
     /// How much of the 1.21.11 boss bar world darkening is applied, 0 to 1 (always 0 for 1.8.9).
     boss_darken: f32,
     gamma: f32,
+    /// What 1.21.11's Darkness takes from the light and from the brightness option.
+    darkness: [f32; 2],
     ambient_light: f32,
     torch_flicker: f32,
     night_vision: f32,
@@ -793,10 +794,10 @@ impl WorldRenderer {
             eye_in_solid: false,
             render_distance: None,
             sun_brightness: 1.0,
-            sky_rg: 0.0,
-            sky_b: 0.0,
+            sky_light: None,
             boss_darken: 0.0,
             gamma: 0.0,
+            darkness: [0.0; 2],
             ambient_light: 0.0,
             torch_flicker: 0.0,
             night_vision: 0.0,
@@ -835,9 +836,17 @@ impl WorldRenderer {
 
     pub fn light_params(&self) -> [f32; 4] {
         [
-            self.sun_brightness,
-            self.gamma,
-            self.ambient_light,
+            self.sky_light
+                .map_or(self.sun_brightness, |[_, green, blue]| {
+                    // Two channels of 12 bits in one lane; red goes into `light_extra`.
+                    (blue * 4095.0).round() * 4096.0 + (green * 4095.0).round()
+                }),
+            self.brightness_option(),
+            if self.dimming() > 0.0 {
+                -self.dimming()
+            } else {
+                self.ambient_light
+            },
             self.torch_flicker,
         ]
     }
@@ -851,7 +860,7 @@ impl WorldRenderer {
             },
             self.brightening(),
             self.torch_flicker,
-            self.sky_rg,
+            self.sky_light.map_or(0.0, |[red, ..]| 1.0 + red),
         ]
     }
 
@@ -1037,21 +1046,20 @@ impl WorldRenderer {
         self.boss_darken = amount.clamp(0.0, 1.0);
     }
 
-    pub fn set_sky_scale(&mut self, red_green: f32, blue: f32) {
-        self.sky_rg = red_green.clamp(0.0, 1.0);
-        self.sky_b = blue.clamp(0.0, 1.0);
+    pub fn set_sky_light(&mut self, color: Option<[f32; 3]>) {
+        self.sky_light = color.map(|c| c.map(|v| v.clamp(0.0, 1.0)));
     }
 
     pub fn lighting(&self) -> crate::daylight::Lighting {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
-            gamma: self.gamma,
+            gamma: self.brightness_option(),
+            dimming: self.dimming(),
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
             night_vision: self.brightening(),
-            sky_rg: self.sky_rg,
-            sky_b: self.sky_b,
+            sky_light: self.sky_light,
         }
     }
 
@@ -1085,6 +1093,24 @@ impl WorldRenderer {
 
     pub fn set_gamma(&mut self, gamma: f32) {
         self.gamma = gamma.clamp(0.0, 1.0);
+    }
+
+    /// `light` comes off the light in a dimension without ambient light, `option` off the
+    /// brightness option.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.darkness = [light.max(0.0), option.max(0.0)];
+    }
+
+    fn dimming(&self) -> f32 {
+        if self.ambient_light > 0.0 {
+            0.0
+        } else {
+            self.darkness[0]
+        }
+    }
+
+    fn brightness_option(&self) -> f32 {
+        (self.gamma - self.darkness[1]).max(0.0)
     }
 
     pub fn set_ambient_light(&mut self, ambient: f32) {
@@ -1422,19 +1448,14 @@ impl WorldRenderer {
         });
         let uniform = FrameUniform {
             view_proj: relative.view_proj.to_cols_array_2d(),
-            light: [
-                self.sun_brightness,
-                self.gamma,
-                self.ambient_light,
-                self.torch_flicker,
-            ],
+            light: self.light_params(),
             extra: self.light_extra(),
             // The fourth lane carries the boss darkening as float bits; the terrain shader reads it.
             origin: relative
                 .origin
                 .extend(self.boss_darken.to_bits() as i32)
                 .to_array(),
-            eye: relative.eye.extend(self.sky_b).to_array(),
+            eye: relative.eye.extend(0.0).to_array(),
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
         let frustum = Frustum::from_view_proj(&relative.view_proj);
