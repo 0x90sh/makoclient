@@ -8548,6 +8548,16 @@ impl Game {
         false
     }
 
+    #[cfg(feature = "dev")]
+    fn replay_debug_key(&mut self, code: KeyCode, pressed: bool) {
+        let reduced = self.reduced_debug_info();
+        self.debug
+            .key(code, pressed, false, &self.options.modern, reduced);
+        if let Some(action) = self.debug.take_action() {
+            self.debug_action(action);
+        }
+    }
+
     /// Does what an F3 combination asks and says so in chat.
     fn debug_action(&mut self, action: DebugAction) {
         let now = Instant::now();
@@ -9032,6 +9042,8 @@ impl Game {
         }
         for input in frame.inputs {
             match input {
+                GameInput::Debug(code, pressed) => self.replay_debug_key(code, pressed),
+                GameInput::Perspective => self.action(Action::TogglePerspective, true),
                 GameInput::Hotbar(slot) => self.action(Action::Hotbar(slot), true),
                 GameInput::Wheel(amount) if self.pause.is_open() => {
                     let amount = crate::v774_controls::scroll_amount(
