@@ -266,14 +266,18 @@ impl Moods {
         self.dry = dry;
     }
 
-    /// Fitted to the recorded amounts of `1.21.11-model-horses` (oracle run 52146212719).
+    /// How far a horse has reared or lowered its head after a tick, as a function of how far it had
+    /// before. Eight horses were turned round at different heights (`01_rear` and `01_graze`, oracle
+    /// run 52167150875), and polynomials of rising degree fitted to the recorded steps: up and the end
+    /// of grazing are straight lines, the end of rearing needs the third degree (worst error 0.0002;
+    /// 0.012 with the second) and has no square term.
     fn tick_horse(&mut self, rears: bool, grazes: bool) {
-        let up = |now: f32| now + (1.0 - now) * 0.4 + 0.05;
+        let up = |now: f32| 0.6 * now + 0.45;
         let (rear, graze) = (self.rears.now, self.grazes.now);
         let rear = if rears {
             up(rear)
         } else {
-            rear + (0.8 * rear.powi(3) - rear) * 0.6 - 0.05
+            0.48 * rear.powi(3) + 0.4 * rear - 0.05
         };
         let graze = if grazes {
             up(graze)
@@ -389,6 +393,142 @@ mod tests {
                 (graze - grazes).abs() < 1e-3,
                 "{time}: grazes {graze}, {grazes}"
             );
+        }
+    }
+
+    /// Every recorded step of `01_rear` and `01_graze`: the amount before a tick and after it.
+    #[test]
+    fn a_horse_turned_round_at_any_height_follows_the_recorded_steps() {
+        const RISES: &[(f32, f32)] = &[
+            (0.000, 0.450),
+            (0.152, 0.541),
+            (0.174, 0.554),
+            (0.197, 0.568),
+            (0.255, 0.603),
+            (0.297, 0.628),
+            (0.386, 0.682),
+            (0.450, 0.720),
+            (0.506, 0.753),
+            (0.541, 0.775),
+            (0.554, 0.782),
+            (0.556, 0.784),
+            (0.603, 0.812),
+            (0.628, 0.827),
+            (0.682, 0.859),
+            (0.692, 0.865),
+            (0.753, 0.902),
+            (0.783, 0.919),
+            (0.792, 0.925),
+            (0.812, 0.937),
+            (0.827, 0.946),
+            (0.848, 0.959),
+            (0.859, 0.965),
+            (0.865, 0.969),
+            (0.882, 0.979),
+            (0.925, 1.000),
+            (0.946, 1.000),
+            (0.959, 1.000),
+            (0.969, 1.000),
+            (0.979, 1.000),
+        ];
+        const COMES_DOWN: &[(f32, f32)] = &[
+            (0.004, 0.000),
+            (0.022, 0.000),
+            (0.030, 0.000),
+            (0.040, 0.000),
+            (0.060, 0.000),
+            (0.131, 0.004),
+            (0.191, 0.030),
+            (0.213, 0.040),
+            (0.255, 0.060),
+            (0.385, 0.131),
+            (0.417, 0.152),
+            (0.450, 0.174),
+            (0.475, 0.191),
+            (0.483, 0.197),
+            (0.504, 0.213),
+            (0.556, 0.255),
+            (0.691, 0.385),
+            (0.775, 0.483),
+            (0.791, 0.504),
+            (0.830, 0.556),
+            (0.902, 0.663),
+            (0.920, 0.692),
+            (0.965, 0.768),
+            (0.979, 0.792),
+            (1.000, 0.830),
+        ];
+        const LOWERS: &[(f32, f32)] = &[
+            (0.000, 0.450),
+            (0.095, 0.507),
+            (0.118, 0.521),
+            (0.263, 0.608),
+            (0.450, 0.720),
+            (0.607, 0.815),
+            (0.679, 0.858),
+            (0.720, 0.882),
+            (0.729, 0.887),
+            (0.750, 0.900),
+            (0.780, 0.918),
+            (0.805, 0.933),
+            (0.815, 0.939),
+            (0.887, 0.982),
+            (0.900, 0.990),
+            (0.933, 1.000),
+            (0.939, 1.000),
+            (0.979, 1.000),
+        ];
+        const LIFTS: &[(f32, f32)] = &[
+            (0.013, 0.000),
+            (0.018, 0.000),
+            (0.021, 0.000),
+            (0.065, 0.000),
+            (0.105, 0.013),
+            (0.116, 0.019),
+            (0.118, 0.021),
+            (0.179, 0.058),
+            (0.241, 0.095),
+            (0.258, 0.105),
+            (0.274, 0.114),
+            (0.276, 0.116),
+            (0.280, 0.118),
+            (0.402, 0.192),
+            (0.479, 0.237),
+            (0.513, 0.258),
+            (0.521, 0.263),
+            (0.539, 0.274),
+            (0.544, 0.276),
+            (0.550, 0.280),
+            (0.720, 0.382),
+            (0.754, 0.402),
+            (0.918, 0.501),
+            (0.939, 0.513),
+            (0.990, 0.544),
+            (1.000, 0.550),
+        ];
+        for (steps, up) in [(RISES, true), (COMES_DOWN, false)] {
+            for &(before, after) in steps {
+                let mut moods = Moods::new(MoodKind::Horse, 7);
+                moods.rears.now = before;
+                moods.tick_horse(up, false);
+                let ours = moods.rears.now;
+                assert!(
+                    (ours - after).abs() < 1.5e-3,
+                    "rears {up} {before}: {ours}, {after}"
+                );
+            }
+        }
+        for (steps, down) in [(LOWERS, true), (LIFTS, false)] {
+            for &(before, after) in steps {
+                let mut moods = Moods::new(MoodKind::Horse, 7);
+                moods.grazes.now = before;
+                moods.tick_horse(false, down);
+                let ours = moods.grazes.now;
+                assert!(
+                    (ours - after).abs() < 1.5e-3,
+                    "grazes {down} {before}: {ours}, {after}"
+                );
+            }
         }
     }
 
