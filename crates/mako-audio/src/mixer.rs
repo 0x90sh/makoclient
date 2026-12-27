@@ -82,7 +82,7 @@ pub struct Voice {
     volume: f32,
     category: Category,
     spatial: Option<Spatial>,
-    event: Option<Box<str>>,
+    event: Option<Arc<str>>,
     last_gains: Option<[f32; 2]>,
 }
 
@@ -150,8 +150,12 @@ impl Voice {
         }
     }
 
-    pub fn named(mut self, event: &str) -> Self {
-        self.event = Some(Box::from(event));
+    pub fn named(self, event: &str) -> Self {
+        self.named_shared(Arc::from(event))
+    }
+
+    pub(crate) fn named_shared(mut self, event: Arc<str>) -> Self {
+        self.event = Some(event);
         self
     }
 

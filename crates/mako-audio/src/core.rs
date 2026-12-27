@@ -164,6 +164,10 @@ pub struct Core<F: SoundFiles> {
     music: Option<Playing>,
     track: Option<Track>,
     records: Vec<Record>,
+    /// Shared with voices in the mixer: freed here once it let go, never on the audio thread.
+    retired_samples: Vec<Arc<Sample>>,
+    retired_streams: Vec<Arc<StreamBuffer>>,
+    names: HashSet<Arc<str>>,
 }
 
 impl<F: SoundFiles> Core<F> {
@@ -195,6 +199,9 @@ impl<F: SoundFiles> Core<F> {
             music: None,
             track: None,
             records: Vec::new(),
+            retired_samples: Vec::new(),
+            retired_streams: Vec::new(),
+            names: HashSet::new(),
         }
     }
 
@@ -252,8 +259,28 @@ impl<F: SoundFiles> Core<F> {
             }
             if let Some(cached) = self.cache.remove(&file) {
                 self.cached_values -= cached.sample.data.len();
+                if Arc::strong_count(&cached.sample) > 1 {
+                    self.retired_samples.push(cached.sample);
+                }
             }
         }
+    }
+
+    /// One copy of each event name, so that a voice never frees its own.
+    fn name(&mut self, event: &str) -> Arc<str> {
+        if let Some(name) = self.names.get(event) {
+            return name.clone();
+        }
+        let name: Arc<str> = Arc::from(event);
+        self.names.insert(name.clone());
+        name
+    }
+
+    fn sweep(&mut self) {
+        self.retired_samples
+            .retain(|sample| Arc::strong_count(sample) > 1);
+        self.retired_streams
+            .retain(|buffer| Arc::strong_count(buffer) > 1);
     }
 
     pub fn play(&mut self, request: &PlayRequest) {
@@ -285,8 +312,9 @@ impl<F: SoundFiles> Core<F> {
             Some(range) if range.is_finite() && range > 0.0 => Spatial { pos, range },
             _ => Spatial::with_distance(pos, requested, picked.attenuation),
         });
+        let name = self.name(&request.event);
         let voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
-            .named(&request.event);
+            .named_shared(name);
         if self.commands.push(Command::Play(voice)).is_err() {
             log::debug!("sound queue is full");
         }
@@ -308,6 +336,7 @@ impl<F: SoundFiles> Core<F> {
     }
 
     pub fn tick(&mut self, now: f64) {
+        self.sweep();
         self.pump_track();
         self.pump_records();
         self.tick_music(now);
@@ -338,7 +367,7 @@ impl<F: SoundFiles> Core<F> {
             picked.volume.clamp(0.0, 1.0),
             Category::Music,
         )
-        .named(event);
+        .named_shared(self.name(event));
         if self.commands.push(Command::Play(voice)).is_err() {
             return None;
         }
@@ -354,6 +383,7 @@ impl<F: SoundFiles> Core<F> {
     pub fn stop_track(&mut self) {
         if let Some(track) = self.track.take() {
             track.buffer.stopped.store(true, Ordering::Release);
+            self.retired_streams.push(track.buffer);
         }
     }
 
@@ -367,6 +397,7 @@ impl<F: SoundFiles> Core<F> {
         };
         if refill(&track.buffer, &mut track.stream, &mut track.pending) {
             track.buffer.finished.store(true, Ordering::Release);
+            self.retired_streams.push(track.buffer.clone());
             self.track = None;
         }
     }
@@ -378,6 +409,7 @@ impl<F: SoundFiles> Core<F> {
     fn stop_music(&mut self) {
         if let Some(playing) = self.music.take() {
             playing.buffer.stopped.store(true, Ordering::Release);
+            self.retired_streams.push(playing.buffer);
         }
     }
 
@@ -429,7 +461,7 @@ impl<F: SoundFiles> Core<F> {
             volume,
             picked.category,
         )
-        .named(context.event());
+        .named_shared(self.name(context.event()));
         if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
@@ -447,6 +479,7 @@ impl<F: SoundFiles> Core<F> {
         };
         if refill(&playing.buffer, &mut playing.stream, &mut playing.pending) {
             playing.buffer.finished.store(true, Ordering::Release);
+            self.retired_streams.push(playing.buffer.clone());
             self.music = None;
             let roll = self.rng.next_f32();
             self.scheduler.track_ended(now, roll);
@@ -493,7 +526,7 @@ impl<F: SoundFiles> Core<F> {
             picked.category,
             Some(Spatial::new(centre, RECORD_VOLUME)),
         )
-        .named(event);
+        .named_shared(self.name(event));
         if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
@@ -510,6 +543,7 @@ impl<F: SoundFiles> Core<F> {
             let keep = record.at != at;
             if !keep {
                 record.buffer.stopped.store(true, Ordering::Release);
+                self.retired_streams.push(record.buffer.clone());
             }
             keep
         });
@@ -518,6 +552,7 @@ impl<F: SoundFiles> Core<F> {
     pub fn stop_all_records(&mut self) {
         for record in self.records.drain(..) {
             record.buffer.stopped.store(true, Ordering::Release);
+            self.retired_streams.push(record.buffer);
         }
     }
 
@@ -530,6 +565,7 @@ impl<F: SoundFiles> Core<F> {
             let ended = refill(&record.buffer, &mut record.stream, &mut record.pending);
             if ended {
                 record.buffer.finished.store(true, Ordering::Release);
+                self.retired_streams.push(record.buffer.clone());
             }
             !ended
         });
