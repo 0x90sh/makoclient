@@ -25,7 +25,7 @@ const PARTS: [&str; 6] = [
     "left_leg",
 ];
 const POSE_INDEX: u8 = 6;
-/// How far the third person camera is behind the eye.
+/// How far the third person camera is behind the eye, in blocks.
 const CAMERA: f32 = 4.0;
 
 fn bits(value: &Value) -> Result<f64> {
@@ -125,7 +125,7 @@ fn the_own_swimmer_moves_like_the_real_one() -> Result {
                         Vec3::new(x, y, z),
                     );
                 let ours = mats[model.part_index(name).ok_or("part")?]
-                    * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0) / 16.0);
+                    * Mat4::from_scale(Vec3::splat(1.0 / 16.0));
                 pairs.push((name, ours, real));
             }
             // Where the camera is while the eye rises or sinks was not recorded: the parts are
