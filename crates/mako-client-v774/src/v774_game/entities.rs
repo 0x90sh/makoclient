@@ -2681,7 +2681,7 @@ impl EntitiesV774Client {
                                     );
                                 }
                             } else {
-                                self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                                self.dropped.draw_framed(item, matrix, brightness, mesh);
                                 if stack
                                     .is_some_and(|s| crate::v774_hud::glints(s, &world.registries))
                                 {
