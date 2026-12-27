@@ -242,7 +242,7 @@ impl BlockParticles {
     }
 
     pub fn clear(&mut self) {
-        self.items.clear();
+        self.items = Vec::new();
         self.cursor = 0;
     }
 

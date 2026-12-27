@@ -185,7 +185,7 @@ pub struct ParticleSystem {
 impl ParticleSystem {
     pub fn new(seed: u64) -> Self {
         Self {
-            items: Vec::with_capacity(CAP),
+            items: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
             setting: Setting::All,
@@ -268,7 +268,7 @@ impl ParticleSystem {
 
     pub fn clear(&mut self) {
         self.pending.clear();
-        self.items.clear();
+        self.items = Vec::new();
         self.emitters.clear();
         self.cursor = 0;
     }
