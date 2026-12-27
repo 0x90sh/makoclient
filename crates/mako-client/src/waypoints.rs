@@ -347,6 +347,7 @@ pub fn draw_markers(
     let screen = ui.size();
     let at = (eye.x, eye.y, eye.z);
     let mut buffer = itoa::Buffer::new();
+    let mut label = String::new();
     for waypoint in waypoints.iter().filter(|w| w.visible) {
         let distance = waypoint.distance(at);
         if style.max_distance > 0.0 && distance > style.max_distance {
@@ -369,11 +370,13 @@ pub fn draw_markers(
             continue;
         }
         let meters = distance.round().min(f64::from(u32::MAX)) as u32;
-        let label = if style.distance {
-            format!("{} [{}m]", waypoint.name, buffer.format(meters))
-        } else {
-            waypoint.name.clone()
-        };
+        label.clear();
+        label.push_str(&waypoint.name);
+        if style.distance {
+            label.push_str(" [");
+            label.push_str(buffer.format(meters));
+            label.push_str("m]");
+        }
         let w = font.width(&label);
         ui.rect(
             sx - w / 2.0 - 2.0,
