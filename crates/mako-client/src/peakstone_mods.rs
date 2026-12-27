@@ -268,6 +268,10 @@ impl Host for GameHost {
     }
 
     fn config_set(&mut self, key: &str, value: &str) {
+        // A mod may set the same value every frame; only a change is written to disk.
+        if self.settings.get(key).is_some_and(|old| old == value) {
+            return;
+        }
         self.settings.insert(key.to_owned(), value.to_owned());
         self.settings_changed = true;
     }
@@ -430,6 +434,8 @@ struct Slot {
     element: &'static str,
     label: &'static str,
     module: Option<Mod<GameHost>>,
+    /// Binds of a mod that was unloaded when the player turned it off, so the menu keeps listing them.
+    binds: Vec<Bind>,
 }
 
 /// A Peakstone mod's HUD area as the HUD editor sees it.
@@ -490,6 +496,17 @@ impl Slot {
             .is_some_and(|m| m.permissions().contains(&permission))
     }
 
+    fn binds(&self) -> &[Bind] {
+        self.module.as_ref().map_or(&self.binds[..], Mod::binds)
+    }
+
+    fn unload(&mut self) {
+        if let Some(mut module) = self.module.take() {
+            module.host_mut().save_settings();
+            self.binds = module.binds().to_vec();
+        }
+    }
+
     fn call(
         &mut self,
         what: impl FnOnce(&mut Mod<GameHost>) -> Result<(), CallError>,
@@ -520,6 +537,8 @@ pub struct PeakstoneMods {
     areas: Vec<Area>,
     drawn: Vec<usize>,
     rects: Vec<(&'static str, Rect, f32)>,
+    /// The font of the last reload, for a mod that is turned on again.
+    font: Option<BitmapFont>,
     /// Counts reloads, so a skin mesh built by an older load of the same mod is rebuilt.
     loads: u64,
 }
@@ -555,6 +574,7 @@ impl PeakstoneMods {
             areas: Vec::new(),
             drawn: Vec::new(),
             rects: Vec::new(),
+            font: None,
             loads: 0,
         }
     }
@@ -573,6 +593,7 @@ impl PeakstoneMods {
         }
         self.slots.clear();
         self.loads += 1;
+        self.font = Some(font.clone());
         let Some(folders) = self.folders.clone() else {
             return;
         };
@@ -594,7 +615,7 @@ impl PeakstoneMods {
     fn load(&mut self, folders: &Folders, package: Installed, font: &BitmapFont) -> Slot {
         let manifest = package.manifest;
         let enabled = !self.disabled.contains(&manifest.id);
-        let mut status = Status {
+        let status = Status {
             id: manifest.id.clone(),
             name: manifest.name.clone(),
             version: manifest.version.clone(),
@@ -606,6 +627,16 @@ impl PeakstoneMods {
         };
         let element = intern(&format!("{PEAKSTONE_PREFIX}{}", manifest.id));
         let label = intern(&manifest.name);
+        let mut slot = Slot {
+            status,
+            element,
+            label,
+            module: None,
+            binds: Vec::new(),
+        };
+        if !enabled {
+            return slot;
+        }
         let settings_file = folders.settings.join(format!("{}.json", manifest.id));
         let host = GameHost {
             frame: Rc::clone(&self.frame),
@@ -617,29 +648,18 @@ impl PeakstoneMods {
             settings_file: Some(settings_file),
             settings_changed: false,
         };
-        let module = match self
+        match self
             .runtime
             .load(&package.wasm, &manifest.permissions, host)
         {
-            Ok(module) => module,
+            Ok(module) => slot.module = Some(module),
             Err(error) => {
-                status.problem = Some(error.to_string());
+                slot.status.problem = Some(error.to_string());
                 self.messages
                     .push(format!("{} was not loaded: {error}", manifest.name));
-                return Slot {
-                    status,
-                    element,
-                    label,
-                    module: None,
-                };
+                return slot;
             }
-        };
-        let mut slot = Slot {
-            status,
-            element,
-            label,
-            module: Some(module),
-        };
+        }
         if let Some(message) = slot.call(Mod::init) {
             self.messages.push(message);
         }
@@ -697,9 +717,9 @@ impl PeakstoneMods {
             .iter()
             .map(|slot| {
                 let chosen = self.chosen.get(&slot.status.id);
-                let binds = slot.module.as_ref().map_or(&[][..], Mod::binds);
                 Status {
-                    binds: binds
+                    binds: slot
+                        .binds()
                         .iter()
                         .map(|b| BindStatus {
                             name: b.name.clone(),
@@ -720,7 +740,7 @@ impl PeakstoneMods {
             .slots
             .iter()
             .filter(|s| s.status.id == id)
-            .find_map(|s| s.module.as_ref()?.binds().iter().find(|b| b.name == name))
+            .find_map(|s| s.binds().iter().find(|b| b.name == name))
             .map(|b| b.default_button);
         let Some(default) = default else {
             return;
@@ -749,8 +769,9 @@ impl PeakstoneMods {
         }
     }
 
+    /// Whether no mod runs, so the game need not gather anything for them.
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        !self.slots.iter().any(Slot::running)
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool) {
@@ -759,8 +780,14 @@ impl PeakstoneMods {
         } else {
             self.disabled.insert(id.to_owned());
         }
+        let mut load = false;
         for slot in self.slots.iter_mut().filter(|s| s.status.id == id) {
             slot.status.enabled = enabled;
+            if enabled {
+                load |= slot.module.is_none();
+            } else {
+                slot.unload();
+            }
         }
         if let Some(folders) = &self.folders {
             let mut ids: Vec<&String> = self.disabled.iter().collect();
@@ -768,6 +795,33 @@ impl PeakstoneMods {
             if let Ok(json) = serde_json::to_vec(&ids) {
                 let _ = write_atomic(&folders.settings.join(DISABLED_FILE), &json);
             }
+        }
+        if load {
+            self.load_again(id);
+        }
+    }
+
+    /// A turned-off mod holds no instance, so turning it on loads it from its package.
+    fn load_again(&mut self, id: &str) {
+        let (Some(folders), Some(font)) = (self.folders.clone(), self.font.clone()) else {
+            return;
+        };
+        let Some(package) = installed_packages(&folders, GAME_VERSION)
+            .into_iter()
+            .find(|p| p.manifest.id == id)
+        else {
+            return;
+        };
+        let mut loaded = self.load(&folders, package, &font);
+        if self.in_world
+            && loaded.running()
+            && let Some(message) = loaded.call(|m| m.on_event(Event::WorldJoined))
+        {
+            self.messages.push(message);
+        }
+        self.loads += 1;
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.status.id == id) {
+            *slot = loaded;
         }
     }
 
@@ -897,11 +951,11 @@ impl PeakstoneMods {
 
     /// Runs `render` for every mod with `hud` and keeps what each asked for in its area.
     pub fn render(&mut self, world: &mut World, allows: &dyn Fn(&str) -> bool) {
-        self.areas.clear();
-        self.drawn.clear();
         let mut messages = Vec::new();
-        let mut areas = Vec::new();
-        let mut drawn = Vec::new();
+        let mut areas = std::mem::take(&mut self.areas);
+        let mut drawn = std::mem::take(&mut self.drawn);
+        areas.clear();
+        drawn.clear();
         self.lend(world, |mods| {
             for (index, slot) in mods.slots.iter_mut().enumerate() {
                 if !slot.running() || !slot.has(Permission::Hud) || !allows(slot.element) {
@@ -1110,6 +1164,10 @@ fn in_rounded(x: f32, y: f32, (w, h): (f32, f32), radius: f32) -> bool {
     }
     let cx = x.clamp(r, w - r);
     let cy = y.clamp(r, h - r);
+    // Only corner pixels need the distance; images are redrawn every frame.
+    if x == cx || y == cy {
+        return true;
+    }
     (x - cx).hypot(y - cy) <= r
 }
 
@@ -1702,8 +1760,13 @@ mod tests {
 
         mods.set_enabled("drawing-mod", false);
         assert!(!mods.slots[0].running());
+        assert!(mods.slots[0].module.is_none());
         mods.reload(&BitmapFont::from_atlas(&[]));
         assert!(!mods.statuses()[0].enabled);
+        assert!(mods.slots[0].module.is_none());
+        assert!(mods.is_empty());
+        mods.set_enabled("drawing-mod", true);
+        assert!(mods.slots[0].running());
     }
 
     #[test]
