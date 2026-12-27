@@ -11,12 +11,12 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
-    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose, Posture,
-    Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
+    Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
     WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
     entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
-    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys, seat_offset,
-    turn_with_boat, vehicle, view_vector, wire_state,
+    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
+    seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
