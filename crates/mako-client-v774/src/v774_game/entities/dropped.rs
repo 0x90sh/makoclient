@@ -569,7 +569,7 @@ impl DroppedItems {
         glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
+        let Some(sprite) = model(&self.items, split_colour(name).0) else {
             return;
         };
         let matrix = place * display_matrix(&sprite.contexts.ground);

@@ -4272,7 +4272,7 @@ mod tests {
             witch.equipment.insert(dropped::MAIN_HAND, stack);
             let mut client = EntitiesV774Client::default();
             client.prepare_items(&world, [0.0, 64.0, 0.0], 32.0, &mut |_| {
-                Some(coloured_sprite())
+                Bake::done(Some(coloured_sprite()))
             });
             let mut mesh = EntityMeshV774::default();
             let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
