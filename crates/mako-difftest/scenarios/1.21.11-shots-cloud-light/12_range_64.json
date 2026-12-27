@@ -1,0 +1,62 @@
+{
+ "name": "cl_range_64",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000"
+ ],
+ "options": {
+  "cloudRange": 64.0
+ },
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 24 14 minecraft:plains",
+    "weather clear 1000000",
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "f1": true,
+   "pitch": -20.0,
+   "screenshot": "south",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": -60.0,
+   "screenshot": "up",
+   "yaw": 0.0
+  }
+ ]
+}

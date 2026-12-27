@@ -5818,11 +5818,22 @@ impl Game {
             // Clouds move with the world's age, which a shot takes from the real client's run.
             gfx.renderer
                 .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
+            let weather = self.weather.state().view_combined();
+            let clouds = mako_render::v774::clouds::layer(
+                self.day.time(),
+                mako_render::clouds::Weather {
+                    rain: weather.rain,
+                    thunder: weather.thunder,
+                },
+                self.options.modern.int(Setting::CloudRange),
+            );
             #[cfg(feature = "dev")]
-            if self.shots.is_some() {
-                gfx.renderer
-                    .set_cloud_layer(Some(crate::v774_shots::harness_cloud_layer()));
-            }
+            let clouds = if self.shots.is_some() {
+                crate::v774_shots::harness_cloud_layer(clouds)
+            } else {
+                clouds
+            };
+            gfx.renderer.set_cloud_layer(Some(clouds));
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,

@@ -20,8 +20,8 @@ pub const ALPHA: f32 = 0.8;
 
 const SHADE_TOP: f32 = 1.0;
 const SHADE_BOTTOM: f32 = 0.7;
-const SHADE_X: f32 = 0.9;
-const SHADE_Z: f32 = 0.8;
+pub(crate) const SHADE_X: f32 = 0.9;
+pub(crate) const SHADE_Z: f32 = 0.8;
 const MASK_THRESHOLD: u8 = 128;
 const GLOW_TINT: f32 = 0.35;
 const RAIN_GREY: f32 = 0.6;
@@ -36,6 +36,7 @@ pub struct CloudLayer {
     pub height: f64,
     /// How far from the eye clouds are drawn; they fade out towards it.
     pub reach: f32,
+    pub color: [f32; 3],
 }
 
 /// The 1.21.11 layer. The height (and the 0.8 alpha) are the overworld's `cloud_height` and
@@ -44,6 +45,7 @@ pub struct CloudLayer {
 pub const MODERN_LAYER: CloudLayer = CloudLayer {
     height: 192.33,
     reach: 1024.0,
+    color: [1.0; 3],
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,7 +156,7 @@ pub fn cloud_color(angle: f32, weather: Weather) -> [f32; 3] {
     })
 }
 
-fn push_quad(out: &mut Vec<CloudVertex>, p: [[f32; 3]; 4], shade: f32) {
+pub(crate) fn push_quad(out: &mut Vec<CloudVertex>, p: [[f32; 3]; 4], shade: f32) {
     let v = |i: usize| CloudVertex { pos: p[i], shade };
     out.extend_from_slice(&[v(0), v(1), v(2), v(0), v(2), v(3)]);
 }
@@ -269,6 +271,8 @@ struct MeshKey {
     radius: i32,
     wide: bool,
     fancy: bool,
+    /// The eye is in the cloud of its own cell, which then shows its walls from the inside.
+    walls: bool,
 }
 
 struct Pipelines {
@@ -463,14 +467,23 @@ impl CloudRenderer {
         let way = if self.layer.is_some() { -1.0 } else { 1.0 };
         let drift = way * drift(ticks);
         let shift = way * z_shift(wide);
+        let center = (
+            center_cell(f64::from(eye.x), drift, cell),
+            center_cell(f64::from(eye.z), shift, cell),
+        );
+        let height = self
+            .layer
+            .map_or(HEIGHT + LAYER_OFFSET, |layer| layer.height)
+            - f64::from(eye.y);
         let key = MeshKey {
-            center: (
-                center_cell(f64::from(eye.x), drift, cell),
-                center_cell(f64::from(eye.z), shift, cell),
-            ),
+            center,
             radius: cell_radius(self.layer.map_or(env.far, |layer| layer.reach), cell),
             wide,
             fancy: settings.fancy,
+            walls: self.layer.is_some()
+                && settings.fancy
+                && (0.0..=f64::from(THICKNESS)).contains(&-height)
+                && mask.get(center.0, center.1),
         };
         if self.built != Some(key) {
             build_mesh(
@@ -481,6 +494,9 @@ impl CloudRenderer {
                 key.fancy,
                 &mut self.scratch,
             );
+            if key.walls {
+                crate::v774::clouds::push_walls(&mut self.scratch, cell);
+            }
             if self.scratch.len() > self.capacity {
                 self.capacity = self.scratch.len().next_power_of_two();
                 self.vertices = Self::buffer(&self.device, self.capacity);
@@ -492,13 +508,12 @@ impl CloudRenderer {
         }
         self.fancy = settings.fancy;
         self.active = self.vertex_count > 0;
-        let color = cloud_color(env.angle, weather);
+        let color = self
+            .layer
+            .map_or_else(|| cloud_color(env.angle, weather), |layer| layer.color);
         let origin = Vec3::new(
             (key.center.0 as f64 * f64::from(cell) + drift - f64::from(eye.x)) as f32,
-            (self
-                .layer
-                .map_or(HEIGHT + LAYER_OFFSET, |layer| layer.height)
-                - f64::from(eye.y)) as f32,
+            height as f32,
             (key.center.1 as f64 * f64::from(cell) + shift - f64::from(eye.z)) as f32,
         );
         self.cull = settings.fancy && !eye_inside_cloud(mask, key.center, -origin, true);
