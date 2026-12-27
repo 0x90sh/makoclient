@@ -37,9 +37,9 @@ use mako_render::shadows::{
 use mako_render::{
     ARMOUR_SLOTS, Boxes, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, DayClock,
     Dimension, EarlyGpu, EntityMesh, FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE,
-    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance,
-    MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState,
-    StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with, mob_kind,
+    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, Mesher, MobBeam, MobCrowd, MobDraw,
+    MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows,
+    SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mob_kind,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -295,6 +295,9 @@ const MOB_CULL_SCALE: f32 = 2.0;
 const MOB_CULL_BELOW: f32 = 2.0;
 const OBJECT_CULL: f32 = 2.5;
 const SHADOW_CULL_MARGIN: f32 = 1.0;
+/// The sections a single block can touch, always meshed in the frame of the change.
+const MESH_NOW_MIN: usize = 8;
+const MESH_NOW_BUDGET: Duration = Duration::from_micros(1500);
 const PAINTING_CULL: f32 = 3.5;
 
 pub struct App {
@@ -345,6 +348,7 @@ pub struct App {
     credits: bool,
     tile_view: TileView,
     broken: Vec<SectionPos>,
+    mesher: Option<Mesher>,
     mesh_queue: MeshQueue,
     #[cfg(feature = "frame-log")]
     frame_log: Option<crate::framelog::FrameLog>,
@@ -1077,6 +1081,11 @@ fn dimension_id(dimension: Dimension) -> i32 {
     }
 }
 
+fn section_distance(center: [i32; 3], at: SectionPos) -> i64 {
+    let [dx, dy, dz] = [at.x - center[0], at.y - center[1], at.z - center[2]].map(i64::from);
+    dx * dx + dy * dy + dz * dz
+}
+
 fn pack_names(local: &[ResourcePack]) -> Vec<String> {
     local.iter().rev().map(|pack| pack.name.clone()).collect()
 }
@@ -1643,6 +1652,7 @@ impl App {
             credits: false,
             tile_view: TileView::default(),
             broken: Vec::new(),
+            mesher: None,
             mesh_queue: MeshQueue::default(),
             #[cfg(feature = "frame-log")]
             frame_log: crate::framelog::FrameLog::from_env(),
@@ -4402,20 +4412,41 @@ impl App {
             }
             self.sync_local_vitals();
         }
-        if !self.broken.is_empty() {
-            self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
-            self.broken.dedup();
-            self.mesh_queue.supersede(&self.broken);
-            if let Some(gfx) = &mut self.gfx {
-                let settings = gfx.renderer.world().terrain_settings();
-                for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
-                    gfx.renderer.world_mut().update_section(pos, mesh);
-                }
-            }
-            self.broken.clear();
-        }
+        self.remesh_broken();
         self.sim.sync_camera(&mut self.camera);
         Ok(())
+    }
+
+    /// Shows the player's own block changes in this frame: the nearest sections are meshed here,
+    /// what does not fit in the budget (an explosion, a long light change) by the mesh threads.
+    fn remesh_broken(&mut self) {
+        if self.broken.is_empty() {
+            return;
+        }
+        let p = &self.sim.player;
+        let section = |at: f64| (at.floor() as i32) >> 4;
+        let center = [section(p.x), section(p.y), section(p.z)];
+        self.broken
+            .sort_unstable_by_key(|at| (section_distance(center, *at), at.x, at.z, at.y));
+        self.broken.dedup();
+        if let Some(gfx) = &mut self.gfx {
+            let mesher = self.mesher.get_or_insert_with(Mesher::new);
+            mesher.set_settings(gfx.renderer.world().terrain_settings());
+            let started = Instant::now();
+            let mut done = 0;
+            for &pos in &self.broken {
+                if done >= MESH_NOW_MIN && started.elapsed() >= MESH_NOW_BUDGET {
+                    break;
+                }
+                let mesh = mesher.mesh_section(&self.world, pos);
+                gfx.renderer.world_mut().update_section(pos, mesh);
+                done += 1;
+            }
+            let (now, later) = self.broken.split_at(done);
+            self.mesh_queue.supersede(now);
+            self.mesh_queue.push(later);
+        }
+        self.broken.clear();
     }
 
     fn view_chunks(&self) -> u8 {
