@@ -308,6 +308,8 @@ pub struct FrameContext<'a> {
     pub blocks: &'a BlockRegistry,
     /// The world as loaded so far.
     pub world: &'a World,
+    /// The width of the interface in GUI pixels, as the last frame had it.
+    pub gui_width: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2029,7 +2031,7 @@ impl Shots {
                 .append(&mut self.events[self.next_event - 1].dropped);
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
-            let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            let middle = ctx.gui_width / 2.0;
             frame.close_inventory |= self.events[self.next_event - 1].close;
             frame.close_screens |= self.events[self.next_event - 1].close_screens;
             // An open book pushes a 176x166 window 77 to the right.
