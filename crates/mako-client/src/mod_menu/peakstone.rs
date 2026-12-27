@@ -1,25 +1,27 @@
 use std::collections::HashSet;
+use std::time::Instant;
 
 use mako_peakstone::mods::{ModView, Reach};
 use mako_render::{Ui, Weight, rgb};
 use peakstone_host::Button;
 
 use super::{
-    CARD_RADIUS, DANGER, GAP, Hit, ModMenu, Outcome, PRESS_A_KEY, Page, SEARCH_H, TEXT,
-    centered_text, fit, search,
+    DANGER, GAP, Glyph, Hit, ModMenu, Outcome, PRESS_A_KEY, Page, SEARCH_H, TEXT, centered_text,
+    fit, glyph_icon, search,
 };
 use crate::catalog_icons::CatalogIcons;
 use crate::peakstone_mods::{GAME_VERSION, Status, button_label};
 use crate::widgets::Rect;
 
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = 34.0;
 const CATALOG_ROW_H: f32 = 42.0;
-const TILE: f32 = 32.0;
-const TAG_H: f32 = 9.0;
-const TAG_SIZE: f32 = 4.6;
+const TILE: f32 = 30.0;
+const SMALL_TILE: f32 = 24.0;
 const MAX_TAGS: usize = 3;
-const ROW_GAP: f32 = 5.0;
-const HEAD_H: f32 = 16.0;
+const ROW_GAP: f32 = 2.0;
+const HEAD_H: f32 = 20.0;
+const STATE_H: f32 = 54.0;
+const ROW_RADIUS: f32 = 5.0;
 const BUTTON_W: f32 = 46.0;
 const BUTTON_H: f32 = 16.0;
 const TOP_BUTTON_W: f32 = 50.0;
@@ -57,6 +59,11 @@ pub struct PeakstoneView {
     action: Option<PeakstoneAction>,
     /// The installed mod and bind waiting for a key.
     capture: Option<(usize, usize)>,
+    /// The part of the page a sidebar entry asked for: `true` for the catalog.
+    jump: Option<bool>,
+    /// The catalog is the part being looked at.
+    pub(super) at_catalog: bool,
+    opened: Option<Instant>,
 }
 
 impl PeakstoneView {
@@ -70,7 +77,12 @@ enum Row {
     Installed(usize),
     Bind(usize, usize),
     Catalog(usize),
-    Note(String),
+    /// An empty or waiting part of the page.
+    State {
+        title: &'static str,
+        detail: &'static str,
+        waiting: bool,
+    },
 }
 
 impl Row {
@@ -78,7 +90,7 @@ impl Row {
         match *self {
             Self::Installed(i) => Some(search::Target::Installed(i)),
             Self::Catalog(i) => Some(search::Target::Catalog(i)),
-            Self::Head(..) | Self::Bind(..) | Self::Note(_) => None,
+            Self::Head(..) | Self::Bind(..) | Self::State { .. } => None,
         }
     }
 }
@@ -153,6 +165,11 @@ impl ModMenu {
 
     pub(super) fn open_peakstone(&mut self) {
         self.peakstone.action = Some(PeakstoneAction::Refresh);
+        self.peakstone.opened = Some(Instant::now());
+    }
+
+    pub(super) fn jump_peakstone(&mut self, catalog: bool) {
+        self.peakstone.jump = Some(catalog);
     }
 
     pub(super) fn peakstone_hit(&mut self, hit: Hit) {
@@ -190,23 +207,40 @@ impl ModMenu {
         let installed = view.installed.len();
         let mut rows = vec![Row::Head("Installed", installed)];
         if installed == 0 {
-            rows.push(Row::Note(
-                "No Peakstone mods yet. Install one below, or put a .mpk file in the folder and press Reload."
-                    .to_owned(),
-            ));
+            rows.push(Row::State {
+                title: "No Peakstone mods yet",
+                detail: "Install one below, or put a .mpk file in the folder and press Reload.",
+                waiting: false,
+            });
         }
         for i in 0..installed {
             rows.push(Row::Installed(i));
             rows.extend((0..view.installed[i].binds.len()).map(|b| Row::Bind(i, b)));
         }
         rows.push(Row::Head("Peakstone catalog", view.catalog.len()));
-        let note = match view.reach {
-            None => Some("Loading the catalog...".to_owned()),
-            Some(Reach::Unavailable) => Some("The Peakstone catalog opens soon.".to_owned()),
-            Some(_) if view.catalog.is_empty() => Some("No mods in the catalog yet.".to_owned()),
+        let state = match view.reach {
+            None => Some((
+                "Loading the catalog",
+                "Asking Peakstone what is there.",
+                true,
+            )),
+            Some(Reach::Unavailable) => Some((
+                "The Peakstone catalog opens soon",
+                "You can already add your own .mpk files with the Folder button.",
+                false,
+            )),
+            Some(_) if view.catalog.is_empty() => Some((
+                "No mods in the catalog yet",
+                "Press Reload to look again.",
+                false,
+            )),
             Some(_) => None,
         };
-        rows.extend(note.map(Row::Note));
+        rows.extend(state.map(|(title, detail, waiting)| Row::State {
+            title,
+            detail,
+            waiting,
+        }));
         rows.extend((0..view.catalog.len()).map(Row::Catalog));
         rows
     }
@@ -248,12 +282,24 @@ impl ModMenu {
         let height = |row: &Row| match row {
             Row::Head(..) => HEAD_H,
             Row::Bind(..) => BIND_H,
-            Row::Note(_) => ROW_H * 0.8,
+            Row::State { .. } => STATE_H,
             Row::Catalog(_) => CATALOG_ROW_H,
             _ => ROW_H,
         };
         let content: f32 = rows.iter().map(|r| height(r) + ROW_GAP).sum::<f32>() - ROW_GAP;
         self.list_scroll.set_max(content - list.h);
+        let catalog_top: f32 = rows
+            .iter()
+            .take_while(|row| !matches!(row, Row::Head("Peakstone catalog", _)))
+            .map(|row| height(row) + ROW_GAP)
+            .sum();
+        if let Some(catalog) = self.peakstone.jump.take() {
+            self.list_scroll.reset();
+            if catalog {
+                self.list_scroll.by(catalog_top);
+            }
+            self.list_scroll.finish();
+        }
         let wanted = self.search_target.take();
         if let Some(found) = wanted {
             let above: f32 = rows
@@ -264,33 +310,52 @@ impl ModMenu {
             self.list_scroll.by(above);
             self.list_scroll.finish();
         }
-        let mut y = list.y - self.list_scroll.offset();
+        let offset = self.list_scroll.offset();
+        self.peakstone.at_catalog =
+            offset > 0.0 && offset + 1.0 >= catalog_top.min(self.list_scroll.max());
+        let point = (self.cursor.0 / ui.scale(), self.cursor.1 / ui.scale());
+        let pointed = list.contains(point) && !self.drawer_hover;
+        let mut y = list.y - offset;
         self.set_clip(ui, Some(list));
         for row in &rows {
             let h = height(row);
             if y + h >= list.y && y <= list.y + list.h {
                 let rect = Rect::new(list.x, y, list.w, h);
-                match row {
-                    Row::Head(title, count) => {
-                        self.section(
-                            ui,
-                            (rect.x, rect.y + 2.0),
-                            rect.w,
-                            &format!("{title} ({count})"),
-                        );
-                    }
-                    Row::Note(text) => {
+                if matches!(row, Row::Installed(_) | Row::Catalog(_) | Row::Bind(..)) {
+                    if pointed && rect.contains(point) {
                         ui.rect(
                             rect.x,
                             rect.y,
                             rect.w,
                             rect.h,
-                            self.palette.card,
-                            CARD_RADIUS,
+                            self.palette.card_hover,
+                            ROW_RADIUS,
                         );
-                        let text = fit(ui, text, 5.4, Weight::Regular, rect.w - 16.0);
-                        centered_text(ui, rect, &text, 5.4, Weight::Regular, self.palette.muted);
+                        ui.rect(
+                            rect.x,
+                            rect.y + 6.0,
+                            1.6,
+                            h - 12.0,
+                            self.palette.accent,
+                            0.8,
+                        );
                     }
+                    ui.rect(
+                        rect.x + 8.0,
+                        rect.y + h + ROW_GAP / 2.0 - 0.25,
+                        rect.w - 16.0,
+                        0.5,
+                        self.palette.divider,
+                        0.0,
+                    );
+                }
+                match row {
+                    Row::Head(title, count) => self.peakstone_head(ui, rect, title, *count),
+                    Row::State {
+                        title,
+                        detail,
+                        waiting,
+                    } => self.peakstone_state(ui, rect, title, detail, *waiting),
                     Row::Installed(i) => self.installed_row(ui, rect, *i),
                     Row::Bind(i, b) => self.bind_row(ui, rect, *i, *b),
                     Row::Catalog(i) => self.catalog_row(ui, rect, *i),
@@ -310,35 +375,54 @@ impl ModMenu {
         );
     }
 
-    fn two_lines(
+    fn peakstone_head(&mut self, ui: &mut Ui, rect: Rect, title: &str, count: usize) {
+        let y = rect.y + (rect.h - ui.line_height(7.2)) / 2.0 + 1.0;
+        let width = ui.text(rect.x + 8.0, y, title, 7.2, Weight::SemiBold, rgb(TEXT));
+        let mut digits = [0u8; 4];
+        ui.text(
+            rect.x + width + 13.0,
+            y + (ui.line_height(7.2) - ui.line_height(5.4)) / 2.0,
+            super::count_text(count, &mut digits),
+            5.4,
+            Weight::Regular,
+            self.palette.muted,
+        );
+    }
+
+    fn peakstone_state(
         &mut self,
         ui: &mut Ui,
         rect: Rect,
         title: &str,
-        line: &str,
-        line_color: [f32; 4],
-        room: f32,
+        detail: &str,
+        waiting: bool,
     ) {
-        ui.rect(
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            self.palette.card,
-            CARD_RADIUS,
-        );
-        let title = fit(ui, title, 6.0, Weight::SemiBold, room);
-        let line = fit(ui, line, 5.0, Weight::Regular, room);
-        let top = rect.y + (rect.h - ui.line_height(6.0) - ui.line_height(5.0)) / 2.0;
-        ui.text(rect.x + 10.0, top, &title, 6.0, Weight::SemiBold, rgb(TEXT));
-        ui.text(
-            rect.x + 10.0,
-            top + ui.line_height(6.0),
-            &line,
-            5.0,
-            Weight::Regular,
-            line_color,
-        );
+        let cx = rect.x + rect.w / 2.0;
+        if waiting {
+            let since = self
+                .peakstone
+                .opened
+                .map_or(0.0, |at| at.elapsed().as_secs_f32());
+            for (i, x) in [-9.0, 0.0, 9.0].into_iter().enumerate() {
+                let phase = (since * 1.4 - i as f32 * 0.18).rem_euclid(1.0);
+                let lit = 1.0 - (phase * 2.0 - 1.0).abs();
+                let color = super::alpha(self.palette.accent, 0.3 + 0.7 * lit);
+                ui.rect(cx + x - 2.0, rect.y + 10.0, 4.0, 4.0, color, 2.0);
+            }
+        } else {
+            glyph_icon(
+                ui,
+                Glyph::Peak,
+                (cx, rect.y + 12.0),
+                7.0,
+                self.palette.muted,
+            );
+        }
+        let line = Rect::new(rect.x, rect.y + 24.0, rect.w, ui.line_height(6.4));
+        centered_text(ui, line, title, 6.4, Weight::SemiBold, rgb(TEXT));
+        let below = Rect::new(rect.x, line.y + line.h, rect.w, ui.line_height(5.2));
+        let detail = fit(ui, detail, 5.2, Weight::Regular, rect.w - 16.0);
+        centered_text(ui, below, &detail, 5.2, Weight::Regular, self.palette.muted);
     }
 
     fn installed_row(&mut self, ui: &mut Ui, rect: Rect, i: usize) {
@@ -353,28 +437,47 @@ impl ModMenu {
             ),
             None => (format!("Version {}", status.version), self.palette.muted),
         };
-        let controls = super::SWITCH_W + BUTTON_W + 3.0 * GAP;
-        self.two_lines(
-            ui,
-            rect,
-            &status.name,
-            &line,
-            color,
-            rect.w - controls - 10.0,
+        let tile = Rect::new(
+            rect.x + 8.0 + (TILE - SMALL_TILE) / 2.0,
+            rect.y + (rect.h - SMALL_TILE) / 2.0,
+            SMALL_TILE,
+            SMALL_TILE,
         );
+        let id = status.id.rsplit(':').next().unwrap_or_default();
+        let slot = self.peakstone.icons.slot(id);
+        self.mod_tile(ui, tile, &status.name, slot);
         let remove = Rect::new(
             rect.x + rect.w - GAP - BUTTON_W,
             rect.y + (rect.h - BUTTON_H) / 2.0,
             BUTTON_W,
             BUTTON_H,
         );
-        self.button(ui, remove, Hit::PeakstoneRemove(i), "Remove", false);
         let switch = Rect::new(
             remove.x - GAP - super::SWITCH_W,
             rect.y + (rect.h - super::SWITCH_H) / 2.0,
             super::SWITCH_W,
             super::SWITCH_H,
         );
+        let text_x = rect.x + 16.0 + TILE;
+        let room = switch.x - GAP - text_x;
+        let name = fit(ui, &status.name, 6.2, Weight::SemiBold, room);
+        let line = fit(ui, &line, 5.0, Weight::Regular, room);
+        let top = rect.y + (rect.h - ui.line_height(6.2) - ui.line_height(5.0)) / 2.0;
+        let name_color = if status.enabled {
+            rgb(TEXT)
+        } else {
+            self.palette.muted
+        };
+        ui.text(text_x, top, &name, 6.2, Weight::SemiBold, name_color);
+        ui.text(
+            text_x,
+            top + ui.line_height(6.2),
+            &line,
+            5.0,
+            Weight::Regular,
+            color,
+        );
+        self.button(ui, remove, Hit::PeakstoneRemove(i), "Remove", false);
         self.toggle(ui, switch, Hit::PeakstoneToggle(i), status.enabled);
     }
 
@@ -388,23 +491,23 @@ impl ModMenu {
         else {
             return;
         };
-        let row = Rect::new(rect.x + BIND_INDENT, rect.y, rect.w - BIND_INDENT, rect.h);
-        ui.rect(row.x, row.y, row.w, row.h, self.palette.card, CARD_RADIUS);
+        let text_x = rect.x + 16.0 + TILE;
         let chip = Rect::new(
-            row.x + row.w - GAP - CHIP_W,
-            row.y + (row.h - CHIP_H) / 2.0,
+            rect.x + rect.w - GAP - CHIP_W,
+            rect.y + (rect.h - CHIP_H) / 2.0,
             CHIP_W,
             CHIP_H,
         );
-        let label = fit(
-            ui,
-            &bind.label,
+        let label = fit(ui, &bind.label, 5.4, Weight::Regular, chip.x - text_x - GAP);
+        let top = rect.y + (rect.h - ui.line_height(5.4)) / 2.0;
+        ui.text(
+            text_x,
+            top,
+            &label,
             5.4,
             Weight::Regular,
-            chip.x - row.x - 10.0 - GAP,
+            self.palette.muted,
         );
-        let top = row.y + (row.h - ui.line_height(5.4)) / 2.0;
-        ui.text(row.x + 10.0, top, &label, 5.4, Weight::Regular, rgb(TEXT));
         let capturing = self.peakstone.capture == Some((i, b));
         let key = if capturing {
             PRESS_A_KEY.to_owned()
@@ -455,14 +558,6 @@ impl ModMenu {
         let Some(view) = self.peakstone.catalog.get(i).cloned() else {
             return;
         };
-        ui.rect(
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            self.palette.card,
-            CARD_RADIUS,
-        );
         let tile = Rect::new(rect.x + 8.0, rect.y + (rect.h - TILE) / 2.0, TILE, TILE);
         let slot = self.peakstone.icons.slot(&view.id);
         self.mod_tile(ui, tile, &view.name, slot);
@@ -474,19 +569,13 @@ impl ModMenu {
         );
         let text_x = tile.x + TILE + 8.0;
         let room = button.x - GAP - text_x;
-        let tags = catalog_tags(&view.categories);
-        let (name_h, line_h) = (ui.line_height(6.0), ui.line_height(5.0));
-        let mut height = name_h;
-        if !view.summary.is_empty() {
-            height += line_h;
-        }
-        if !tags.is_empty() {
-            height += TAG_H + 2.0;
-        }
+        let tags = catalog_tags(&view.categories).join(", ");
+        let (name_h, line_h) = (ui.line_height(6.2), ui.line_height(5.0));
+        let lines = [!view.summary.is_empty(), !tags.is_empty()];
+        let height = name_h + line_h * lines.iter().filter(|&&shown| shown).count() as f32;
         let mut y = rect.y + (rect.h - height) / 2.0;
-        let name = fit(ui, &view.name, 6.0, Weight::SemiBold, room);
-        ui.text(text_x, y, &name, 6.0, Weight::SemiBold, rgb(TEXT));
-        let used = ui.text_width(&name, 6.0, Weight::SemiBold) + 4.0;
+        let name = fit(ui, &view.name, 6.2, Weight::SemiBold, room);
+        let used = ui.text(text_x, y, &name, 6.2, Weight::SemiBold, rgb(TEXT)) + 4.0;
         if !view.author.is_empty() && room - used > 12.0 {
             let by = fit(
                 ui,
@@ -508,44 +597,13 @@ impl ModMenu {
         y += name_h;
         if !view.summary.is_empty() {
             let summary = fit(ui, &view.summary, 5.0, Weight::Regular, room);
-            ui.text(
-                text_x,
-                y,
-                &summary,
-                5.0,
-                Weight::Regular,
-                self.palette.muted,
-            );
+            let color = super::alpha(rgb(TEXT), 0.75);
+            ui.text(text_x, y, &summary, 5.0, Weight::Regular, color);
             y += line_h;
         }
-        y += 2.0;
-        let mut x = text_x;
-        for tag in tags {
-            let label = fit(ui, tag, TAG_SIZE, Weight::Regular, room - 8.0);
-            let w = ui.text_width(&label, TAG_SIZE, Weight::Regular) + 8.0;
-            if x + w > text_x + room {
-                break;
-            }
-            let pill = Rect::new(x, y, w, TAG_H);
-            ui.rect(pill.x, pill.y, w, TAG_H, self.palette.control, TAG_H / 2.0);
-            ui.stroke(
-                pill.x,
-                pill.y,
-                w,
-                TAG_H,
-                self.palette.divider,
-                TAG_H / 2.0,
-                0.7,
-            );
-            centered_text(
-                ui,
-                pill,
-                &label,
-                TAG_SIZE,
-                Weight::Regular,
-                self.palette.muted,
-            );
-            x += w + 4.0;
+        if !tags.is_empty() {
+            let tags = fit(ui, &tags, 4.8, Weight::Regular, room);
+            ui.text(text_x, y, &tags, 4.8, Weight::Regular, self.palette.muted);
         }
         match catalog_button(&view) {
             Some((label, true)) => self.button(ui, button, Hit::PeakstoneInstall(i), label, true),
@@ -554,14 +612,20 @@ impl ModMenu {
                 let label = fit(ui, &label, 5.0, Weight::Regular, BUTTON_W + 10.0);
                 centered_text(ui, button, &label, 5.0, Weight::Regular, self.palette.muted);
             }
-            None => centered_text(
-                ui,
-                button,
-                "Installed",
-                5.0,
-                Weight::Regular,
-                self.palette.accent_text,
-            ),
+            None => {
+                let color = self.palette.accent_text;
+                let width = ui.text_width("Installed", 5.0, Weight::SemiBold);
+                let x = button.x + (button.w - width - 9.0) / 2.0;
+                glyph_icon(
+                    ui,
+                    Glyph::Check,
+                    (x + 2.5, button.y + button.h / 2.0),
+                    3.0,
+                    color,
+                );
+                let y = button.y + (button.h - ui.line_height(5.0)) / 2.0;
+                ui.text(x + 9.0, y, "Installed", 5.0, Weight::SemiBold, color);
+            }
         }
     }
 }
