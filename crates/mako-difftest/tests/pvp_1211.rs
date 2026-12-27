@@ -599,6 +599,9 @@ impl Game {
                 self.local.press(Key::Hotbar(i16::try_from(int(key)? - 1)?));
             }
         }
+        if first && let Some(slot) = step["slot"].as_i64() {
+            self.local.select_slot(i16::try_from(slot)?);
+        }
         let extra = |key: &str| {
             if first {
                 step[key].as_u64().unwrap_or(0)

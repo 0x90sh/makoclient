@@ -4248,6 +4248,7 @@ impl LocalPlayer {
         self.send_selected_before(out.len(), out);
         self.handle_keys(world, moving, out);
         self.stop_changed_use();
+        self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
         if self.item_user.is_using() {
             self.hand_motion.allow_shrink();
@@ -4415,7 +4416,6 @@ impl LocalPlayer {
     }
 
     fn after_move(&mut self, world: &impl CollisionWorld) {
-        self.stop_brushing(world);
         self.item_user.tick();
         self.cooldowns.tick();
         self.interactor.tick_attack();
