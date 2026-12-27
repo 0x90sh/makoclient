@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 const FIRST_FRAME_LIMIT: Duration = Duration::from_secs(15);
 /// With this many cores or fewer, large jobs the first frame does not need run after it, not beside it.
 const FEW_CORES: usize = 4;
+/// The memory of the start is given back this long after the first frame, once its last jobs have ended.
+const SETTLE: Duration = Duration::from_secs(4);
 
 static START: OnceLock<Instant> = OnceLock::new();
 static FIRST_FRAME: Gate = Gate::new();
@@ -50,9 +52,14 @@ impl Gate {
     }
 }
 
-/// The first frame is on screen: work that waited for it starts.
+/// The first frame is on screen: work that waited for it starts, and the memory of the start is given back soon.
 pub fn first_frame_drawn() {
     FIRST_FRAME.open();
+    in_background("mako-settle", || {
+        mako_sysmem::background::lower_current_thread();
+        std::thread::sleep(SETTLE);
+        crate::teardown::give_back();
+    });
 }
 
 /// Holds a worker thread until the first frame is on screen, for work nobody waits for.
@@ -65,6 +72,13 @@ pub fn wait_for_first_frame() {
 pub fn wait_on_few_cores() {
     if std::thread::available_parallelism().is_ok_and(|cores| cores.get() <= FEW_CORES) {
         wait_for_first_frame();
+    }
+}
+
+fn in_background(name: &str, job: impl FnOnce() + Send + 'static) {
+    let spawned = std::thread::Builder::new().name(name.into()).spawn(job);
+    if let Err(error) = spawned {
+        log::warn!("cannot start the {name} thread: {error}");
     }
 }
 
