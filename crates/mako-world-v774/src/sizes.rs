@@ -23,7 +23,8 @@ const fn size(width: f32, height: f32, solid: bool) -> EntitySize {
     }
 }
 
-/// Something the crosshair targets but the player walks through.
+/// Something the crosshair targets but the player walks through. A bat, a parrot and a vex are the
+/// only mobs like that (`1.21.11-every-type`).
 const fn target(width: f32, height: f32) -> EntitySize {
     EntitySize {
         width,
@@ -45,7 +46,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("axolotl", size(0.75, 0.42, true)),
     ("bamboo_chest_raft", size(1.375, 0.5625, true)),
     ("bamboo_raft", size(1.375, 0.5625, true)),
-    ("bat", size(0.5, 0.9, true)),
+    ("bat", target(0.5, 0.9)),
     ("bee", size(0.7, 0.6, true)),
     ("birch_boat", size(1.375, 0.5625, true)),
     ("birch_chest_boat", size(1.375, 0.5625, true)),
@@ -135,7 +136,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("pale_oak_chest_boat", size(1.375, 0.5625, true)),
     ("panda", size(1.3, 1.25, true)),
     ("parched", size(0.6, 1.99, true)),
-    ("parrot", size(0.5, 0.9, true)),
+    ("parrot", target(0.5, 0.9)),
     ("phantom", size(0.9, 0.5, true)),
     ("pig", size(0.9, 0.9, true)),
     ("piglin", size(0.6, 1.95, true)),
@@ -175,7 +176,7 @@ const SIZES: &[(&str, EntitySize)] = &[
     ("trident", size(0.5, 0.5, false)),
     ("tropical_fish", size(0.5, 0.4, true)),
     ("turtle", size(1.2, 0.4, true)),
-    ("vex", size(0.4, 0.8, true)),
+    ("vex", target(0.4, 0.8)),
     ("villager", size(0.6, 1.95, true)),
     ("vindicator", size(0.6, 1.95, true)),
     ("wandering_trader", size(0.6, 1.95, true)),
@@ -289,7 +290,7 @@ pub fn pushes_player(name: &str) -> bool {
 /// hanging entities, projectiles or items.
 pub fn is_living(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    short == "armor_stand"
+    matches!(short, "armor_stand" | "bat" | "parrot" | "vex")
         || (pushes_player(short) && !short.ends_with("boat") && !short.ends_with("raft"))
 }
 
@@ -420,7 +421,15 @@ mod tests {
 
     #[test]
     fn only_players_mobs_and_stands_are_living() {
-        for name in ["minecraft:player", "pig", "armor_stand", "zombie"] {
+        for name in [
+            "minecraft:player",
+            "pig",
+            "armor_stand",
+            "zombie",
+            "bat",
+            "parrot",
+            "vex",
+        ] {
             assert!(is_living(name), "{name}");
         }
         for name in [
@@ -451,6 +460,9 @@ mod tests {
             "falling_block",
             "wind_charge",
             "breeze_wind_charge",
+            "bat",
+            "parrot",
+            "vex",
         ] {
             assert!(!pushes_player(name), "{name}");
         }
