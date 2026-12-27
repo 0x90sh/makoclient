@@ -18,6 +18,7 @@ mod passive_more;
 pub mod primed;
 pub mod projectiles;
 pub mod sky_light;
+pub mod starfield;
 mod swim_stroke;
 pub mod vehicles;
 

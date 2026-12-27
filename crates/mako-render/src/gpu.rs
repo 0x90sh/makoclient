@@ -200,6 +200,14 @@ pub struct Renderer {
     /// The panorama in the 1.21.11 look, not the 1.8.9 title's.
     panorama_plain: bool,
     panorama_time: f64,
+    /// The End's starfield, once a 1.21.11 client has given its pictures.
+    starfield: Option<crate::v774::starfield::Starfield>,
+    /// The world's age in ticks the starfield moves with.
+    starfield_ticks: f64,
+    /// The starfield covers the whole screen.
+    starfield_backdrop: bool,
+    /// The End's sky is drawn over the flat one.
+    end_sky: bool,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -1137,6 +1145,10 @@ impl Renderer {
             panorama_active: false,
             panorama_plain: false,
             panorama_time: 0.0,
+            starfield: None,
+            starfield_ticks: 0.0,
+            starfield_backdrop: false,
+            end_sky: false,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1638,6 +1650,43 @@ impl Renderer {
         self.panorama_time = seconds.unwrap_or_default();
     }
 
+    /// The End's starfield pictures, `end_portal.png` and `end_sky.png`.
+    pub fn set_starfield_textures(&mut self, stars: &Image, ground: &Image) -> bool {
+        let mut field = crate::v774::starfield::Starfield::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+        );
+        let whole = field.set_textures(stars, ground);
+        self.starfield = whole.then_some(field);
+        whole
+    }
+
+    pub fn has_starfield(&self) -> bool {
+        self.starfield.is_some()
+    }
+
+    /// The world's age in ticks the starfield moves with.
+    pub fn set_starfield_ticks(&mut self, ticks: f64) {
+        self.starfield_ticks = ticks;
+    }
+
+    /// Whether the starfield covers the world.
+    pub fn set_starfield_backdrop(&mut self, active: bool) {
+        self.starfield_backdrop = active;
+    }
+
+    /// Whether the End's textured sky is drawn (a blind player sees the flat fog instead).
+    pub fn set_end_sky(&mut self, shown: bool) {
+        self.end_sky = shown;
+    }
+
+    /// Something other than the world fills the screen under the interface.
+    fn backdrop_active(&self) -> bool {
+        self.panorama_active || self.starfield_backdrop
+    }
+
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
         self.entity_renderer.set_armour(&self.queue, textures);
     }
@@ -2083,7 +2132,7 @@ impl Renderer {
         };
         let motion = self
             .motion_weight
-            .filter(|_| blur.is_none() && !self.panorama_active);
+            .filter(|_| blur.is_none() && !self.backdrop_active());
         match motion {
             Some(_) => {
                 let size = self.size();
@@ -2264,6 +2313,18 @@ impl Renderer {
             &view_proj,
             &self.entities_v774,
         );
+        if let Some(field) = &mut self.starfield {
+            let look = camera.sky_view_proj_with(aspect, SKY_NEAR, SKY_FAR, bob);
+            field.prepare(
+                &mut self.frame_arena,
+                self.entities_v774.starfield(),
+                &view_proj,
+                self.frame_uniforms.offset(self.entities_v774.origin()),
+                &fog,
+                self.starfield_ticks,
+                (self.end_sky && !environment.bodies_hidden).then_some(&look),
+            );
+        }
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
@@ -2344,7 +2405,7 @@ impl Renderer {
             && motion.is_none()
             && scaled.is_none()
             // The panorama is a post pass: without one it was never drawn.
-            && !self.panorama_active;
+            && !self.backdrop_active();
         self.ui_renderer.prepare(
             &self.device,
             &self.queue,
@@ -2447,11 +2508,17 @@ impl Renderer {
             }
             if !lod_draw {
                 self.sky.draw_behind(&mut pass);
+                if let Some(field) = &self.starfield {
+                    field.draw_sky(&mut pass);
+                }
                 timer.mark(&mut pass, Section::Sky);
             }
             self.box_renderer.draw(&mut pass);
             if self.entity_shadows {
                 self.shadow_renderer.draw(&mut pass);
+            }
+            if let Some(field) = &self.starfield {
+                field.draw_surfaces(&mut pass);
             }
             // 1.21.11 bodies first: its name tags live in the shared entity
             // pass and their see-through layer has to land on top of them.
@@ -2563,7 +2630,7 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
+        let post = motion.is_some() || self.backdrop_active() || blur.is_some() || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
@@ -2580,6 +2647,9 @@ impl Renderer {
                 self.panorama_plain,
                 &self.queue,
             );
+        }
+        if let Some(field) = self.starfield.as_ref().filter(|_| self.starfield_backdrop) {
+            field.draw_backdrop(&mut encoder, view);
         }
         if let Some(blur) = blur {
             blur.draw(
