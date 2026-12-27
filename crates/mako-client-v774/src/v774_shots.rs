@@ -1994,12 +1994,13 @@ impl Shots {
                 match self.command(&command, entity_id, (items, ctx.blocks)) {
                     Ok(mut events) => {
                         if command.starts_with("summon minecraft:lightning_bolt") {
-                            self.bolts.extend(events.iter().filter_map(|event| match event {
-                                PlayEvent::SpawnEntity(spawn) => {
-                                    Some((tick + BOLT_TICKS, spawn.entity_id))
-                                }
-                                _ => None,
-                            }));
+                            self.bolts
+                                .extend(events.iter().filter_map(|event| match event {
+                                    PlayEvent::SpawnEntity(spawn) => {
+                                        Some((tick + BOLT_TICKS, spawn.entity_id))
+                                    }
+                                    _ => None,
+                                }));
                         }
                         frame.events.append(&mut events);
                     }

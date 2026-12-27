@@ -281,13 +281,15 @@ pub struct WeatherView {
     pub thunder: f32,
     pub flash: f32,
     pub time: f32,
-    /// Whether lightning lights the 1.21.11 world now; `flash` is only the sky's part there.
+    /// Whether lightning lights the 1.21.11 world now.
     pub lit: bool,
+    /// How far a 1.21.11 lightning flash has come up in the sky, 0 to 1.
+    pub sky_flash: f32,
 }
 
 impl WeatherView {
     pub fn is_calm(&self) -> bool {
-        self.rain <= 0.0 && self.thunder <= 0.0 && self.flash <= 0.0
+        self.rain <= 0.0 && self.thunder <= 0.0 && self.flash <= 0.0 && self.sky_flash <= 0.0
     }
 
     pub fn clamped(self) -> Self {
@@ -297,6 +299,7 @@ impl WeatherView {
             flash: self.flash.clamp(0.0, 1.0),
             time: self.time,
             lit: self.lit,
+            sky_flash: self.sky_flash.clamp(0.0, 1.0),
         }
     }
 }
@@ -320,6 +323,12 @@ fn desaturate(color: [f32; 3], gray: f32, strength: f32) -> [f32; 3] {
     color.map(|c| c * keep + gray * (1.0 - keep))
 }
 
+/// The full 1.21.11 flash and its colour: at one height over the horizon it takes the black night
+/// sky from (4, 4, 8) to (31, 32, 43) and the noon sky from 141 to 148 and higher up from 127 to
+/// 136 in the red (`1.21.11-weather-probe`, run 52115887885).
+const MODERN_FLASH: f32 = 0.2;
+const MODERN_FLASH_COLOR: [f32; 3] = [0.7, 0.7, 0.94];
+
 pub fn weathered_sky_color(color: [f32; 3], weather: WeatherView) -> [f32; 3] {
     let mut out = color;
     if weather.rain > 0.0 {
@@ -327,6 +336,10 @@ pub fn weathered_sky_color(color: [f32; 3], weather: WeatherView) -> [f32; 3] {
     }
     if weather.thunder > 0.0 {
         out = desaturate(out, luminance(out) * 0.2, weather.thunder);
+    }
+    if weather.sky_flash > 0.0 {
+        let f = weather.sky_flash * MODERN_FLASH;
+        out = std::array::from_fn(|i| out[i] + (MODERN_FLASH_COLOR[i] - out[i]) * f);
     }
     if weather.flash > 0.0 {
         let f = weather.flash * 0.45;
@@ -1115,7 +1128,7 @@ mod tests {
             rain,
             thunder,
             flash,
-            time: 0.0,
+            ..WeatherView::default()
         }
     }
 

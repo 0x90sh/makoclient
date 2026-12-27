@@ -207,6 +207,7 @@ impl WeatherState {
             flash: self.flash(),
             time: self.time,
             lit: false,
+            sky_flash: 0.0,
         }
     }
 

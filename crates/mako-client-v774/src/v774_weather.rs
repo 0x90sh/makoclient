@@ -26,9 +26,6 @@ const HEIGHT_BAND: i32 = 10;
 const SOUND_UNDER: (&str, f32, f32) = ("weather.rain", 0.2, 1.0);
 const SOUND_ABOVE: (&str, f32, f32) = ("weather.rain.above", 0.1, 0.5);
 const LIGHTNING_BOLT: &str = "minecraft:lightning_bolt";
-/// How much of a full 1.8.9 flash the sky takes: on the real frames the black night sky goes to
-/// (12, 12, 15) of 255, a mix of 0.06 of the flash colour against 0.45.
-const SKY_FLASH: f32 = 0.06 / 0.45;
 
 /// Game Event reasons that carry weather.
 const EVENT_BEGIN_RAINING: u8 = 1;
@@ -271,7 +268,7 @@ impl Weather {
     /// What the renderer draws the sky and the light with.
     pub fn view(&self) -> WeatherView {
         WeatherView {
-            flash: self.lightning.flash() * SKY_FLASH,
+            sky_flash: self.lightning.flash(),
             lit: self.lightning.lit(),
             ..self.state.view_combined()
         }
@@ -612,7 +609,7 @@ mod tests {
         weather.advance(0.075);
         let view = weather.view();
         assert!(view.lit);
-        assert!((view.flash - 0.5 * SKY_FLASH).abs() < 1e-3);
+        assert!((view.sky_flash - 0.5).abs() < 1e-3);
         weather.clear();
         assert_eq!(weather.view(), WeatherView::default());
         assert!(Weather::is_lightning(Some("minecraft:lightning_bolt")));

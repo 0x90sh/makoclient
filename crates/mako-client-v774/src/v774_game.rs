@@ -7492,7 +7492,7 @@ impl Game {
         if !follows {
             view = WeatherView::default();
         } else if options.modern.on(Setting::HideLightningFlashes) {
-            view.flash = 0.0;
+            view.sky_flash = 0.0;
             view.lit = false;
         }
         gfx.renderer.set_cloud_weather(view.rain, view.thunder);
