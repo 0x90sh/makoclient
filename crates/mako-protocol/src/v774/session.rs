@@ -790,7 +790,8 @@ pub struct PlaySession {
     positioned: bool,
     loaded: bool,
     chunk_rate: ChunkRate,
-    /// Between two Bundle Delimiters: the events wait until the bundle is closed.
+    /// Between two Bundle Delimiters: the events wait until the bundle is closed. A new
+    /// configuration ends it as well.
     bundle_open: bool,
     bundled: VecDeque<PlayEvent>,
     /// Configuration-state links, handed to the game right after the Joined event.
@@ -911,7 +912,7 @@ impl PlaySession {
             let event = self.read_event(options)?;
             if matches!(event, PlayEvent::Other(play_cb::BundleDelimiter::ID)) {
                 self.bundle_open = !self.bundle_open;
-            } else if !self.bundle_open {
+            } else if !self.bundle_open && self.bundled.is_empty() {
                 return Ok(event);
             } else if self.bundled.len() >= MAX_BUNDLE {
                 return Err(Error::TooManyEntries {
@@ -1016,6 +1017,9 @@ impl PlaySession {
                 PlayEvent::ChunkBatch(batch.size)
             }
             PlayPacket::StartConfiguration => {
+                // A second Login alone keeps the rate (`rejoin_chunks`).
+                self.chunk_rate = ChunkRate::new(Instant::now());
+                self.bundle_open = false;
                 self.ahead = Some(Configuration::Again);
                 if !self.caller_replies {
                     self.sender().acknowledge_configuration()?;
@@ -1662,6 +1666,32 @@ mod tests {
                 ])),
             }],
         }
+    }
+
+    #[test]
+    fn a_new_configuration_ends_an_open_bundle() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (port, server) = after_login(|s| {
+            s.finish();
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::Ping { id: 1 });
+            s.send(&pcb::StartConfiguration);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            s.send(&pcb::Ping { id: 2 });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        play.reply_from_caller();
+        for expected in [
+            PlayEvent::Ping(1),
+            PlayEvent::Reconfigured,
+            PlayEvent::Ping(2),
+        ] {
+            assert_eq!(play.next_event(&options).unwrap(), expected);
+        }
+        server.join().unwrap();
     }
 
     /// `bundles` in `scenarios/1.21.11-network`.
