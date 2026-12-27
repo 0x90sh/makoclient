@@ -1,7 +1,9 @@
 //! A plain mesher for the tests: one cell and one face at a time, straight from the world, the
 //! way the mesher worked before it looked at whole rows. Both must give the same mesh.
 
+use super::tinter::rgb_distance;
 use super::*;
+use crate::biome_colors::Kind;
 use mako_world::light::{MAX_LIGHT, light_tables};
 use mako_world::{Column, ColumnPos};
 

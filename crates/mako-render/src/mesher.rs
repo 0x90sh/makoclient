@@ -4,7 +4,7 @@ use mako_world::model_state;
 use mako_world::{BlockState, SECTION_SIZE, SectionPos, World};
 use rayon::prelude::*;
 
-use crate::biome_colors::{self, BiomeColors, ColumnNoise, Kind};
+use crate::biome_colors::BiomeColors;
 use crate::block_models::{self, Model, ModelSet};
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex, VertexFields};
@@ -16,12 +16,14 @@ mod reference;
 mod rows;
 mod snapshot;
 mod states;
+mod tinter;
 
 use light::{Corner, LightCells, VertexLight};
 use rows::{Blocks, RowFaces, row_index};
-use snapshot::{BIOME_PAD, PAD, PAD_LAYER, PAD_VOLUME};
+use snapshot::{PAD, PAD_LAYER, PAD_VOLUME};
 pub use snapshot::{SectionSnapshot, snapshot_section};
 use states::{GLOWS, LEAVES, OCCLUDES, ROTATES_TOP, StateBits, state_bits};
+use tinter::{Tinter, pack_rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerrainSettings {
@@ -152,222 +154,6 @@ pub(crate) fn variant_rotation(x: i32, y: i32, z: i32) -> u32 {
 
 pub const PALETTE_SIZE: usize = crate::vertex::TINT_SLOTS;
 const WHITE_TINT: u32 = 0xFF_FFFF;
-const LOOKUP_BITS: u32 = 9;
-const LOOKUP_SIZE: usize = 1 << LOOKUP_BITS;
-
-fn lookup_start(color: u32) -> usize {
-    (color.wrapping_mul(0x9E37_79B1) >> (32 - LOOKUP_BITS)) as usize
-}
-const COLUMNS: usize = SECTION_SIZE * SECTION_SIZE;
-
-fn pack_rgb([r, g, b]: [u8; 3]) -> u32 {
-    u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
-}
-
-fn rgb_distance(a: u32, b: u32) -> u32 {
-    (0..3)
-        .map(|i| {
-            let d = ((a >> (i * 8)) & 255) as i32 - ((b >> (i * 8)) & 255) as i32;
-            (d * d) as u32
-        })
-        .sum()
-}
-
-const FLAT_LAYER: usize = SECTION_SIZE;
-const COOLING_START: i32 = 64;
-
-struct Tinter {
-    biomes: Box<[u8; BIOME_PAD * BIOME_PAD]>,
-    noise: Box<[ColumnNoise; BIOME_PAD * BIOME_PAD]>,
-    layers: Box<[[[u32; COLUMNS]; 3]; SECTION_SIZE + 1]>,
-    ready: [u32; 3],
-    swamp_ready: bool,
-    temp_ready: bool,
-    uniform_biome: Option<u8>,
-    has_swamp: bool,
-    origin: [i32; 3],
-    colors: Option<&'static BiomeColors>,
-    palette: [u32; PALETTE_SIZE],
-    lookup: [u8; LOOKUP_SIZE],
-    len: usize,
-}
-
-impl Tinter {
-    fn new() -> Self {
-        Self {
-            biomes: Box::new([mako_world::biome::PLAINS; BIOME_PAD * BIOME_PAD]),
-            noise: Box::new(
-                [ColumnNoise {
-                    swamp: 0.0,
-                    temperature: 0.0,
-                }; BIOME_PAD * BIOME_PAD],
-            ),
-            layers: Box::new([[[WHITE_TINT; COLUMNS]; 3]; SECTION_SIZE + 1]),
-            ready: [0; 3],
-            swamp_ready: false,
-            temp_ready: false,
-            uniform_biome: None,
-            has_swamp: false,
-            origin: [0; 3],
-            colors: None,
-            palette: [WHITE_TINT; PALETTE_SIZE],
-            lookup: Self::empty_lookup(),
-            len: 1,
-        }
-    }
-
-    fn empty_lookup() -> [u8; LOOKUP_SIZE] {
-        let mut lookup = [0; LOOKUP_SIZE];
-        lookup[lookup_start(WHITE_TINT)] = 1;
-        lookup
-    }
-
-    fn begin(&mut self, biomes: &[u8; BIOME_PAD * BIOME_PAD], pos: SectionPos) {
-        self.biomes.copy_from_slice(biomes);
-        let first = biomes[0];
-        let mut uniform = true;
-        let mut has_swamp = false;
-        for &b in biomes {
-            uniform &= b == first;
-            has_swamp |= BiomeColors::is_swamp(b);
-        }
-        self.uniform_biome = uniform.then_some(first);
-        self.has_swamp = has_swamp;
-        self.origin = [
-            pos.x * SECTION_SIZE as i32,
-            pos.y * SECTION_SIZE as i32,
-            pos.z * SECTION_SIZE as i32,
-        ];
-        self.ready = [0; 3];
-        self.swamp_ready = false;
-        self.temp_ready = false;
-        self.palette = [WHITE_TINT; PALETTE_SIZE];
-        self.lookup = Self::empty_lookup();
-        self.len = 1;
-    }
-
-    fn layer(&self, y: u32) -> usize {
-        if self.origin[1] + y as i32 <= COOLING_START {
-            FLAT_LAYER
-        } else {
-            (y as usize).min(SECTION_SIZE - 1)
-        }
-    }
-
-    fn average(&mut self, colors: &BiomeColors, layer: usize, kind: Kind) {
-        let kind_index = kind as usize;
-        if let Some(biome) = self.uniform_biome
-            && (!self.has_swamp
-                && (layer == FLAT_LAYER || kind == Kind::Water || BiomeColors::is_mesa(biome)))
-        {
-            self.layers[layer][kind_index].fill(pack_rgb(colors.color(kind, biome)));
-            self.ready[kind_index] |= 1 << layer;
-            return;
-        }
-        if self.has_swamp && kind == Kind::Grass && !self.swamp_ready {
-            for pz in 0..BIOME_PAD {
-                for px in 0..BIOME_PAD {
-                    let cell = pz * BIOME_PAD + px;
-                    if BiomeColors::is_swamp(self.biomes[cell]) {
-                        self.noise[cell].swamp = colors.swamp_noise(
-                            self.origin[0] + px as i32 - 1,
-                            self.origin[2] + pz as i32 - 1,
-                        );
-                    }
-                }
-            }
-            self.swamp_ready = true;
-        }
-        if layer != FLAT_LAYER && kind != Kind::Water && !self.temp_ready {
-            for pz in 0..BIOME_PAD {
-                for px in 0..BIOME_PAD {
-                    let cell = pz * BIOME_PAD + px;
-                    let biome = self.biomes[cell];
-                    if !BiomeColors::is_swamp(biome) && !BiomeColors::is_mesa(biome) {
-                        self.noise[cell].temperature = colors.temperature_noise_at(
-                            self.origin[0] + px as i32 - 1,
-                            self.origin[2] + pz as i32 - 1,
-                        );
-                    }
-                }
-            }
-            self.temp_ready = true;
-        }
-        let y = if layer == FLAT_LAYER {
-            COOLING_START
-        } else {
-            self.origin[1] + layer as i32
-        };
-        let mut raw = [[0u8; 3]; BIOME_PAD * BIOME_PAD];
-        for (cell, out) in raw.iter_mut().enumerate() {
-            *out = colors.color_at(kind, self.biomes[cell], y, self.noise[cell]);
-        }
-        let mut row_sums = [[0u16; 3]; SECTION_SIZE * BIOME_PAD];
-        for z in 0..BIOME_PAD {
-            let row = &raw[z * BIOME_PAD..(z + 1) * BIOME_PAD];
-            for x in 0..SECTION_SIZE {
-                let (a, b, c) = (row[x], row[x + 1], row[x + 2]);
-                row_sums[z * SECTION_SIZE + x] = [
-                    u16::from(a[0]) + u16::from(b[0]) + u16::from(c[0]),
-                    u16::from(a[1]) + u16::from(b[1]) + u16::from(c[1]),
-                    u16::from(a[2]) + u16::from(b[2]) + u16::from(c[2]),
-                ];
-            }
-        }
-        let dst = &mut self.layers[layer][kind_index];
-        for z in 0..SECTION_SIZE {
-            let r0 = &row_sums[z * SECTION_SIZE..(z + 1) * SECTION_SIZE];
-            let r1 = &row_sums[(z + 1) * SECTION_SIZE..(z + 2) * SECTION_SIZE];
-            let r2 = &row_sums[(z + 2) * SECTION_SIZE..(z + 3) * SECTION_SIZE];
-            for x in 0..SECTION_SIZE {
-                let sum = [
-                    u32::from(r0[x][0]) + u32::from(r1[x][0]) + u32::from(r2[x][0]),
-                    u32::from(r0[x][1]) + u32::from(r1[x][1]) + u32::from(r2[x][1]),
-                    u32::from(r0[x][2]) + u32::from(r1[x][2]) + u32::from(r2[x][2]),
-                ];
-                dst[z * SECTION_SIZE + x] = pack_rgb(sum.map(|s| (s / 9) as u8));
-            }
-        }
-        self.ready[kind_index] |= 1 << layer;
-    }
-    fn intern(&mut self, color: u32) -> u32 {
-        let mut probe = lookup_start(color);
-        while let Some(slot) = self.lookup[probe].checked_sub(1) {
-            if self.palette[usize::from(slot)] == color {
-                return u32::from(slot);
-            }
-            probe = (probe + 1) & (LOOKUP_SIZE - 1);
-        }
-        if self.len < PALETTE_SIZE {
-            self.palette[self.len] = color;
-            self.lookup[probe] = (self.len + 1) as u8;
-            self.len += 1;
-            return (self.len - 1) as u32;
-        }
-        (1..PALETTE_SIZE)
-            .min_by_key(|slot| rgb_distance(self.palette[*slot], color))
-            .map_or(0, |slot| slot as u32)
-    }
-
-    fn slot(&mut self, kind: u8, [x, y, z]: [u32; 3]) -> u32 {
-        let biome_kind = match kind {
-            tint::NONE => return 0,
-            tint::GRASS => Kind::Grass,
-            tint::FOLIAGE => Kind::Foliage,
-            tint::WATER => Kind::Water,
-            fixed => return self.intern(pack_rgb(tint::color(fixed))),
-        };
-        let Some(colors) = self.colors.or_else(biome_colors::installed) else {
-            return self.intern(pack_rgb(tint::color(kind)));
-        };
-        let layer = self.layer(y);
-        if self.ready[biome_kind as usize] & (1 << layer) == 0 {
-            self.average(colors, layer, biome_kind);
-        }
-        let color = self.layers[layer][biome_kind as usize][z as usize * SECTION_SIZE + x as usize];
-        self.intern(color)
-    }
-}
 
 pub const FACE_SLOTS: usize = 7;
 pub const PASS_OPAQUE: usize = 0;
@@ -1269,7 +1055,10 @@ pub fn sections_affected_by(x: i32, y: i32, z: i32, out: &mut Vec<SectionPos>) {
 mod tests {
     use mako_world::{Column, ColumnPos};
 
+    use super::snapshot::BIOME_PAD;
+    use super::tinter::{COOLING_START, FLAT_LAYER};
     use super::*;
+    use crate::biome_colors::Kind;
     use crate::vertex::{VertexFields, corner_uv};
     use crate::visibility::layout_position;
 
@@ -2995,9 +2784,6 @@ mod tests {
             for kind in [Kind::Grass, Kind::Foliage, Kind::Water] {
                 for ly in [0usize, 5, 15] {
                     let layer = tinter.layer(ly as u32);
-                    if tinter.ready[kind as usize] & (1 << layer) == 0 {
-                        tinter.average(&colors, layer, kind);
-                    }
                     let world_y = if layer == FLAT_LAYER {
                         COOLING_START
                     } else {
@@ -3019,7 +2805,7 @@ mod tests {
                                 },
                             ));
                             assert_eq!(
-                                tinter.layers[layer][kind as usize][z * SECTION_SIZE + x],
+                                tinter.color(&colors, kind, layer, [x, z]),
                                 expected,
                                 "mismatch at sy={sy} kind={kind:?} ly={ly} x={x} z={z}"
                             );
@@ -3036,15 +2822,13 @@ mod tests {
             tinter.begin(&uniform, pos);
             for kind in [Kind::Grass, Kind::Foliage, Kind::Water] {
                 let layer = tinter.layer(0);
-                tinter.average(&colors, layer, kind);
                 let expect = |x: i32, z: i32| {
                     pack_rgb(colors.blended(kind, [x, COOLING_START, z], |_, _| biome))
                 };
-                assert_eq!(tinter.layers[layer][kind as usize][0], expect(0, 0));
-                assert_eq!(
-                    tinter.layers[layer][kind as usize][COLUMNS - 1],
-                    expect(15, 15)
-                );
+                for [x, z] in [[0, 0], [15, 15]] {
+                    let got = tinter.color(&colors, kind, layer, [x, z]);
+                    assert_eq!(got, expect(x as i32, z as i32));
+                }
             }
         }
     }
