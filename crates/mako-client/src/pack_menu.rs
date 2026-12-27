@@ -350,21 +350,12 @@ impl PackMenu {
                 } else {
                     64
                 };
-                let rgba = (0..side * side)
-                    .flat_map(|n| {
-                        let (x, y) = (n % side, n / side);
-                        let from = (((y * image.height / side) * image.width
-                            + x * image.width / side)
-                            * 4) as usize;
-                        image.rgba.get(from..from + 4).unwrap_or(&[0; 4]).to_vec()
-                    })
-                    .collect();
                 Some((
                     PACK_ICON_BASE + i as u16,
                     Image {
                         width: side,
                         height: side,
-                        rgba,
+                        rgba: scaled(image, side),
                     },
                 ))
             })
@@ -769,6 +760,23 @@ impl PackMenu {
         .collect();
         Self::new(entries, &["Spruce Palette".into()])
     }
+}
+
+/// `image` at `side` x `side`, nearest pixel. A picture that already has that size is only copied.
+fn scaled(image: &Image, side: u32) -> Vec<u8> {
+    let bytes = (side * side * 4) as usize;
+    if image.width == side && image.height == side && image.rgba.len() == bytes {
+        return image.rgba.clone();
+    }
+    let mut rgba = Vec::with_capacity(bytes);
+    for y in 0..side {
+        let row = (y * image.height / side) * image.width;
+        for x in 0..side {
+            let from = ((row + x * image.width / side) * 4) as usize;
+            rgba.extend_from_slice(image.rgba.get(from..from + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    rgba
 }
 
 fn icon_offset(i: usize, cell: u32) -> [u32; 2] {
