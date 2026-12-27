@@ -342,7 +342,9 @@ impl Boat {
                         }
                         BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown => {
                             let above = world.block_physics(x, y + 1, z).kind;
-                            if matches!(above, BlockKind::Air | BlockKind::Passable) {
+                            if matches!(above, BlockKind::Air | BlockKind::Passable)
+                                && !world.has_water(x, y + 1, z)
+                            {
                                 continue;
                             }
                             self.velocity[1] = if kind == BlockKind::BubbleColumnUp {

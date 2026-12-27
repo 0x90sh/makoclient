@@ -16,6 +16,9 @@ use crate::pose::Pose;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const VELOCITY_CUTOFF: f64 = 0.003;
+/// A move shorter than this (squared) leaves the player where they are: in `current_past_wet` a
+/// step of 1.02e-7 still counts and one of 6.9e-8 does not.
+const MIN_MOVE_SQ: f64 = 1.0e-7;
 const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
@@ -734,6 +737,10 @@ impl Player {
             self.jump_cooldown -= 1;
         }
 
+        // The sneak pull comes before the cut of small motion (`bubble_under_wet`).
+        if self.in_water && input.shift && !self.abilities.flying {
+            self.velocity[1] -= 0.03999999910593033;
+        }
         if self.velocity[0] * self.velocity[0] + self.velocity[2] * self.velocity[2]
             < VELOCITY_CUTOFF * VELOCITY_CUTOFF
         {
@@ -744,9 +751,6 @@ impl Player {
             self.velocity[1] = 0.0;
         }
 
-        if self.in_water && input.shift && !self.abilities.flying {
-            self.velocity[1] -= 0.03999999910593033;
-        }
         self.handle_jump(input, world);
 
         // Slow falling while moving down resets the fall distance each tick
@@ -1220,6 +1224,7 @@ impl Player {
             }
             let falling = self.velocity[1] <= 0.0;
             let res = self.move_and_collide(world, false);
+            self.slow_by_floor(world);
             if res.horizontal_collision && self.feet_climbable(world) {
                 self.velocity[1] = 0.2;
             }
@@ -1351,9 +1356,7 @@ impl Player {
             self.fall_distance = 0.0;
         }
 
-        let speed_factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
-        self.velocity[0] *= speed_factor;
-        self.velocity[2] *= speed_factor;
+        self.slow_by_floor(world);
 
         // The bounce is decided by the block landed on, after the move: from above, `support`
         // still names the air the player fell through (`slime_landing`).
@@ -1630,6 +1633,14 @@ impl Player {
         None
     }
 
+    /// The speed factor of the floor, before any drag. Water does not stop it
+    /// (`water_honey`, `slab_wet_soul_sand`).
+    fn slow_by_floor(&mut self, world: &impl CollisionWorld) {
+        let factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
+        self.velocity[0] *= factor;
+        self.velocity[2] *= factor;
+    }
+
     fn movement_factor(
         &self,
         world: &impl CollisionWorld,
@@ -1793,9 +1804,11 @@ impl Player {
             self.on_ground,
             world,
         );
-        self.position[0] += res.dx;
-        self.position[1] += res.dy;
-        self.position[2] += res.dz;
+        if res.dx * res.dx + res.dy * res.dy + res.dz * res.dz > MIN_MOVE_SQ {
+            self.position[0] += res.dx;
+            self.position[1] += res.dy;
+            self.position[2] += res.dz;
+        }
         self.move_dy = res.dy;
         self.prev_horizontal_collision = self.horizontal_collision;
         self.horizontal_collision = res.horizontal_collision;

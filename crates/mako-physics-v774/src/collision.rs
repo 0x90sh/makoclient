@@ -1079,6 +1079,9 @@ pub fn collide_swept(
     let expanded = aabb.expand_towards(dx, dy, dz);
     let mut boxes = Vec::new();
     collect_boxes(&expanded, world, &mut boxes);
+    // A block the move does not reach must not swallow a step below the epsilon
+    // (`seagrass_soul_sand`: 3.7e-8 sideways while rising off the floor).
+    boxes.retain(|b| expanded.intersects(b));
 
     let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, &boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;
