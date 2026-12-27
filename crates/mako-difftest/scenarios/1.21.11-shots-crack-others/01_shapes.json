@@ -1,0 +1,717 @@
+{
+ "name": "cr_shapes",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 16.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    5
+   ],
+   "to": [
+    -6,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -4,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_slab[type=bottom]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    -2,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence_gate[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_trapdoor[half=bottom]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    5
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    4,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_stairs[facing=south]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -4
+   ],
+   "to": [
+    -6,
+    4,
+    -4
+   ],
+   "state": "minecraft:chest[facing=south]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    4,
+    -4
+   ],
+   "state": "minecraft:oak_sign[rotation=0]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -4
+   ],
+   "to": [
+    -2,
+    4,
+    -4
+   ],
+   "state": "minecraft:red_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -4
+   ],
+   "to": [
+    0,
+    4,
+    -4
+   ],
+   "state": "minecraft:decorated_pot"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -4
+   ],
+   "to": [
+    2,
+    4,
+    -4
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=east]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    4,
+    -4
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -4
+   ],
+   "to": [
+    6,
+    4,
+    -4
+   ],
+   "state": "minecraft:conduit[waterlogged=false]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    -5,
+    4,
+    -6
+   ],
+   "state": "minecraft:ender_chest[facing=east]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -4
+   ],
+   "to": [
+    -5,
+    4,
+    -4
+   ],
+   "state": "minecraft:skeleton_skull[rotation=4]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -2
+   ],
+   "to": [
+    -5,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_banner[rotation=4]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    0
+   ],
+   "to": [
+    -5,
+    4,
+    0
+   ],
+   "state": "minecraft:lectern[facing=east,has_book=false]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:trapped_chest[facing=east]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:copper_golem_statue[facing=east]"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    4
+   ],
+   "to": [
+    -5,
+    5,
+    4
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    4
+   ],
+   "to": [
+    -5,
+    5,
+    4
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_hanging_sign[rotation=4]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -2
+   ],
+   "to": [
+    5,
+    4,
+    -2
+   ],
+   "state": "minecraft:red_bed[part=foot,facing=east]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -2
+   ],
+   "to": [
+    6,
+    4,
+    -2
+   ],
+   "state": "minecraft:red_bed[part=head,facing=east]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    2
+   ],
+   "to": [
+    5,
+    4,
+    2
+   ],
+   "state": "minecraft:chest[type=left,facing=west]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    3
+   ],
+   "to": [
+    5,
+    4,
+    3
+   ],
+   "state": "minecraft:chest[type=right,facing=west]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    4,
+    -5
+   ],
+   "state": "minecraft:oak_log[axis=y]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    0
+   ],
+   "to": [
+    5,
+    4,
+    0
+   ],
+   "state": "minecraft:oak_door[half=lower,facing=east]"
+  },
+  {
+   "from": [
+    5,
+    5,
+    0
+   ],
+   "to": [
+    5,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_door[half=upper,facing=east]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    5
+   ],
+   "to": [
+    5,
+    4,
+    5
+   ],
+   "state": "minecraft:water_cauldron[level=3]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 212,
+   "client_crack": [
+    "64fffffe800000500400",
+    "65ffffff000000500400",
+    "66ffffff800000500400",
+    "67000000000000500400",
+    "68000000800000500400",
+    "69000001000000500400",
+    "6a000001800000500400",
+    "6bfffffebfffffc00400",
+    "6cffffff3fffffc00400",
+    "6dffffffbfffffc00400",
+    "6e0000003fffffc00400",
+    "6f000000bfffffc00400",
+    "700000013fffffc00400",
+    "71000001bfffffc00400",
+    "72fffffeffffffa00400",
+    "73fffffeffffffc00400",
+    "74fffffeffffffe00400",
+    "75fffffec00000000400",
+    "76fffffec00000200400",
+    "77fffffec00000400400",
+    "78fffffec00000600400",
+    "790000017fffffe00400",
+    "7a000001bfffffe00400",
+    "7b000001400000200400",
+    "7c000001400000300400",
+    "7d0000017fffffb00400",
+    "7e000001400000000400",
+    "7f000001400000000500",
+    "8001000001400000500400"
+   ]
+  },
+  {
+   "tick": 228,
+   "client_crack": [
+    "64fffffe800000500403",
+    "65ffffff000000500403",
+    "66ffffff800000500403",
+    "67000000000000500403",
+    "68000000800000500403",
+    "69000001000000500403",
+    "6a000001800000500403",
+    "6bfffffebfffffc00403",
+    "6cffffff3fffffc00403",
+    "6dffffffbfffffc00403",
+    "6e0000003fffffc00403",
+    "6f000000bfffffc00403",
+    "700000013fffffc00403",
+    "71000001bfffffc00403",
+    "72fffffeffffffa00403",
+    "73fffffeffffffc00403",
+    "74fffffeffffffe00403",
+    "75fffffec00000000403",
+    "76fffffec00000200403",
+    "77fffffec00000400403",
+    "78fffffec00000600403",
+    "790000017fffffe00403",
+    "7a000001bfffffe00403",
+    "7b000001400000200403",
+    "7c000001400000300403",
+    "7d0000017fffffb00403",
+    "7e000001400000000403",
+    "7f000001400000000503",
+    "8001000001400000500403"
+   ]
+  },
+  {
+   "tick": 244,
+   "client_crack": [
+    "64fffffe800000500406",
+    "65ffffff000000500406",
+    "66ffffff800000500406",
+    "67000000000000500406",
+    "68000000800000500406",
+    "69000001000000500406",
+    "6a000001800000500406",
+    "6bfffffebfffffc00406",
+    "6cffffff3fffffc00406",
+    "6dffffffbfffffc00406",
+    "6e0000003fffffc00406",
+    "6f000000bfffffc00406",
+    "700000013fffffc00406",
+    "71000001bfffffc00406",
+    "72fffffeffffffa00406",
+    "73fffffeffffffc00406",
+    "74fffffeffffffe00406",
+    "75fffffec00000000406",
+    "76fffffec00000200406",
+    "77fffffec00000400406",
+    "78fffffec00000600406",
+    "790000017fffffe00406",
+    "7a000001bfffffe00406",
+    "7b000001400000200406",
+    "7c000001400000300406",
+    "7d0000017fffffb00406",
+    "7e000001400000000406",
+    "7f000001400000000506",
+    "8001000001400000500406"
+   ]
+  },
+  {
+   "tick": 260,
+   "client_crack": [
+    "64fffffe800000500409",
+    "65ffffff000000500409",
+    "66ffffff800000500409",
+    "67000000000000500409",
+    "68000000800000500409",
+    "69000001000000500409",
+    "6a000001800000500409",
+    "6bfffffebfffffc00409",
+    "6cffffff3fffffc00409",
+    "6dffffffbfffffc00409",
+    "6e0000003fffffc00409",
+    "6f000000bfffffc00409",
+    "700000013fffffc00409",
+    "71000001bfffffc00409",
+    "72fffffeffffffa00409",
+    "73fffffeffffffc00409",
+    "74fffffeffffffe00409",
+    "75fffffec00000000409",
+    "76fffffec00000200409",
+    "77fffffec00000400409",
+    "78fffffec00000600409",
+    "790000017fffffe00409",
+    "7a000001bfffffe00409",
+    "7b000001400000200409",
+    "7c000001400000300409",
+    "7d0000017fffffb00409",
+    "7e000001400000000409",
+    "7f000001400000000509",
+    "8001000001400000500409"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 16.0,
+   "f1": true,
+   "screenshot": "a_none"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "b_none",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "c_none",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "screenshot": "d_none",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "a0",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "b0",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "c0",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "screenshot": "d0",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "a3",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "b3",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "c3",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "screenshot": "d3",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "a6",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "b6",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "c6",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "screenshot": "d6",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "a9",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "b9",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "c9",
+   "pitch": 16.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "screenshot": "d9",
+   "pitch": 16.0
+  }
+ ]
+}
