@@ -146,6 +146,7 @@ const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 mod banners;
 mod block_things;
 mod bundle;
+mod chunks;
 mod dirty;
 pub(crate) mod entities;
 mod files;
@@ -156,6 +157,7 @@ mod mouse_look;
 pub(crate) mod near;
 mod signs;
 mod skulls;
+use chunks::{ChunkDecoder, GameMessage, PendingChunk};
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
@@ -345,7 +347,7 @@ pub struct Assets {
 pub struct Net {
     /// What the configuration state decided about server resource packs.
     pub packs: ConfigPacks,
-    rx: Receiver<NetMessage>,
+    rx: Receiver<GameMessage>,
     sender: PlaySender,
     /// The uuid the server gave the player at login.
     uuid: u128,
@@ -1266,8 +1268,7 @@ impl Game {
         let mut mesher = MesherV774::with_settings(terrain);
         let biome_blend = options.modern.int(Setting::BiomeBlend) as u8;
         mesher.set_biome_blend(biome_blend);
-        // `MAKO_MESH_THREADS=0` builds every mesh on the render thread.
-        let threads = std::env::var_os("MAKO_MESH_THREADS").is_none_or(|v| v != "0");
+        let threads = chunk_threads();
         // The harness compares single frames: a mesh may not come in a frame later.
         #[cfg(feature = "dev")]
         let threads = threads && shots.is_none();
@@ -1514,6 +1515,11 @@ pub fn connect_saved(target: &Target) -> Result<Net> {
     )
 }
 
+/// `MAKO_MESH_THREADS=0` decodes every chunk and builds every mesh on the render thread.
+fn chunk_threads() -> bool {
+    std::env::var_os("MAKO_MESH_THREADS").is_none_or(|v| v != "0")
+}
+
 pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
     let packs = ConfigPacks::new();
@@ -1524,12 +1530,17 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let sender = play.sender();
     let uuid = play.configured().profile.uuid;
     let (tx, rx) = mpsc::channel();
+    let mut decoder = chunk_threads().then(ChunkDecoder::start).flatten();
     run_network(play, options, signing, move |mut message| {
         // Reading the names from the game's report would hold up a frame.
         if let NetMessage::Registries(lookups) = &mut message {
             fill_entity_types(lookups);
             fill_static_registries(lookups);
         }
+        let message = match &mut decoder {
+            Some(decoder) => decoder.pass(message),
+            None => GameMessage::Net(message),
+        };
         tx.send(message).is_ok()
     })?;
     Ok(Net {
@@ -3180,7 +3191,16 @@ impl Game {
             let Some(net) = &self.net else {
                 return;
             };
-            match net.rx.try_recv() {
+            let message = match net.rx.try_recv() {
+                Ok(GameMessage::Net(message)) => Ok(message),
+                Ok(GameMessage::Chunk(chunk)) => {
+                    self.debug.frames.count_rx();
+                    self.insert_chunk(&chunk);
+                    continue;
+                }
+                Err(error) => Err(error),
+            };
+            match message {
                 Ok(NetMessage::Event(event)) => {
                     self.debug.frames.count_rx();
                     // The shot harness builds the oracle's world on the client only; our hosted
@@ -3321,6 +3341,21 @@ impl Game {
                     return;
                 }
             }
+        }
+    }
+
+    fn insert_chunk(&mut self, chunk: &PendingChunk) {
+        let (x, z) = (chunk.x, chunk.z);
+        match chunk.take() {
+            Some(Ok(decoded)) => {
+                if self.world.insert_chunk(decoded) {
+                    self.mark_column(x, z);
+                } else {
+                    log::warn!("chunk {x} {z} is for another dimension");
+                }
+            }
+            Some(Err(error)) => log::warn!("bad chunk {x} {z}: {error}"),
+            None => {}
         }
     }
 
