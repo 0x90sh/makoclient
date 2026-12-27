@@ -134,7 +134,12 @@ fn plain(nbt: &Nbt) -> String {
             }
             let sorted: BTreeMap<&str, String> = entries
                 .iter()
-                .map(|(name, inner)| (name.as_str(), plain(inner)))
+                .map(|(name, inner)| match (name.as_str(), inner) {
+                    // Every summoned mob has its own id.
+                    ("uuid", Nbt::IntArray(ids)) => ("uuid", ids.len().to_string()),
+                    ("insertion", Nbt::String(id)) if id.len() == 36 => ("insertion", "id".into()),
+                    (name, inner) => (name, plain(inner)),
+                })
                 .collect();
             format!("{sorted:?}")
         }
@@ -170,8 +175,8 @@ fn compared(typed: &str) -> bool {
     let name = typed.split(' ').next().unwrap();
     !matches!(
         name,
-        "fill" | "enchant" | "effect" | "gamerule" | "spawnpoint" | "setworldspawn" | "list"
-    ) && !["time add", "time query", "say", "me "]
+        "fill" | "enchant" | "effect" | "gamerule" | "spawnpoint" | "setworldspawn" | "list" // The recorded player had fallen back to the ground before `tp ~ ~1 ~`; this one floats.
+    ) && !["time add", "time query", "say", "me ", "tp ~"]
         .iter()
         .any(|start| typed.starts_with(start))
 }
@@ -181,20 +186,28 @@ fn replay(scene: &str) -> usize {
     let server = serve(temp.path(), GameMode::Survival, Some(true));
     let client = Client::join(&server);
     let mut count = 0;
+    let mut wrong = Vec::new();
     for (typed, real) in recorded(scene) {
-        let came = client.run(&typed);
         if !compared(&typed) {
+            // `list` marks the end of every answer, so it cannot stand alone.
+            if typed != "list" {
+                client.run(&typed);
+            }
             continue;
         }
+        let came = client.run(&typed);
         let ours: Vec<String> = came
             .iter()
             .filter_map(|payload| chat(payload))
             .map(|line| plain(&line))
             .collect();
-        assert_eq!(ours, real, "/{typed}");
+        if ours != real {
+            wrong.push(format!("/{typed}\n  ours {ours:?}\n  real {real:?}"));
+        }
         count += 1;
     }
     server.shutdown().unwrap();
+    assert!(wrong.is_empty(), "{scene}:\n{}", wrong.join("\n"));
     count
 }
 

@@ -2,9 +2,11 @@
 
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::hud::clientbound as hud_cb;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 
+use super::super::commands::{compound, string, who_it_is};
 use super::super::mobs::DAMAGE_GENERIC_KILL;
 use super::{EntityEvent, Output, PlayerMode, Session, SessionError, experience_level};
 use crate::v774::world::ServerWorld;
@@ -35,6 +37,25 @@ fn level_start(level: i32) -> i32 {
 }
 
 impl Session {
+    /// The player's name as the server writes it into its messages: a click starts a whisper, and
+    /// pointing at it shows who it is.
+    pub fn chat_name(&self) -> Nbt {
+        let name = &self.name;
+        let whisper = compound(vec![
+            ("action", string("suggest_command")),
+            ("command", string(&format!("/tell {name} "))),
+        ]);
+        compound(vec![
+            ("text", string(name)),
+            ("insertion", string(name)),
+            ("click_event", whisper),
+            (
+                "hover_event",
+                who_it_is("minecraft:player", string(name), self.uuid),
+            ),
+        ])
+    }
+
     /// The level, and the points on the way to the next.
     pub fn experience(&self) -> (i32, i32) {
         let (level, _) = experience_level(self.xp_total);

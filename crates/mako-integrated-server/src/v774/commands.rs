@@ -99,6 +99,25 @@ pub fn text(value: &str) -> Nbt {
     Nbt::Compound(vec![("text".into(), Nbt::String(value.into()))])
 }
 
+pub fn string(value: &str) -> Nbt {
+    Nbt::String(value.into())
+}
+
+pub fn compound(entries: Vec<(&str, Nbt)>) -> Nbt {
+    Nbt::Compound(entries.into_iter().map(|(k, v)| (k.into(), v)).collect())
+}
+
+/// What pointing at the name of an entity shows.
+pub fn who_it_is(kind: &str, name: Nbt, uuid: u128) -> Nbt {
+    let uuid = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
+    compound(vec![
+        ("action", string("show_entity")),
+        ("id", string(kind)),
+        ("name", name),
+        ("uuid", Nbt::IntArray(uuid.to_vec())),
+    ])
+}
+
 /// A line of the language file with its places filled. Parts of different types go into a list
 /// as the protocol writes them: whatever is no compound becomes one with an empty name.
 pub fn tr(key: &str, with: Vec<Nbt>) -> Nbt {
@@ -546,9 +565,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
         "summon" => {
             let (_, word) = words.need()?;
             let name = full(word);
-            let kind = MobKind::ALL
-                .into_iter()
-                .find(|kind| Some(kind.name()) == name.strip_prefix("minecraft:"));
+            let kind = MobKind::ALL.into_iter().find(|kind| kind.name() == name);
             let Some(kind) = kind else {
                 let with = vec![
                     Nbt::String(name),

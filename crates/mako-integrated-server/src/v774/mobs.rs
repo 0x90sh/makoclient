@@ -1019,7 +1019,7 @@ impl Mob {
         self.death_time > 0
     }
 
-    fn uuid(&self) -> u128 {
+    pub fn uuid(&self) -> u128 {
         UUID_PREFIX | self.id as u128
     }
 

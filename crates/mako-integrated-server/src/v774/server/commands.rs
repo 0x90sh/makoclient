@@ -10,9 +10,10 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::ItemEntry;
 
 use super::super::commands::{
-    self, Clock, Command, Names, Place, Refusal, Sky, Who, parse, text, tr,
+    self, Clock, Command, Names, Place, Refusal, Sky, Who, compound, parse, string, text, tr,
+    who_it_is,
 };
-use super::super::mobs::{Difficulty, MobKind};
+use super::super::mobs::{Difficulty, Mob};
 use super::super::session::{Output, Phase, PlayerMode, Session, SessionError};
 use super::super::world::ServerWorld;
 use super::State;
@@ -41,34 +42,17 @@ fn difficulty_name(difficulty: Difficulty) -> Nbt {
     tr(&key, Vec::new())
 }
 
-/// A player's name as the server writes it into its messages: a click starts a whisper, and
-/// pointing at it shows who it is.
-fn player_name(session: &Session) -> Nbt {
-    let name = session.name();
-    let string = |value: &str| Nbt::String(value.into());
-    let uuid = session.uuid();
-    let uuid = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
-    let compound = |entries: Vec<(&str, Nbt)>| {
-        Nbt::Compound(entries.into_iter().map(|(k, v)| (k.into(), v)).collect())
-    };
+fn mob_name(mob: &Mob) -> Nbt {
+    let kind = mob.kind.name();
+    let key = format!("entity.{}", kind.replace(':', "."));
+    let uuid = format!("{:032x}", mob.uuid());
+    let parts = [0..8, 8..12, 12..16, 16..20, 20..32].map(|part| &uuid[part]);
     compound(vec![
-        ("text", string(name)),
-        ("insertion", string(name)),
-        (
-            "click_event",
-            compound(vec![
-                ("action", string("suggest_command")),
-                ("command", string(&format!("/tell {name} "))),
-            ]),
-        ),
+        ("translate", string(&key)),
+        ("insertion", string(&parts.join("-"))),
         (
             "hover_event",
-            compound(vec![
-                ("action", string("show_entity")),
-                ("id", string("minecraft:player")),
-                ("name", string(name)),
-                ("uuid", Nbt::IntArray(uuid.to_vec())),
-            ]),
+            who_it_is(kind, tr(&key, Vec::new()), mob.uuid()),
         ),
     ])
 }
@@ -80,10 +64,6 @@ fn item_name(item: &ItemEntry) -> Nbt {
         .and_then(|name| name.get("translate"))
         .and_then(|key| key.as_str());
     tr(key.unwrap_or(&item.name), Vec::new())
-}
-
-fn entity_name(kind: MobKind) -> Nbt {
-    tr(&format!("entity.minecraft.{}", kind.name()), Vec::new())
 }
 
 /// Whom a command found.
@@ -163,16 +143,13 @@ impl State {
                 )
             }
             Who::Entities(kind) => {
-                let wanted = |name: &str| {
-                    kind.as_deref()
-                        .is_none_or(|kind| kind.strip_prefix("minecraft:") == Some(name))
-                };
+                let wanted = |name: &str| kind.as_deref().is_none_or(|kind| kind == name);
                 let mobs = self
                     .mobs
                     .iter()
                     .filter(|mob| !mob.is_dead() && wanted(mob.kind.name()))
                     .map(|mob| Target::Mob(mob.id));
-                let players = players().filter(|_| wanted("player"));
+                let players = players().filter(|_| wanted("minecraft:player"));
                 (
                     players.chain(mobs).collect(),
                     "argument.entity.notfound.entity",
@@ -190,11 +167,8 @@ impl State {
             Target::Player(id) => self
                 .peers
                 .get(&id)
-                .map_or_else(|| text(""), |peer| player_name(&peer.session)),
-            Target::Mob(id) => self
-                .mobs
-                .get(id)
-                .map_or_else(|| text(""), |mob| entity_name(mob.kind)),
+                .map_or_else(|| text(""), |peer| peer.session.chat_name()),
+            Target::Mob(id) => self.mobs.get(id).map_or_else(|| text(""), mob_name),
         }
     }
 
@@ -508,17 +482,14 @@ impl State {
                     return Ok(Err(refuse(key, Vec::new())));
                 }
                 let place = place.map_or_else(|| self.here(id), |place| self.resolve(id, place));
-                let (_, payloads) = self.mobs.spawn(kind, place, 0.0);
+                let (mob, payloads) = self.mobs.spawn(kind, place, 0.0);
                 self.broadcast(&payloads);
-                one(tr("commands.summon.success", vec![entity_name(kind)]))
+                let with = vec![self.name_of(Target::Mob(mob))];
+                one(tr("commands.summon.success", with))
             }
             Command::Seed => {
                 let seed = self.save.as_ref().map_or(0, |target| target.meta.seed);
                 let seed = seed.to_string();
-                let string = |value: &str| Nbt::String(value.into());
-                let compound = |entries: Vec<(&str, Nbt)>| {
-                    Nbt::Compound(entries.into_iter().map(|(k, v)| (k.into(), v)).collect())
-                };
                 let number = compound(vec![
                     ("text", string(&seed)),
                     ("color", string("green")),
@@ -633,7 +604,6 @@ impl State {
         let Some((index, entry)) = items.index(name).zip(items.by_name(name)) else {
             return Ok(Err(refuse("argument.item.id.invalid", vec![text(name)])));
         };
-        let string = |value: &str| Nbt::String(value.into());
         let shown = Nbt::Compound(vec![
             ("text".into(), string("")),
             ("extra".into(), Nbt::List(vec![item_name(entry)])),

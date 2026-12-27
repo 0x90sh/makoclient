@@ -353,8 +353,7 @@ impl Session {
     /// the player in the last five seconds is named even when something else kills.
     fn death_message(&self, cause: i32, fall: f64) -> Nbt {
         use super::mobs::{DAMAGE_EXPLOSION, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE};
-        let text = |value: &str| Nbt::Compound(vec![("text".into(), Nbt::String(value.into()))]);
-        let victim = text(&self.name);
+        let victim = self.chat_name();
         let killer = self
             .attacker
             .filter(|&(_, at)| self.ticks.saturating_sub(at) <= KILL_CREDIT_TICKS)
@@ -2634,7 +2633,7 @@ mod tests {
     }
 
     #[test]
-    fn the_difficulty_command_reaches_the_server_and_other_text_is_refused() {
+    fn commands_and_the_difficulty_button_reach_the_server() {
         let mut session = Session::new(ServerConfig::default());
         let mut world = world();
         let joined = join(&mut session, &mut world);
@@ -2649,8 +2648,8 @@ mod tests {
                 command: "difficulty hard".into(),
             },
         );
-        assert_eq!(out.difficulty, Some(super::super::mobs::Difficulty::Hard));
-        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+        // The server runs it and answers (`tests/v774_commands.rs`).
+        assert_eq!(out.command.as_deref(), Some("difficulty hard"));
         // The Options page's Difficulty button sends the new level.
         let out = feed(
             &mut session,
@@ -2664,15 +2663,6 @@ mod tests {
             &mako_protocol::v774::hud::serverbound::ChangeDifficulty { difficulty: 9 },
         );
         assert_eq!(out.difficulty, None, "a wild level is ignored");
-        let out = feed(
-            &mut session,
-            &mut world,
-            &play_sb::ChatCommand {
-                command: "difficulty impossible".into(),
-            },
-        );
-        assert_eq!(out.difficulty, None);
-        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
     }
 
     #[test]
