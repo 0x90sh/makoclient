@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
+use mako_physics_v774::{Direction, is_full_of_water};
 use mako_protocol::v774::play::BlockPos;
-use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
+use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, RegistryLookups};
 
+use super::turned::turned;
 use super::world::ServerWorld;
 
 /// What a placement needs to know about the world: the block at a cell. The integrated server
@@ -35,6 +37,8 @@ pub struct PlacementClick {
     /// floats; the client, which predicts the placement, has the exact double.
     pub cursor: [f64; 3],
     pub yaw: f32,
+    pub pitch: f32,
+    pub sneaking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +126,15 @@ fn horizontal_face(face: i32) -> Option<Horizontal> {
         4 => Some(Horizontal::West),
         5 => Some(Horizontal::East),
         _ => None,
+    }
+}
+
+pub(super) fn player_direction(yaw: f32) -> Direction {
+    match player_horizontal(yaw) {
+        Horizontal::North => Direction::North,
+        Horizontal::East => Direction::East,
+        Horizontal::South => Direction::South,
+        Horizontal::West => Direction::West,
     }
 }
 
@@ -390,25 +403,6 @@ fn slab(
     single(registry, world, target, state)
 }
 
-// logs_faces pins axis=y for up/down clicked faces, axis=z for north/south
-// faces and axis=x for east/west faces.
-fn log_axis(
-    registry: &BlockRegistry,
-    world: &mut dyn PlacementWorld,
-    base: BlockState,
-    target: BlockPos,
-    face: i32,
-) -> Option<Placement> {
-    let axis = match face {
-        0 | 1 => "y",
-        2 | 3 => "z",
-        4 | 5 => "x",
-        _ => return None,
-    };
-    let state = state_with(registry, base, &[("axis", axis)])?;
-    single(registry, world, target, state)
-}
-
 fn is_door(registry: &BlockRegistry, state: BlockState) -> bool {
     registry
         .short_name(state)
@@ -611,33 +605,6 @@ fn trapdoor(
     let facing = horizontal_face(face).unwrap_or_else(|| player_horizontal(yaw).opposite());
     let half = vertical_half(face, cursor, "top", "bottom");
     let state = state_with(registry, base, &[("facing", facing.name()), ("half", half)])?;
-    single(registry, world, target, state)
-}
-
-// buttons_faces and buttons_ceiling_facings pin floor/ceiling attachment,
-// player-facing horizontal orientation there, and outward-face orientation on
-// walls.
-fn button(
-    registry: &BlockRegistry,
-    world: &mut dyn PlacementWorld,
-    base: BlockState,
-    target: BlockPos,
-    face: i32,
-    yaw: f32,
-) -> Option<Placement> {
-    let (attachment, facing) = match face {
-        0 => ("ceiling", player_horizontal(yaw)),
-        1 => ("floor", player_horizontal(yaw)),
-        _ => {
-            let direction = horizontal_face(face)?;
-            ("wall", direction)
-        }
-    };
-    let state = state_with(
-        registry,
-        base,
-        &[("face", attachment), ("facing", facing.name())],
-    )?;
     single(registry, world, target, state)
 }
 
@@ -1004,6 +971,7 @@ fn rail(
 /// of the corresponding minecraft.wiki block pages.
 pub fn resolve(
     registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
     world: &mut dyn PlacementWorld,
     base: BlockState,
     click: PlacementClick,
@@ -1011,22 +979,51 @@ pub fn resolve(
     // A block with a `waterlogged` property placed into a water source holds the water
     // (`waterlogged_stairs`, `waterlogged_slab`, `waterlogged_trapdoor`).
     let target = click.target;
-    let in_source = world
+    let wet = world
         .block(target.x, target.y, target.z)
-        .is_some_and(|old| {
-            registry.short_name(old) == Some("water")
-                && property(registry, old, "level") == Some("0")
-        });
-    let base = if in_source && property(registry, base, "waterlogged") == Some("false") {
-        state_with(registry, base, &[("waterlogged", "true")]).unwrap_or(base)
+        .is_some_and(|old| is_full_of_water(registry, old));
+    let holds_water = property(registry, base, "waterlogged").is_some()
+        // The light item places its dry block everywhere.
+        && registry.short_name(base) != Some("light");
+    let base = if holds_water {
+        let wet = if wet { "true" } else { "false" };
+        state_with(registry, base, &[("waterlogged", wet)]).unwrap_or(base)
     } else {
         base
     };
-    resolve_family(registry, world, base, click)
+    resolve_family(registry, tags, world, base, click)
+}
+
+/// The cells the real client shows on the tick of the click, before the server answers: a rail
+/// takes the way the player looks and joins nothing, and of a bed and a small dripleaf only the
+/// first half is there.
+pub fn predict(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    base: BlockState,
+    click: PlacementClick,
+) -> Option<Placement> {
+    let mut placement = resolve(registry, tags, world, base, click)?;
+    if is_rail(registry, base)
+        && let Some(cell) = placement.cells.first_mut()
+    {
+        let shape = player_horizontal(click.yaw).axis_shape();
+        cell.1 = state_with(registry, cell.1, &[("shape", shape)])?;
+    }
+    let one_cell = is_rail(registry, base)
+        || registry
+            .short_name(base)
+            .is_some_and(|name| name.ends_with("_bed") || name == "small_dripleaf");
+    if one_cell {
+        placement.cells.truncate(1);
+    }
+    Some(placement)
 }
 
 fn resolve_family(
     registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
     world: &mut dyn PlacementWorld,
     base: BlockState,
     click: PlacementClick,
@@ -1037,6 +1034,7 @@ fn resolve_family(
         face,
         cursor,
         yaw,
+        ..
     } = click;
     face_offset(face)?;
     let Some(name) = registry.short_name(base) else {
@@ -1046,23 +1044,20 @@ fn resolve_family(
         stairs(registry, world, base, target, face, cursor, yaw)
     } else if name.ends_with("_slab") {
         slab(registry, world, base, clicked, target, face, cursor)
-    } else if name.ends_with("_log")
-        || matches!(
-            name,
-            "crimson_stem" | "warped_stem" | "stripped_crimson_stem" | "stripped_warped_stem"
-        )
-        || name.ends_with("_wood")
-        || name.ends_with("_hyphae")
-    {
-        log_axis(registry, world, base, target, face)
     } else if name.ends_with("_door") {
+        // The aim counts from the door's own cell.
+        let face = if clicked == target { 1 } else { face };
         door(registry, world, base, target, face, cursor, yaw)
     } else if name.ends_with("_bed") {
         bed(registry, world, base, target, yaw)
     } else if name.ends_with("_trapdoor") {
+        // In place of a block that it replaces, a trapdoor turns as if put on the floor or ceiling.
+        let face = if clicked == target && horizontal_face(face).is_some() {
+            0
+        } else {
+            face
+        };
         trapdoor(registry, world, base, target, face, cursor, yaw)
-    } else if name.ends_with("_button") {
-        button(registry, world, base, target, face, yaw)
     } else if matches!(
         name,
         "rail" | "powered_rail" | "detector_rail" | "activator_rail"
@@ -1077,10 +1072,12 @@ fn resolve_family(
             | "rose_bush"
             | "peony"
             | "pitcher_plant"
+            | "small_dripleaf"
     ) {
         tall_plant(registry, world, base, target)
     } else {
-        single(registry, world, target, base)
+        let state = turned(registry, tags, world, base, click)?;
+        single(registry, world, target, state)
     }
 }
 
@@ -1376,6 +1373,7 @@ mod tests {
         let target = at(clicked.x + dx, clicked.y + dy, clicked.z + dz);
         resolve(
             registry,
+            None,
             world,
             base(registry, item),
             PlacementClick {
@@ -1384,6 +1382,8 @@ mod tests {
                 face,
                 cursor,
                 yaw,
+                pitch: 0.0,
+                sneaking: false,
             },
         )
         .unwrap()
@@ -1414,6 +1414,7 @@ mod tests {
             world.set_block(target.x, target.y, target.z, cover);
             let placement = resolve(
                 &registry,
+                None,
                 &mut world,
                 base(&registry, "minecraft:stone"),
                 PlacementClick {
@@ -1422,6 +1423,8 @@ mod tests {
                     face: 1,
                     cursor: [0.5, 1.0, 0.5],
                     yaw: 0.0,
+                    pitch: 0.0,
+                    sneaking: false,
                 },
             );
             assert_eq!(
@@ -1675,6 +1678,7 @@ mod tests {
             state_string(&registry, trapdoor.cells[0].1),
             "minecraft:oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]"
         );
+        world.set_block(0, y, 1, base(&registry, "minecraft:stone"));
         let button = resolve_one(
             &registry,
             &mut world,

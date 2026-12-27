@@ -343,10 +343,22 @@ impl BlockRegistry {
 
     /// `state` with one property changed.
     pub fn with_property(&self, state: BlockState, key: &str, value: &str) -> Option<BlockState> {
+        self.with_properties(state, &[(key, value)])
+    }
+
+    /// `state` with these properties changed.
+    pub fn with_properties(
+        &self,
+        state: BlockState,
+        changes: &[(&str, &str)],
+    ) -> Option<BlockState> {
         let info = self.state(state)?;
         let mut name = self.block_name(state)?.to_string();
         for (index, (name_of, old)) in info.properties.iter().enumerate() {
-            let value = if name_of.as_ref() == key { value } else { old };
+            let value = changes
+                .iter()
+                .find(|(key, _)| *key == name_of.as_ref())
+                .map_or(old.as_ref(), |(_, value)| value);
             name.push(if index == 0 { '[' } else { ',' });
             name.push_str(name_of);
             name.push('=');

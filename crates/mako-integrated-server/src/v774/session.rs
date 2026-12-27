@@ -2494,6 +2494,7 @@ impl Session {
         let placement = state.and_then(|state| {
             placement::resolve(
                 &self.config.blocks,
+                None,
                 world,
                 state,
                 placement::PlacementClick {
@@ -2502,6 +2503,8 @@ impl Session {
                     face: action.direction,
                     cursor: action.cursor.map(f64::from),
                     yaw: self.yaw,
+                    pitch: self.pitch,
+                    sneaking: false,
                 },
             )
         });

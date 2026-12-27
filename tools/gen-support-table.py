@@ -74,6 +74,27 @@ def placed(probe, item, setup):
     return [i for i, code in enumerate(answers(line, len(probe["states"]))) if codes[code].split(" ")[0] == "S"]
 
 
+def write_looks(probe):
+    """What each kind of block turns into for many view angles: the answers, numbered, then for each
+    kind its items and one line per scene and clicked face."""
+    looks = probe["looks"]
+    numbers, lines = {}, []
+
+    def renumbered(line):
+        common, rest = line.split("|", 1)
+        parts = [part.split(" ") for part in rest.split(";") if part]
+        number = [numbers.setdefault(int(code), len(numbers)) for code in (common, *(code for code, _ in parts))]
+        return f"{number[0]}|" + ";".join(f"{n} {where}" for n, (_, where) in zip(number[1:], parts))
+
+    for group in looks["groups"]:
+        lines.append("@" + group["items"])
+        lines += [f"{scene}|{renumbered(row)}" for scene, _, row in (line.partition("|") for line in group["lines"])]
+        fine = looks["fine"][group["items"].split()[0]]
+        lines += [f"{scene}|{renumbered(row)}" for scene, row in fine.items()]
+    answers_text = [f"={probe['codes'][code]}" for code in numbers]
+    (OUT / "looks.txt").write_text("\n".join(answers_text + lines) + "\n", newline="\n")
+
+
 def main():
     probe, dark = (json.loads(Path(path).read_text(encoding="utf-8")) for path in sys.argv[1:3])
     count = len(probe["states"])
@@ -113,6 +134,7 @@ def main():
         "\n".join(f"{item}|{block}|{alike[item]}" for item, block in probe["items"].items()) + "\n", newline="\n")
     (OUT / "defaults.txt").write_text(
         "\n".join(f"{' '.join(where)}|{ids}" for ids, where in found.items()) + "\n", newline="\n")
+    write_looks(probe)
     ground = [0] * count
     for bit, record, item in ((1, probe, "oak_sign"), (2, probe, "sea_pickle"), (4, dark, "brown_mushroom")):
         for i in placed(record, item, "below"):

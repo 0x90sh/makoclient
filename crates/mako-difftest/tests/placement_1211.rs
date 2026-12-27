@@ -1207,22 +1207,24 @@ fn client_state(fixture: &Fixture, pos: BlockPos) -> String {
         .unwrap_or_else(|| "<none>".to_string())
 }
 
-/// What a replay compares of a cell on the tick of the click.
-#[derive(Clone, Copy, PartialEq)]
-enum Compare {
-    State,
-    /// Only whether something was placed.
-    Placed,
+/// Kelp and hanging or climbing vines start at a random age.
+fn without_random_age(state: &str) -> String {
+    let name = state.split('[').next().unwrap_or(state);
+    if name != "minecraft:kelp" && !name.ends_with("_vines") {
+        return state.to_string();
+    }
+    let digits = |rest: &str| rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    match state.split_once("age=") {
+        Some((before, rest)) => format!("{before}age=?{}", &rest[digits(rest)..]),
+        None => state.to_string(),
+    }
 }
 
 /// Replays one scenario. With `predictions`, the client shows its own placements at once as
 /// the real one does, and on every tick where the real client's world (the `probe` of the
 /// trace, read on the client) changes a cell or ours does, the two states of that cell are
 /// compared and a difference is added to the list.
-fn replay_checking(
-    path: &Path,
-    mut predictions: Option<(&mut Vec<String>, Compare)>,
-) -> Result<Vec<String>> {
+fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
     let trace_path = trace_path(name);
@@ -1376,7 +1378,7 @@ fn replay_checking(
                 player.crouching = false;
                 local.replace_physics(player);
             }
-            if let Some((list, compare)) = &mut predictions {
+            if let Some(list) = predictions.as_deref_mut() {
                 let oracle: Vec<String> = want["probe"]
                     .as_array()
                     .ok_or("probe")?
@@ -1395,11 +1397,8 @@ fn replay_checking(
                     let oracle_changed = previous_oracle
                         .get(index)
                         .is_some_and(|before| *before != oracle[index]);
-                    let ours_changed = ours != previous_ours[index];
-                    let differs = match compare {
-                        Compare::State => (ours_changed || oracle_changed) && ours != oracle[index],
-                        Compare::Placed => ours_changed != oracle_changed,
-                    };
+                    let differs = (ours != previous_ours[index] || oracle_changed)
+                        && without_random_age(&ours) != without_random_age(&oracle[index]);
                     if clicked && differs {
                         list.push(format!(
                             "{name} tick {tick} probe[{index}] at {} {} {}: client {ours} vs real client {}",
@@ -2090,7 +2089,7 @@ fn client_predicted_placements_match_the_real_clients_world() -> Result {
         .filter(|p| numbered_directional(p) && !is_support(p))
     {
         scenarios += 1;
-        match replay_checking(&path, Some((&mut predictions, Compare::State))) {
+        match replay_checking(&path, Some(&mut predictions)) {
             Ok(diffs) => failures.extend(diffs),
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
@@ -2101,7 +2100,8 @@ fn client_predicted_placements_match_the_real_clients_world() -> Result {
     Ok(())
 }
 
-/// A block that cannot stay is not shown, and one that can is there on the tick of the click.
+/// A block that cannot stay is not shown, and one that can is there on the tick of the click, turned
+/// and joined as in the real client's world.
 #[test]
 fn the_client_shows_only_blocks_that_stay() -> Result {
     let mut predictions = Vec::new();
@@ -2109,7 +2109,7 @@ fn the_client_shows_only_blocks_that_stay() -> Result {
     let mut scenarios = 0usize;
     for path in scenario_paths()?.into_iter().filter(|p| is_support(p)) {
         scenarios += 1;
-        match replay_checking(&path, Some((&mut predictions, Compare::Placed))) {
+        match replay_checking(&path, Some(&mut predictions)) {
             Ok(diffs) => failures.extend(diffs),
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
