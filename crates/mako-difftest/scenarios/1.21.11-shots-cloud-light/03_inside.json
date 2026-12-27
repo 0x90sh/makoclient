@@ -3,6 +3,7 @@
  "loose": true,
  "harness_gamma": 0.5,
  "cleanup": [
+  "tp @p 0.5 4 0.5",
   "time set 6000",
   "weather clear 1000000",
   "gamemode survival @p"
