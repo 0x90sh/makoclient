@@ -1,5 +1,5 @@
 use std::io::Cursor;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 const MAX_WIDTH: u32 = 2048;
@@ -26,6 +26,7 @@ const FILES: [(&str, &[u8]); 4] = [
     ),
 ];
 
+#[derive(Clone)]
 pub struct Picture {
     pub size: (u32, u32),
     pub rgba: Vec<u8>,
@@ -48,14 +49,22 @@ pub fn decode_wanted(wanted: Wanted) -> Option<Picture> {
 
 /// The picture small and soft, as behind the menus in game.
 pub fn blurred(mut picture: Picture) -> Picture {
-    while picture.size.0 > BLURRED_WIDTH && picture.size.1 >= 2 {
-        let (rgba, w, h) = halve(&picture.rgba, picture.size.0, picture.size.1);
-        picture = Picture { size: (w, h), rgba };
+    while let Some(half) = half(&picture) {
+        picture = half;
     }
     for _ in 0..3 {
         box_blur(&mut picture.rgba, picture.size, BLUR_RADIUS);
     }
     picture
+}
+
+/// The picture at half the size, or `None` when it is small enough to be blurred.
+fn half(picture: &Picture) -> Option<Picture> {
+    let (w, h) = picture.size;
+    (w > BLURRED_WIDTH && h >= 2).then(|| {
+        let (rgba, w, h) = halve(&picture.rgba, w, h);
+        Picture { size: (w, h), rgba }
+    })
 }
 
 fn box_blur(rgba: &mut [u8], (width, height): (u32, u32), radius: usize) {
@@ -171,10 +180,40 @@ pub enum Change {
     Show(Picture),
 }
 
+enum Loaded {
+    Asked(Option<Picture>),
+    Soft(Picture),
+}
+
+/// Decodes for `wanted`, then makes the picture for in game from it when `soft` asks for one.
+fn load(wanted: Wanted, soft: bool, sender: &Sender<Loaded>) {
+    let Some(picture) = decode(wanted.key) else {
+        let _ = sender.send(Loaded::Asked(None));
+        return;
+    };
+    if wanted.blurred {
+        let picture = blurred(picture);
+        let copy = soft.then(|| picture.clone());
+        let _ = sender.send(Loaded::Asked(Some(picture)));
+        if let Some(copy) = copy {
+            let _ = sender.send(Loaded::Soft(copy));
+        }
+        return;
+    }
+    let small = soft.then(|| half(&picture).unwrap_or_else(|| picture.clone()));
+    let _ = sender.send(Loaded::Asked(Some(picture)));
+    if let Some(small) = small {
+        mako_sysmem::background::lower_current_thread();
+        let _ = sender.send(Loaded::Soft(blurred(small)));
+    }
+}
+
 #[derive(Default)]
 pub struct Loader {
     wanted: Option<Wanted>,
-    pending: Option<Receiver<(Wanted, Option<Picture>)>>,
+    pending: Option<Receiver<Loaded>>,
+    /// The small picture for in game, half a megabyte, so entering a world does not decode the large one again.
+    soft: Option<(&'static str, Picture)>,
     visible: Option<(f32, Instant)>,
 }
 
@@ -194,12 +233,22 @@ impl Loader {
             self.wanted = wanted;
             self.pending = None;
             match wanted {
-                None => return Some(Change::Clear),
-                Some(key) => {
+                None => {
+                    self.soft = None;
+                    return Some(Change::Clear);
+                }
+                Some(wanted) => {
                     let (sender, receiver) = channel();
-                    std::thread::spawn(move || {
-                        let _ = sender.send((key, decode_wanted(key)));
-                    });
+                    self.soft = self.soft.take().filter(|(key, _)| *key == wanted.key);
+                    match &self.soft {
+                        Some((_, picture)) if wanted.blurred => {
+                            let _ = sender.send(Loaded::Asked(Some(picture.clone())));
+                        }
+                        soft => {
+                            let soft = soft.is_none();
+                            std::thread::spawn(move || load(wanted, soft, &sender));
+                        }
+                    }
                     self.pending = Some(receiver);
                 }
             }
@@ -208,16 +257,22 @@ impl Loader {
     }
 
     fn take(&mut self) -> Option<Change> {
-        let (key, picture) = self.pending.as_ref()?.try_recv().ok()?;
-        self.pending = None;
-        if Some(key) != self.wanted {
-            return None;
-        }
-        match picture {
-            Some(picture) => Some(Change::Show(picture)),
-            None => {
-                log::warn!("wallpaper {} could not be decoded", key.key);
+        let loaded = self.pending.as_ref()?.try_recv();
+        let key = self.wanted?.key;
+        match loaded {
+            Ok(Loaded::Asked(Some(picture))) => Some(Change::Show(picture)),
+            Ok(Loaded::Asked(None)) => {
+                log::warn!("wallpaper {key} could not be decoded");
                 Some(Change::Clear)
+            }
+            Ok(Loaded::Soft(picture)) => {
+                self.soft = Some((key, picture));
+                None
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                self.pending = None;
+                None
             }
         }
     }
@@ -264,6 +319,41 @@ mod tests {
         assert!(matches!(taken, Change::Show(_)));
         assert!(loader.poll(wanted).is_none());
         assert!(matches!(loader.poll(None), Some(Change::Clear)));
+    }
+
+    #[test]
+    fn the_picture_for_in_game_is_ready_before_a_world_asks_for_it() {
+        let wanted = |blurred| {
+            Some(Wanted {
+                key: "graphite",
+                blurred,
+            })
+        };
+        let mut loader = Loader::default();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut shown = None;
+        while loader.soft.is_none() {
+            if let Some(Change::Show(picture)) = loader.poll(wanted(false)) {
+                shown = Some(picture.size);
+            }
+            assert!(Instant::now() < deadline, "the small picture never came");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(shown.is_some_and(|(width, _)| width > BLURRED_WIDTH));
+        let Some(Change::Show(soft)) = loader.poll(wanted(true)) else {
+            panic!("the small picture was decoded again");
+        };
+        let fresh = decode_wanted(Wanted {
+            key: "graphite",
+            blurred: true,
+        })
+        .unwrap();
+        assert_eq!(soft.size, fresh.size);
+        assert!(soft.rgba == fresh.rgba);
+        assert!(loader.ask(wanted(false)).is_none());
+        assert!(loader.soft.is_some());
+        assert!(loader.ask(None).is_some());
+        assert!(loader.soft.is_none());
     }
 
     #[test]
