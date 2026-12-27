@@ -45,6 +45,12 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-more",
     "1.21.11-pvp-moving",
     "1.21.11-pvp-pushers",
+    "1.21.11-push-out",
+    "1.21.11-push-out-scale",
+    "1.21.11-double-tap",
+    "1.21.11-sprint-hit",
+    "1.21.11-spear",
+    "1.21.11-spear-range",
     "1.21.11-pvp-heights",
     "1.21.11-pvp-interaction",
     "1.21.11-targets",
@@ -86,6 +92,17 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         "minecraft:glider": {},
         "minecraft:equippable": {"slot": "chest"},
         "minecraft:max_damage": 432
+    });
+    let spear = json!({
+        "minecraft:piercing_weapon": {},
+        "minecraft:kinetic_weapon": {},
+        "minecraft:minimum_attack_charge": 1.0,
+        "minecraft:use_effects": {"can_sprint": true, "speed_multiplier": 1.0},
+        "minecraft:attack_range": {
+            "min_reach": 2.0, "max_reach": 4.5,
+            "min_creative_reach": 2.0, "max_creative_reach": 6.5,
+            "hitbox_margin": 0.125
+        }
     });
     let left = |id: &str| json!({"count": 1, "id": format!("minecraft:{id}")});
     let stew = json!({
@@ -132,6 +149,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),
         (1381, "minecraft:honey_bottle", honey),
@@ -885,6 +903,19 @@ fn input_of(step: &Value) -> Input {
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
+    let compare = |game: &Game, want: &Value| {
+        let diffs = game.compare(want)?;
+        Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
+    };
+    play(scenario, trace, compare)
+}
+
+/// Plays a recording until `check` finds something wrong after a tick.
+fn play(
+    scenario: &Value,
+    trace: &Value,
+    mut check: impl FnMut(&Game, &Value) -> Result<Option<String>>,
+) -> Result<Option<String>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let mut game = Game::new(scenario, ticks)?;
     let mut yaw = num(&scenario["start"]["yaw"])? as f32;
@@ -975,5 +1006,33 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
         failures.len(),
         failures.join("\n")
     );
+    Ok(())
+}
+
+/// With a `hitbox_margin` the real client hits later than reach and margin added up, by a rule
+/// that is not known. Ours never hits on a click on which the real one only swings. Ten of the
+/// series end before the target is near enough for ours.
+#[test]
+fn weapons_never_reach_further_than_the_real_client() -> Result {
+    const SET: &str = "1.21.11-reach-margin";
+    let mut failures = Vec::new();
+    let (mut count, mut reached) = (0, 0);
+    for entry in fs::read_dir(dir("scenarios", SET))? {
+        let scenario: Value = serde_json::from_slice(&fs::read(entry?.path())?)?;
+        let name = scenario["name"].as_str().ok_or("name")?;
+        let trace = fs::read(dir("traces", SET).join(format!("{name}.json")))?;
+        let mut hits = 0;
+        let problem = play(&scenario, &serde_json::from_slice(&trace)?, |game, want| {
+            let ours = sent(&game.out)?.iter().any(|p| p.starts_with("use_entity"));
+            let theirs = recorded(want)?.iter().any(|p| p.starts_with("use_entity"));
+            hits += u32::from(ours);
+            Ok((ours && !theirs).then(|| "we hit, the real client does not".to_string()))
+        })?;
+        failures.extend(problem.map(|problem| format!("{name} {problem}")));
+        reached += u32::from(hits > 0);
+        count += 1;
+    }
+    assert_eq!((count, reached), (23, 13));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

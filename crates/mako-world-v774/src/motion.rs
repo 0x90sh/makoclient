@@ -88,13 +88,18 @@ fn rotate_if_necessary(value: f32, reference: f32, max: f32) -> f32 {
 }
 
 fn nearest_turn(mut previous: f32, now: f32) -> f32 {
-    while now - previous < -180.0 {
-        previous -= 360.0;
+    // A server can send an angle no number of turns reaches.
+    const MOST_TURNS: usize = 4096;
+    for _ in 0..MOST_TURNS {
+        if now - previous < -180.0 {
+            previous -= 360.0;
+        } else if now - previous >= 180.0 {
+            previous += 360.0;
+        } else {
+            return previous;
+        }
     }
-    while now - previous >= 180.0 {
-        previous += 360.0;
-    }
-    previous
+    now
 }
 
 fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
@@ -1556,6 +1561,17 @@ mod tests {
     fn advance_ticks(motions: &mut Motions, store: &EntityStore, ticks: u32) {
         for _ in 0..ticks {
             motions.advance(TICK_SECONDS as f32, store);
+        }
+    }
+
+    #[test]
+    fn the_nearest_turn_is_found_for_any_angle() {
+        assert_eq!(nearest_turn(10.0, 730.0), 730.0);
+        assert_eq!(nearest_turn(350.0, 5.0), -10.0);
+        assert_eq!(nearest_turn(0.0, 180.0), 360.0);
+        assert_eq!(nearest_turn(20.0, 360_000.0), 360_020.0);
+        for now in [f32::INFINITY, f32::NEG_INFINITY, 1.0e30, -1.0e12] {
+            assert_eq!(nearest_turn(0.0, now), now);
         }
     }
 

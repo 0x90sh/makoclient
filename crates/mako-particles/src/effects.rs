@@ -525,8 +525,8 @@ pub fn ambient(system: &mut ParticleSystem, world: &World, centre: [i32; 3]) {
     if system.setting == Setting::Minimal {
         return;
     }
-    let min_cx = (centre[0] - RANDOM_RADIUS) >> 4;
-    let min_cz = (centre[2] - RANDOM_RADIUS) >> 4;
+    let min_cx = centre[0].wrapping_sub(RANDOM_RADIUS) >> 4;
+    let min_cz = centre[2].wrapping_sub(RANDOM_RADIUS) >> 4;
     let mut cols: [[Option<&Column>; 3]; 3] = [[None; 3]; 3];
     for (ix, row) in cols.iter_mut().enumerate() {
         for (iz, slot) in row.iter_mut().enumerate() {
@@ -538,13 +538,16 @@ pub fn ambient(system: &mut ParticleSystem, world: &World, centre: [i32; 3]) {
     }
     for _ in 0..RANDOM_TICKS {
         let rng = &mut system.rng;
-        let x = centre[0] + rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS;
-        let y = centre[1] + rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS;
-        let z = centre[2] + rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS;
+        let mut near = |centre: i32| {
+            centre.wrapping_add(rng.below(2 * RANDOM_RADIUS as u32 + 1) as i32 - RANDOM_RADIUS)
+        };
+        let (x, y, z) = (near(centre[0]), near(centre[1]), near(centre[2]));
         if !(0..WORLD_HEIGHT).contains(&y) {
             continue;
         }
-        let Some(col) = cols[((x >> 4) - min_cx) as usize][((z >> 4) - min_cz) as usize] else {
+        // At the very edge of the number range the sum wraps, and the column is not one of these.
+        let column = |x: i32, z: i32| *cols.get(x as usize)?.get(z as usize)?;
+        let Some(col) = column((x >> 4).wrapping_sub(min_cx), (z >> 4).wrapping_sub(min_cz)) else {
             continue;
         };
         let sy = (y >> 4) as usize;
@@ -649,6 +652,31 @@ fn display(system: &mut ParticleSystem, state: BlockState, at: [i32; 3], world: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ambient_particles_survive_any_position() {
+        let mut system = ParticleSystem::new(3);
+        let world = mako_world::World::new();
+        for at in [i32::MIN, i32::MAX, i32::MAX - 15, 0] {
+            ambient(&mut system, &world, [at, 64, at]);
+        }
+        assert!(system.particles().is_empty());
+    }
+
+    #[test]
+    fn a_particle_of_any_speed_ends_its_tick() {
+        let world = mako_world::World::new();
+        for speed in [f64::NAN, f64::INFINITY, 1.0e30, -1.0e9] {
+            let mut system = ParticleSystem::new(3);
+            note(&mut system, [10, 64, -4], 0);
+            let mut particle = system.particles()[0];
+            particle.collides = true;
+            particle.vel = [speed; 3];
+            let mut boxes = Vec::new();
+            crate::step(&mut particle, &world, &mut boxes, &mut system.rng);
+            assert!(particle.pos.iter().all(|v| v.abs() < 100.0));
+        }
+    }
+
     #[test]
     fn a_note_rises_from_above_the_block_and_takes_its_colour_from_the_pitch() {
         let mut system = ParticleSystem::new(3);
