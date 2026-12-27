@@ -214,7 +214,10 @@ mod tests {
         let (size, kept) = trim_page(alpha.clone(), 512);
         assert_eq!((size, kept.len()), (256, 256 * 256));
         for point in [0, 0x41, 0xff] {
-            assert_eq!(glyph_cell(&kept, size, point), glyph_cell(&alpha, 512, point));
+            assert_eq!(
+                glyph_cell(&kept, size, point),
+                glyph_cell(&alpha, 512, point)
+            );
         }
     }
 

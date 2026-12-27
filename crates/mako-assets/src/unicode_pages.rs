@@ -87,7 +87,11 @@ impl UnicodeFont {
                     .ok();
             }
             let path = glyph_page_path(page);
-            match jar.as_mut()?.read(&path).and_then(|bytes| decode_png(&bytes)) {
+            match jar
+                .as_mut()?
+                .read(&path)
+                .and_then(|bytes| decode_png(&bytes))
+            {
                 Ok(image) => Some(image),
                 Err(error) => {
                     log::warn!("cannot read {path}: {error}");
