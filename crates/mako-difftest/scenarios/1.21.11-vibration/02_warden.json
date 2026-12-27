@@ -34,6 +34,12 @@
    ]
   },
   {
+   "tick": 1,
+   "commands": [
+    "difficulty normal"
+   ]
+  },
+  {
    "tick": 20,
    "commands": [
     "summon minecraft:warden 0.5 4 9.5 {Tags:[\"w\"]}"
