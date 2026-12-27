@@ -487,6 +487,14 @@ impl Player {
         self.camera_scale = self.attributes.scale;
     }
 
+    /// The push of the last tick, forward and strafe, which fades while the camera is elsewhere. A
+    /// rider keeps it, too: it decides the wall flag of the look packets (`boat_*` in
+    /// `scenarios/1.21.11-network/camera_moving.json`).
+    fn kept_push(&self) -> (f32, f32) {
+        let (strafe, forward) = self.move_input;
+        (forward * 0.98, strafe * 0.98)
+    }
+
     fn input_packet(&mut self, input: Input) -> Option<PlayerInput> {
         let inputs = input.to_wire_bits();
         (self.sent.inputs.replace(inputs) != Some(inputs)).then_some(PlayerInput { inputs })
@@ -598,7 +606,9 @@ impl Player {
         }
         self.push_out_of_blocks(world);
         let (mut forward, mut strafe) = impulses(input);
-        if forward != 0.0 || strafe != 0.0 {
+        if self.watched_eye.is_some() {
+            (forward, strafe) = self.kept_push();
+        } else if forward != 0.0 || strafe != 0.0 {
             let length = sqrt_float(strafe * strafe + forward * forward);
             forward = forward / length * 0.98;
             strafe = strafe / length * 0.98;
@@ -762,8 +772,7 @@ impl Player {
 
         let (mut forward, mut strafe) = impulses(input);
         if watching {
-            forward = self.move_input.1 * 0.98;
-            strafe = self.move_input.0 * 0.98;
+            (forward, strafe) = self.kept_push();
         } else if forward != 0.0 || strafe != 0.0 {
             let length = sqrt_float(strafe * strafe + forward * forward);
             forward /= length;
