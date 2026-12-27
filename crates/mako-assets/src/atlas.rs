@@ -7,12 +7,15 @@ pub const MAX_ATLAS_SIZE: u32 = 8192;
 /// The smallest size a pack's textures are cut down to so that the atlas fits.
 const SMALLEST_CUT: u32 = 16;
 
+/// The room of the smallest texture in an atlas packed by size.
+const SMALLEST_CELL: u64 = 16;
+
 pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
     pack_with_limit(tiles, MAX_ATLAS_SIZE, true)
 }
 
-/// Like [`pack_atlas`], but a texture smaller than its cell keeps its own size, so that the
-/// smaller copies of each texture start from its own pixels.
+/// Like [`pack_atlas`], but every texture keeps its own size, so that its smaller copies start
+/// from its own pixels, and takes only the room it needs.
 pub(crate) fn pack_atlas_unscaled(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
     pack_with_limit(tiles, MAX_ATLAS_SIZE, false)
 }
@@ -70,33 +73,27 @@ fn pack_with_limit(
         .max()
         .ok_or_else(|| Error::UnsupportedImage("no usable block textures".to_string()))?;
 
-    let tile_size = fitting_tile_size(frames.len(), largest, max_size);
+    let widths: Vec<u32> = frames.iter().map(|(_, f)| f.width).collect();
+    let (side, tile_size, places) = if fill_cells {
+        place_in_cells(&widths, largest, max_size)
+    } else {
+        place_by_size(&widths, largest, max_size)
+    };
     if tile_size < largest {
         log::warn!("textures of {largest} pixels do not fit the atlas, {tile_size} are kept");
     }
-    let cols = columns(frames.len());
-    let side = atlas_side(cols, tile_size);
     if side > u64::from(max_size) {
         return Err(Error::UnsupportedImage(format!(
             "atlas of {side}x{side} exceeds {max_size}"
         )));
     }
     let side = side as u32;
-    let cols = cols as u32;
 
     let mut rgba = vec![0u8; side as usize * side as usize * 4];
     let mut uvs = HashMap::with_capacity(frames.len());
     let atlas_size = side as f32;
 
-    for (index, (name, frame)) in frames.iter().enumerate() {
-        let index = index as u32;
-        let x0 = (index % cols) * tile_size;
-        let y0 = (index / cols) * tile_size;
-        let size = if fill_cells {
-            tile_size
-        } else {
-            frame.width.min(tile_size)
-        };
+    for ((name, frame), [x0, y0, size]) in frames.iter().zip(places) {
         blit_scaled(&mut rgba, side, frame, size, x0, y0);
         uvs.insert(
             name.clone(),
@@ -118,6 +115,54 @@ fn pack_with_limit(
         tiles: uvs,
         mips: None,
     })
+}
+
+/// Every texture scaled to one size, row by row. Returns the atlas side, that size and the
+/// corner and size of each texture.
+fn place_in_cells(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<[u32; 3]>) {
+    let size = fitting_tile_size(widths.len(), largest, max_size);
+    let cols = columns(widths.len());
+    let place = |index: u32| [index % cols as u32 * size, index / cols as u32 * size, size];
+    let places = (0..widths.len() as u32).map(place).collect();
+    (atlas_side(cols, size), size, places)
+}
+
+/// Every texture at its own size, the largest first. Corners are multiples of the texture's size
+/// and of 16, so they stay whole in the smaller copies.
+fn place_by_size(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<[u32; 3]>) {
+    let mut order: Vec<usize> = (0..widths.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(widths[i]));
+    let mut limit = largest;
+    loop {
+        let cell = |i: usize| {
+            u64::from(widths[i].min(limit))
+                .next_power_of_two()
+                .max(SMALLEST_CELL)
+        };
+        let mut side = u64::from(limit).next_power_of_two().max(SMALLEST_CELL);
+        let mut places = vec![[0; 3]; widths.len()];
+        let used = loop {
+            let (mut x, mut y, mut row) = (0, 0, 0);
+            for &i in &order {
+                let cell = cell(i);
+                if x + cell > side {
+                    (x, y) = (0, y + row);
+                    row = 0;
+                }
+                row = row.max(cell);
+                places[i] = [x as u32, y as u32, widths[i].min(limit)];
+                x += cell;
+            }
+            if y + row <= side {
+                break side;
+            }
+            side *= 2;
+        };
+        if used <= u64::from(max_size) || limit / 2 < SMALLEST_CUT {
+            return (used, limit, places);
+        }
+        limit /= 2;
+    }
 }
 
 fn columns(count: usize) -> u64 {
@@ -305,16 +350,33 @@ mod tests {
     }
 
     #[test]
-    fn unscaled_tiles_keep_their_size() {
-        let atlas = pack_atlas_unscaled(vec![
-            ("big".to_string(), solid(4, 4, [9, 0, 0, 255])),
-            ("small".to_string(), solid(2, 2, [1, 0, 0, 255])),
-        ])
-        .unwrap();
-        assert_eq!(atlas.image.width, 8);
-        assert_eq!(pixel(&atlas, 5, 1), [1, 0, 0, 255]);
-        assert_eq!(pixel(&atlas, 6, 1), [0, 0, 0, 0]);
-        assert_eq!(atlas.tiles["small"].u1, 5.5 / 8.0);
+    fn unscaled_tiles_keep_their_size_and_do_not_overlap() {
+        let mut tiles: Vec<(String, Image)> = (0..70u8)
+            .map(|i| (format!("t{i:02}"), solid(16, 16, [i, 0, 0, 255])))
+            .collect();
+        tiles.push(("big".to_string(), solid(64, 64, [200, 0, 0, 255])));
+        tiles.push(("mid".to_string(), solid(32, 32, [201, 0, 0, 255])));
+        tiles.push(("tiny".to_string(), solid(8, 8, [202, 0, 0, 255])));
+        let atlas = pack_atlas_unscaled(tiles.clone()).unwrap();
+        assert_eq!(atlas.image.width, 256);
+        for (name, image) in &tiles {
+            let (x, y, size) = crate::animation::tile_origin(&atlas, name).unwrap();
+            assert_eq!(size, image.width, "{name}");
+            assert!(x.is_multiple_of(16) && y.is_multiple_of(16), "{name}");
+            for (dx, dy) in [(0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)] {
+                assert_eq!(pixel(&atlas, x + dx, y + dy)[0], image.rgba[0], "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn unscaled_tiles_are_cut_down_to_fit() {
+        let tiles = (0..5)
+            .map(|i| (format!("t{i}"), solid(64, 64, [1, 0, 0, 255])))
+            .collect();
+        let atlas = pack_with_limit(tiles, 128, false).unwrap();
+        assert_eq!(atlas.image.width, 128);
+        assert_eq!(crate::animation::tile_origin(&atlas, "t4").unwrap().2, 32);
     }
 
     #[test]

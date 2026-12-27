@@ -404,6 +404,24 @@ fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
     out
 }
 
+/// The tile table as the 1.21.11 terrain shader reads it: the outer texel edges of each tile, and
+/// in the last entry the side of the atlas and the smallest copy there is, as powers of two.
+fn texel_table(
+    mut tiles: [[f32; 4]; MAX_TILES],
+    atlas: &Image,
+    levels: usize,
+) -> [[f32; 4]; MAX_TILES] {
+    let (width, height) = (atlas.width as f32, atlas.height as f32);
+    for [u0, v0, u1, v1] in &mut tiles {
+        *u0 = (*u0 * width - 0.5).round();
+        *v0 = (*v0 * height - 0.5).round();
+        *u1 = (*u1 * width + 0.5).round();
+        *v1 = (*v1 * height + 0.5).round();
+    }
+    tiles[MAX_TILES - 1] = [atlas.width.ilog2() as f32, levels as f32, 0.0, 0.0];
+    tiles
+}
+
 fn write_tile(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
@@ -571,6 +589,7 @@ fn terrain_pipelines(
     color_format: wgpu::TextureFormat,
     source: std::borrow::Cow<'static, str>,
     [vertex, opaque, cutout, translucent]: [&'static str; 4],
+    cutout_cull: Option<wgpu::Face>,
 ) -> Deferred<[wgpu::RenderPipeline; 3]> {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("world"),
@@ -629,7 +648,7 @@ fn terrain_pipelines(
         let back = Some(wgpu::Face::Back);
         [
             make("opaque", opaque, back, None, true),
-            make("cutout", cutout, None, None, true),
+            make("cutout", cutout, cutout_cull, None, true),
             make(
                 "translucent",
                 translucent,
@@ -657,6 +676,7 @@ fn v774_pipelines(
             "fs_v774_cutout",
             "fs_v774_translucent",
         ],
+        Some(wgpu::Face::Back),
     )
 }
 
@@ -695,7 +715,12 @@ impl WorldRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let statics = StaticsUniform {
-            tiles: tile_table(atlas, terrain.fancy),
+            tiles: match &atlas.mips {
+                Some(mips) => {
+                    texel_table(tile_table(atlas, terrain.fancy), &atlas.image, mips.len())
+                }
+                None => tile_table(atlas, terrain.fancy),
+            },
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("statics"),
@@ -816,6 +841,7 @@ impl WorldRenderer {
             color_format,
             include_str!("shader.wgsl").into(),
             ["vs_main", "fs_opaque", "fs_cutout", "fs_translucent"],
+            None,
         );
 
         Self {
@@ -1199,7 +1225,9 @@ impl WorldRenderer {
         if settings.mipmap_levels != old.mipmap_levels {
             self.rebuild_atlas();
         }
-        if settings.fancy != old.fancy {
+        if settings.fancy != old.fancy
+            || (self.atlas.mips.is_some() && settings.mipmap_levels != old.mipmap_levels)
+        {
             self.update_tiles();
         }
     }
@@ -1259,6 +1287,14 @@ impl WorldRenderer {
                 out
             }
             None => tile_table(&self.atlas, self.terrain.fancy),
+        };
+        let tiles = match &self.atlas.mips {
+            Some(mips) => texel_table(
+                tiles,
+                &self.atlas.image,
+                mips.len().min(usize::from(self.terrain.mipmap_levels)),
+            ),
+            None => tiles,
         };
         let statics = StaticsUniform { tiles };
         self.queue
