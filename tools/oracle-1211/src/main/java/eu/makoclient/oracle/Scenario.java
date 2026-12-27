@@ -633,6 +633,8 @@ final class Scenario {
 		/** The keys `L` and `U` are still down from the step before: no click on the first tick. */
 		boolean still_held;
 		int use_clicks;
+		/** The clicks of the first tick come before the packets that arrive between it and the tick before. */
+		boolean click_early;
 		Float yaw;
 		Float pitch;
 		double[] velocity;

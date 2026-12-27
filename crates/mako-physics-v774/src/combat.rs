@@ -256,6 +256,18 @@ impl PickTarget {
         position: [f64; 3],
         scale_attribute: Option<i32>,
     ) -> Option<Self> {
+        if name == "minecraft:interaction" {
+            // Its width and height are entity data (`interaction_hit`, `interaction_edge`).
+            let side = |index: u8| match entity.metadata.get(&index) {
+                Some(EntityDataValue::Float(value)) => *value,
+                _ => 1.0,
+            };
+            let [x, y, z] = position;
+            return Some(Self {
+                id: entity.id,
+                bounds: Aabb::from_feet(x, y, z, side(8), side(9)),
+            });
+        }
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
             return None;
         }

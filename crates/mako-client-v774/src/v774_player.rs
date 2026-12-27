@@ -56,7 +56,7 @@ use crate::v774_particles;
 mod keys;
 
 pub use keys::Key;
-use keys::{Aim, Clicks, same_item};
+use keys::{Aim, Clicks, Screen, same_item};
 
 const TICK_US: u32 = 50_000;
 const TICK_SECONDS: f32 = 0.05;
@@ -227,6 +227,8 @@ struct DigData {
     uses: FxHashMap<Box<str>, HeldUse>,
     /// Items that stab, need a charge or have their own reach.
     attacks: FxHashMap<Box<str>, HeldAttack>,
+    /// What a used up item leaves in the hand (`use_remainder`): its name and count.
+    remainders: FxHashMap<Box<str>, (Box<str>, i32)>,
     /// Items whose report name translation is a block. This keeps wheat, whose item and
     /// crop share the `minecraft:wheat` registry name, from counting as a placeable block.
     block_items: FxHashSet<Box<str>>,
@@ -305,6 +307,7 @@ impl DigData {
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
         let mut attacks = FxHashMap::default();
+        let mut remainders = FxHashMap::default();
         let mut gliders = FxHashSet::default();
         let mut camera_overlays = FxHashMap::default();
         let mut max_damage = FxHashMap::default();
@@ -350,6 +353,9 @@ impl DigData {
             {
                 max_damage.insert(item.name.as_str().into(), max);
             }
+            if let Some((left, count)) = v774_item_use::default_remainder(&item.components) {
+                remainders.insert(item.name.as_str().into(), (left.into(), count));
+            }
             let held_use = v774_item_use::default_use(&item.name, &item.components);
             if held_use != HeldUse::default() {
                 uses.insert(item.name.as_str().into(), held_use);
@@ -384,6 +390,7 @@ impl DigData {
             tools,
             uses,
             attacks,
+            remainders,
             block_items,
             attributes,
             scale_attribute,
@@ -423,6 +430,28 @@ impl DigData {
             .copied()
             .unwrap_or_default();
         v774_item_attack::patched(base, slot)
+    }
+
+    /// What stays in the hand when the last of `slot` is used up.
+    fn remainder(&self, slot: &Slot, lookups: &RegistryLookups) -> Slot {
+        let own = slot.added.iter().find_map(|component| match component {
+            DataComponent::UseRemainder(left) => Some((**left).clone()),
+            _ => None,
+        });
+        own.or_else(|| {
+            let (name, count) = self
+                .remainders
+                .get(self.item_name(slot.item_id, lookups)?)?;
+            let id = (0..)
+                .map_while(|id| self.item_name(id, lookups))
+                .position(|item| item == &**name)?;
+            Some(Slot {
+                count: *count,
+                item_id: i32::try_from(id).ok()?,
+                ..Slot::empty()
+            })
+        })
+        .unwrap_or_else(Slot::empty)
     }
 
     /// What holding the use key does with `slot`.
@@ -640,6 +669,11 @@ pub struct LocalPlayer {
     using_id: i32,
     offhand: Slot,
     offhand_use: HeldUse,
+    /// What the main hand and the off hand hold once their stack is used up.
+    remainders: [Slot; 2],
+    screen: Screen,
+    /// The block a click of this tick broke at once.
+    broken_now: Option<[i32; 3]>,
     /// The off hand holds the item in use.
     using_offhand: bool,
     cooldowns: ItemCooldowns,
@@ -1005,7 +1039,8 @@ struct Mount<'a> {
 
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
-/// How far past its box a boat pushes (`push_boat`).
+/// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
+/// 0.011 above its bottom, 0.009 is not enough (`boat_sides`, `boat_bottoms`).
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
@@ -1632,6 +1667,9 @@ impl LocalPlayer {
             using_id: Slot::empty().item_id,
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
+            remainders: [Slot::empty(), Slot::empty()],
+            screen: Screen::default(),
+            broken_now: None,
             using_offhand: false,
             cooldowns: ItemCooldowns::new(),
             vitals: VitalSigns::default(),
@@ -2223,12 +2261,12 @@ impl LocalPlayer {
         1.0 - self.fov_effects / 7.0
     }
 
-    /// The FOV Effects option, from 0 to 1.
     /// The Sprint Window option, in ticks; 0 turns the double tap off.
     pub fn set_sprint_window(&mut self, ticks: u8) {
         self.player.sprint_window = ticks;
     }
 
+    /// The FOV Effects option, from 0 to 1.
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
     }
@@ -2509,7 +2547,13 @@ impl LocalPlayer {
                 self.apply_metadata(packet)
             }
             PlayEvent::GameEvent(event) if event.reason == GAME_EVENT_CHANGE_GAME_MODE => {
-                self.game_mode = event.value as i8;
+                let mode = event.value as i8;
+                if mode == GAME_MODE_SPECTATOR && self.game_mode != mode {
+                    // Standing still is a fall of one tick, which a spectator does not start with
+                    // (`spectator_dig`, `spectator_late`).
+                    self.player.velocity[1] = 0.0;
+                }
+                self.game_mode = mode;
             }
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
@@ -2540,12 +2584,15 @@ impl LocalPlayer {
     }
 
     /// The server says the item in use is used up: one leaves the stack at once and a held key
-    /// starts the next one in the same tick (`use_hold`). A bowl or bottle that would be left
-    /// comes with the server's slot.
+    /// starts the next one in the same tick (`use_hold`). The last stew, potion or milk leaves its
+    /// bowl, bottle or bucket in the hand (`eat_stew`, `eat_potion`, `eat_milk`). One that comes
+    /// on top of a stack goes elsewhere and arrives with the server's slot.
     fn finish_use(&mut self) {
         if self.item_user.is_using() {
             self.item_user.stop();
+            let left = self.remainders[usize::from(self.using_offhand)].clone();
             self.spend(self.using_offhand);
+            self.leave(self.using_offhand, left);
         }
     }
 
@@ -2911,7 +2958,8 @@ impl LocalPlayer {
     /// A click of the attack key.
     fn attack(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         // A spectator attacks an entity (the server then puts the camera in it) without a
-        // swing, and nothing else: no dig, no swing at a block or at air (measured).
+        // swing, and nothing else: no dig, no swing at a block or at air (measured). A click at
+        // air still restarts the charge (`spectator_air`).
         if self.game_mode == GAME_MODE_SPECTATOR {
             if let Some(entity) = aim.entity {
                 out.push(Outgoing::Interact(InteractionPacket::Attack(Interact {
@@ -2919,6 +2967,8 @@ impl LocalPlayer {
                     kind: InteractKind::Attack,
                     sneaking: self.player.crouching,
                 })));
+            } else if aim.block.is_none() {
+                self.interactor.reset_attack();
             }
             return;
         }
@@ -2939,6 +2989,9 @@ impl LocalPlayer {
             return;
         }
         let Aim { block, entity, .. } = aim;
+        // The block another click of this tick broke is air now (`click_twice_dig`).
+        let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
+        let block = block.filter(|_| !gone);
         let speed = if entity.is_some() {
             0.0
         } else {
@@ -2948,13 +3001,17 @@ impl LocalPlayer {
         if entity.is_none() && block.is_none() && !self.player.abilities.instabuild {
             self.miss_delay = MISS_DELAY_TICKS;
         }
-        self.suppress_dig_continue = entity.is_none()
+        let breaks = entity.is_none()
             && block.is_some()
             && if self.player.abilities.instabuild {
                 self.creative_can_break(world)
             } else {
                 speed >= 1.0
             };
+        self.suppress_dig_continue = breaks || gone;
+        if breaks {
+            self.broken_now = block.map(|hit| hit.pos);
+        }
         self.check_dig_tool();
         self.interactor.press_attack(
             entity,
@@ -2991,6 +3048,20 @@ impl LocalPlayer {
         })
     }
 
+    /// A spectator starts no dig. One that ran when the game mode changed goes on while the
+    /// crosshair is on its block, waits over another block and ends over air or an entity
+    /// (`spectator_dig`, `spectator_turn`, `spectator_away`, `spectator_mob`).
+    fn spectator_digs(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
+        let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
+            if let Some(packet) = self.interactor.interrupt() {
+                self.interactor.reset_attack();
+                out.push(Outgoing::Interact(packet));
+            }
+            return false;
+        };
+        self.interactor.is_target(&hit)
+    }
+
     /// The attack key after the clicks of the tick: held it digs on, let go it stops.
     fn keep_attacking(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         // With a spear in the hand a dig neither goes on nor stops (`spear_mine`).
@@ -3009,7 +3080,14 @@ impl LocalPlayer {
         }
         // A click that breaks its target does not continue through the now-broken block on the
         // same tick (`creative_stone_chain` and `held_instant_slime_chain` oracle traces).
-        if stopped || self.miss_delay > 0 || self.item_user.is_using() {
+        if stopped {
+            self.miss_delay = 0;
+            return;
+        }
+        if self.miss_delay > 0 || self.item_user.is_using() {
+            return;
+        }
+        if self.game_mode == GAME_MODE_SPECTATOR && !self.spectator_digs(aim, out) {
             return;
         }
         if aim.entity.is_some() {
@@ -3158,6 +3236,10 @@ impl LocalPlayer {
                 let target =
                     PickTarget::from_entity(name, entity, place, self.scale_attribute_id())?;
                 let reach = if vehicle::is_boat(name) {
+                    // Whoever stands higher than its bottom is not pushed (`boat_feet`).
+                    if place[1] < self.player.position[1] {
+                        return None;
+                    }
                     BOAT_PUSH_REACH
                 } else {
                     [0.0; 3]
@@ -3251,8 +3333,7 @@ impl LocalPlayer {
             return HitUseResult::Pass;
         };
         let [x, y, z] = hit.pos;
-        let block_state = view.world.block(x, y, z);
-        let Some(state) = block_state else {
+        let Some(state) = self.block_now(&view, [x, y, z]) else {
             return HitUseResult::Pass;
         };
         let item_name = if slot.is_empty() {
@@ -3395,6 +3476,21 @@ impl LocalPlayer {
     /// intentionally limited to facts the client itself can know: a replaceable target
     /// cell and the inside-player collision check. Directional block properties are
     /// chosen by the server and are not inferred here.
+    /// The block at `at` after the clicks of this tick so far: the world only takes what they
+    /// placed and broke once the tick is over (`click_twice_place`, `click_dig_place`).
+    fn block_now(
+        &self,
+        view: &WorldCollider<'_>,
+        at: [i32; 3],
+    ) -> Option<mako_world_v774::BlockState> {
+        let placed = self.predicted_placements.iter().rev();
+        match placed.into_iter().find(|(_, cell, _)| *cell == at) {
+            Some((state, ..)) => Some(*state),
+            None if self.broken_now == Some(at) => Some(mako_world_v774::AIR),
+            None => view.world.block(at[0], at[1], at[2]),
+        }
+    }
+
     fn placement_succeeds(
         &self,
         view: &WorldCollider<'_>,
@@ -3402,7 +3498,7 @@ impl LocalPlayer {
         state: mako_world_v774::BlockState,
     ) -> bool {
         let (dx, dy, dz) = hit.face.offset();
-        let clicked = view.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let clicked = self.block_now(view, hit.pos);
         let snow_target = snow_layer_target_override(view.registry, hit.face, clicked, state);
         let use_clicked = snow_target.unwrap_or_else(|| {
             clicked.is_some_and(|current| view.registry.is_replaceable(current))
@@ -3418,7 +3514,7 @@ impl LocalPlayer {
         // not make layers two through eight replaceable for other items. A same-type
         // slab target is also occupied when the click fills its missing half
         // (`audit_slab_separated_merge`).
-        let target_state = view.world.block(x, y, z);
+        let target_state = self.block_now(view, [x, y, z]);
         let slab_merge = slab_merge_target(view.registry, hit.face, state, target_state);
         let replaceable = snow_target == Some(true)
             || slab_merge
@@ -3426,7 +3522,7 @@ impl LocalPlayer {
         if !replaceable
             || !placement_supported(
                 view.registry,
-                |x, y, z| view.world.block(x, y, z),
+                |x, y, z| self.block_now(view, [x, y, z]),
                 state,
                 x,
                 y,
@@ -3885,6 +3981,10 @@ impl LocalPlayer {
         }) {
             return;
         }
+        // The dig of a spectator ends, but its block stays (`spectator_finish`).
+        if self.game_mode == GAME_MODE_SPECTATOR {
+            return;
+        }
         let digging = self.dig_progress().is_some();
         for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
             let replacement = world
@@ -4015,7 +4115,7 @@ impl LocalPlayer {
             riding: self.riding.is_some(),
         });
         self.follow_others(world);
-        // In the order the entities came into the world.
+        // By id, also when one with a lower id came into view later (`order_a`, `order_ab`).
         self.pushing.sort_unstable();
         self.push_apart(world);
     }
