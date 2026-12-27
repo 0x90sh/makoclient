@@ -28,6 +28,14 @@ const HOLD_STEP: f32 = 0.2;
 const CAT_LIES: u8 = 20;
 const CAT_RELAXES: u8 = 21;
 
+const HORSE_FLAGS: u8 = 17;
+const HORSE_GRAZES: i8 = 16;
+const HORSE_REARS: i8 = 32;
+/// A horse wags its tail for so long, and starts at random: 51 times in 10990 recorded ticks of
+/// horses in all our recordings, about once in 200.
+const WAG_TICKS: u8 = 7;
+const WAG_CHANCE: f32 = 1.0 / 200.0;
+
 const GUARDIAN_MOVES: u8 = 16;
 /// The tail's swing in radians a tick: it sets off at once, then settles for the way it moves.
 const TAIL_START: f32 = 4.0;
@@ -68,6 +76,7 @@ pub enum MoodKind {
     Cat,
     Guardian,
     Allay,
+    Horse,
 }
 
 impl MoodKind {
@@ -79,6 +88,11 @@ impl MoodKind {
             "minecraft:parrot" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
+            "minecraft:horse"
+            | "minecraft:donkey"
+            | "minecraft:mule"
+            | "minecraft:skeleton_horse"
+            | "minecraft:zombie_horse" => Self::Horse,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
             _ => return None,
         })
@@ -100,6 +114,9 @@ pub struct Moods {
     lie_tail: Eased,
     relax: Eased,
     holds: Eased,
+    rears: Eased,
+    grazes: Eased,
+    wag: u8,
     tail: Eased,
     tail_speed: f32,
     spikes: Eased,
@@ -127,6 +144,11 @@ pub struct Mood {
     pub relax: f32,
     /// How far an allay holds its item out, 0 to 1.
     pub holds: f32,
+    /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
+    pub rears: f32,
+    pub grazes: f32,
+    /// Whether a horse wags its tail.
+    pub wags: bool,
     /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
     pub tail: f32,
     pub spikes: f32,
@@ -151,6 +173,9 @@ impl Moods {
             lie_tail: Eased::default(),
             relax: Eased::default(),
             holds: Eased::default(),
+            rears: Eased::default(),
+            grazes: Eased::default(),
+            wag: 0,
             tail: Eased {
                 now: start,
                 before: start,
@@ -218,6 +243,17 @@ impl Moods {
                 let holds = item.is_some_and(|stack| !stack.is_empty());
                 self.holds.walk(holds, HOLD_STEP, HOLD_STEP, 1.0);
             }
+            MoodKind::Horse => {
+                let flags = match entity.metadata.get(&HORSE_FLAGS) {
+                    Some(EntityDataValue::Byte(flags)) => *flags,
+                    _ => 0,
+                };
+                self.wag = match self.wag {
+                    0 if random(&mut self.noise) < WAG_CHANCE => WAG_TICKS,
+                    left => left.saturating_sub(1),
+                };
+                self.tick_horse(flags & HORSE_REARS != 0, flags & HORSE_GRAZES != 0);
+            }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
         }
     }
@@ -228,6 +264,28 @@ impl Moods {
 
     pub fn set_dry(&mut self, dry: bool) {
         self.dry = dry;
+    }
+
+    /// How far a horse has reared or lowered its head after a tick, as a function of how far it had
+    /// before. Eight horses were turned round at different heights (`01_rear` and `01_graze`, oracle
+    /// run 52167150875), and polynomials of rising degree fitted to the recorded steps: up and the end
+    /// of grazing are straight lines, the end of rearing needs the third degree (worst error 0.0002;
+    /// 0.012 with the second) and has no square term.
+    fn tick_horse(&mut self, rears: bool, grazes: bool) {
+        let up = |now: f32| 0.6 * now + 0.45;
+        let (rear, graze) = (self.rears.now, self.grazes.now);
+        let rear = if rears {
+            up(rear)
+        } else {
+            0.48 * rear.powi(3) + 0.4 * rear - 0.05
+        };
+        let graze = if grazes {
+            up(graze)
+        } else {
+            graze * 0.6 - 0.05
+        };
+        self.rears.set(rear.clamp(0.0, 1.0));
+        self.grazes.set(graze.clamp(0.0, 1.0));
     }
 
     fn tick_guardian(&mut self, moves: bool) {
@@ -264,6 +322,9 @@ impl Moods {
             lie_tail: self.lie_tail.at(t),
             relax: self.relax.at(t),
             holds: self.holds.at(t),
+            rears: self.rears.at(t),
+            grazes: self.grazes.at(t),
+            wags: self.wag > 0,
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
         }
@@ -297,6 +358,178 @@ mod tests {
         assert!((speeds[37].0 - 1.720).abs() < 0.01);
         assert!(speeds[66].1 < 0.001);
         assert!((speeds[94].1 - 0.823).abs() < 0.01);
+    }
+
+    /// The recorded amounts at 11 moments of `1.21.11-model-horses/z3_horses`.
+    #[test]
+    fn a_horse_rears_and_grazes_like_the_recording() {
+        let mut moods = Moods::new(MoodKind::Horse, 7);
+        let mut ticks = vec![moods.sample(0.0)];
+        for tick in 1..40 {
+            moods.tick_horse(tick < 30, tick < 30);
+            ticks.push(moods.sample(1.0));
+        }
+        let at = |time: f32| {
+            let (a, b) = (ticks[time as usize], ticks[time as usize + 1]);
+            let mix = |a: f32, b: f32| a + (b - a) * time.fract();
+            [mix(a.rears, b.rears), mix(a.grazes, b.grazes)]
+        };
+        // The real one began at its 13th tick and ended at its 45th; both are moved here.
+        for (time, rears, grazes) in [
+            (0.26, 0.117, 0.117),
+            (1.34, 0.5418, 0.5418),
+            (2.48, 0.7978, 0.7978),
+            (3.82, 0.9617, 0.9617),
+            (5.04, 1.0, 1.0),
+            (29.18, 0.9694, 0.919),
+            (29.74, 0.8742, 0.667),
+            (30.38, 0.7261, 0.4474),
+            (30.98, 0.5619, 0.2854),
+            (31.24, 0.4842, 0.2411),
+        ] {
+            let [rear, graze] = at(time);
+            assert!((rear - rears).abs() < 1e-3, "{time}: rears {rear}, {rears}");
+            assert!(
+                (graze - grazes).abs() < 1e-3,
+                "{time}: grazes {graze}, {grazes}"
+            );
+        }
+    }
+
+    /// Every recorded step of `01_rear` and `01_graze`: the amount before a tick and after it.
+    #[test]
+    fn a_horse_turned_round_at_any_height_follows_the_recorded_steps() {
+        const RISES: &[(f32, f32)] = &[
+            (0.000, 0.450),
+            (0.152, 0.541),
+            (0.174, 0.554),
+            (0.197, 0.568),
+            (0.255, 0.603),
+            (0.297, 0.628),
+            (0.386, 0.682),
+            (0.450, 0.720),
+            (0.506, 0.753),
+            (0.541, 0.775),
+            (0.554, 0.782),
+            (0.556, 0.784),
+            (0.603, 0.812),
+            (0.628, 0.827),
+            (0.682, 0.859),
+            (0.692, 0.865),
+            (0.753, 0.902),
+            (0.783, 0.919),
+            (0.792, 0.925),
+            (0.812, 0.937),
+            (0.827, 0.946),
+            (0.848, 0.959),
+            (0.859, 0.965),
+            (0.865, 0.969),
+            (0.882, 0.979),
+            (0.925, 1.000),
+            (0.946, 1.000),
+            (0.959, 1.000),
+            (0.969, 1.000),
+            (0.979, 1.000),
+        ];
+        const COMES_DOWN: &[(f32, f32)] = &[
+            (0.004, 0.000),
+            (0.022, 0.000),
+            (0.030, 0.000),
+            (0.040, 0.000),
+            (0.060, 0.000),
+            (0.131, 0.004),
+            (0.191, 0.030),
+            (0.213, 0.040),
+            (0.255, 0.060),
+            (0.385, 0.131),
+            (0.417, 0.152),
+            (0.450, 0.174),
+            (0.475, 0.191),
+            (0.483, 0.197),
+            (0.504, 0.213),
+            (0.556, 0.255),
+            (0.691, 0.385),
+            (0.775, 0.483),
+            (0.791, 0.504),
+            (0.830, 0.556),
+            (0.902, 0.663),
+            (0.920, 0.692),
+            (0.965, 0.768),
+            (0.979, 0.792),
+            (1.000, 0.830),
+        ];
+        const LOWERS: &[(f32, f32)] = &[
+            (0.000, 0.450),
+            (0.095, 0.507),
+            (0.118, 0.521),
+            (0.263, 0.608),
+            (0.450, 0.720),
+            (0.607, 0.815),
+            (0.679, 0.858),
+            (0.720, 0.882),
+            (0.729, 0.887),
+            (0.750, 0.900),
+            (0.780, 0.918),
+            (0.805, 0.933),
+            (0.815, 0.939),
+            (0.887, 0.982),
+            (0.900, 0.990),
+            (0.933, 1.000),
+            (0.939, 1.000),
+            (0.979, 1.000),
+        ];
+        const LIFTS: &[(f32, f32)] = &[
+            (0.013, 0.000),
+            (0.018, 0.000),
+            (0.021, 0.000),
+            (0.065, 0.000),
+            (0.105, 0.013),
+            (0.116, 0.019),
+            (0.118, 0.021),
+            (0.179, 0.058),
+            (0.241, 0.095),
+            (0.258, 0.105),
+            (0.274, 0.114),
+            (0.276, 0.116),
+            (0.280, 0.118),
+            (0.402, 0.192),
+            (0.479, 0.237),
+            (0.513, 0.258),
+            (0.521, 0.263),
+            (0.539, 0.274),
+            (0.544, 0.276),
+            (0.550, 0.280),
+            (0.720, 0.382),
+            (0.754, 0.402),
+            (0.918, 0.501),
+            (0.939, 0.513),
+            (0.990, 0.544),
+            (1.000, 0.550),
+        ];
+        for (steps, up) in [(RISES, true), (COMES_DOWN, false)] {
+            for &(before, after) in steps {
+                let mut moods = Moods::new(MoodKind::Horse, 7);
+                moods.rears.now = before;
+                moods.tick_horse(up, false);
+                let ours = moods.rears.now;
+                assert!(
+                    (ours - after).abs() < 1.5e-3,
+                    "rears {up} {before}: {ours}, {after}"
+                );
+            }
+        }
+        for (steps, down) in [(LOWERS, true), (LIFTS, false)] {
+            for &(before, after) in steps {
+                let mut moods = Moods::new(MoodKind::Horse, 7);
+                moods.grazes.now = before;
+                moods.tick_horse(false, down);
+                let ours = moods.grazes.now;
+                assert!(
+                    (ours - after).abs() < 1.5e-3,
+                    "grazes {down} {before}: {ours}, {after}"
+                );
+            }
+        }
     }
 
     #[test]

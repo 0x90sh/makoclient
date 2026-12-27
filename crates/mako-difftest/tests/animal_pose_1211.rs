@@ -136,6 +136,9 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 lie: number_of("lieDownAmount"),
                 lie_tail: number_of("lieDownAmountTail"),
                 relax: number_of("relaxStateOneAmount"),
+                rears: number_of("standAnimation"),
+                grazes: number_of("eatAnimation"),
+                wags: flag("animateTail"),
                 holds: if kind == "minecraft:copper_golem" {
                     f32::from(u8::from(holds_out(frame)))
                 } else {
@@ -310,6 +313,11 @@ fn perched(frame: &Value) -> Result<bool> {
 #[test]
 fn grown_animals_stand_and_walk_like_the_real_ones() -> Result {
     check("01_walk.json")
+}
+
+#[test]
+fn horses_rear_and_graze_like_the_real_ones() -> Result {
+    check_kinds("1.21.11-model-horses/rearing.json", |_| true)
 }
 
 #[test]
