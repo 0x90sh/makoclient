@@ -192,6 +192,7 @@ public final class Oracle {
 	private GameType modeNow = GameType.SURVIVAL;
 	private boolean abilitiesTouched;
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
+	private Map<String, Object> lastChatLine = Map.of();
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
 	private Entity serverVehicle;
@@ -549,6 +550,13 @@ public final class Oracle {
 					mine.put("anim", floatBits(mc.player.attackAnim));
 					mine.put("anim_o", floatBits(mc.player.oAttackAnim));
 					state.put("own_swing", mine);
+				}
+				if (scenario.chatLine) {
+					Map<String, Object> line = mc.screen instanceof ChatScreen ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
+					if (!line.equals(lastChatLine)) {
+						state.put("chat_line", line);
+						lastChatLine = line;
+					}
 				}
 				if (scenario.music) {
 					state.put("music", Capture.musicState(mc.getMusicManager()));
@@ -3473,6 +3481,7 @@ public final class Oracle {
 		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("command-names.json", scenario.chatLine ? ChatLineRecorder.names() : null);
 		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);

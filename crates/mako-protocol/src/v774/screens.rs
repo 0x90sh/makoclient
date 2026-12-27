@@ -712,7 +712,10 @@ mod tests {
             payload: Some(Nbt::Compound(vec![("k".into(), Nbt::Byte(1))])),
         };
         let wire = p.encode().unwrap();
-        assert_eq!(wire[..7], [0x41, 3, b'a', b':', b'b', 7, 0x0a]);
+        assert_eq!(
+            wire,
+            [0x41, 3, b'a', b':', b'b', 7, 10, 1, 0, 1, b'k', 1, 0]
+        );
         assert_eq!(CustomClickAction::decode(&wire).unwrap(), p);
         let none = CustomClickAction {
             id: "a:b".into(),
@@ -721,6 +724,7 @@ mod tests {
         let wire = none.encode().unwrap();
         assert_eq!(wire, [0x41, 3, b'a', b':', b'b', 1, 0]);
         assert_eq!(CustomClickAction::decode(&wire).unwrap(), none);
+        assert!(CustomClickAction::decode(&[0x41, 1, b'a', 9, 0]).is_err());
     }
 
     #[test]

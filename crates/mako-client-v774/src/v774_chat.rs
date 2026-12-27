@@ -19,9 +19,10 @@ use mako_protocol::v774::hud::{
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandNode;
+use mako_protocol::v774::screens::serverbound::CustomClickAction;
 use mako_protocol::v774::{PlayEvent, PlaySender};
 use mako_render::{Color, Ui, Weight, rgb, rgba};
-use mako_world_v774::RegistryLookups;
+use mako_world_v774::{BlockRegistry, RegistryLookups};
 use winit::keyboard::KeyCode;
 
 use crate::chat::Span;
@@ -32,8 +33,10 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
+pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
-use crate::v774_suggest::{CommandTree, Next, SuggestList};
+use crate::v774_offers::{Names, Offers, block_properties};
+use crate::v774_suggest::{CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -100,10 +103,6 @@ const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
 const TOOLTIP_PITCH: f32 = 10.0;
 const TOOLTIP_TITLE_GAP: f32 = 2.0;
-const PROMPT_MARGIN: f32 = 10.0;
-const PROMPT_BUTTON_WIDTH: f32 = 100.0;
-const PROMPT_BUTTON_GAP: f32 = 6.0;
-const PROMPT_BUTTON_HEIGHT: f32 = 20.0;
 
 const NAMED: [(&str, char, u32); 16] = [
     ("black", '0', 0x000000),
@@ -705,18 +704,17 @@ pub struct KeyOutcome {
     pub send: Option<Send>,
 }
 
-/// The open-link prompt: the URL and the three button rectangles of the last
-/// frame (x, y, width, height).
-struct LinkPrompt {
-    url: String,
-    buttons: [[f32; 4]; 3],
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
+/// What the game does after a click on the chat.
+#[derive(Debug, Default, PartialEq)]
 pub struct ClickOutcome {
     pub send: Option<Send>,
-    pub open_url: Option<String>,
+    /// Ask whether to open this address.
+    pub ask_url: Option<String>,
+    /// Ask whether to run this command.
+    pub ask_command: Option<(Doubt, String)>,
     pub open_file: Option<PathBuf>,
+    pub custom: Option<CustomClickAction>,
+    pub dialog: Option<Nbt>,
 }
 
 struct HoverLayout {
@@ -811,18 +809,56 @@ struct InputState {
     edit: TextEdit,
     opened_at: Instant,
     list: Option<SuggestList>,
+    /// Suggestions that are not shown until Tab asks for them.
+    closed: Option<SuggestList>,
     /// The suggestions for a line out of the history. Only the first one's rest is shown.
     recalled: Option<SuggestList>,
-    pending: Option<(i32, String)>,
+    pending: Option<Pending>,
     /// What the command was last read for, with the cursor in characters and `offered`.
     command: Option<(String, usize, bool, CommandLine)>,
     /// There were suggestions for the line, also when Escape closed their list.
     offered: bool,
+    /// The suggestions for the line are known, also when there are none: Tab asks no more.
+    answered: bool,
     /// The first character shown when the line is wider than the box.
     scroll: usize,
 }
 
+/// The keys that move the cursor ask for suggestions also when it stays where it is.
+fn asks_again(code: KeyCode, ctrl: bool) -> bool {
+    use KeyCode::{ArrowLeft, ArrowRight, End, Home};
+    matches!(code, ArrowLeft | ArrowRight | End | Home) || (ctrl && code == KeyCode::KeyA)
+}
+
+/// A question the server has not answered yet.
+struct Pending {
+    id: i32,
+    line: String,
+    /// What the client offers itself.
+    offers: Offers,
+    place: Place,
+}
+
+/// Where the suggestions for a line go.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Open,
+    Closed,
+    Recalled,
+}
+
 impl InputState {
+    fn offer(&mut self, line: &str, offers: Offers, place: Place) {
+        let list = word_choices(line, self.edit.text(), offers);
+        self.offered = list.is_some();
+        self.answered = !matches!(place, Place::Recalled);
+        match place {
+            Place::Open => self.list = list,
+            Place::Closed => self.closed = list,
+            Place::Recalled => self.recalled = list,
+        }
+    }
+
     /// Reads the line again when it or the cursor changed.
     fn read_command(
         &mut self,
@@ -866,14 +902,14 @@ fn command_colours(command: &CommandLine, length: usize) -> Vec<(Range<usize>, u
     parts
 }
 
-/// The list of the words that fit at the end of `before`, the line's text up to the cursor.
-fn word_choices(before: &str, text: String, next: Next) -> Option<SuggestList> {
-    if next.literals.is_empty() {
+/// The list of what fits at the end of `before`, the line's text up to the cursor.
+fn word_choices(before: &str, text: String, offers: Offers) -> Option<SuggestList> {
+    if offers.items.is_empty() {
         return None;
     }
-    let start = units_of(&before[..next.start]);
-    let length = units_of(&before[next.start..]);
-    Some(SuggestList::new(text, start, length, next.literals)).filter(SuggestList::offers)
+    let start = units_of(&before[..offers.start]);
+    let length = units_of(&before[offers.start..]);
+    Some(SuggestList::new(text, start, length, offers.items)).filter(SuggestList::offers)
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -1047,15 +1083,14 @@ pub struct ChatOverlay {
     next_completion_id: i32,
     tree: Option<CommandTree>,
     known: KnownNames,
-    players: Vec<String>,
-    request: Option<Send>,
+    names: Names,
+    requests: VecDeque<Send>,
     /// The suggestion list's rows on screen, and where the cursor was last drawn.
     list_rect: Option<[f32; 4]>,
     cursor: (f32, f32),
     suggestions: Vec<String>,
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
-    prompt: Option<LinkPrompt>,
     /// The line left in the box when the chat was closed with Escape.
     draft: String,
     /// The Action bar mod draws the line, at the player's place.
@@ -1085,14 +1120,13 @@ impl ChatOverlay {
             next_completion_id: 0,
             tree: None,
             known: KnownNames::default(),
-            players: Vec::new(),
-            request: None,
+            names: Names::default(),
+            requests: VecDeque::new(),
             list_rect: None,
             cursor: (0.0, 0.0),
             suggestions: Vec::new(),
             hover: None,
             hover_layout: None,
-            prompt: None,
             draft: String::new(),
             action_bar_moved: false,
         }
@@ -1409,12 +1443,17 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        let Some((id, original)) = input.pending.take() else {
+        // The answer to an earlier question leaves the last one waiting.
+        let Some(pending) = input
+            .pending
+            .take_if(|pending| pending.id == packet.transaction_id)
+        else {
             return;
         };
-        if id != packet.transaction_id || input.edit.before_cursor() != original {
+        if input.edit.before_cursor() != pending.line {
             return;
         }
+        let (original, mut offers) = (pending.line, pending.offers);
         if packet.start < 0 || packet.length < 0 {
             return;
         }
@@ -1423,21 +1462,30 @@ impl ChatOverlay {
         if start > total || length > total - start {
             return;
         }
-        if char_index_at_units(&original, start).is_none()
-            || char_index_at_units(&original, start + length).is_none()
-        {
+        let (Some(from), Some(to)) = (
+            char_index_at_units(&original, start),
+            char_index_at_units(&original, start + length),
+        ) else {
             return;
-        }
-        let matches: Vec<String> = packet.matches.iter().map(|m| m.text.clone()).collect();
-        if !matches.is_empty() {
-            input.list = Some(SuggestList::new(input.edit.text(), start, length, matches))
-                .filter(SuggestList::offers);
-            input.offered = input.list.is_some();
-        }
+        };
+        let after = &original[byte_at(&original, to)..];
+        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
+        offers.add(&original, byte_at(&original, from), matches);
+        input.offer(&original, offers.finish(&original), pending.place);
     }
 
-    pub fn set_commands(&mut self, nodes: Vec<CommandNode>, root: i32, lookups: &RegistryLookups) {
+    pub fn set_commands(
+        &mut self,
+        nodes: Vec<CommandNode>,
+        root: i32,
+        lookups: &RegistryLookups,
+        blocks: &BlockRegistry,
+    ) {
         self.known = KnownNames::new(&nodes, lookups);
+        self.names.read(&nodes, lookups);
+        if self.names.properties.is_empty() {
+            self.names.properties = Arc::new(block_properties(blocks));
+        }
         if let Some(input) = &mut self.input {
             input.command = None;
         }
@@ -1445,18 +1493,51 @@ impl ChatOverlay {
     }
 
     pub fn set_players(&mut self, names: Vec<String>) {
-        self.players = names;
+        self.names.players = names;
+    }
+
+    pub fn set_teams(&mut self, names: Vec<String>) {
+        self.names.teams = names;
+    }
+
+    /// The dimensions of the server, from the join packet.
+    pub fn set_levels(&mut self, names: Vec<String>) {
+        self.names.levels = names;
+    }
+
+    /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
+    /// their list waits for Tab.
+    pub fn offered(&self) -> Option<(usize, usize, &[String])> {
+        let input = self.input.as_ref()?;
+        let list = input.list.as_ref().or(input.closed.as_ref())?;
+        Some((list.start, list.length, &list.items))
+    }
+
+    /// The usage or error lines for the typed command, the lowest first.
+    pub fn hints(&mut self) -> Vec<String> {
+        let (Some(input), Some(tree)) = (&mut self.input, &self.tree) else {
+            return Vec::new();
+        };
+        input.read_command(tree, &self.known, &self.lang);
+        match input
+            .command
+            .as_ref()
+            .map(|(_, _, _, command)| &command.hint)
+        {
+            Some(Some(Hint::Usage { lines, .. } | Hint::Errors(lines))) => lines.clone(),
+            _ => Vec::new(),
+        }
     }
 
     /// The suggestion request the last edit asks for.
     pub fn take_request(&mut self) -> Option<Send> {
-        self.request.take()
+        self.requests.pop_front()
     }
 
     /// The shot harness's server does not answer the request, so nothing waits for it.
     #[cfg(feature = "dev")]
     pub fn drop_request(&mut self) {
-        self.request = None;
+        self.requests.clear();
         if let Some(input) = &mut self.input {
             input.pending = None;
         }
@@ -1469,54 +1550,79 @@ impl ChatOverlay {
             return;
         };
         input.list = None;
+        input.closed = None;
         input.recalled = None;
         input.pending = None;
         input.offered = false;
+        input.answered = false;
         let before = input.edit.before_cursor();
         if !before.starts_with('/') {
             if tab && !before.is_empty() {
-                input.list = word_list(&self.players, &self.suggestions, input);
+                input.list = word_list(&self.names.players, &self.suggestions, input);
             }
             return;
         }
-        if !(tab || self.look.suggest) {
-            return;
-        }
-        let next = self.tree.as_ref().map(|tree| tree.next(&before));
-        match next {
-            Some(next) if !next.ask => {
-                input.list = word_choices(&before, input.edit.text(), next);
-                input.offered = input.list.is_some();
-            }
-            None if !tab => {}
-            _ => {
-                let id = self.next_completion_id;
-                self.next_completion_id = id.wrapping_add(1);
-                input.pending = Some((id, before.clone()));
-                self.request = Some(Send::TabComplete { id, text: before });
-            }
+        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
+        let place = match tab || self.look.suggest {
+            true => Place::Open,
+            false => Place::Closed,
+        };
+        if self.tree.is_some() || tab {
+            self.complete(before, place);
         }
     }
 
+    fn complete(&mut self, line: String, place: Place) {
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        let offers = match &self.tree {
+            Some(tree) => tree.offers(&self.known, &self.names, &line),
+            None => Offers {
+                ask: true,
+                ..Offers::default()
+            },
+        };
+        if !offers.ask {
+            return input.offer(&line, offers, place);
+        }
+        let id = self.next_completion_id;
+        self.next_completion_id = id.wrapping_add(1);
+        self.requests.push_back(Send::TabComplete {
+            id,
+            text: line.clone(),
+        });
+        input.pending = Some(Pending {
+            id,
+            line,
+            offers,
+            place,
+        });
+    }
+
     /// A line out of the history opens no list, but the rest of its first suggestion stands after
-    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`). Only words
-    /// the client knows itself: whether the real one asks the server here was not recorded.
+    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`).
     fn recall(&mut self) {
         let Some(input) = &mut self.input else {
             return;
         };
+        input.recalled = None;
+        input.closed = None;
         input.pending = None;
+        input.offered = false;
+        input.answered = false;
         let before = input.edit.before_cursor();
-        let next = match &self.tree {
-            Some(tree) if self.look.suggest && before.starts_with('/') => tree.next(&before),
-            _ => Next::default(),
-        };
-        input.recalled = if next.ask {
-            None
-        } else {
-            word_choices(&before, input.edit.text(), next)
-        };
-        input.offered = input.recalled.is_some();
+        if before.starts_with('/') && self.tree.is_some() {
+            self.complete(before.clone(), Place::Recalled);
+            // The real client asks twice for such a line (`13_keys`).
+            if self
+                .input
+                .as_ref()
+                .is_some_and(|input| input.pending.is_some())
+            {
+                self.complete(before, Place::Recalled);
+            }
+        }
     }
 
     /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
@@ -1547,10 +1653,12 @@ impl ChatOverlay {
             edit,
             opened_at: now,
             list: None,
+            closed: None,
             recalled: None,
             pending: None,
             command: None,
             offered: false,
+            answered: false,
             scroll: 0,
         });
         self.suggest(false);
@@ -1591,12 +1699,6 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return KeyOutcome::default();
         };
-        if self.prompt.is_some() {
-            if code == KeyCode::Escape && !repeat {
-                self.prompt = None;
-            }
-            return KeyOutcome::default();
-        }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
         let before = (input.edit.text(), input.edit.cursor());
@@ -1606,7 +1708,7 @@ impl ChatOverlay {
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
-                input.list = None;
+                input.closed = input.list.take();
                 recompute = false;
             }
             KeyCode::Escape if !repeat => {
@@ -1625,7 +1727,9 @@ impl ChatOverlay {
                         list.select(if shift { -1 } else { 1 });
                     }
                     apply_suggestion(list, &mut input.edit);
-                } else {
+                } else if input.closed.is_some() {
+                    input.list = input.closed.take();
+                } else if !input.answered {
                     reopen = true;
                 }
             }
@@ -1681,11 +1785,11 @@ impl ChatOverlay {
             self.hover = None;
             self.scrolled = 0;
             self.unseen = false;
-            self.request = None;
+            self.requests.clear();
             self.list_rect = None;
         } else if recompute
             && let Some(input) = &mut self.input
-            && (input.edit.text(), input.edit.cursor()) != before
+            && ((input.edit.text(), input.edit.cursor()) != before || asks_again(code, ctrl))
         {
             self.suggest(false);
         }
@@ -1699,26 +1803,12 @@ impl ChatOverlay {
         outcome
     }
 
-    /// A left click at `cursor` (screen units) on the open chat: a button of
-    /// the link prompt, or the click event of the text under the cursor as of
-    /// the last drawn frame. With `shift` held that text's insertion goes into the box instead,
+    /// A left click at `cursor` (screen units) on the open chat: the click event of the text
+    /// under the cursor as of the last drawn frame. With `shift` held that text's insertion goes into the box instead,
     /// and its click event does not run even without one (real run 51207127476).
     pub fn press(&mut self, cursor: (f32, f32), shift: bool) -> ClickOutcome {
         let mut outcome = ClickOutcome::default();
         if self.input.is_none() {
-            return outcome;
-        }
-        if let Some(prompt) = self.prompt.take() {
-            let hit = prompt
-                .buttons
-                .iter()
-                .position(|&rect| contains(rect, cursor));
-            match hit {
-                Some(0) => outcome.open_url = Some(prompt.url),
-                Some(1) => self.clipboard.set(&prompt.url),
-                Some(_) => {}
-                None => self.prompt = Some(prompt),
-            }
             return outcome;
         }
         if self.queue_rect.is_some_and(|rect| contains(rect, cursor)) {
@@ -1749,15 +1839,19 @@ impl ChatOverlay {
         }
         match events.click.as_ref() {
             Some(ClickEvent::OpenUrl(url)) if crate::links::is_allowed(url) => {
-                self.prompt = Some(LinkPrompt {
-                    url: url.clone(),
-                    buttons: [[0.0; 4]; 3],
-                });
+                outcome.ask_url = Some(url.clone());
             }
             Some(ClickEvent::RunCommand(command)) => {
-                let command = command.trim_start_matches('/');
-                if !command.is_empty() {
-                    outcome.send = Some(Send::Command(command.to_owned()));
+                let command = command.strip_prefix('/').unwrap_or(command).to_owned();
+                // Without a command tree every command is an unknown one (`no_tree_*` in
+                // `scenarios/1.21.11-network/camera_more.json`).
+                let doubt = match &self.tree {
+                    Some(tree) => tree.doubt(&self.known, &command),
+                    None => Some(Doubt::Unknown),
+                };
+                match doubt {
+                    Some(doubt) => outcome.ask_command = Some((doubt, command)),
+                    None => outcome.send = Some(Send::Command(command)),
                 }
             }
             Some(ClickEvent::SuggestCommand(text)) => {
@@ -1772,6 +1866,13 @@ impl ChatOverlay {
                 log::warn!("refusing to open {}", mako_auth::redact(url));
             }
             Some(ClickEvent::OpenFile(path)) => outcome.open_file = Some(path.clone()),
+            Some(ClickEvent::Custom { id, payload }) => {
+                outcome.custom = Some(CustomClickAction {
+                    id: id.clone(),
+                    payload: payload.clone(),
+                });
+            }
+            Some(ClickEvent::ShowDialog(dialog)) => outcome.dialog = Some(dialog.clone()),
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
@@ -1928,10 +2029,8 @@ impl ChatOverlay {
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
             let y = y + (look.line_height * 5.0 / 9.0 - 4.0).floor();
             let row_top = bottom - (row + 1) as f32 * look.line_height;
-            let on_row = open
-                && self.prompt.is_none()
-                && line_cursor.1 >= row_top
-                && line_cursor.1 < row_top + look.line_height;
+            let on_row =
+                open && line_cursor.1 >= row_top && line_cursor.1 < row_top + look.line_height;
             let mut pen = TEXT_ORIGIN;
             for piece in &line.pieces {
                 let start = pen;
@@ -1944,7 +2043,7 @@ impl ChatOverlay {
         self.queue_rect = None;
         if show_queue {
             self.draw_queue(ui, bottom);
-            if open && self.prompt.is_none() {
+            if open {
                 self.queue_rect = Some(
                     [QUEUE_LEFT, bottom, chat_width - 2.0 * QUEUE_LEFT, LINE].map(|v| v * scale),
                 );
@@ -2148,7 +2247,7 @@ impl ChatOverlay {
     }
 
     fn draw_overlays(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
-        let (width, height) = ui.size();
+        let (width, _) = ui.size();
         if let Some(events) = self.hover.clone()
             && let Some(hover) = &events.hover
             && hover.item.is_none()
@@ -2173,67 +2272,6 @@ impl ChatOverlay {
             if let Some(layout) = &self.hover_layout {
                 draw_tooltip(ui, &layout.lines, cursor);
             }
-        }
-        let Some(prompt) = &mut self.prompt else {
-            return;
-        };
-        ui.rect(0.0, 0.0, width, height, rgba(0x000000, 0.7), 0.0);
-        let lang = &self.lang;
-        let label =
-            |key: &str, fallback: &'static str| lang.get(key).map_or(fallback, String::as_str);
-        let top = height / 2.0 - 40.0;
-        let lines = [
-            (
-                label(
-                    "chat.link.confirm",
-                    "Are you sure you want to open the following website?",
-                ),
-                top,
-                WHITE,
-            ),
-            (prompt.url.as_str(), top + 14.0, GRAY),
-            (
-                label(
-                    "chat.link.warning",
-                    "Never open links from people you don't trust!",
-                ),
-                top + 28.0,
-                0xff5555,
-            ),
-        ];
-        for (text, y, color) in lines {
-            let text_width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-            let x = ((width - text_width) / 2.0).max(PROMPT_MARGIN);
-            ui.set_clip(Some((PROMPT_MARGIN, y, width - 2.0 * PROMPT_MARGIN, LINE)));
-            ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
-            ui.set_clip(None);
-        }
-        let labels = [
-            label("gui.yes", "Yes"),
-            label("chat.copy", "Copy to Clipboard"),
-            label("gui.no", "No"),
-        ];
-        let total = 3.0 * PROMPT_BUTTON_WIDTH + 2.0 * PROMPT_BUTTON_GAP;
-        let left = (width - total) / 2.0;
-        for (index, label) in labels.into_iter().enumerate() {
-            let x = left + index as f32 * (PROMPT_BUTTON_WIDTH + PROMPT_BUTTON_GAP);
-            let rect = [x, top + 48.0, PROMPT_BUTTON_WIDTH, PROMPT_BUTTON_HEIGHT];
-            prompt.buttons[index] = rect;
-            let shade = if contains(rect, cursor) {
-                0x6f6f6f
-            } else {
-                0x3f3f3f
-            };
-            ui.rect(rect[0], rect[1], rect[2], rect[3], rgb(shade), 0.0);
-            let label_width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-            ui.text(
-                x + (PROMPT_BUTTON_WIDTH - label_width) / 2.0,
-                rect[1] + (PROMPT_BUTTON_HEIGHT - LINE) / 2.0,
-                label,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(WHITE),
-            );
         }
     }
 }
@@ -2838,7 +2876,7 @@ mod tests {
             {"name": "gamemode", "children": [2]},
             {"name": "gamemode", "parser": 42, "run": true}
         ]));
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         for line in ["/gamemode c", "/gamemode creative"] {
             type_text(&mut overlay, line);
             press(&mut overlay, KeyCode::Enter);
@@ -2927,7 +2965,7 @@ mod tests {
             word("say", vec![]),
             word("seed", vec![]),
         ];
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         type_text(&mut overlay, "/s");
         let items = |overlay: &ChatOverlay| {
             let list = overlay.input.as_ref().unwrap().list.as_ref();
@@ -2955,7 +2993,7 @@ mod tests {
             {"name": "gamemode", "parser": 42, "run": true},
             {"name": "gamerule"}
         ]));
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         type_text(&mut overlay, "/gamemode ");
         let mut ui = Ui::new();
         let now = Instant::now();
@@ -3645,7 +3683,8 @@ mod tests {
         assert!(overlay.hover.is_none());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
         let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y), false);
-        assert_eq!(outcome.send, Some(Send::Command("go".into())));
+        // No command tree, so it asks.
+        assert_eq!(outcome.ask_command, Some((Doubt::Unknown, "go".into())));
     }
 
     #[test]
@@ -3754,76 +3793,94 @@ mod tests {
         }
     }
 
-    fn open_prompt(url: &str) -> (ChatOverlay, Ui, Instant) {
+    /// The outcome of a click on a chat line with this event.
+    fn click(event: &Nbt, tree: &[CommandNode]) -> ClickOutcome {
         let mut overlay = ChatOverlay::new(lang());
         overlay.set_chat_session(0, true);
+        overlay.set_commands(
+            tree.to_vec(),
+            0,
+            &RegistryLookups::empty(),
+            &BlockRegistry::empty(),
+        );
         let now = Instant::now();
-        overlay.system(&event_component("link", "open_url", "url", url), false, now);
+        overlay.system(event, false, now);
         overlay.open("", now);
         let mut ui = Ui::new();
         let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, at);
-        overlay.press(at, false);
-        draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
-        (overlay, ui, now)
-    }
-
-    fn button_center(overlay: &ChatOverlay, index: usize) -> (f32, f32) {
-        let rect = overlay.prompt.as_ref().unwrap().buttons[index];
-        (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+        let outcome = overlay.press(at, false);
+        assert!(overlay.is_open());
+        outcome
     }
 
     #[test]
     fn open_url_asks_before_anything_opens() {
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        assert!(overlay.prompt.is_some());
-        let yes = button_center(&overlay, 0);
-        assert_eq!(
-            overlay.press(yes, false).open_url.as_deref(),
-            Some("https://example.com/a")
+        let url = "https://example.com/a";
+        let outcome = click(&event_component("link", "open_url", "url", url), &[]);
+        assert_eq!(outcome.ask_url.as_deref(), Some(url));
+        let file = event_component("x", "open_url", "url", "file:///etc/passwd");
+        assert_eq!(click(&file, &[]), ClickOutcome::default());
+    }
+
+    /// Recorded from the real client (`1.21.11-chat-clicks`, oracle run 52118228429).
+    #[test]
+    fn a_clicked_command_runs_only_when_nothing_speaks_against_it() {
+        let mut tree = crate::v774_command_line::nodes_from_json(&serde_json::json!([
+            {"name": "", "children": [1, 3, 5]},
+            {"name": "help", "run": true, "children": [2]},
+            {"name": "command", "parser": 5, "run": true},
+            {"name": "gamemode", "children": [4]},
+            {"name": "gamemode", "parser": 42, "run": true},
+            {"name": "say", "children": [6]},
+            {"name": "message", "parser": 20, "run": true}
+        ]));
+        tree[3].restricted = true;
+        tree[5].restricted = true;
+        let run = |command: &str| {
+            let event = event_component("x", "run_command", "command", command);
+            let outcome = click(&event, &tree);
+            (outcome.send, outcome.ask_command)
+        };
+        for command in ["help", "/help"] {
+            assert_eq!(run(command), (Some(Send::Command("help".into())), None));
+        }
+        for (command, doubt, rest) in [
+            ("gamemode creative", Doubt::Elevated, "gamemode creative"),
+            ("nothing here", Doubt::Unknown, "nothing here"),
+            ("/say hi", Doubt::Signed, "say hi"),
+            ("  help", Doubt::Unknown, "  help"),
+            ("", Doubt::Unknown, ""),
+            ("/", Doubt::Unknown, ""),
+            ("//help", Doubt::Unknown, "/help"),
+        ] {
+            assert_eq!(
+                run(command),
+                (None, Some((doubt, rest.into()))),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn custom_clicks_and_dialogs_leave_the_chat_open() {
+        let event = |action: &str, rest: Vec<(&str, Nbt)>| {
+            let mut event = vec![("action", text(action))];
+            event.extend(rest);
+            compound(vec![("text", text("x")), ("click_event", compound(event))])
+        };
+        let custom = event(
+            "custom",
+            vec![("id", text("plain")), ("payload", text("a"))],
         );
-        assert!(overlay.prompt.is_none());
-    }
-
-    #[test]
-    fn the_prompt_can_be_declined_or_escaped() {
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        let no = button_center(&overlay, 2);
-        assert_eq!(overlay.press(no, false), ClickOutcome::default());
-        assert!(overlay.prompt.is_none());
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        assert_eq!(overlay.press((1.0, 1.0), false), ClickOutcome::default());
-        assert!(overlay.prompt.is_some());
-        let outcome = overlay.key(KeyCode::Escape, None, false, false, false);
-        assert!(!outcome.closed);
-        assert!(overlay.prompt.is_none());
-        assert!(overlay.is_open());
-    }
-
-    #[test]
-    fn copy_closes_the_prompt_without_opening() {
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        let copy = button_center(&overlay, 1);
-        assert_eq!(overlay.press(copy, false), ClickOutcome::default());
-        assert!(overlay.prompt.is_none());
-    }
-
-    #[test]
-    fn links_that_are_not_web_addresses_never_prompt() {
-        let mut overlay = ChatOverlay::new(lang());
-        overlay.set_chat_session(0, true);
-        let now = Instant::now();
-        overlay.system(
-            &event_component("x", "open_url", "url", "file:///etc/passwd"),
-            false,
-            now,
-        );
-        overlay.open("", now);
-        let mut ui = Ui::new();
-        let at = (TEXT_ORIGIN + 1.0, row_y(0));
-        draw_at(&mut overlay, &mut ui, now, at);
-        assert_eq!(overlay.press(at, false), ClickOutcome::default());
-        assert!(overlay.prompt.is_none());
+        let expected = CustomClickAction {
+            id: "minecraft:plain".into(),
+            payload: Some(text("a")),
+        };
+        assert_eq!(click(&custom, &[]).custom, Some(expected));
+        let links = text("minecraft:server_links");
+        let dialog = event("show_dialog", vec![("dialog", links.clone())]);
+        assert_eq!(click(&dialog, &[]).dialog, Some(links));
     }
 
     #[test]

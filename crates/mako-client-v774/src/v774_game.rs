@@ -946,6 +946,7 @@ pub struct Game {
     chat_players: u64,
     /// The entity a spectator looks through.
     watched: Option<Watched>,
+    chat_teams: u64,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1278,6 +1279,7 @@ impl Game {
             hotbar_wheel: Default::default(),
             chat_players: 0,
             watched: None,
+            chat_teams: 0,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -2103,12 +2105,17 @@ pub fn report_entity_types() -> Vec<String> {
 
 /// The registries the game looks names up in that a server never sends. Without the items nobody
 /// wears armour or holds anything in third person, and a writable book does not open.
-const NAMED: [&str; 5] = [
+const NAMED: [&str; 10] = [
     "minecraft:item",
     "minecraft:mob_effect",
     "minecraft:potion",
     "minecraft:attribute",
     "minecraft:block",
+    "minecraft:sound_event",
+    "minecraft:particle_type",
+    "minecraft:data_component_type",
+    "minecraft:custom_stat",
+    "minecraft:point_of_interest_type",
 ];
 
 /// Names the registries a server never sends (items, effects, potions, attributes, blocks) from
@@ -3328,6 +3335,7 @@ impl Game {
                 self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                self.chat.set_levels(login.world_names.clone());
                 #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
                 let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
                 #[cfg(feature = "dev")]
@@ -3610,8 +3618,12 @@ impl Game {
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::Commands(commands) => {
-                self.chat
-                    .set_commands(commands.nodes, commands.root, &self.world.registries);
+                self.chat.set_commands(
+                    commands.nodes,
+                    commands.root,
+                    &self.world.registries,
+                    &self.assets.registry,
+                );
             }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -3879,9 +3891,14 @@ impl Game {
             PlayEvent::ShowDialog(packet) => match &packet.dialog {
                 DialogRef::Inline(tag) => self.show_dialog(tag),
                 DialogRef::Registry(id) => {
-                    log::warn!(
-                        "a server showed registry dialog {id}, which this client does not look up"
-                    );
+                    let name = self.world.registries.name("minecraft:dialog", *id);
+                    if name != Some("minecraft:server_links") {
+                        log::warn!(
+                            "a server showed registry dialog {id}, which this client does not look up"
+                        );
+                    } else {
+                        self.show_dialog(&Nbt::String("minecraft:server_links".into()));
+                    }
                 }
             },
             PlayEvent::ClearDialog => {
@@ -4866,11 +4883,18 @@ impl Game {
             let names = self.world.players.names().map(str::to_string).collect();
             self.chat.set_players(names);
         }
-        if let Some(send) = self.chat.take_request()
-            && let Some(net) = &self.net
-            && let Err(error) = send.deliver(&net.sender)
-        {
-            log::warn!("cannot send a chat packet: {error}");
+        let scoreboard = &self.world.ui.scoreboard;
+        if self.chat_teams != scoreboard.generation() {
+            self.chat_teams = scoreboard.generation();
+            let teams = scoreboard.team_names().map(str::to_string).collect();
+            self.chat.set_teams(teams);
+        }
+        while let Some(send) = self.chat.take_request() {
+            if let Some(net) = &self.net
+                && let Err(error) = send.deliver(&net.sender)
+            {
+                log::warn!("cannot send a chat packet: {error}");
+            }
         }
     }
 
@@ -9122,7 +9146,8 @@ impl Game {
         if self.advancements.take_reopen_pause() {
             self.pause.open();
         }
-        if out.closed {
+        // A dialog the chat opened leads back to it (`1.21.11-chat-clicks`).
+        if out.closed && !self.chat.is_open() {
             self.set_grab(true);
         }
     }
@@ -9569,6 +9594,21 @@ impl Game {
         (size, cursor)
     }
 
+    /// Opens a dialog the server sent, or the one of the server's links by its name.
+    fn show_dialog(&mut self, dialog: &Nbt) {
+        let now = Instant::now();
+        let shown = if dialog.as_str() == Some("minecraft:server_links") {
+            self.server_screens.open_links(self.chat.lang(), now);
+            true
+        } else {
+            self.server_screens
+                .show_dialog(dialog, self.chat.lang(), now)
+        };
+        if shown {
+            self.screen_opened();
+        }
+    }
+
     fn chat_clicked(&mut self, outcome: ClickOutcome) {
         if let Some(send) = outcome.send
             && let Some(net) = &self.net
@@ -9576,10 +9616,17 @@ impl Game {
         {
             log::warn!("cannot send a chat packet: {error}");
         }
-        if let Some(url) = outcome.open_url
-            && let Err(error) = crate::links::open(&url)
-        {
-            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
+        if let Some(custom) = &outcome.custom {
+            self.send(custom, "a custom click");
+        }
+        if let Some(url) = outcome.ask_url {
+            self.server_screens.ask_url(url);
+        }
+        if let Some((doubt, command)) = outcome.ask_command {
+            self.server_screens.ask_command(doubt, command);
+        }
+        if let Some(dialog) = &outcome.dialog {
+            self.show_dialog(dialog);
         }
         if let Some(path) = outcome.open_file
             && let Err(error) = crate::links::open_file(&path)
