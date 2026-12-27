@@ -1567,7 +1567,14 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::Limb { phase, gain, clamp } => {
                 a.x = (stride + phase).cos() * gain * amount;
                 if clamp > 0.0 {
-                    a.x = a.x.clamp(-clamp, clamp);
+                    // An enderman's long arms sway like any other, but bend half as far.
+                    let mirror = match part.name {
+                        "right_arm" => 1.0,
+                        "left_arm" => -1.0,
+                        _ => 0.0,
+                    };
+                    a.x = (a.x + mirror * bob * 0.5).clamp(-clamp, clamp);
+                    a.z = mirror * sway;
                 }
             }
             PartAnim::Arm { phase } => {
@@ -1712,8 +1719,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             let phase = pose.age * rate + pose.limb_swing * step;
             joints[i].angles.z = -side * (FRAC_PI_6 + (0.08 + 0.4 * amount) * phase.cos());
         }
-        if (player || undead || piglin)
-            && let PartAnim::Limb { .. } = part.anim
+        if let PartAnim::Limb { clamp, .. } = part.anim
+            && (player || undead || piglin || clamp > 0.0)
+            && part.name.ends_with("_leg")
         {
             let mirror = match part.name {
                 "right_leg" => 1.0,
