@@ -10,7 +10,6 @@ use mako_world_v774::{BlockRegistry, RegistryLookups};
 
 use crate::v774_suggest::GAMEMODES;
 
-const ASK_SERVER: &str = "minecraft:ask_server";
 const SOUNDS: &str = "minecraft:available_sounds";
 /// The registered sound that no sounds.json has.
 const SILENCE: &str = "minecraft:intentionally_empty";
@@ -21,7 +20,7 @@ const BLOCK: &str = "minecraft:block";
 const ITEM: &str = "minecraft:item";
 const COMPONENT: &str = "minecraft:data_component_type";
 /// The components that are never written to a stack.
-const HIDDEN_COMPONENTS: [&str; 2] = [
+pub(crate) const HIDDEN_COMPONENTS: [&str; 2] = [
     "minecraft:creative_slot_lock",
     "minecraft:map_post_processing",
 ];
@@ -39,7 +38,7 @@ const OFFERED: [&str; 11] = [
     "minecraft:dialog",
     "minecraft:test_instance",
 ];
-const COLORS: [&str; 16] = [
+pub(crate) const COLORS: [&str; 16] = [
     "aqua",
     "black",
     "blue",
@@ -58,7 +57,7 @@ const COLORS: [&str; 16] = [
     "yellow",
 ];
 const SELECTORS: [&str; 6] = ["@a", "@e", "@n", "@p", "@r", "@s"];
-const OPTIONS: [&str; 21] = [
+pub(crate) const OPTIONS: [&str; 21] = [
     "advancements",
     "distance",
     "dx",
@@ -81,7 +80,7 @@ const OPTIONS: [&str; 21] = [
     "y_rotation",
     "z",
 ];
-const SORTS: [&str; 4] = ["arbitrary", "furthest", "nearest", "random"];
+pub(crate) const SORTS: [&str; 4] = ["arbitrary", "furthest", "nearest", "random"];
 /// The numbered inventory slots a command can name: the group and how many it has.
 const SLOT_GROUPS: [(&str, u32); 7] = [
     ("container", 54),
@@ -292,7 +291,7 @@ impl Names {
             }
             17 => words(out, &["F00", "FF0000"]),
             18 | 19 | 22 => {
-                let _ = tag_offers(line, at, out);
+                let _ = tag_offers(line, at, false, out);
             }
             24 | 45 | 47 | 52..=54 => out.ask = true,
             25 => {
@@ -520,7 +519,12 @@ impl Names {
             let name = &line[from..end];
             let known = full(name);
             let is_component = self.components().any(|component| *component == known);
-            let is_component = is_component && !used.contains(&known);
+            if !removed && name.is_empty() && line[at..].starts_with(']') {
+                return;
+            }
+            if used.contains(&known) {
+                return out.add(line, end, ["!".to_string()]);
+            }
             if end == line.len() || !is_component {
                 if !removed && is_component {
                     return out.add(line, end, ["=".to_string()]);
@@ -607,17 +611,17 @@ impl Names {
 }
 
 /// The options in the brackets of an entity selector.
-struct Selector<'a> {
-    line: &'a str,
-    at: usize,
+pub(crate) struct Selector<'a> {
+    pub line: &'a str,
+    pub at: usize,
     /// The options that cannot be given (any more).
-    closed: Vec<&'static str>,
-    /// A name was ruled out, so none can be asked for.
-    other_name: bool,
+    pub closed: Vec<&'static str>,
+    /// The options that were given with a `!`.
+    pub ruled_out: Vec<&'static str>,
 }
 
 impl<'a> Selector<'a> {
-    fn new(kind: char, line: &'a str, at: usize) -> Self {
+    pub fn new(kind: char, line: &'a str, at: usize) -> Self {
         let closed = match kind {
             's' => vec!["limit", "sort"],
             'a' | 'p' | 'r' => vec!["type"],
@@ -627,7 +631,7 @@ impl<'a> Selector<'a> {
             line,
             at,
             closed,
-            other_name: false,
+            ruled_out: Vec::new(),
         }
     }
 
@@ -639,6 +643,7 @@ impl<'a> Selector<'a> {
 
     fn offer(mut self, names: &Names, out: &mut Offers) {
         let line = self.line;
+        let lacks = |registry: &str, name: &str| !names.has(registry, name);
         loop {
             self.at = skip_spaces(line, self.at);
             let from = self.at;
@@ -647,7 +652,7 @@ impl<'a> Selector<'a> {
             };
             if end == line.len() {
                 // A known option that cannot be given here lists all that can, after itself.
-                let refused = OPTIONS.contains(&key) && self.closed.contains(&key);
+                let refused = self.closed.contains(&key);
                 let options = self
                     .options()
                     .filter(|option| refused || option.starts_with(&lower(key)));
@@ -662,121 +667,53 @@ impl<'a> Selector<'a> {
                 return;
             }
             self.at = skip_spaces(line, equals + 1);
-            if !self.value(option, names, out) {
-                return;
+            if self.read_value(option, &lacks).is_err() {
+                return self.offer_value(option, names, out);
             }
             self.at = skip_spaces(line, self.at);
             match line[self.at..].chars().next() {
-                None => return out.add(line, self.at, [",", "]"].map(String::from)),
                 Some(',') => self.at += 1,
-                Some(_) => return,
+                Some(']') => return,
+                _ => return out.add(line, self.at, [",", "]"].map(String::from)),
             }
         }
     }
 
-    /// Offers values that can be ruled out with a `!`: both kinds while nothing is typed.
-    fn ruled(
-        &self,
-        not: bool,
-        typed: &str,
-        values: Vec<String>,
-        tags: Vec<String>,
-        out: &mut Offers,
-    ) {
-        let both = typed.is_empty() && !not;
-        if not || both {
-            let all = values.iter().chain(&tags);
-            out.add(self.line, self.at, all.map(|value| format!("!{value}")));
-        }
-        if !not {
-            out.add(self.line, self.at, values);
-        }
-        if both {
-            out.add(self.line, self.at, tags);
-        }
-    }
-
-    /// Reads the value of `option`. False when the line ends in it or it is wrong.
-    fn value(&mut self, option: &'static str, names: &Names, out: &mut Offers) -> bool {
+    /// Offers what fits for a value that is not whole yet, if the line ends in it.
+    fn offer_value(&self, option: &str, names: &Names, out: &mut Offers) {
         let line = self.line;
-        let from = self.at;
-        let negated = line[from..].starts_with('!');
-        let text = skip_spaces(line, from + usize::from(negated));
-        let typed = &line[from..];
-        match option {
-            "name" | "team" | "tag" | "predicate" => {
-                let Some((_, end)) = string(line, text) else {
-                    return false;
-                };
-                self.at = end;
-                if option == "name" && !negated && self.other_name {
-                    return false;
-                }
-                self.other_name |= option == "name";
-                if !negated && matches!(option, "name" | "team") {
-                    self.closed.push(option);
-                }
-                true
+        let typed = &line[self.at..];
+        let not = typed.starts_with('!');
+        let from = self.at + usize::from(not);
+        let word = &line[from..];
+        if word_end(line, from) != line.len() {
+            return;
+        }
+        let words = |words: &[&str]| -> Vec<String> {
+            let fits = words.iter().filter(|name| name.starts_with(word));
+            fits.map(|name| (*name).to_string()).collect()
+        };
+        let (values, tags) = match option {
+            "sort" => return out.add(line, self.at, words(&SORTS)),
+            "gamemode" => (words(&GAMEMODES), Vec::new()),
+            "type" => {
+                let tags = ids(word, names.tags(ENTITY_TYPE));
+                let tags = tags.map(|tag| format!("#{tag}")).collect();
+                (ids(word, names.registry(ENTITY_TYPE)).collect(), tags)
             }
-            "gamemode" | "sort" | "type" => {
-                let tag = option == "type" && line[text..].starts_with('#');
-                let end = word_end(line, text + usize::from(tag));
-                let word = &line[text + usize::from(tag)..end];
-                let known = match option {
-                    "gamemode" => GAMEMODES.contains(&word),
-                    "sort" => !negated && SORTS.contains(&word),
-                    _ => tag || names.has(ENTITY_TYPE, word),
-                };
-                if known {
-                    self.at = end;
-                    if !negated && !tag {
-                        self.closed.push(option);
-                    }
-                    return true;
-                }
-                if end == line.len() {
-                    match option {
-                        "sort" => {
-                            let sorts = SORTS.iter().filter(|sort| sort.starts_with(typed));
-                            out.add(line, from, sorts.map(|sort| (*sort).to_string()));
-                        }
-                        "gamemode" => {
-                            let modes = GAMEMODES.iter().filter(|mode| mode.starts_with(word));
-                            let modes = modes.map(|mode| (*mode).to_string()).collect();
-                            self.ruled(negated, word, modes, Vec::new(), out);
-                        }
-                        _ => {
-                            let types = ids(word, names.registry(ENTITY_TYPE)).collect();
-                            let tags = ids(word, names.tags(ENTITY_TYPE));
-                            let tags = tags.map(|tag| format!("#{tag}")).collect();
-                            self.ruled(negated, word, types, tags, out);
-                        }
-                    }
-                }
-                false
-            }
-            "nbt" => match tag_end(line, text) {
-                Some(end) => {
-                    self.at = end;
-                    true
-                }
-                None => false,
-            },
-            "scores" | "advancements" => {
-                let Some(end) = braces_end(line, from) else {
-                    return false;
-                };
-                self.at = end;
-                self.closed.push(option);
-                true
-            }
-            _ => {
-                let end = typed
-                    .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-')))
-                    .map_or(line.len(), |length| from + length);
-                self.at = end;
-                self.closed.push(option);
-                line[from..end].bytes().any(|b| b.is_ascii_digit())
+            _ => return,
+        };
+        // Both kinds while nothing is typed, and only the excluded ones after another of those.
+        let excluded = not || word.is_empty();
+        let plain = !not && !self.ruled_out.contains(&option);
+        if excluded {
+            let all = values.iter().chain(&tags);
+            out.add(line, self.at, all.map(|value| format!("!{value}")));
+        }
+        if plain {
+            out.add(line, self.at, values);
+            if excluded {
+                out.add(line, self.at, tags);
             }
         }
     }
@@ -920,7 +857,7 @@ fn has_block_entity(id: &str) -> bool {
 
 /// What can follow in a value in the text form of NBT, as the text component and NBT value
 /// arguments offer it. `Ok` is the end of a whole value.
-fn tag_offers(line: &str, at: usize, out: &mut Offers) -> Result<usize, ()> {
+fn tag_offers(line: &str, at: usize, in_array: bool, out: &mut Offers) -> Result<usize, ()> {
     let at = skip_spaces(line, at);
     let add = |out: &mut Offers, next: &str| {
         out.add(line, line.len(), next.chars().map(String::from));
@@ -963,7 +900,7 @@ fn tag_offers(line: &str, at: usize, out: &mut Offers) -> Result<usize, ()> {
                         Some(_) => return Err(()),
                     }
                 }
-                from = tag_offers(line, from, out)?;
+                from = tag_offers(line, from, typed_array, out)?;
                 let ended = from == line.len();
                 from = skip_spaces(line, from);
                 match line[from..].chars().next() {
@@ -987,7 +924,10 @@ fn tag_offers(line: &str, at: usize, out: &mut Offers) -> Result<usize, ()> {
             };
             if end == line.len() {
                 let digits = word.trim_start_matches(['+', '-']);
-                let next = if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                let whole = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+                let next = if whole && in_array {
+                    "bBiIlLsSuU"
+                } else if whole {
                     ".bBdDeEfFiIlLsSuU"
                 } else if digits.starts_with(|c: char| c.is_ascii_digit()) {
                     let fraction = digits.bytes().all(|b| b.is_ascii_digit() || b == b'.');
@@ -1006,7 +946,7 @@ fn tag_offers(line: &str, at: usize, out: &mut Offers) -> Result<usize, ()> {
                         None => return add(out, ")"),
                         Some(')') => return Ok(from + 1),
                         Some(',') => from += 1,
-                        Some(_) => from = tag_offers(line, from, out)?,
+                        Some(_) => from = tag_offers(line, from, false, out)?,
                     }
                 }
             }
@@ -1023,7 +963,7 @@ fn empty(text: &str) -> Option<&str> {
     text.is_empty().then_some(text)
 }
 
-fn full(name: &str) -> String {
+pub(crate) fn full(name: &str) -> String {
     match name.contains(':') {
         true => name.to_string(),
         false => format!("minecraft:{name}"),
@@ -1060,7 +1000,7 @@ fn ids<'a>(
         .cloned()
 }
 
-fn slots(groups: bool) -> impl Iterator<Item = String> {
+pub(crate) fn slots(groups: bool) -> impl Iterator<Item = String> {
     let numbered = SLOT_GROUPS
         .into_iter()
         .flat_map(|(group, count)| (0..count).map(move |at| format!("{group}.{at}")));
@@ -1101,19 +1041,19 @@ fn coordinates(line: &str, at: usize, places: usize, out: &mut Offers) {
     }
 }
 
-fn skip_spaces(line: &str, at: usize) -> usize {
+pub(crate) fn skip_spaces(line: &str, at: usize) -> usize {
     line.len() - line[at..].trim_start_matches(' ').len()
 }
 
 /// The end of a resource name.
-fn word_end(line: &str, at: usize) -> usize {
+pub(crate) fn word_end(line: &str, at: usize) -> usize {
     line[at..]
         .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '/' | '.' | '-')))
         .map_or(line.len(), |length| at + length)
 }
 
 /// A quoted string or an unquoted one, which may be empty, and its end. `None` for an open quote.
-fn string(line: &str, at: usize) -> Option<(&str, usize)> {
+pub(crate) fn string(line: &str, at: usize) -> Option<(&str, usize)> {
     let rest = &line[at..];
     if let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\'')) {
         let end = quote_end(line, at, quote)?;
@@ -1125,7 +1065,7 @@ fn string(line: &str, at: usize) -> Option<(&str, usize)> {
     Some((&line[at..end], end))
 }
 
-fn quote_end(line: &str, at: usize, quote: char) -> Option<usize> {
+pub(crate) fn quote_end(line: &str, at: usize, quote: char) -> Option<usize> {
     let mut escaped = false;
     for (offset, c) in line[at + 1..].char_indices() {
         match c {
@@ -1138,26 +1078,19 @@ fn quote_end(line: &str, at: usize, quote: char) -> Option<usize> {
     None
 }
 
-/// The end of the closed braces that start at `at`.
-fn braces_end(line: &str, at: usize) -> Option<usize> {
-    line[at..]
-        .starts_with('{')
-        .then(|| tag_end(line, at))
-        .flatten()
-}
-
 /// The end of the NBT value at `at`: closed brackets, a closed string or a word.
-fn tag_end(line: &str, at: usize) -> Option<usize> {
+pub(crate) fn tag_end(line: &str, at: usize) -> Option<usize> {
     if !line[at..].starts_with(['{', '[']) {
         let (_, end) = string(line, at)?;
         return (end > at).then_some(end);
     }
-    let mut depth = 0usize;
+    let mut open = Vec::new();
     let mut from = at;
     while let Some(c) = line[from..].chars().next() {
         match c {
-            '{' | '[' => depth += 1,
-            '}' | ']' => depth -= 1,
+            '{' => open.push('}'),
+            '[' => open.push(']'),
+            '}' | ']' if open.pop() != Some(c) => return None,
             '"' | '\'' => {
                 from = quote_end(line, from, c)?;
                 continue;
@@ -1165,7 +1098,7 @@ fn tag_end(line: &str, at: usize) -> Option<usize> {
             _ => {}
         }
         from += c.len_utf8();
-        if depth == 0 {
+        if open.is_empty() {
             return Some(from);
         }
     }

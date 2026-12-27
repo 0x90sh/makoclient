@@ -64,11 +64,14 @@ final class ChatLineRecorder {
 		Map<String, Object> out = new LinkedHashMap<>();
 		for (String registry : List.of("block", "item", "entity_type", "sound_event", "particle_type", "mob_effect", "attribute",
 				"point_of_interest_type", "data_component_type", "custom_stat")) {
-			List<String> names = new ArrayList<>();
-			BuiltInRegistries.REGISTRY.getValue(Identifier.withDefaultNamespace(registry)).keySet()
-					.forEach(name -> names.add(String.valueOf(name)));
-			out.put(registry, names);
+			out.put(registry, inOrder(BuiltInRegistries.REGISTRY.getValue(Identifier.withDefaultNamespace(registry))));
 		}
+		net.minecraft.core.RegistryAccess sent = net.minecraft.client.Minecraft.getInstance().level.registryAccess();
+		out.put("damage_type", inOrder(sent.lookupOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)));
+		out.put("enchantment", inOrder(sent.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)));
+		out.put("worldgen/biome", inOrder(sent.lookupOrThrow(net.minecraft.core.registries.Registries.BIOME)));
+		out.put("dialog", inOrder(sent.lookupOrThrow(net.minecraft.core.registries.Registries.DIALOG)));
+		out.put("test_instance", inOrder(sent.lookupOrThrow(net.minecraft.core.registries.Registries.TEST_INSTANCE)));
 		Map<String, Object> blocks = new LinkedHashMap<>();
 		BuiltInRegistries.BLOCK.forEach(block -> {
 			Map<String, Object> properties = new LinkedHashMap<>();
@@ -79,6 +82,15 @@ final class ChatLineRecorder {
 		});
 		out.put("block_properties", blocks);
 		return out;
+	}
+
+	/** The names in the order of their numbers, which the tags use. */
+	private static <T> List<String> inOrder(net.minecraft.core.Registry<T> registry) {
+		List<String> names = new ArrayList<>();
+		for (T entry : registry) {
+			names.add(String.valueOf(registry.getKey(entry)));
+		}
+		return names;
 	}
 
 	private static <T extends Comparable<T>> List<String> valueNames(net.minecraft.world.level.block.state.properties.Property<T> property) {

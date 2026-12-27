@@ -550,22 +550,31 @@ pub mod serverbound {
 
     pub const CONFIG_CUSTOM_CLICK_ID: i32 = 0x08;
 
+    /// The end tag, which stands for no payload.
+    const NO_PAYLOAD: u8 = 0;
+
     impl CustomClickAction {
+        /// The payload is preceded by its length in bytes (recorded: `1.21.11-chat-clicks`).
         pub fn write(&self, out: &mut Vec<u8>) -> Result<()> {
             write_string(out, &self.id, MAX_ID_CHARS)?;
-            write_bool(out, self.payload.is_some());
-            if let Some(tag) = &self.payload {
-                write_network_nbt(out, tag)?;
+            let mut payload = Vec::new();
+            match &self.payload {
+                Some(tag) => write_network_nbt(&mut payload, tag)?,
+                None => payload.push(NO_PAYLOAD),
             }
+            write_count(out, payload.len())?;
+            out.extend_from_slice(&payload);
             Ok(())
         }
 
         pub fn read(s: &mut &[u8]) -> Result<Self> {
             let id = read_id(s)?;
-            let payload = if read_bool(s)? {
-                Some(read_network_nbt(s)?)
-            } else {
-                None
+            let length = read_count(s, 1)?;
+            let (mut payload, rest) = s.split_at(length);
+            *s = rest;
+            let payload = match payload {
+                [NO_PAYLOAD] => None,
+                _ => Some(read_network_nbt(&mut payload)?),
             };
             Ok(Self { id, payload })
         }
@@ -706,13 +715,19 @@ mod tests {
             payload: Some(Nbt::Compound(vec![("k".into(), Nbt::Byte(1))])),
         };
         let wire = p.encode().unwrap();
-        assert_eq!(wire[..6], [0x41, 3, b'a', b':', b'b', 1]);
+        assert_eq!(
+            wire,
+            [0x41, 3, b'a', b':', b'b', 7, 10, 1, 0, 1, b'k', 1, 0]
+        );
         assert_eq!(CustomClickAction::decode(&wire).unwrap(), p);
         let none = CustomClickAction {
             id: "a:b".into(),
             payload: None,
         };
-        assert_eq!(none.encode().unwrap(), [0x41, 3, b'a', b':', b'b', 0]);
+        let wire = none.encode().unwrap();
+        assert_eq!(wire, [0x41, 3, b'a', b':', b'b', 1, 0]);
+        assert_eq!(CustomClickAction::decode(&wire).unwrap(), none);
+        assert!(CustomClickAction::decode(&[0x41, 1, b'a', 9, 0]).is_err());
     }
 
     #[test]

@@ -32,6 +32,7 @@ use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
 use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
 use crate::v774_chat_events::ClickEvent;
+use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
 use crate::v774_dialog::{
     self as dialog, Action, AfterAction, Body, Button, Dialog, Input, Kind, Value,
@@ -315,6 +316,13 @@ struct UrlPrompt {
     wrapped: (f32, Vec<String>),
 }
 
+/// Asks before a clicked command runs.
+struct Question {
+    doubt: Doubt,
+    command: String,
+    buttons: [Rect; 2],
+}
+
 struct LinkEntry {
     label: String,
     url: String,
@@ -329,6 +337,7 @@ enum Screen {
 pub struct ServerScreens {
     screen: Option<Screen>,
     prompt: Option<UrlPrompt>,
+    question: Option<Question>,
     /// A link prompt that came from the pause menu ended: the pause menu is shown again.
     reopen_pause: bool,
     /// The "Note about custom screens" over the Server Links list (the warning button), its two
@@ -595,6 +604,7 @@ impl ServerScreens {
         Self {
             screen: None,
             prompt: None,
+            question: None,
             reopen_pause: false,
             info: None,
             disconnect: false,
@@ -604,7 +614,7 @@ impl ServerScreens {
     }
 
     pub fn is_open(&self) -> bool {
-        self.screen.is_some() || self.prompt.is_some()
+        self.screen.is_some() || self.prompt.is_some() || self.question.is_some()
     }
 
     /// The pause menu's Give Feedback and Report Bugs: the real client asks first whether to open the
@@ -636,6 +646,27 @@ impl ServerScreens {
         true
     }
 
+    /// A link in the chat was clicked, which stays open under the question.
+    pub fn ask_url(&mut self, url: String) {
+        self.prompt = Some(UrlPrompt {
+            url,
+            then_close: false,
+            trusted: false,
+            copy_to_pause: false,
+            buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+            wrapped: (0.0, Vec::new()),
+        });
+    }
+
+    /// A command in the chat was clicked that the real client does not simply run.
+    pub fn ask_command(&mut self, doubt: Doubt, command: String) {
+        self.question = Some(Question {
+            doubt,
+            command,
+            buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 2],
+        });
+    }
+
     pub fn has_links(&self) -> bool {
         !self.links.is_empty()
     }
@@ -647,7 +678,9 @@ impl ServerScreens {
 
     /// A dialog or a link prompt is open: the world behind it is blurred like behind the pause menu.
     pub fn wants_blur(&self) -> bool {
-        self.prompt.is_some() || matches!(self.screen, Some(Screen::Dialog(_)))
+        self.prompt.is_some()
+            || self.question.is_some()
+            || matches!(self.screen, Some(Screen::Dialog(_)))
     }
 
     pub fn takes_wheel(&self) -> bool {
@@ -711,6 +744,7 @@ impl ServerScreens {
             now,
         ))));
         self.prompt = None;
+        self.question = None;
     }
 
     /// Open Book: the pages of the written book in the player's hand.
@@ -719,6 +753,7 @@ impl ServerScreens {
             pages, lang, now,
         ))));
         self.prompt = None;
+        self.question = None;
     }
 
     /// A book and quill used: `slot` is the hotbar slot, or 40 for the off hand.
@@ -727,6 +762,7 @@ impl ServerScreens {
         book.set_author(author);
         self.screen = Some(Screen::Book(Box::new(book)));
         self.prompt = None;
+        self.question = None;
     }
 
     fn book_action(&mut self, action: BookAction, lang: &Lang, now: Instant, out: &mut Outcome) {
@@ -759,6 +795,12 @@ impl ServerScreens {
                 ClickEvent::OpenUrl(url) => {
                     self.run_action(Action::OpenUrl(url), lang, now, out, false);
                 }
+                ClickEvent::Custom { id, payload } => {
+                    self.run_action(Action::Custom { id, payload }, lang, now, out, false);
+                }
+                ClickEvent::ShowDialog(dialog) => {
+                    self.run_action(Action::ShowDialog(dialog), lang, now, out, false);
+                }
                 ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => {}
             },
         }
@@ -777,6 +819,7 @@ impl ServerScreens {
             now,
         )]));
         self.prompt = None;
+        self.question = None;
         true
     }
 
@@ -815,6 +858,7 @@ impl ServerScreens {
     /// Clear Dialog, or the connection ended.
     pub fn close(&mut self) -> bool {
         self.prompt = None;
+        self.question = None;
         self.screen.take().is_some()
     }
 
@@ -844,6 +888,12 @@ impl ServerScreens {
         if self.info.is_some() {
             if code == KeyCode::Escape {
                 self.info = None;
+            }
+            return Outcome::default();
+        }
+        if self.question.is_some() {
+            if code == KeyCode::Escape {
+                self.question = None;
             }
             return Outcome::default();
         }
@@ -988,6 +1038,22 @@ impl ServerScreens {
             && top.icon.contains(cursor)
         {
             self.info = Some([Rect::new(0.0, 0.0, 0.0, 0.0); 2]);
+            return out;
+        }
+        if let Some(question) = &self.question {
+            let hit = |index: usize| question.buttons[index].contains(cursor);
+            if button == MouseButton::Left && (hit(0) || hit(1)) {
+                let run = hit(0);
+                if let Some(question) = self.question.take().filter(|_| run) {
+                    match question.doubt {
+                        Doubt::Signed => {
+                            let line = format!("/{}", question.command);
+                            self.clipboard().set(&line);
+                        }
+                        _ => out.send.push(ScreenSend::Command(question.command)),
+                    }
+                }
+            }
             return out;
         }
         if let Some(prompt) = &self.prompt {
@@ -1316,7 +1382,9 @@ impl ServerScreens {
                 }
             }
         }
-        if let Some(prompt) = &mut self.prompt {
+        if let Some(question) = &mut self.question {
+            draw_question(ui, question, size, cursor, lang);
+        } else if let Some(prompt) = &mut self.prompt {
             draw_prompt(ui, prompt, size, cursor, lang);
         } else if let Some(buttons) = &mut self.info {
             draw_info(ui, buttons, size, cursor, lang);
@@ -2125,38 +2193,116 @@ fn draw_info(
     cursor: (f32, f32),
     lang: &Lang,
 ) {
-    crate::v774_pause::Pause::draw_shade(ui);
-    let cx = (w / 2.0).floor();
     let contents = translate(
         lang,
         "menu.custom_screen_info.contents",
         "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
     );
-    let lines = wrap_spans(ui, &[plain_span(contents)], w - 50.0);
-    let text_height = lines.len() as f32 * LINE;
-    let top = column_top(h, note_height(text_height));
     let title = translate(
         lang,
         "menu.custom_screen_info.title",
         "Note about custom screens",
     );
+    let labels = [
+        translate(lang, "menu.disconnect", "Disconnect"),
+        translate(lang, "gui.back", "Back"),
+    ];
+    let contents = [plain_span(contents)];
+    draw_note(ui, (title, &contents, labels), buttons, (w, h), cursor);
+}
+
+/// Whether to run a clicked command (real frames `commands_op` and `clicks`, oracle runs
+/// 52117804204 and 52118228429): laid out like the note about custom screens, the command yellow.
+fn draw_question(
+    ui: &mut Ui,
+    question: &mut Question,
+    size: (f32, f32),
+    cursor: (f32, f32),
+    lang: &Lang,
+) {
+    let (text, run) = match question.doubt {
+        Doubt::Unknown => (
+            translate(
+                lang,
+                "multiplayer.confirm_command.parse_errors",
+                "You are trying to execute an unrecognized or invalid command.\nAre you sure?\nCommand: %s",
+            ),
+            RUN,
+        ),
+        Doubt::Elevated => (
+            translate(
+                lang,
+                "multiplayer.confirm_command.permissions_required",
+                "You are trying to execute a command that requires elevated permissions.\nThis might negatively affect your game.\nAre you sure?\nCommand: %s",
+            ),
+            RUN,
+        ),
+        Doubt::Signed => (
+            translate(
+                lang,
+                "multiplayer.confirm_command.signature_required",
+                "You are trying to execute a command that will send chat messages using your name.\nIt can only be run from the chat screen\nCommand: %s",
+            ),
+            ("chat.copy", "Copy to Clipboard"),
+        ),
+    };
+    let (before, after) = text.split_once("%s").unwrap_or((text, ""));
+    let command = FlatSpan {
+        color: COMMAND_COLOR,
+        ..plain_span(&question.command)
+    };
+    let contents = [plain_span(before), command, plain_span(after)];
+    let title = translate(
+        lang,
+        "multiplayer.confirm_command.title",
+        "Confirm Command Execution",
+    );
+    let labels = [
+        translate(lang, run.0, run.1),
+        translate(lang, "gui.back", "Back"),
+    ];
+    draw_note(
+        ui,
+        (title, &contents, labels),
+        &mut question.buttons,
+        size,
+        cursor,
+    );
+}
+
+const RUN: (&str, &str) = ("multiplayer.confirm_command.run_command", "Run Command");
+const COMMAND_COLOR: u32 = 0xffff55;
+
+/// A title, 8 px, a text wrapped 50 short of the screen, 24 px and two buttons (150 wide, 4 apart),
+/// the whole column centred.
+fn draw_note(
+    ui: &mut Ui,
+    (title, contents, labels): (&str, &[FlatSpan], [&str; 2]),
+    buttons: &mut [Rect; 2],
+    (w, h): (f32, f32),
+    cursor: (f32, f32),
+) {
+    crate::v774_pause::Pause::draw_shade(ui);
+    let cx = (w / 2.0).floor();
+    let lines = wrap_spans(ui, contents, w - 50.0);
+    let text_height = lines.len() as f32 * LINE;
+    let top = column_top(h, note_height(text_height));
     let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
     crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
     let mut y = top + LINE + 8.0;
     for line in &lines {
         let text: String = line.iter().map(|span| span.text.as_str()).collect();
-        let text = text.trim_end();
-        let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let lw = ui.text_width(text.trim_end(), TEXT_SIZE, Weight::Regular);
         // The real widget halves the line's width in whole pixels.
-        crate::v774_options::shadowed(ui, cx - (lw / 2.0).floor(), y, text, WHITE);
+        let mut x = cx - (lw / 2.0).floor();
+        for span in line {
+            crate::v774_options::shadowed(ui, x, y, &span.text, span.color);
+            x += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+        }
         y += LINE;
     }
     buttons[0] = Rect::new(cx - 152.0, y + 24.0, 150.0, BUTTON_H);
     buttons[1] = Rect::new(cx + 2.0, y + 24.0, 150.0, BUTTON_H);
-    let labels = [
-        translate(lang, "menu.disconnect", "Disconnect"),
-        translate(lang, "gui.back", "Back"),
-    ];
     for (rect, label) in buttons.iter().zip(labels) {
         draw_button(ui, *rect, label, true, rect.contains(cursor), WHITE);
     }

@@ -3496,13 +3496,12 @@ impl Game {
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::Commands(commands) => {
-                self.chat
-                    .set_commands(
-                        commands.nodes,
-                        commands.root,
-                        &self.world.registries,
-                        &self.assets.registry,
-                    );
+                self.chat.set_commands(
+                    commands.nodes,
+                    commands.root,
+                    &self.world.registries,
+                    &self.assets.registry,
+                );
             }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -3767,18 +3766,16 @@ impl Game {
                 }
             }
             PlayEvent::ShowDialog(packet) => match &packet.dialog {
-                DialogRef::Inline(tag) => {
-                    if self
-                        .server_screens
-                        .show_dialog(tag, self.chat.lang(), Instant::now())
-                    {
-                        self.screen_opened();
-                    }
-                }
+                DialogRef::Inline(tag) => self.show_dialog(tag),
                 DialogRef::Registry(id) => {
-                    log::warn!(
-                        "a server showed registry dialog {id}, which this client does not look up"
-                    );
+                    let name = self.world.registries.name("minecraft:dialog", *id);
+                    if name != Some("minecraft:server_links") {
+                        log::warn!(
+                            "a server showed registry dialog {id}, which this client does not look up"
+                        );
+                    } else {
+                        self.show_dialog(&Nbt::String("minecraft:server_links".into()));
+                    }
                 }
             },
             PlayEvent::ClearDialog => {
@@ -8868,7 +8865,8 @@ impl Game {
         if self.advancements.take_reopen_pause() {
             self.pause.open();
         }
-        if out.closed {
+        // A dialog the chat opened leads back to it (`1.21.11-chat-clicks`).
+        if out.closed && !self.chat.is_open() {
             self.set_grab(true);
         }
     }
@@ -9374,6 +9372,21 @@ impl Game {
         (size, cursor)
     }
 
+    /// Opens a dialog the server sent, or the one of the server's links by its name.
+    fn show_dialog(&mut self, dialog: &Nbt) {
+        let now = Instant::now();
+        let shown = if dialog.as_str() == Some("minecraft:server_links") {
+            self.server_screens.open_links(self.chat.lang(), now);
+            true
+        } else {
+            self.server_screens
+                .show_dialog(dialog, self.chat.lang(), now)
+        };
+        if shown {
+            self.screen_opened();
+        }
+    }
+
     fn chat_clicked(&mut self, outcome: ClickOutcome) {
         if let Some(send) = outcome.send
             && let Some(net) = &self.net
@@ -9381,10 +9394,17 @@ impl Game {
         {
             log::warn!("cannot send a chat packet: {error}");
         }
-        if let Some(url) = outcome.open_url
-            && let Err(error) = crate::links::open(&url)
-        {
-            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
+        if let Some(custom) = &outcome.custom {
+            self.send(custom, "a custom click");
+        }
+        if let Some(url) = outcome.ask_url {
+            self.server_screens.ask_url(url);
+        }
+        if let Some((doubt, command)) = outcome.ask_command {
+            self.server_screens.ask_command(doubt, command);
+        }
+        if let Some(dialog) = &outcome.dialog {
+            self.show_dialog(dialog);
         }
         if let Some(path) = outcome.open_file
             && let Err(error) = crate::links::open_file(&path)
