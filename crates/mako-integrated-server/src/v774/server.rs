@@ -908,7 +908,7 @@ impl State {
             return Ok(());
         };
         let mut dirty = false;
-        for (cx, cz) in self.world.chunk_positions() {
+        for (cx, cz) in self.world.take_unsaved() {
             let Some(diff) = self.world.chunk_diff(cx, cz) else {
                 continue;
             };

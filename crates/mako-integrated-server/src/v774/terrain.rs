@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use mako_protocol::v774::chunk::{ChunkData, LightData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
@@ -222,6 +222,8 @@ pub struct TerrainWorld {
     blocks: TerrainBlocks,
     chunks: FxHashMap<(i32, i32), Vec<Section>>,
     dirty: HashSet<(i32, i32)>,
+    /// Columns changed since the last [`Self::take_unsaved`].
+    unsaved: FxHashSet<(i32, i32)>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
     continental: Noise,
@@ -256,6 +258,7 @@ impl TerrainWorld {
             blocks,
             chunks: FxHashMap::default(),
             dirty: HashSet::new(),
+            unsaved: FxHashSet::default(),
             opacity: None,
             lit: LitChunks::default(),
             continental: Noise::new(seed as u64, 1),
@@ -756,6 +759,7 @@ impl TerrainWorld {
                 section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
                 self.lit.forget(key);
                 self.dirty.insert(key);
+                self.unsaved.insert(key);
                 true
             }
             None => false,
@@ -854,6 +858,10 @@ impl TerrainWorld {
         self.chunks.keys().copied()
     }
 
+    pub(super) fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.unsaved).into_iter().collect()
+    }
+
     pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
         if !self.dirty.contains(&(cx, cz)) {
             return None;
@@ -877,12 +885,21 @@ impl TerrainWorld {
             return false;
         }
         self.lit.forget((cx, cz));
+        let fresh = !self.chunks.contains_key(&(cx, cz));
         let column = self.column_mut(cx, cz);
+        // A column that will diff to exactly what was loaded needs no new diff at the next save.
+        let as_saved = fresh
+            && sections
+                .iter()
+                .all(|(y, section)| column[usize::from(*y)] != *section);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();
         }
         if !sections.is_empty() {
             self.dirty.insert((cx, cz));
+            if !as_saved {
+                self.unsaved.insert((cx, cz));
+            }
         }
         true
     }

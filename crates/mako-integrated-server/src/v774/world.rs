@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 const DIRECT_BITS: u8 = 15;
 const MAX_INDIRECT_PALETTE: usize = 256;
@@ -60,6 +60,8 @@ pub struct FlatWorld {
     chunks: FxHashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
+    /// Columns changed since the last [`Self::take_unsaved`].
+    unsaved: FxHashSet<(i32, i32)>,
 }
 
 impl FlatWorld {
@@ -70,6 +72,7 @@ impl FlatWorld {
             chunks: FxHashMap::default(),
             opacity: None,
             lit: LitChunks::default(),
+            unsaved: FxHashSet::default(),
         }
     }
 
@@ -151,6 +154,7 @@ impl FlatWorld {
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
         self.lit.forget((x >> 4, z >> 4));
+        self.unsaved.insert((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
         match column.get_mut(index) {
             Some(section) => {
@@ -205,6 +209,10 @@ impl FlatWorld {
         self.chunks.keys().copied()
     }
 
+    fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.unsaved).into_iter().collect()
+    }
+
     pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
         let column = self.chunks.get(&(cx, cz))?;
         let pristine = self.generate();
@@ -225,9 +233,19 @@ impl FlatWorld {
             return false;
         }
         self.lit.forget((cx, cz));
+        let fresh = !self.chunks.contains_key(&(cx, cz));
         let column = self.column_mut(cx, cz);
+        // A column that will diff to exactly what was loaded needs no new diff at the next save.
+        let as_saved = fresh
+            && !sections.is_empty()
+            && sections
+                .iter()
+                .all(|(y, section)| column[usize::from(*y)] != *section);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();
+        }
+        if !as_saved {
+            self.unsaved.insert((cx, cz));
         }
         true
     }
@@ -725,6 +743,15 @@ impl ServerWorld {
         }
     }
 
+    /// The columns whose difference from the generator may have changed since the last call;
+    /// every other one diffs to what it did then.
+    pub(super) fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
+        match self {
+            Self::Flat(world) => world.take_unsaved(),
+            Self::Generated(world) => world.take_unsaved(),
+        }
+    }
+
     pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
         match self {
             Self::Flat(world) => world.chunk_diff(cx, cz),
@@ -845,6 +872,21 @@ mod tests {
         assert_eq!(world.block(3, -60, 5), Some(AIR));
         assert_eq!(world.block(3, 320, 5), None);
         assert_eq!(world.block(-17, -61, -1), Some(blocks.grass));
+    }
+
+    #[test]
+    fn only_changed_columns_wait_for_the_next_save() {
+        let mut world = flat();
+        world.block(40, -61, 40);
+        assert!(world.take_unsaved().is_empty());
+        assert!(world.set_block(1, -61, 1, AIR));
+        assert_eq!(world.take_unsaved(), [(0, 0)]);
+        assert!(world.take_unsaved().is_empty());
+
+        let diff = world.chunk_diff(0, 0).unwrap();
+        let mut loaded = flat();
+        assert!(loaded.apply_chunk(0, 0, &diff));
+        assert!(loaded.take_unsaved().is_empty());
     }
 
     #[test]
