@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(read[1].block(7, 7, 7), Some(0));
         assert_eq!(read[2].blocks.get(4095), Some(direct_ids[4095]));
         assert_eq!(read[0].block(16, 0, 0), None);
-        assert!(read_sections(&data, 2).is_err());
+        assert_eq!(read_sections(&data, 2).unwrap(), read[..2]);
         assert!(read_sections(&data, 4).is_err());
     }
 
