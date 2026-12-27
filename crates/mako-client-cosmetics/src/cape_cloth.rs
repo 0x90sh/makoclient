@@ -99,10 +99,12 @@ impl CapeCloth {
         std::array::from_fn(|i| {
             let (from, to) = (self.prev_shape[i], self.shape[i]);
             let reach = i as f32 / (CAPE_SEGMENTS - 1) as f32;
-            let ripple = (age * RIPPLE_RATE - i as f32 * RIPPLE_PHASE).sin()
-                * RIPPLE_DEGREES
-                * reach
-                * speed;
+            // A cape at rest, and every mob's unused one, has no ripple to work out.
+            let ripple = if speed > 0.0 {
+                (age * RIPPLE_RATE - i as f32 * RIPPLE_PHASE).sin() * RIPPLE_DEGREES * reach * speed
+            } else {
+                0.0
+            };
             CapeSwing {
                 lift: from.lift + (to.lift - from.lift) * t + ripple,
                 side: from.side + (to.side - from.side) * t,

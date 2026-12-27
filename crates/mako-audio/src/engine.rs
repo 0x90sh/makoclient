@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -7,13 +8,12 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use crossbeam_queue::ArrayQueue;
 
-use crate::catalog::Catalog;
+use crate::catalog::{Caption, Catalog, bare};
 use crate::category::{Category, Volumes};
 use crate::core::{Command, Core, PlayRequest, SoundFiles};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
-const CATALOG_PATH: &str = "minecraft/sounds.json";
 const WORKER_TICK: Duration = Duration::from_millis(10);
 const SCRATCH_VALUES: usize = 16_384;
 
@@ -67,6 +67,7 @@ pub struct TrackState {
 }
 
 pub struct Audio {
+    captions: Arc<HashMap<String, Caption>>,
     track: Arc<TrackState>,
     requests: Option<Sender<Request>>,
     listener: Arc<SharedListener>,
@@ -77,6 +78,7 @@ pub struct Audio {
 impl Audio {
     pub fn silent(volumes: Arc<Volumes>) -> Self {
         Self {
+            captions: Arc::default(),
             track: Arc::default(),
             requests: None,
             listener: Arc::default(),
@@ -86,18 +88,11 @@ impl Audio {
     }
 
     pub fn start<F: SoundFiles>(files: F, volumes: Arc<Volumes>) -> Self {
-        let mut catalog = Catalog::default();
-        let mut loaded = false;
-        for layer in files.read_layers(CATALOG_PATH) {
-            match catalog.overlay(&layer) {
-                Ok(()) => loaded = true,
-                Err(error) => log::warn!("skipping sound list: {error}"),
-            }
-        }
-        if !loaded {
+        let Some(catalog) = Catalog::load(&files) else {
             log::warn!("audio disabled: no sound list in the Minecraft assets");
             return Self::silent(volumes);
-        }
+        };
+        let captions = Arc::new(catalog.captions());
         let listener = Arc::new(SharedListener::default());
         let active = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
@@ -124,12 +119,18 @@ impl Audio {
             return Self::silent(volumes);
         }
         Self {
+            captions,
             track,
             requests: Some(tx),
             listener,
             volumes,
             active,
         }
+    }
+
+    /// The words of the sound event `event`, if it has any.
+    pub fn caption(&self, event: &str) -> Option<&Caption> {
+        self.captions.get(bare(event))
     }
 
     pub fn volumes(&self) -> &Arc<Volumes> {

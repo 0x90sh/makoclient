@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
@@ -1279,6 +1279,19 @@ pub fn mob_model(name: &str) -> Option<&'static MobModel> {
         .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
+/// Arm poses of a piglin, from the recorded models (`1.21.11-model-pose/piglin_arms`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum PiglinArms {
+    #[default]
+    Free,
+    /// Pulling a crossbow in the right hand, 0 to 1 of the way.
+    Charging(f32),
+    /// A loaded crossbow in the right hand.
+    Holding,
+    /// Looking at an item in the off hand.
+    Admiring,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MobPose {
     pub position: Vec3,
@@ -1303,8 +1316,14 @@ pub struct MobPose {
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
     /// aim the bow.
     pub aggressive: bool,
-    /// The item in the right hand is a bow.
+    /// The item in the main hand is a bow.
     pub bow: bool,
+    /// A mob's main hand is the left one: a skeleton's bow aim and a piglin's arms are mirrored.
+    pub left_handed: bool,
+    /// What a piglin's arms are busy with.
+    pub piglin_arms: PiglinArms,
+    /// The yaw of the bed a sleeper lies in: the body is on its back, head towards it.
+    pub lying: Option<f32>,
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
     /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
@@ -1348,6 +1367,9 @@ impl Default for MobPose {
             limb_amount: 0.0,
             aggressive: false,
             bow: false,
+            left_handed: false,
+            piglin_arms: PiglinArms::Free,
+            lying: None,
             age: 0.0,
             swing: 0.0,
             swing_off_hand: false,
@@ -1415,9 +1437,56 @@ const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
 const RIDING_ARM: f32 = -0.343;
 /// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
 const PIGLIN_WEAPON_ARM: f32 = -1.8;
+/// How far an admiring piglin bows its head.
+const ADMIRING_HEAD: f32 = 0.5;
+
+/// The pitch and yaw of a busy piglin's arm, or `None` for an arm that moves as usual. `side` 0 is
+/// the right arm; a left-handed piglin mirrors every pose. Every number is read from the recorded
+/// models: the pulling arm moved by the share of the charge time, and the holding arms followed
+/// the head.
+fn piglin_arm(pose: &MobPose, side: usize) -> Option<[f32; 2]> {
+    let [pitch, yaw] = [pose.head_pitch, pose.head_yaw].map(f32::to_radians);
+    let main = side == usize::from(pose.left_handed);
+    let mirror = if pose.left_handed { -1.0 } else { 1.0 };
+    match (pose.piglin_arms, main) {
+        (PiglinArms::Charging(_), true) => Some([-0.9708, mirror * -0.8]),
+        (PiglinArms::Charging(pull), false) => {
+            Some([-0.9708 - 0.6 * pull, mirror * (0.4 + 0.45 * pull)])
+        }
+        (PiglinArms::Holding, true) => Some([pitch - 1.4708, yaw - mirror * 0.3]),
+        (PiglinArms::Holding, false) => Some([pitch - 1.5, yaw + mirror * 0.6]),
+        (PiglinArms::Admiring, false) => Some([-0.9, mirror * 0.5]),
+        _ => None,
+    }
+}
+
+/// The pitch of a piglin's weapon arm and of its free arm while it strikes, without the idle sway:
+/// least-squares fits of 38 recorded models within 0.0005 rad (`1.21.11-model-pose/left_piglins`,
+/// Oracle run 51202684393).
+fn piglin_strike(age: f32, swing: f32, weapon: bool) -> f32 {
+    let rest = 1.0 - swing;
+    let arc = (swing * PI).sin();
+    let early = ((1.0 - rest * rest) * PI).sin() * 0.4;
+    if weapon {
+        -1.885 + (age * 0.09).cos() * 0.15 + arc * 2.2 - early
+    } else {
+        (age * 0.19).cos() * 0.5 + arc * 1.2 - early
+    }
+}
+/// Both arms turn in by this much while a piglin strikes.
+const PIGLIN_STRIKE_TURN: f32 = 0.1571;
 
 /// A player's legs are turned and rolled out by this much at all times (`1.21.11-model-pose`).
 const LEG_TURN: f32 = 0.005;
+
+/// An ear's side (+1 the left one), its turn a tick of age and its turn a unit of walking.
+fn ear(name: &str) -> Option<(f32, f32, f32)> {
+    match name {
+        "left_ear" => Some((1.0, 0.12, 0.6)),
+        "right_ear" => Some((-1.0, 0.1, 0.5)),
+        _ => None,
+    }
+}
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -1433,6 +1502,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let bob = (pose.age * 0.067).sin() * 0.05;
     // Measured on the real client (`1.21.11-shots-swing`, run 50550152530): held-out zombie arms
     // drop during a swing, about 45 degrees one tick in and 60 at the middle.
+    // The arm angles by state are read off the recorded models (`1.21.11-model-pose`, `swing_mobs`
+    // and `undead_arms`).
     let strike = f * 1.2 - f1 * 0.4;
     let raise = -PI / if pose.aggressive { 1.5 } else { 2.25 } + strike;
     let golem_t = triangle(pose.limb_swing, 13.0);
@@ -1489,6 +1560,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::Look => {
                 a.y = pose.head_yaw.to_radians();
                 a.x = pose.head_pitch.to_radians();
+                if piglin && pose.piglin_arms == PiglinArms::Admiring {
+                    (a.x, a.y) = (ADMIRING_HEAD, 0.0);
+                }
             }
             PartAnim::Limb { phase, gain, clamp } => {
                 a.x = (stride + phase).cos() * gain * amount;
@@ -1503,7 +1577,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     "left_arm" => Some(1),
                     _ => None,
                 };
-                if let Some(side) = side.filter(|&side| pose.holding[side]) {
+                // A piglin's held item does not lift its arm.
+                if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
                     let raise = if player && pose.spear[side] {
                         SPEAR_ARM
                     } else {
@@ -1517,9 +1592,19 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     let mirror = if side == 0 { 1.0 } else { -1.0 };
                     a.x += mirror * bob;
                     a.z += mirror * sway;
-                    // A piglin that attacks lifts the arm with its weapon.
-                    if piglin && pose.aggressive && side == 0 && pose.holding[0] {
-                        a.x = PIGLIN_WEAPON_ARM;
+                    let weapon = side == usize::from(pose.left_handed);
+                    if piglin && pose.piglin_fights() {
+                        if pose.swing > 0.0 {
+                            a.x = piglin_strike(pose.age, pose.swing.min(1.0), weapon)
+                                + mirror * bob * 2.0;
+                            a.y = mirror * PIGLIN_STRIKE_TURN;
+                            a.z = mirror * sway * 2.0;
+                        } else if weapon {
+                            a.x = PIGLIN_WEAPON_ARM;
+                        }
+                    }
+                    if piglin && let Some([x, y]) = piglin_arm(pose, side) {
+                        (a.x, a.y, a.z) = (x, y, mirror * sway);
                     }
                 }
             }
@@ -1532,7 +1617,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::SkeletonArm { side } => {
                 if pose.aggressive && pose.bow {
-                    let off = if side > 0.0 { -0.1 } else { 0.5 };
+                    // The bow arm turns in a little, the other one crosses over to it.
+                    let off = match (side > 0.0, pose.left_handed) {
+                        (true, false) => -0.1,
+                        (false, false) => 0.5,
+                        (true, true) => -0.5,
+                        (false, true) => 0.1,
+                    };
                     a.x = pose.head_pitch.to_radians() - FRAC_PI_2;
                     a.y = pose.head_yaw.to_radians() + off;
                 } else if pose.aggressive {
@@ -1615,6 +1706,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 );
             }
         }
+        // A piglin's ears flap with its age, wider and faster along while it walks. Fitted to
+        // the recorded models (`1.21.11-model-pose/piglin_ears`, Oracle run 51069149228).
+        if piglin && let Some((side, rate, step)) = ear(part.name) {
+            let phase = pose.age * rate + pose.limb_swing * step;
+            joints[i].angles.z = -side * (FRAC_PI_6 + (0.08 + 0.4 * amount) * phase.cos());
+        }
         if (player || undead || piglin)
             && let PartAnim::Limb { .. } = part.anim
         {
@@ -1656,7 +1753,6 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joint.angles.x += 0.4;
                 }
                 "right_leg" | "left_leg" => {
-                    joint.pivot.y = part.pivot[1] + 0.2;
                     joint.pivot.z = part.pivot[2] + 4.0;
                 }
                 "right_wing" | "left_wing" if matches!(part.anim, PartAnim::Accessory { .. }) => {
@@ -1713,6 +1809,13 @@ fn swim_limbs(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     }
 }
 
+impl MobPose {
+    /// Whether a piglin in this state attacks with the weapon in its main hand.
+    fn piglin_fights(&self) -> bool {
+        self.aggressive && self.holding[usize::from(self.left_handed)]
+    }
+}
+
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
 fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
     animate(joints, parts, walk);
@@ -1726,10 +1829,11 @@ fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &M
 /// by `Arm` or `RaisedArm` (a raised zombie arm keeps its own angles, the swing only twists
 /// the body and shifts the shoulders).
 fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
-    if pose.swing <= 0.0 {
+    let find = |name: &str| parts.iter().position(|p| p.name == name);
+    // A piglin that strikes with a weapon keeps its body still (`piglin_strike`).
+    if pose.swing <= 0.0 || (pose.piglin_fights() && find("left_ear").is_some()) {
         return;
     }
-    let find = |name: &str| parts.iter().position(|p| p.name == name);
     let (Some(body), Some(right), Some(left)) = (find("body"), find("right_arm"), find("left_arm"))
     else {
         return;
@@ -1781,6 +1885,25 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     a.y += twist * 2.0;
     a.z += arc * -0.4;
 }
+
+/// Where the body stands, swims or lies, before the model is scaled and lifted onto it.
+fn body_frame(pose: &MobPose) -> Mat4 {
+    let Some(bed) = pose.lying else {
+        return Mat4::from_translation(pose.position)
+            * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
+            * swim_lean(pose);
+    };
+    let (sin, cos) = bed.to_radians().sin_cos();
+    let towards_head = Vec3::new(-sin, 0.0, cos);
+    Mat4::from_translation(pose.position - towards_head * SLEEPER_SLIDE)
+        * Mat4::from_rotation_y((-bed).to_radians())
+        * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
+}
+
+/// How far a sleeper's feet are from its position, away from the head of the bed: read off the
+/// recorded model matrices (`1.21.11-model-pose`, `sleep_south` and `sleep_east`, Oracle run
+/// 50989534113).
+const SLEEPER_SLIDE: f32 = 1.52;
 
 /// The lean of a swimming or crawling player, applied on the entity before the model is flipped:
 /// the body turns from upright toward lying along the ground (crawling) or along the look
@@ -1951,8 +2074,14 @@ impl MobModel {
         // diff with the legs forward).
         let hanging_legs =
             pose.riding && matches!(self.name, "minecraft:villager" | "minecraft:witch");
+        // Getting into bed moves a sleeper, which is no step: the recorded legs are at rest.
         let walk_pose = MobPose {
             riding: pose.riding && !hanging_legs,
+            limb_amount: if pose.lying.is_some() {
+                0.0
+            } else {
+                pose.limb_amount
+            },
             ..*pose
         };
         pose_joints(&mut joints, self.parts, &walk_pose, pose);
@@ -1979,9 +2108,7 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
-        let root = Mat4::from_translation(pose.position)
-            * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
-            * swim_lean(pose)
+        let root = body_frame(pose)
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
@@ -3011,7 +3138,7 @@ mod tests {
         let camera = Vec3::new(0.5, 5.62, 0.5);
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swim", "swim_player", "swing_mobs"] {
+        for name in ["swim", "swim_player", "swing_mobs", "own_walk_sneak"] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3084,7 +3211,15 @@ mod tests {
                     let real: Vec<f32> = (0..16)
                         .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
                         .collect();
-                    if !ours.abs_diff_eq(Mat4::from_cols_slice(&real), 1e-3) {
+                    // The third person camera moves with the player, so only the turn and scale of
+                    // that recording can be checked.
+                    let still = |mut m: Mat4| {
+                        if name == "own_walk_sneak" {
+                            m.w_axis = glam::Vec4::W;
+                        }
+                        m
+                    };
+                    if !still(ours).abs_diff_eq(still(Mat4::from_cols_slice(&real)), 1e-3) {
                         off.push(format!("{at} matrix: ours {ours:?}, real {real:?}"));
                     }
                     compared += 1;
@@ -3179,7 +3314,7 @@ mod tests {
         );
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swing_mobs", "undead_arms"] {
+        for name in ["swing_mobs", "undead_arms", "left_undead", "melee_undead"] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3204,6 +3339,7 @@ mod tests {
                         age: number("ageInTicks"),
                         swing: swing(record),
                         swing_off_hand: state["attackArm"] == "LEFT" && swing(record) > 0.0,
+                        left_handed: state["mainArm"] == "LEFT",
                         holding: [
                             state["rightArmPose"] == "ITEM"
                                 || flag("isHoldingBow")
@@ -3269,10 +3405,10 @@ mod tests {
                     let real = Mat4::from_cols_slice(&real)
                         * Mat4::from_translation(Vec3::Y * 1.501 * (1.0 - scale))
                         * Mat4::from_scale(Vec3::splat(scale));
-                    // The zombies knock the recording player about, so there the camera is
+                    // Zombies knock the recording player about, so there the camera is
                     // not where the test takes it to be and the translation says nothing.
                     let still = |mut m: Mat4| {
-                        if name == "undead_arms" {
+                        if name != "swing_mobs" {
                             m.w_axis = glam::Vec4::W;
                         }
                         m
@@ -3294,6 +3430,214 @@ mod tests {
             off.len(),
             &off[..off.len().min(20)]
         );
+    }
+
+    /// The real client's sleeping player, in beds facing south and east.
+    #[test]
+    fn a_sleeper_lies_in_the_bed_like_the_recorded_model() {
+        let model = mob_model("minecraft:player").unwrap();
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        for (name, bed, camera) in [
+            ("sleep_south", 0.0, Vec3::new(0.5, 5.0625, 2.5)),
+            ("sleep_east", 270.0, Vec3::new(2.5, 5.0625, 0.5)),
+        ] {
+            let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let ticks = trace["ticks"].as_array().unwrap();
+            assert!(ticks.len() > 10);
+            for tick in ticks {
+                let record = &tick["models"][0];
+                let state = &record["state"];
+                let number = |key: &str| state[key].as_f64().unwrap() as f32;
+                let pose = MobPose {
+                    position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                    lying: Some(bed),
+                    ..pose()
+                };
+                let mut quads = Vec::new();
+                let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                model.quads_and_parts(&pose, &mut quads, &mut mats);
+                let body = model.part_index("body").unwrap();
+                let real: Vec<f32> = (0..16)
+                    .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
+                    .collect();
+                assert!(
+                    mats[body].abs_diff_eq(Mat4::from_cols_slice(&real), 1e-3),
+                    "{name} {}: {:?} {real:?}",
+                    tick["tick"],
+                    mats[body]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn piglin_ears_flap_as_recorded() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-pose/piglin_ears.json"
+        ))
+        .unwrap();
+        let model = mob_model("minecraft:piglin").unwrap();
+        let mut compared = 0;
+        for record in trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| tick["models"].as_array().unwrap())
+        {
+            let number = |key: &str| record["state"][key].as_f64().unwrap() as f32;
+            let pose = MobPose {
+                age: number("ageInTicks"),
+                limb_swing: number("walkAnimationPos"),
+                limb_amount: number("walkAnimationSpeed"),
+                ..MobPose::default()
+            };
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            pose_joints(&mut joints, model.parts, &pose, &pose);
+            for ear in ["left_ear", "right_ear"] {
+                let real = record["parts"][format!("head/{ear}")][5].as_f64().unwrap() as f32;
+                let ours = joints[model.part_index(ear).unwrap()].angles.z;
+                assert!((ours - real).abs() < 1e-3, "{ear}: {ours} {real}");
+                compared += 1;
+            }
+        }
+        assert!(compared > 100, "{compared}");
+    }
+
+    /// Left- and right-handed piglins and a brute: idle, walking, pulling (one with Quick
+    /// Charge), aiming, admiring, throwing and striking.
+    #[test]
+    fn piglins_of_either_hand_match_the_recordings() {
+        let traces = [
+            include_str!("../../../mako-difftest/traces/1.21.11-model-pose/left_piglins.json"),
+            include_str!("../../../mako-difftest/traces/1.21.11-model-pose/melee_piglins.json"),
+        ]
+        .map(|text| serde_json::from_str::<serde_json::Value>(text).unwrap());
+        let model = mob_model("minecraft:piglin").unwrap();
+        let mut compared = 0;
+        let mut strikes = 0;
+        for (trace, record) in traces.iter().flat_map(|trace| {
+            let ticks = trace["ticks"].as_array().unwrap().iter();
+            ticks.flat_map(move |tick| {
+                let models = tick["models"].as_array().unwrap().iter();
+                models.map(move |record| (trace, record))
+            })
+        }) {
+            let state = &record["state"];
+            let number = |key: &str| state[key].as_f64().unwrap() as f32;
+            let swing = number("attackTime");
+            let left_handed = state["mainArm"] == "LEFT";
+            let arm_pose = state["armPose"].as_str().unwrap();
+            let aggressive = arm_pose == "ATTACKING_WITH_MELEE_WEAPON";
+            let pull = number("ticksUsingItem") / number("maxCrossbowChargeDuration");
+            // Only the piglin that admires gold came with empty hands.
+            let armed = record["id"] != trace["unarmed"];
+            let pose = MobPose {
+                age: number("ageInTicks"),
+                limb_swing: number("walkAnimationPos"),
+                limb_amount: number("walkAnimationSpeed"),
+                head_pitch: number("xRot"),
+                head_yaw: number("yRot"),
+                swing,
+                swing_off_hand: state["attackArm"] == "LEFT" && swing > 0.0,
+                left_handed,
+                aggressive,
+                holding: [armed && !left_handed, armed && left_handed],
+                piglin_arms: match arm_pose {
+                    "CROSSBOW_CHARGE" => PiglinArms::Charging(pull.min(1.0)),
+                    "CROSSBOW_HOLD" => PiglinArms::Holding,
+                    "ADMIRING_ITEM" => PiglinArms::Admiring,
+                    _ => PiglinArms::Free,
+                },
+                ..MobPose::default()
+            };
+            strikes += u32::from(aggressive && swing > 0.0);
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            for (joint, part) in joints.iter_mut().zip(model.parts) {
+                joint.pivot = Vec3::from(part.pivot);
+                joint.angles = Vec3::from(part.angles);
+            }
+            pose_joints(&mut joints, model.parts, &pose, &pose);
+            for name in [
+                "head",
+                "body",
+                "left_arm",
+                "right_arm",
+                "left_leg",
+                "right_leg",
+            ] {
+                let joint = joints[model.part_index(name).unwrap()];
+                let ours = [joint.pivot.to_array(), joint.angles.to_array()].concat();
+                for (axis, ours) in ours.into_iter().enumerate() {
+                    let real = record["parts"][name][axis].as_f64().unwrap() as f32;
+                    assert!(
+                        (ours - real).abs() < 2e-3,
+                        "{arm_pose} left {left_handed} swing {swing} {name} {axis}: {ours} {real}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 5000 && strikes > 100, "{compared} {strikes}");
+    }
+
+    #[test]
+    fn busy_piglin_arms_match_the_recording() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-pose/piglin_arms.json"
+        ))
+        .unwrap();
+        let model = mob_model("minecraft:piglin").unwrap();
+        let mut compared = 0;
+        for record in trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| tick["models"].as_array().unwrap())
+        {
+            let number = |key: &str| record["state"][key].as_f64().unwrap() as f32;
+            let pull = number("ticksUsingItem") / number("maxCrossbowChargeDuration");
+            let piglin_arms = match record["state"]["armPose"].as_str().unwrap() {
+                "CROSSBOW_CHARGE" => PiglinArms::Charging(pull.min(1.0)),
+                "CROSSBOW_HOLD" => PiglinArms::Holding,
+                _ => PiglinArms::Admiring,
+            };
+            let pose = MobPose {
+                age: number("ageInTicks"),
+                limb_swing: number("walkAnimationPos"),
+                limb_amount: number("walkAnimationSpeed"),
+                head_pitch: number("xRot"),
+                head_yaw: number("yRot"),
+                piglin_arms,
+                ..MobPose::default()
+            };
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            pose_joints(&mut joints, model.parts, &pose, &pose);
+            for name in ["head", "left_arm", "right_arm"] {
+                let ours = joints[model.part_index(name).unwrap()].angles;
+                for (axis, ours) in ours.to_array().into_iter().enumerate() {
+                    let real = record["parts"][name][3 + axis].as_f64().unwrap() as f32;
+                    assert!(
+                        (ours - real).abs() < 1e-3,
+                        "{piglin_arms:?} {name} {axis}: {ours} {real}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 900, "{compared}");
     }
 
     #[test]

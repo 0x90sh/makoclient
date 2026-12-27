@@ -18,7 +18,7 @@ use crate::brand;
 use crate::cosmetics::{CapeChoice, Claim};
 use crate::crosshair::Crosshair;
 use crate::game_options::{GameOptions, PerformancePreset, Slider};
-use crate::hud_mods::{self, HudFrame};
+use crate::hud_mods::{self, DollSpot, HudFrame};
 use crate::importer::{self, Importer, Status};
 use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
@@ -28,6 +28,7 @@ use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
 use crate::widgets::{Field, Rect};
 
+mod icons;
 mod input;
 mod locker;
 mod peakstone;
@@ -309,7 +310,7 @@ const SECTIONS: [(Section, &str, &str, Glyph); 7] = [
     (
         Section::Hud,
         "HUD",
-        "Your name tag, the HUD editor and the layout",
+        "Your name tag, hats, the HUD editor and the layout",
         Glyph::Hud,
     ),
     (
@@ -341,6 +342,7 @@ enum Flag {
     ReducedDebug,
     RecordPackets,
     OwnNameTag,
+    HatReplacesHelmet,
     Vsync,
     LowLatency,
     EntityShadows,
@@ -352,6 +354,7 @@ impl Flag {
         match self {
             Self::RecordPackets => options.record_packets,
             Self::OwnNameTag => options.own_name_tag,
+            Self::HatReplacesHelmet => options.hat_replaces_helmet,
             Self::ChatColors => options.chat_colors,
             Self::ChatLinks => options.chat_links,
             Self::ChatLinksPrompt => options.chat_links_prompt,
@@ -367,6 +370,7 @@ impl Flag {
         let value = match self {
             Self::RecordPackets => &mut options.record_packets,
             Self::OwnNameTag => &mut options.own_name_tag,
+            Self::HatReplacesHelmet => &mut options.hat_replaces_helmet,
             Self::ChatColors => &mut options.chat_colors,
             Self::ChatLinks => &mut options.chat_links,
             Self::ChatLinksPrompt => &mut options.chat_links_prompt,
@@ -474,6 +478,9 @@ enum Row {
 impl Row {
     fn help(self) -> &'static str {
         match self {
+            Self::LauncherTheme if !crate::theme_studio::AVAILABLE => {
+                "Shows the theme picked in the launcher here too: its picture, figure, logo and colors. Picking a built-in theme turns it off."
+            }
             Self::LauncherTheme => {
                 "Shows the theme picked or made in the launcher's Theme Studio here too: its picture, figure, logo and colors. Edit theme opens the Theme Studio. Picking a built-in theme turns it off."
             }
@@ -528,6 +535,9 @@ impl Row {
                 Flag::OwnNameTag => {
                     "Shows your own name tag above your head in third person. Only you see it."
                 }
+                Flag::HatReplacesHelmet => {
+                    "Shows a hat instead of the helmet, for every player you see and you. Off shows the helmet and hides the hat."
+                }
                 Flag::Vsync => {
                     "Matches the frame rate to your screen. Stops tearing but can add delay."
                 }
@@ -538,7 +548,7 @@ impl Row {
                     "Draws the dark spots under mobs and players. Off saves GPU time."
                 }
                 Flag::AnimatedTextures => {
-                    "Moves water, lava and portals. Off freezes them and saves some GPU time. Fire always moves."
+                    "Moves portals, sea lanterns and prismarine. Off freezes them and saves a little GPU time. Water, lava and fire always move."
                 }
             },
             Self::Cycle(cycle) => match cycle {
@@ -607,12 +617,15 @@ impl Row {
                 Flag::ReducedDebug => ("Reduced debug info", "Shorter F3 screen"),
                 Flag::RecordPackets => ("Record server packets", "Saves what the server sends"),
                 Flag::OwnNameTag => ("Show own nametag", "Your name above you in third person"),
+                Flag::HatReplacesHelmet => {
+                    ("Hats replace helmets", "Show the hat instead of the helmet")
+                }
                 Flag::Vsync => ("VSync", "Match the screen refresh rate"),
                 Flag::LowLatency => ("Low latency mode", "Show clicks sooner"),
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
                 Flag::AnimatedTextures => (
                     "Animated textures",
-                    "Moving water and lava, fire always moves",
+                    "Portals and more. Water, lava, fire always move",
                 ),
             },
             Self::Cycle(cycle) => match cycle {
@@ -677,6 +690,7 @@ fn section_rows(section: Section) -> &'static [Row] {
         ],
         Section::Hud => &[
             Row::Flag(Flag::OwnNameTag),
+            Row::Flag(Flag::HatReplacesHelmet),
             Row::Guides,
             Row::Snap,
             Row::ResetLayout,
@@ -1185,6 +1199,8 @@ pub struct ModMenu {
     help_time: f32,
     help_now: bool,
     frame_rect: Rect,
+    dolls: Vec<DollSpot>,
+    covered: Vec<Rect>,
     game_changed: bool,
     pending_save: bool,
     columns: usize,
@@ -1814,395 +1830,17 @@ fn poly(ui: &mut Ui, points: &[(f32, f32)], width: f32, color: Color) {
     }
 }
 
-pub(crate) const PIXEL_ICONS: [(&str, &[u8]); 6] = [
-    (
-        mako_mods::ITEMS_2D,
-        include_bytes!("../../../brand/icons/items-2d-16.png"),
-    ),
-    (
-        mako_mods::ITEM_PHYSICS,
-        include_bytes!("../../../brand/icons/item-physics-16.png"),
-    ),
-    (
-        mako_mods::KILL_SOUNDS,
-        include_bytes!("../../../brand/icons/kill-sounds-16.png"),
-    ),
-    (
-        mako_mods::NAMETAG,
-        include_bytes!("../../../brand/icons/nametag-16.png"),
-    ),
-    (
-        "action_bar",
-        include_bytes!("../../../brand/icons/action-bar-16.png"),
-    ),
-    (
-        mako_mods::CUSTOM_SKY,
-        include_bytes!("../../../brand/icons/custom-sky-16.png"),
-    ),
-];
-
 fn mod_icon(ui: &mut Ui, id: &str, (cx, cy): (f32, f32), r: f32, color: Color) {
-    if let Some((slot, (_, png))) = PIXEL_ICONS
-        .iter()
-        .enumerate()
-        .find(|(_, (key, _))| *key == id)
+    if let Some(png) = icons::of(id)
+        && ui.mask_icon(png, (cx, cy), r * 2.0, color)
     {
-        let edge = mako_assets::GLYPH_CELL;
-        // Unicode glyphs start their font IDs at one in the high 32 bits.
-        if let Some([u, v]) = ui.glyph_cell(slot as u64, || {
-            let image = mako_assets::decode_png(png).ok()?;
-            if (image.width, image.height) != (edge, edge) {
-                return None;
-            }
-            image.rgba.try_into().ok()
-        }) {
-            let edge = edge as f32;
-            ui.sprite(cx - r, cy - r, r * 2.0, r * 2.0, [u, v, edge, edge], color);
-            return;
-        }
+        return;
     }
     let w = (r * 0.14).max(0.9);
     let p = |x: f32, y: f32| (cx + x * r, cy + y * r);
-    let dot = |ui: &mut Ui, (x, y): (f32, f32), size: f32| {
-        ui.rect(x - size, y - size, size * 2.0, size * 2.0, color, size);
-    };
-    match id {
-        mako_mods::KEYSTROKES => {
-            let key = 0.56;
-            for (x, y) in [(0.0, -0.36), (-0.62, 0.3), (0.0, 0.3), (0.62, 0.3)] {
-                let (kx, ky) = p(x - key / 2.0, y - key / 2.0);
-                ui.stroke(kx, ky, key * r, key * r, color, r * 0.12, w);
-            }
-        }
-        mako_mods::CPS => {
-            let (x, y) = p(-0.5, -0.82);
-            ui.stroke(x, y, r, 1.64 * r, color, 0.5 * r, w);
-            ui.line(p(0.0, -0.82), p(0.0, -0.22), w, color);
-            ui.line(p(-0.5, -0.22), p(0.5, -0.22), w, color);
-        }
-        mako_mods::FPS => {
-            ring(ui, p(0.0, 0.25), 0.88 * r, w, PI, TAU, color);
-            for angle in [PI * 1.2, PI * 1.5, PI * 1.8] {
-                let (s, c) = angle.sin_cos();
-                ui.line(
-                    p(0.62 * c, 0.25 + 0.62 * s),
-                    p(0.78 * c, 0.25 + 0.78 * s),
-                    w,
-                    color,
-                );
-            }
-            ui.line(p(0.0, 0.25), p(0.42, -0.3), w, color);
-            dot(ui, p(0.0, 0.25), 0.13 * r);
-        }
-        mako_mods::ARMOR_STATUS => poly(
-            ui,
-            &[
-                p(0.0, -0.86),
-                p(0.72, -0.6),
-                p(0.66, 0.08),
-                p(0.0, 0.86),
-                p(-0.66, 0.08),
-                p(-0.72, -0.6),
-            ],
-            w,
-            color,
-        ),
-        mako_mods::POTION_STATUS => {
-            ring(ui, p(0.0, 0.3), 0.55 * r, w, -1.2, 4.34, color);
-            ui.line(p(-0.2, -0.68), p(-0.2, -0.2), w, color);
-            ui.line(p(0.2, -0.68), p(0.2, -0.2), w, color);
-            ui.line(p(-0.32, -0.68), p(0.32, -0.68), w, color);
-            ui.line(p(-0.42, 0.34), p(0.42, 0.34), w, color);
-        }
-        mako_mods::COORDINATES => {
-            let head = p(0.0, -0.25);
-            ring(ui, head, 0.55 * r, w, PI * 0.82, PI * 2.18, color);
-            let tip = p(0.0, 0.9);
-            for angle in [PI * 0.18, PI * 0.82] {
-                let (s, c) = angle.sin_cos();
-                ui.line(p(0.55 * c, -0.25 + 0.55 * s), tip, w, color);
-            }
-            ring(ui, head, 0.18 * r, w, 0.0, TAU, color);
-        }
-        mako_mods::TOGGLE_SNEAK => {
-            ui.line(p(-0.62, -0.5), p(0.0, -0.05), w, color);
-            ui.line(p(0.62, -0.5), p(0.0, -0.05), w, color);
-            ui.line(p(-0.62, 0.15), p(0.0, 0.6), w, color);
-            ui.line(p(0.62, 0.15), p(0.0, 0.6), w, color);
-        }
-        mako_mods::TOGGLE_SPRINT => poly(
-            ui,
-            &[
-                p(0.18, -0.9),
-                p(-0.42, 0.1),
-                p(0.02, 0.1),
-                p(-0.18, 0.9),
-                p(0.42, -0.12),
-                p(-0.02, -0.12),
-            ],
-            w,
-            color,
-        ),
-        mako_mods::FREELOOK => {
-            ring(ui, p(0.0, 0.75), 1.15 * r, w, -2.43, -0.71, color);
-            ring(ui, p(0.0, -0.75), 1.15 * r, w, 0.71, 2.43, color);
-            ring(ui, (cx, cy), 0.3 * r, w, 0.0, TAU, color);
-            dot(ui, (cx, cy), 0.1 * r);
-        }
-        mako_mods::PING => {
-            for (i, height) in [0.35, 0.65, 0.95, 1.3].into_iter().enumerate() {
-                let (x, y) = p(-0.86 + i as f32 * 0.5, 0.65 - height);
-                ui.rect(x, y, 0.22 * r, height * r, color, 0.06 * r);
-            }
-        }
-        mako_mods::DIRECTION => {
-            ring(ui, (cx, cy), 0.88 * r, w, 0.0, TAU, color);
-            poly(
-                ui,
-                &[p(0.0, -0.58), p(0.22, 0.0), p(0.0, 0.58), p(-0.22, 0.0)],
-                w,
-                color,
-            );
-            ui.line(p(0.0, -0.58), (cx, cy), w * 1.6, color);
-        }
-        mako_mods::CUSTOM_CROSSHAIR => {
-            ring(ui, (cx, cy), 0.55 * r, w, 0.0, TAU, color);
-            for (dx, dy) in [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)] {
-                ui.line(p(dx * 0.3, dy * 0.3), p(dx * 0.92, dy * 0.92), w, color);
-            }
-        }
-        mako_mods::ZOOM => {
-            ring(ui, p(-0.15, -0.15), 0.58 * r, w, 0.0, TAU, color);
-            ui.line(p(0.28, 0.28), p(0.86, 0.86), w * 1.4, color);
-            ui.line(p(-0.42, -0.15), p(0.12, -0.15), w, color);
-            ui.line(p(-0.15, -0.42), p(-0.15, 0.12), w, color);
-        }
-        mako_mods::ITEM_COUNTER => {
-            poly(
-                ui,
-                &[
-                    p(0.0, -0.86),
-                    p(0.76, -0.46),
-                    p(0.0, -0.06),
-                    p(-0.76, -0.46),
-                ],
-                w,
-                color,
-            );
-            ui.line(p(-0.76, -0.46), p(-0.76, 0.42), w, color);
-            ui.line(p(0.76, -0.46), p(0.76, 0.42), w, color);
-            ui.line(p(0.0, -0.06), p(0.0, 0.86), w, color);
-            ui.line(p(-0.76, 0.42), p(0.0, 0.86), w, color);
-            ui.line(p(0.76, 0.42), p(0.0, 0.86), w, color);
-        }
-        mako_mods::PLAYTIME => {
-            ring(ui, (cx, cy), 0.86 * r, w, 0.0, TAU, color);
-            ui.line((cx, cy), p(0.0, -0.56), w, color);
-            ui.line((cx, cy), p(0.4, 0.2), w, color);
-        }
-        mako_mods::STOPWATCH => {
-            ring(ui, (cx, cy + 0.1 * r), 0.74 * r, w, 0.0, TAU, color);
-            ui.line(p(0.0, 0.1), p(0.0, -0.36), w, color);
-            ui.line(p(0.0, -0.64), p(0.0, -0.9), w, color);
-            ui.line(p(-0.24, -0.9), p(0.24, -0.9), w, color);
-        }
-        mako_mods::DAY_COUNTER => {
-            ring(ui, (cx, cy), 0.42 * r, w, 0.0, TAU, color);
-            for i in 0..8 {
-                let (dy, dx) = (i as f32 * TAU / 8.0).sin_cos();
-                ui.line(p(dx * 0.62, dy * 0.62), p(dx * 0.9, dy * 0.9), w, color);
-            }
-        }
-        mako_mods::COOLDOWNS => {
-            ui.line(p(-0.6, -0.8), p(0.6, -0.8), w, color);
-            ui.line(p(-0.6, 0.8), p(0.6, 0.8), w, color);
-            ui.line(p(-0.5, -0.8), p(0.0, 0.0), w, color);
-            ui.line(p(0.5, -0.8), p(0.0, 0.0), w, color);
-            ui.line(p(-0.5, 0.8), p(0.0, 0.0), w, color);
-            ui.line(p(0.5, 0.8), p(0.0, 0.0), w, color);
-        }
-        mako_mods::HEALTH_INDICATOR => {
-            ui.line(p(0.0, 0.8), p(-0.75, -0.05), w, color);
-            ui.line(p(0.0, 0.8), p(0.75, -0.05), w, color);
-            ui.line(p(-0.75, -0.05), p(-0.4, -0.6), w, color);
-            ui.line(p(-0.4, -0.6), p(0.0, -0.1), w, color);
-            ui.line(p(0.0, -0.1), p(0.4, -0.6), w, color);
-            ui.line(p(0.4, -0.6), p(0.75, -0.05), w, color);
-        }
-        mako_mods::COMBO => {
-            ui.line(p(-0.8, 0.5), p(0.0, -0.1), w * 1.4, color);
-            ui.line(p(0.0, -0.1), p(0.8, 0.5), w * 1.4, color);
-            ui.line(p(-0.8, -0.2), p(0.0, -0.8), w * 1.4, color);
-            ui.line(p(0.0, -0.8), p(0.8, -0.2), w * 1.4, color);
-        }
-        mako_mods::SCOREBOARD => {
-            let (x, y) = p(-0.7, -0.8);
-            ui.stroke(x, y, 1.4 * r, 1.6 * r, color, 0.12 * r, w);
-            ui.line(p(-0.3, -0.46), p(0.3, -0.46), w * 1.3, color);
-            for row in [-0.08, 0.24, 0.54] {
-                ui.line(p(-0.42, row), p(0.14, row), w, color);
-                dot(ui, p(0.4, row), 0.07 * r);
-            }
-        }
-        mako_mods::CHAT => {
-            poly(
-                ui,
-                &[
-                    p(-0.86, -0.66),
-                    p(0.86, -0.66),
-                    p(0.86, 0.4),
-                    p(-0.16, 0.4),
-                    p(-0.5, 0.8),
-                    p(-0.5, 0.4),
-                    p(-0.86, 0.4),
-                ],
-                w,
-                color,
-            );
-            ui.line(p(-0.5, -0.28), p(0.5, -0.28), w, color);
-            ui.line(p(-0.5, 0.04), p(0.2, 0.04), w, color);
-        }
-        mako_mods::TAB_LIST => {
-            for row in [-0.56, 0.0, 0.56] {
-                dot(ui, p(-0.64, row), 0.14 * r);
-                ui.line(p(-0.3, row), p(0.8, row), w * 1.2, color);
-            }
-        }
-        mako_mods::TITLES => {
-            ui.line(p(-0.6, -0.66), p(0.6, -0.66), w * 1.6, color);
-            ui.line(p(0.0, -0.66), p(0.0, 0.34), w * 1.6, color);
-            ui.line(p(-0.5, 0.74), p(0.5, 0.74), w, color);
-        }
-        mako_mods::BOSS_BAR => {
-            let (x, y) = p(-0.9, 0.06);
-            ui.stroke(x, y, 1.8 * r, 0.42 * r, color, 0.1 * r, w);
-            ui.line(p(-0.68, 0.27), p(0.24, 0.27), w * 1.4, color);
-            poly(
-                ui,
-                &[
-                    p(-0.44, -0.22),
-                    p(-0.54, -0.74),
-                    p(-0.18, -0.46),
-                    p(0.0, -0.82),
-                    p(0.18, -0.46),
-                    p(0.54, -0.74),
-                    p(0.44, -0.22),
-                ],
-                w,
-                color,
-            );
-        }
-        mako_mods::PAPER_DOLL => {
-            ring(ui, p(0.0, -0.58), 0.26 * r, w, 0.0, TAU, color);
-            ui.line(p(0.0, -0.3), p(0.0, 0.26), w * 1.3, color);
-            ui.line(p(-0.46, -0.1), p(0.46, -0.1), w * 1.3, color);
-            ui.line(p(0.0, 0.26), p(-0.3, 0.84), w * 1.3, color);
-            ui.line(p(0.0, 0.26), p(0.3, 0.84), w * 1.3, color);
-        }
-        mako_mods::SPEEDOMETER => {
-            ring(
-                ui,
-                (cx, cy + 0.2 * r),
-                0.82 * r,
-                w,
-                TAU * 0.46,
-                TAU * 1.04,
-                color,
-            );
-            ui.line((cx, cy + 0.2 * r), p(0.42, -0.3), w * 1.2, color);
-            dot(ui, p(0.0, 0.2), 0.1 * r);
-        }
-        mako_mods::SATURATION => {
-            ring(ui, p(-0.2, -0.2), 0.52 * r, w, 0.0, TAU, color);
-            ui.line(p(0.18, 0.18), p(0.6, 0.6), w * 1.6, color);
-            dot(ui, p(0.72, 0.56), 0.12 * r);
-            dot(ui, p(0.56, 0.72), 0.12 * r);
-        }
-        mako_mods::COMPASS => {
-            ring(ui, (cx, cy), 0.86 * r, w, 0.0, TAU, color);
-            poly(
-                ui,
-                &[p(0.4, -0.4), p(0.12, 0.12), p(-0.4, 0.4), p(-0.12, -0.12)],
-                w,
-                color,
-            );
-            ui.line(p(-0.12, -0.12), p(0.4, -0.4), w, color);
-        }
-        mako_mods::INVENTORY_HUD => {
-            for row in 0..2 {
-                for column in 0..3 {
-                    let (x, y) = p(-0.86 + column as f32 * 0.6, -0.56 + row as f32 * 0.6);
-                    ui.stroke(x, y, 0.5 * r, 0.5 * r, color, 0.08 * r, w);
-                }
-            }
-        }
-        mako_mods::LOW_FIRE => {
-            poly(
-                ui,
-                &[
-                    p(-0.5, 0.8),
-                    p(-0.62, 0.24),
-                    p(-0.3, -0.2),
-                    p(-0.14, 0.12),
-                    p(0.1, -0.7),
-                    p(0.44, -0.06),
-                    p(0.6, 0.34),
-                    p(0.46, 0.8),
-                    p(-0.5, 0.8),
-                ],
-                w,
-                color,
-            );
-        }
-        mako_mods::VIEW_MODEL => {
-            ui.line(p(-0.7, 0.7), p(0.5, -0.5), w * 1.4, color);
-            ui.line(p(-0.56, 0.16), p(-0.16, 0.56), w, color);
-            poly(ui, &[p(0.5, -0.8), p(0.8, -0.8), p(0.8, -0.5)], w, color);
-        }
-        mako_mods::LOW_HEALTH => {
-            ui.line(p(0.0, 0.8), p(-0.75, -0.05), w, color);
-            ui.line(p(0.0, 0.8), p(0.75, -0.05), w, color);
-            ui.line(p(-0.75, -0.05), p(-0.4, -0.6), w, color);
-            ui.line(p(-0.4, -0.6), p(0.0, -0.1), w, color);
-            ui.line(p(0.0, -0.1), p(0.4, -0.6), w, color);
-            ui.line(p(0.4, -0.6), p(0.75, -0.05), w, color);
-            ui.line(p(0.0, 0.08), p(0.0, 0.3), w, color);
-            dot(ui, p(0.0, 0.5), 0.07 * r);
-        }
-        mako_mods::CLOCK => {
-            ring(ui, (cx, cy), 0.86 * r, w, 0.0, TAU, color);
-            for (x, y) in [(0.0, -0.66), (0.66, 0.0), (0.0, 0.66), (-0.66, 0.0)] {
-                dot(ui, p(x, y), 0.07 * r);
-            }
-            ui.line((cx, cy), p(0.0, -0.42), w, color);
-            ui.line((cx, cy), p(0.3, 0.1), w, color);
-        }
-        mako_mods::SERVER_ADDRESS => {
-            for row in [-0.78, 0.02] {
-                let (x, y) = p(-0.86, row);
-                ui.stroke(x, y, 1.72 * r, 0.76 * r, color, 0.12 * r, w);
-                dot(ui, p(0.5, row + 0.38), 0.07 * r);
-            }
-        }
-        mako_mods::HITBOX => {
-            let (x, y) = p(-0.42, -0.86);
-            ui.stroke(x, y, 0.84 * r, 1.72 * r, color, 0.08 * r, w);
-            ui.line(p(-0.42, -0.2), p(0.42, -0.2), w, color);
-        }
-        mako_mods::MEMORY => {
-            let (x, y) = p(-0.6, -0.6);
-            ui.stroke(x, y, 1.2 * r, 1.2 * r, color, 0.12 * r, w);
-            for t in [-0.3, 0.0, 0.3] {
-                ui.line(p(t, -0.6), p(t, -0.86), w, color);
-                ui.line(p(t, 0.6), p(t, 0.86), w, color);
-            }
-        }
-        _ => {
-            for (x, y) in [(-0.42, -0.42), (0.42, -0.42), (-0.42, 0.42), (0.42, 0.42)] {
-                let (sx, sy) = p(x - 0.28, y - 0.28);
-                ui.stroke(sx, sy, 0.56 * r, 0.56 * r, color, 0.12 * r, w);
-            }
-        }
+    for (x, y) in [(-0.42, -0.42), (0.42, -0.42), (-0.42, 0.42), (0.42, 0.42)] {
+        let (sx, sy) = p(x - 0.28, y - 0.28);
+        ui.stroke(sx, sy, 0.56 * r, 0.56 * r, color, 0.12 * r, w);
     }
 }
 
@@ -2376,6 +2014,8 @@ impl ModMenu {
             help_time: 0.0,
             help_now: false,
             frame_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            dolls: Vec::new(),
+            covered: Vec::new(),
             game_changed: false,
             pending_save: false,
             columns: 4,
@@ -2469,6 +2109,14 @@ impl ModMenu {
 
     pub fn locker_preview(&self) -> Option<LockerPreview> {
         self.locker_preview
+    }
+
+    pub fn dolls(&self) -> &[DollSpot] {
+        if self.open { &self.dolls } else { &[] }
+    }
+
+    pub fn covers(&self, rect: Rect) -> bool {
+        self.covered.iter().any(|over| intersects(*over, rect))
     }
 
     pub fn sky_preview(&self) -> Option<SkyPreview> {
@@ -2581,6 +2229,14 @@ impl ModMenu {
         self.peakstone.icons.pump(renderer);
         if let Some(importer) = &mut self.importer {
             importer.pump_icons(renderer);
+        }
+    }
+
+    pub fn reupload_icons(&mut self) {
+        self.avatar_slots.clear();
+        self.peakstone.icons.reupload();
+        if let Some(importer) = &mut self.importer {
+            importer.reupload_icons();
         }
     }
 
@@ -4299,13 +3955,11 @@ impl ModMenu {
             (false, true) => self.palette.control_hover,
         };
         ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 4.0);
-        let mut color = rgb(TEXT);
-        if primary && !shop {
-            let mut edge = self.palette.accent;
-            edge[3] = if hovered { 0.9 } else { 0.55 };
-            ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, 4.0, 0.7);
-            color = self.palette.accent_text;
-        }
+        let color = if primary && !shop {
+            self.palette.accent_text
+        } else {
+            rgb(TEXT)
+        };
         LABEL.centered(ui, rect, label, color);
         self.push(rect, hit);
     }
@@ -4329,6 +3983,8 @@ impl ModMenu {
         self.sky_preview = None;
         self.float_hats.clear();
         self.preview_hat = None;
+        self.dolls.clear();
+        self.covered.clear();
         if !self.open {
             return None;
         }
@@ -4383,6 +4039,12 @@ impl ModMenu {
             | Page::Peakstone => {
                 self.animate();
                 let preview = self.draw_panel(ui, size, mods, frame, base);
+                let covered = if self.shop_frame() || self.themes_only {
+                    Rect::new(0.0, 0.0, size.0, size.1)
+                } else {
+                    self.frame_rect
+                };
+                self.covered.push(scaled_rect(covered, menu / base));
                 self.set_clip(ui, None);
                 self.draw_pressed(ui);
                 preview
@@ -4635,7 +4297,7 @@ impl ModMenu {
         self.frame_rect = p;
         match self.picker {
             Some(picker) => self.draw_picker(ui, picker, (w, h)),
-            None if self.help_visible() => self.draw_help(ui, mods, frame),
+            None if self.help_visible() => self.draw_help(ui, mods, frame, gui_scale),
             None => {}
         }
         preview
@@ -4652,7 +4314,7 @@ impl ModMenu {
             .map(|(rect, _)| *rect)
     }
 
-    fn draw_help(&mut self, ui: &mut Ui, mods: &Mods, frame: &HudFrame) {
+    fn draw_help(&mut self, ui: &mut Ui, mods: &Mods, frame: &HudFrame, gui_scale: f32) {
         let Some(help) = self.help else {
             return;
         };
@@ -4695,6 +4357,8 @@ impl ModMenu {
         let well_h = size.map_or(0.0, |(w, h)| (inner * h / w).clamp(28.0, 110.0) + 6.0);
         let height = 8.0 + title_h + 2.0 + lines as f32 * text_line + well_h + 8.0;
         let panel = place_beside(anchor, (HELP_W, height), self.frame_rect);
+        self.covered
+            .push(scaled_rect(panel, ui.scale() / gui_scale));
         ui.rect(
             panel.x + 1.0,
             panel.y + 2.0,
@@ -4719,9 +4383,16 @@ impl ModMenu {
         if let (Some(id), Some(size)) = (preview, size) {
             let well = Rect::new(x, y + 6.0, inner, well_h - 6.0);
             ui.rect(well.x, well.y, well.w, well.h, self.palette.well, 4.0);
-            fitted(ui, well, size, 2.5, |ui, origin| {
+            let spot = fitted(ui, well, size, 2.5, |ui, origin| {
                 hud_mods::paint(ui, id, &mods.config, &sample, origin, size);
+                doll_spot(id, origin, size, ui.scale() / gui_scale)
             });
+            if let Some(spot) = spot {
+                let over = scaled_rect(panel, ui.scale() / gui_scale);
+                self.dolls.retain(|doll| !intersects(over, doll.rect));
+                self.dolls.push(spot);
+                ui.split_for_models();
+            }
         }
     }
 
@@ -5212,6 +4883,13 @@ impl ModMenu {
 
     pub fn open_store_view(&mut self, view: StoreView) {
         self.enter_store(view);
+    }
+
+    pub fn scroll_mods_page(&mut self, page: usize) {
+        let step = CARD_H + GAP;
+        let rows = (self.grid_view / step).floor().max(1.0);
+        self.grid_scroll.by(page as f32 * rows * step);
+        self.grid_scroll.finish();
     }
 
     pub fn scroll_store_to_end(&mut self) {
@@ -6117,8 +5795,10 @@ impl ModMenu {
         match row {
             Row::LauncherTheme => {
                 let seg = Self::right_control(rect, 72.0, 14.0);
-                let edit = Rect::new(seg.x - 62.0, seg.y, 56.0, seg.h);
-                self.button(ui, edit, Hit::EditTheme, "Edit theme", false);
+                if crate::theme_studio::AVAILABLE {
+                    let edit = Rect::new(seg.x - 62.0, seg.y, 56.0, seg.h);
+                    self.button(ui, edit, Hit::EditTheme, "Edit theme", false);
+                }
                 let on = mods.config.launcher_theme;
                 let choices = [
                     (Hit::LauncherTheme(true), "On", on),
@@ -6517,7 +6197,11 @@ impl ModMenu {
                 HealthPreview::new(ui, origin, self.cursor, gui_scale)
             }))
         } else {
-            preview(ui, well, info, mods, frame, self.palette.muted);
+            let muted = self.palette.muted;
+            if let Some(spot) = preview(ui, well, info, mods, frame, muted, gui_scale) {
+                self.dolls.push(spot);
+                ui.split_for_models();
+            }
             None
         };
         ui.text(
@@ -6747,10 +6431,18 @@ impl ModMenu {
         });
         self.editor_hover = hovered;
         for &(id, rect, scale) in &self.elements {
-            let active = hovered == Some(id);
             ui.swap_mc_font();
             hud_mods::draw_scaled(ui, id, &mods.config, &editing, rect, scale);
             ui.swap_mc_font();
+            if id == mako_mods::PAPER_DOLL {
+                self.dolls.push(DollSpot { rect, scale });
+            }
+        }
+        if !self.dolls.is_empty() {
+            ui.split_for_models();
+        }
+        for &(id, rect, scale) in &self.elements {
+            let active = hovered == Some(id);
             let edge = if active {
                 self.palette.accent
             } else {
@@ -6977,16 +6669,40 @@ fn sky_rect(scale: f32, well: Rect) -> [u32; 4] {
     ]
 }
 
-fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFrame, muted: Color) {
+fn scaled_rect(rect: Rect, by: f32) -> Rect {
+    Rect::new(rect.x * by, rect.y * by, rect.w * by, rect.h * by)
+}
+
+fn intersects(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+fn doll_spot(id: &str, (x, y): (f32, f32), (w, h): (f32, f32), by: f32) -> Option<DollSpot> {
+    (id == mako_mods::PAPER_DOLL).then(|| DollSpot {
+        rect: scaled_rect(Rect::new(x, y, w, h), by),
+        scale: by,
+    })
+}
+
+fn preview(
+    ui: &mut Ui,
+    well: Rect,
+    info: &ModInfo,
+    mods: &Mods,
+    frame: &HudFrame,
+    muted: Color,
+    gui_scale: f32,
+) -> Option<DollSpot> {
     let sample = HudFrame {
         sample: true,
         ..*frame
     };
     if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
-        fitted(ui, well, size, 2.5, |ui, origin| {
+        return fitted(ui, well, size, 2.5, |ui, origin| {
             ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
             ui.swap_mc_font();
+            doll_spot(info.id, origin, size, ui.scale() / gui_scale)
         });
     } else if let Some(size) = mod_preview::size(info.id) {
         fitted(ui, well, size, 4.0, |ui, origin| {
@@ -7004,6 +6720,7 @@ fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFram
             y += ui.line_height(5.5);
         }
     }
+    None
 }
 
 fn fitted<R>(
@@ -7059,19 +6776,32 @@ mod tests {
     use mako_world::Inventory;
 
     #[test]
-    fn november_mod_icons_draw_as_sprites() {
+    fn every_built_in_mod_has_a_pixel_icon() {
         let mut ui = Ui::new();
-        for id in [
-            mako_mods::ITEMS_2D,
-            mako_mods::ITEM_PHYSICS,
-            mako_mods::KILL_SOUNDS,
-            mako_mods::NAMETAG,
-            "action_bar",
-            mako_mods::CUSTOM_SKY,
-        ] {
+        for info in BUILTIN {
+            let png = icons::of(info.id).unwrap_or_else(|| panic!("{} has no icon", info.id));
+            let image = mako_assets::decode_png(png).unwrap();
+            assert_eq!((image.width, image.height), (96, 96), "{}", info.id);
             ui.begin(320, 180, 1.0);
-            mod_icon(&mut ui, id, (16.0, 16.0), 8.0, rgb(TEXT));
-            assert_eq!(ui.vertex_count(), 4, "{id}");
+            mod_icon(&mut ui, info.id, (16.0, 16.0), 8.0, rgb(TEXT));
+            assert_eq!(ui.vertex_count(), 4, "{}", info.id);
+        }
+    }
+
+    #[test]
+    fn brand_icon_pictures_have_the_size_in_their_name() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../brand/icons");
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|end| end != "svg") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            for size in [24, 48, 96, 256, 512] {
+                let png = std::fs::read(format!("{folder}/{name}-{size}.png")).unwrap();
+                let image = mako_assets::decode_png(&png).unwrap();
+                assert_eq!((image.width, image.height), (size, size), "{name}-{size}");
+            }
         }
     }
 
@@ -7612,6 +7342,47 @@ mod tests {
         assert!(menu.shows_hud());
         assert!(menu.hits.iter().all(|&(_, hit)| hit != Hit::EditHud));
         assert!(menu.back().closed);
+    }
+
+    #[test]
+    fn the_hud_editor_places_the_paper_doll_from_the_edited_layout() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        mods.toggle(mako_mods::PAPER_DOLL);
+        assert!(
+            mods.config
+                .set_value(mako_mods::PAPER_DOLL, "show", SettingValue::Choice(1))
+        );
+        let mut menu = ModMenu::new();
+        assert!(menu.dolls().is_empty());
+        menu.open(Page::HudEditor);
+        draw(&mut menu, &mods, &fixture);
+        let (_, rect, scale) = menu.elements[0];
+        assert_eq!(menu.dolls(), [DollSpot { rect, scale }]);
+        mods.config.set_placement(
+            mako_mods::PAPER_DOLL,
+            Some(Placement {
+                x: 0.1,
+                y: 0.1,
+                scale: 2.0,
+            }),
+        );
+        draw(&mut menu, &mods, &fixture);
+        let moved = menu.dolls()[0];
+        assert_eq!(moved.scale, 2.0);
+        assert!(moved.rect.x < rect.x && moved.rect.w > rect.w, "{moved:?}");
+        menu.show(Page::Mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(menu.dolls().is_empty());
+        let index = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::PAPER_DOLL)
+            .unwrap_or_default();
+        menu.show(Page::Mod(index));
+        draw(&mut menu, &mods, &fixture);
+        assert_eq!(menu.dolls().len(), 1);
+        menu.close();
+        assert!(menu.dolls().is_empty());
     }
 
     #[test]
@@ -8432,6 +8203,18 @@ mod tests {
         menu.open(Page::Mods);
         menu.close();
         assert_eq!(menu.take_cursor_request(VIEW), None);
+    }
+
+    #[test]
+    fn edit_theme_is_offered_only_in_a_dev_build() {
+        let fixture = Fixture::new();
+        let mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open_themes();
+        draw(&mut menu, &mods, &fixture);
+        let has = |hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        assert!(has(Hit::LauncherTheme(true)));
+        assert_eq!(has(Hit::EditTheme), cfg!(feature = "dev"));
     }
 
     #[derive(Default)]
