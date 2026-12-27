@@ -1,7 +1,7 @@
 //! The blocks near the camera that the entity pass draws from their block entity: banners,
-//! player and dragon heads, `block_things` and beacons. They are found in one walk a frame, and
-//! a table by block state says what a block is: a base can have thousands of chests, furnaces
-//! and hoppers in range that are none of these.
+//! player and dragon heads, `block_things`, beacons and the text on signs. They are found in one
+//! walk a frame, and a table by block state says what a block is: a base can have thousands of
+//! chests, furnaces and hoppers in range that are none of these.
 
 use mako_render::v774::block_entities::{DRAGON_TILE, PLAYER_TILE, banner_of, sign_of, skull_of};
 use mako_world_v774::{BlockRegistry, BlockState, World};
@@ -72,13 +72,15 @@ pub struct NearBlocks {
 }
 
 impl NearBlocks {
-    /// Looks through the block entities near `eye` once more.
-    pub fn find(&mut self, world: &World, kinds: &Kinds, eye: [f64; 3]) {
+    /// Looks through the block entities near `eye` once more. Signs count their range from
+    /// `view`, where the picture is taken from: a few blocks away with F5.
+    pub fn find(&mut self, world: &World, kinds: &Kinds, eye: [f64; 3], view: [f64; 3]) {
         self.found.clear();
         walk(world, eye, BEAM_RANGE, |at, state| {
             let kind = kinds.get(state);
+            let from = if kind == Kind::Sign { view } else { eye };
             if kind == Kind::Beacon
-                || (kind != Kind::Other && distance_squared(at, eye) <= RANGE * RANGE)
+                || (kind != Kind::Other && distance_squared(at, from) <= RANGE * RANGE)
             {
                 self.found.push(NearBlock { kind, at, state });
             }
@@ -231,10 +233,28 @@ mod tests {
             ([150, 0, 0], 6),
         ]);
         let mut near = NearBlocks::default();
-        near.find(&world, &kinds, [0.0, 70.0, 0.0]);
+        let eye = [0.0, 70.0, 0.0];
+        near.find(&world, &kinds, eye, eye);
         let found = |kind| near.of(kind).collect::<Vec<_>>();
         assert_eq!(found(Kind::Banner), [([10, 70, 0], 2)]);
         assert_eq!(found(Kind::Beacon), [([150, 0, 0], 6)]);
         assert_eq!(near.found.len(), 2);
+    }
+
+    #[test]
+    fn signs_are_found_around_the_camera_of_the_picture() {
+        let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
+        let kinds = Kinds::new(&registry);
+        let world = world(&[
+            ([66, 70, 0], 7),
+            ([-62, 70, 0], 7),
+            ([66, 71, 0], 2),
+            ([-62, 71, 0], 2),
+        ]);
+        let mut near = NearBlocks::default();
+        near.find(&world, &kinds, [0.0, 70.0, 0.0], [4.0, 70.0, 0.0]);
+        let found = |kind| near.of(kind).collect::<Vec<_>>();
+        assert_eq!(found(Kind::Sign), [([66, 70, 0], 7)]);
+        assert_eq!(found(Kind::Banner), [([-62, 71, 0], 2)]);
     }
 }
