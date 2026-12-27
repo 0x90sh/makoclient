@@ -18,6 +18,14 @@ const KEYS: [(f32, f32); 4] = [
     (13_140.0, 1.0),
     (22_860.0, 1.0),
 ];
+/// The same for `gameplay/sky_light_level`, which loses 11 of 15 levels by night.
+const LEVEL_KEYS: [(f32, f32); 4] = [
+    (133.0, 0.0),
+    (11_867.0, 0.0),
+    (13_670.0, 1.0),
+    (22_330.0, 1.0),
+];
+const NIGHT_LEVELS_LOST: f32 = 11.0;
 /// How far full rain and a full thunderstorm move the sky light from its own value to that of the
 /// night (measured 0.313 and 0.526).
 const RAIN: f32 = 0.3125;
@@ -100,14 +108,28 @@ impl Default for DimensionLight {
     }
 }
 
+/// How many levels the sky light is lower than what the chunks say, for what the game does with
+/// the light at the player (`gameplay/sky_light_level`: 15 by day, 4 by night, in the weather as
+/// far from it as the sky light itself). The strength of the vignette shows it: 0.66 at 12700 is
+/// level 10, and rain and thunder close in as this says (run 52115895737).
+pub fn sky_darkening(time: f64, weather: WeatherView) -> u8 {
+    let night = share(&LEVEL_KEYS, time);
+    let dark = night + (1.0 - night) * storm_share(weather);
+    (dark * NIGHT_LEVELS_LOST) as u8
+}
+
 /// How far the day has gone over into the night, 0 to 1.
 pub fn night_share(time: f64) -> f32 {
+    share(&KEYS, time)
+}
+
+fn share(keys: &[(f32, f32); 4], time: f64) -> f32 {
     let time = time.rem_euclid(DAY) as f32;
-    let [first, .., last] = KEYS;
-    let after = KEYS.iter().position(|key| time < key.0);
+    let [first, .., last] = *keys;
+    let after = keys.iter().position(|key| time < key.0);
     let ((t0, v0), (t1, v1), time) = match after {
         Some(0) => ((last.0 - DAY as f32, last.1), first, time),
-        Some(i) => (KEYS[i - 1], KEYS[i], time),
+        Some(i) => (keys[i - 1], keys[i], time),
         None => (last, (first.0 + DAY as f32, first.1), time),
     };
     v0 + (v1 - v0) * (time - t0) / (t1 - t0)
@@ -200,6 +222,17 @@ mod tests {
             end.sky(6000.0, weather(0.0, 0.0)),
             end.sky(18_000.0, weather(0.0, 0.0))
         );
+    }
+
+    #[test]
+    fn the_light_at_the_player_loses_levels_by_night_and_in_the_weather() {
+        let lost = |time, rain, thunder| sky_darkening(time, weather(rain, thunder));
+        assert_eq!(lost(6000.0, 0.0, 0.0), 0);
+        assert_eq!(lost(12_700.0, 0.0, 0.0), 5);
+        assert_eq!(lost(18_000.0, 0.0, 0.0), 11);
+        assert_eq!(lost(6000.0, 1.0, 0.0), 3);
+        assert_eq!(lost(6000.0, 1.0, 1.0), 5);
+        assert_eq!(lost(18_000.0, 1.0, 1.0), 11);
     }
 
     #[test]

@@ -36,7 +36,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
-use mako_render::v774::sky_light::DimensionLight;
+use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
@@ -5178,7 +5178,13 @@ impl Game {
             let eye_light = {
                 let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
-                sky.max(self.world.block_light(x, y, z).unwrap_or(0))
+                let lost = if self.dimension_light.day_cycle {
+                    sky_darkening(self.day.time(), self.weather.state().view_combined())
+                } else {
+                    0
+                };
+                sky.saturating_sub(lost)
+                    .max(self.world.block_light(x, y, z).unwrap_or(0))
             };
             // The picture harness shoots seconds after joining, when the vignette of the join would
             // still darken the corners; the real client's frames are taken long after it has faded.
