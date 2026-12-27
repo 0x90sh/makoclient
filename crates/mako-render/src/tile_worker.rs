@@ -26,16 +26,26 @@ pub struct TileMesher {
     mesh: Arc<StaticMesh>,
     job: Option<Receiver<Built>>,
     next: Option<Instant>,
+    /// The most block entities that `start` meshes itself.
+    inline: usize,
 }
 
 impl TileMesher {
+    /// `MAKO_TILE_HELPER=0` builds every mesh in `start`.
     pub fn new(builder: TileBuilder) -> Self {
+        let helper = std::env::var_os("MAKO_TILE_HELPER").is_none_or(|value| value != "0");
         Self {
             builder: Arc::new(builder),
             mesh: Arc::default(),
             job: None,
             next: None,
+            inline: if helper { INLINE_TILES } else { usize::MAX },
         }
+    }
+
+    /// Has every mesh ready when `start` returns, for a single picture.
+    pub fn build_at_once(&mut self) {
+        self.inline = usize::MAX;
     }
 
     pub fn builder(&self) -> &Arc<TileBuilder> {
@@ -70,7 +80,7 @@ impl TileMesher {
         let begun = Instant::now();
         let font = unicode.map(|font| &**font);
         let snapshot = TileSnapshot::take(world, (eye, origin), font, banner_slot);
-        let few = snapshot.count() <= INLINE_TILES;
+        let few = snapshot.count() <= self.inline;
         let (sender, receiver) = sync_channel(1);
         let builder = Arc::clone(&self.builder);
         let last = Arc::clone(&self.mesh);
@@ -205,6 +215,7 @@ mod tests {
     fn the_helper_builds_the_same_mesh_and_the_old_one_stays_until_then() {
         let mut world = world_with_signs(300);
         let mut mesher = TileMesher::new(builder());
+        mesher.inline = INLINE_TILES;
         start(&mut mesher, &world);
         assert!(!mesher.ready(Instant::now()));
         assert!(mesher.mesh().opaque.is_empty());
@@ -219,6 +230,12 @@ mod tests {
         wait(&mut mesher);
         assert_eq!(mesher.mesh().opaque, built_here(&world).opaque);
         assert!(mesher.mesh().opaque.len() < before.len());
+
+        mesher.build_at_once();
+        world.set_block(4, 5, 0, BlockState::AIR);
+        start(&mut mesher, &world);
+        assert!(mesher.finish(|_, _| true));
+        assert_eq!(mesher.mesh().opaque, built_here(&world).opaque);
     }
 
     #[test]
