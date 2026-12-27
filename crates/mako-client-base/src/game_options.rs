@@ -407,6 +407,8 @@ pub struct GameOptions {
     pub render_scale: u8,
     pub inactivity_fps: InactivityFps,
     pub gui_scale: u8,
+    /// The largest GUI scale the button offers; 1.21.11 raises it with the window.
+    pub gui_scale_max: u8,
     pub fullscreen: bool,
     pub fullscreen_mode: FullscreenMode,
     /// 1.21.11 "Fullscreen Resolution": a video mode as `WxH@Hz:bits`, `None` for
@@ -471,6 +473,7 @@ impl Default for GameOptions {
             render_scale: 100,
             inactivity_fps: InactivityFps::default(),
             gui_scale: 0,
+            gui_scale_max: GUI_SCALES - 1,
             fullscreen: false,
             fullscreen_mode: FullscreenMode::Borderless,
             fullscreen_resolution: None,
@@ -789,7 +792,11 @@ impl GameOptions {
     }
 
     pub fn cycle_gui_scale(&mut self) {
-        self.gui_scale = (self.gui_scale + 1) % GUI_SCALES;
+        self.gui_scale = if self.gui_scale >= self.gui_scale_max {
+            0
+        } else {
+            self.gui_scale + 1
+        };
     }
 
     pub fn graphics_label(&self) -> String {
@@ -1049,6 +1056,16 @@ impl GameOptions {
         for line in text.lines() {
             if let Some((key, value)) = line.split_once(':') {
                 self.apply(key, value);
+            }
+        }
+    }
+
+    /// [`Self::apply_lines`] for 1.21.11, which keeps any `guiScale`.
+    pub fn apply_modern_lines(&mut self, text: &str) {
+        self.apply_lines(text);
+        for line in text.lines() {
+            if let Some(scale) = line.strip_prefix("guiScale:") {
+                self.gui_scale = scale.trim().parse().unwrap_or(self.gui_scale);
             }
         }
     }
@@ -1450,11 +1467,15 @@ impl GameOptions {
     /// line, or no file, gets 0.5. A saved value is kept.
     pub fn load_modern(path: Option<&Path>) -> Self {
         let mut options = Self::load(path);
-        let has_gamma = path
+        let text = path
+            .filter(|p| std::fs::metadata(p).is_ok_and(|meta| meta.len() <= MAX_FILE_BYTES))
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .is_some_and(|text| text.lines().any(|l| l.starts_with("gamma:")));
-        if !has_gamma {
+            .unwrap_or_default();
+        if !text.lines().any(|l| l.starts_with("gamma:")) {
             options.gamma = MODERN_DEFAULT_GAMMA;
+        }
+        for line in text.lines().filter(|l| l.starts_with("guiScale:")) {
+            options.apply_modern_lines(line);
         }
         options
     }
@@ -1481,6 +1502,19 @@ mod tests {
     use super::*;
 
     /// The lines the real client writes (`1.21.11-audio-device`): the name in quotes.
+    #[test]
+    fn modern_gui_scale_goes_as_far_as_the_window() {
+        let mut options = GameOptions::default();
+        options.apply_modern_lines("guiScale:5");
+        assert_eq!(options.gui_scale, 5);
+        options.gui_scale_max = 6;
+        options.cycle_gui_scale();
+        assert_eq!(options.gui_scale, 6);
+        options.cycle_gui_scale();
+        assert_eq!(options.gui_scale, 0);
+        assert_eq!(GameOptions::parse("guiScale:5").gui_scale, 0);
+    }
+
     #[test]
     fn the_sound_device_is_read_and_written_like_the_real_client() {
         let mut options = GameOptions::default();

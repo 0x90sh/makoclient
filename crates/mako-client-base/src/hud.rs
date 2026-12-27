@@ -313,6 +313,19 @@ pub fn scale_for(width: u32, height: u32, setting: u8) -> f32 {
         0 => AUTO_SCALE_LIMIT,
         n => u32::from(n),
     };
+    largest_scale(width, height, limit)
+}
+
+/// 1.21.11: Auto takes the largest scale the window holds, however large.
+pub fn modern_scale_for(width: u32, height: u32, setting: u8) -> f32 {
+    let limit = match setting {
+        0 => u32::MAX,
+        n => u32::from(n),
+    };
+    largest_scale(width, height, limit)
+}
+
+fn largest_scale(width: u32, height: u32, limit: u32) -> f32 {
     let mut scale = 1;
     while scale < limit && width / (scale + 1) >= 320 && height / (scale + 1) >= 240 {
         scale += 1;
@@ -1326,6 +1339,15 @@ mod tests {
         assert_eq!(mount_hearts_count(f32::NAN), 0);
         assert_eq!(mount_hearts_count(60.0), MOUNT_MAX_HEARTS);
         assert_eq!(mount_hearts_count(1024.0), MOUNT_MAX_HEARTS);
+    }
+
+    #[test]
+    fn modern_gui_scale_has_no_auto_limit() {
+        assert_eq!(modern_scale_for(854, 480, 0), 2.0);
+        assert_eq!(modern_scale_for(2560, 1440, 0), 6.0);
+        assert_eq!(modern_scale_for(1280, 960, 4), 4.0);
+        assert_eq!(modern_scale_for(854, 480, 4), 2.0);
+        assert_eq!(scale_for(2560, 1440, 0), 4.0);
     }
 
     #[test]

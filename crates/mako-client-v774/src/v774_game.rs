@@ -1226,7 +1226,7 @@ impl Game {
             Ok(Some(mut shots)) => {
                 options.gui_scale = crate::v774_shots::GUI_SCALE;
                 options.fov = shots.fov();
-                options.apply_lines(shots.options_text());
+                options.apply_modern_lines(shots.options_text());
                 match MinecraftDir::locate()
                     .ok()
                     .and_then(|dir| dir.registries_report_path(VERSION_ID))
@@ -2783,6 +2783,10 @@ impl Game {
             && gfx.window.set_cursor_position(self.window_middle()).is_ok()
     }
 
+    fn offer_gui_scales(&mut self, width: u32, height: u32) {
+        self.options.gui_scale_max = crate::hud::modern_scale_for(width, height, 0) as u8;
+    }
+
     fn window_middle(&self) -> PhysicalPosition<f64> {
         let (width, height) = self.gfx.as_ref().map_or((0, 0), |gfx| gfx.renderer.size());
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
@@ -2873,7 +2877,7 @@ impl Game {
             return;
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let scale = crate::hud::modern_scale_for(width, height, self.options.gui_scale);
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
@@ -3003,7 +3007,7 @@ impl Game {
             return;
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let scale = crate::hud::modern_scale_for(width, height, self.options.gui_scale);
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
@@ -3037,7 +3041,7 @@ impl Game {
             return;
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let scale = crate::hud::modern_scale_for(width, height, self.options.gui_scale);
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
@@ -6299,7 +6303,7 @@ impl Game {
             }
             self.assets.icons.begin_frame();
             let (width, height) = gfx.renderer.size();
-            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            let scale = crate::hud::modern_scale_for(width, height, self.options.gui_scale);
             let preview_shown = self.inventory_open
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
@@ -6756,7 +6760,7 @@ impl Game {
             self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
-            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            let scale = crate::hud::modern_scale_for(width, height, self.options.gui_scale);
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
@@ -7493,7 +7497,11 @@ impl Game {
             let menu_screen = MenuScreen {
                 width: menu_width,
                 height: menu_height,
-                gui_scale: crate::hud::scale_for(menu_width, menu_height, self.options.gui_scale),
+                gui_scale: crate::hud::modern_scale_for(
+                    menu_width,
+                    menu_height,
+                    self.options.gui_scale,
+                ),
             };
             if let Some(menu) = &mut self.mod_menu
                 && menu.is_open()
@@ -8689,7 +8697,7 @@ impl Game {
             }),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
-                crate::hud::scale_for(w, h, self.options.gui_scale)
+                crate::hud::modern_scale_for(w, h, self.options.gui_scale)
             }),
             gpu: self.gfx.as_ref().map(|gfx| {
                 let info = gfx.renderer.adapter_info();
@@ -9618,7 +9626,7 @@ impl Game {
         Some(MenuScreen {
             width,
             height,
-            gui_scale: crate::hud::scale_for(width, height, self.options.gui_scale),
+            gui_scale: crate::hud::modern_scale_for(width, height, self.options.gui_scale),
         })
     }
 
@@ -10273,7 +10281,7 @@ impl Game {
             return ((0.0, 0.0), (0.0, 0.0));
         };
         let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale).max(1.0);
+        let scale = crate::hud::modern_scale_for(width, height, self.options.gui_scale).max(1.0);
         let size = (width as f32 / scale, height as f32 / scale);
         let cursor = (self.cursor.0 / scale, self.cursor.1 / scale);
         (size, cursor)
@@ -10470,7 +10478,9 @@ impl ApplicationHandler for Game {
         }
         match self.open_graphics(event_loop) {
             Ok(gfx) => {
+                let size = gfx.window.inner_size();
                 self.gfx = Some(gfx);
+                self.offer_gui_scales(size.width, size.height);
                 mark("1.21.11 window and graphics ready");
             }
             Err(error) => {
@@ -10512,6 +10522,7 @@ impl ApplicationHandler for Game {
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);
                 }
+                self.offer_gui_scales(size.width, size.height);
             }
             WindowEvent::Focused(false) if self.worlds.is_some() => {}
             WindowEvent::Focused(false) => {
