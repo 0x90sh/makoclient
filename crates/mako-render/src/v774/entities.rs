@@ -68,7 +68,10 @@ const GUI_FULL_LIGHT: f32 = 0.988;
 fn gui_shade(normal: Vec3) -> f32 {
     let normal = normal.normalize_or_zero();
     let normal = if normal.z < 0.0 { -normal } else { normal };
-    let lamps: f32 = GUI_LAMPS.iter().map(|lamp| normal.dot(*lamp).max(0.0)).sum();
+    let lamps: f32 = GUI_LAMPS
+        .iter()
+        .map(|lamp| normal.dot(*lamp).max(0.0))
+        .sum();
     (0.4 + 0.6 * lamps).min(1.0) * GUI_FULL_LIGHT
 }
 

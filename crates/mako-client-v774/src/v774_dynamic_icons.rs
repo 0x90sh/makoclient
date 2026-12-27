@@ -470,7 +470,10 @@ mod tests {
             dials.advance(1.0, &turned);
             dials.lodestone(&turned, "minecraft:overworld", at);
         }
-        assert_eq!(dials.lodestone(&turned, "minecraft:overworld", at).frame, 16);
+        assert_eq!(
+            dials.lodestone(&turned, "minecraft:overworld", at).frame,
+            16
+        );
         dials.lodestone(&turned, "minecraft:the_nether", at);
         assert_eq!(dials.lodestones.len(), 1);
         for x in 0..200 {

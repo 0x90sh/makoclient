@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use mako_render::{Ui, Weight, rgb, rgba};
 use serde_json::{Map, Value, json};
 
-use crate::v774_options::Lang;
 use crate::v774_edit::{Field, Mods};
+use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, draw_list_chrome, draw_low_frame, shadowed};
 use crate::v774_recipe_book::{HINT, HINT_SHADOW};
 use crate::widgets::Rect;
@@ -484,7 +484,8 @@ impl DebugOptionsScreen {
             entries.profile != Profile::Performance,
             true,
         ];
-        for ((rect, (key, english)), open) in Self::buttons((w, h)).into_iter().zip(labels).zip(open)
+        for ((rect, (key, english)), open) in
+            Self::buttons((w, h)).into_iter().zip(labels).zip(open)
         {
             let hover = open && rect.contains(cursor);
             draw_button(ui, rect, text(lang, key, english), open, hover, WHITE);
@@ -579,7 +580,13 @@ impl DebugOptionsScreen {
             draw_low_frame(ui, rect, hover, !chosen);
             let width = ui.text_width(label, SIZE, Weight::Regular);
             let at = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
-            shadowed(ui, at, rect.y + 4.0, label, if chosen { color } else { 0xbababa });
+            shadowed(
+                ui,
+                at,
+                rect.y + 4.0,
+                label,
+                if chosen { color } else { 0xbababa },
+            );
         }
     }
 
@@ -606,7 +613,10 @@ mod tests {
     fn the_screen_lies_where_the_real_one_does() {
         let screen = DebugOptionsScreen::new();
         let search = DebugOptionsScreen::search_box(SIZE_427.0, TITLE);
-        assert_eq!((search.x, search.y, search.w, search.h), (256.0, 8.0, 116.0, 20.0));
+        assert_eq!(
+            (search.x, search.y, search.w, search.h),
+            (256.0, 8.0, 116.0, 20.0)
+        );
         let [default, performance, done] = DebugOptionsScreen::buttons(SIZE_427);
         assert_eq!((default.x, performance.x, done.x), (55.0, 183.0, 311.0));
         assert_eq!(default.y, 214.0);

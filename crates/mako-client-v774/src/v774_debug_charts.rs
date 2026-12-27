@@ -279,7 +279,10 @@ mod tests {
             let ours = bandwidth_colour(bytes);
             for shift in [16, 8, 0] {
                 let part = |colour: u32| (colour >> shift & 0xff) as i32;
-                assert!((part(ours) - part(colour)).abs() <= 2, "{ours:06x} {colour:06x}");
+                assert!(
+                    (part(ours) - part(colour)).abs() <= 2,
+                    "{ours:06x} {colour:06x}"
+                );
             }
         }
     }

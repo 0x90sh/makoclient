@@ -248,7 +248,10 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         }
     };
     let biome = more.biome.as_ref();
-    single(Entry::Biome, biome.map(|name| format!("Biome: {name}").into()));
+    single(
+        Entry::Biome,
+        biome.map(|name| format!("Biome: {name}").into()),
+    );
     single(
         Entry::EntityRenderStats,
         more.entities.map(|count| format!("E: {count}").into()),
@@ -908,16 +911,14 @@ mod tests {
         let defaults = Entries::default();
         let with = |extra: &[Entry], without: &[Entry]| {
             let on = |entry| {
-                !without.contains(&entry) && (defaults.on(entry, true, false) || extra.contains(&entry))
+                !without.contains(&entry)
+                    && (defaults.on(entry, true, false) || extra.contains(&entry))
             };
             let lines = build(&snapshot, &on, Some(CHARTS.into()));
             (rows(&lines.left), rows(&lines.right))
         };
         let columns = |left: &str, right: &str| (left.to_string(), right.to_string());
-        assert_eq!(
-            with(&[], &[]),
-            columns("#.#..#...######..", "#.#..####")
-        );
+        assert_eq!(with(&[], &[]), columns("#.#..#...######..", "#.#..####"));
         // The empty group of chunk_generation_stats counts: only memory is left of the middle.
         assert_eq!(
             with(&[Biome, ChunkGenerationStats, EntityRenderStats], &[]),
@@ -936,7 +937,10 @@ mod tests {
             columns("#.#..####.##.#....", "#.#.######..####")
         );
         let (left, right) = with(&[], &[GameVersion, PlayerPosition, PlayerSectionPosition]);
-        assert!(right.starts_with("#.") && left.starts_with("#.#."), "{left} {right}");
+        assert!(
+            right.starts_with("#.") && left.starts_with("#.#."),
+            "{left} {right}"
+        );
     }
 
     #[test]
@@ -1000,16 +1004,8 @@ mod tests {
                 .left
                 .contains(&"Facing: north (Towards negative Z) (-180.0 / 12.3)".into())
         );
-        assert!(
-            lines
-                .left
-                .contains(&"minecraft:overworld FC: 0".into())
-        );
-        assert!(
-            lines
-                .left
-                .contains(&"Section-relative: 10 00 12".into())
-        );
+        assert!(lines.left.contains(&"minecraft:overworld FC: 0".into()));
+        assert!(lines.left.contains(&"Section-relative: 10 00 12".into()));
         assert_eq!(lines.left.last().unwrap().text, "To edit: press [F3+F6]");
         assert_eq!(rows(&lines.right), "#.#");
         assert_eq!(
@@ -1020,7 +1016,10 @@ mod tests {
             server: Server::Remote("Paper".into()),
             ..snapshot(None)
         };
-        assert_eq!(built(&remote).right[2].text, "\"Paper\" server, 22 tx, 30 rx");
+        assert_eq!(
+            built(&remote).right[2].text,
+            "\"Paper\" server, 22 tx, 30 rx"
+        );
         assert_eq!(lines.right[0].text, VERSION);
     }
 

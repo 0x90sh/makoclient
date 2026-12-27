@@ -25,13 +25,13 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
+use mako_protocol::v774::hud::serverbound::{
+    DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
+};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
-use mako_protocol::v774::hud::serverbound::{
-    DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
-};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
     PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
@@ -193,7 +193,11 @@ impl Outgoing {
             Self::Abilities(packet) => sender.send(packet),
             Self::TickEnd(packet) => sender.send(packet),
             Self::TickTimes(on) => sender.send(&DebugSubscriptionRequest {
-                samples: if *on { vec![DEBUG_TICK_TIMES] } else { Vec::new() },
+                samples: if *on {
+                    vec![DEBUG_TICK_TIMES]
+                } else {
+                    Vec::new()
+                },
             }),
             Self::PingRequest(packet) => sender.send(packet),
             Self::Interact(InteractionPacket::Attack(packet)) => sender.send(packet),

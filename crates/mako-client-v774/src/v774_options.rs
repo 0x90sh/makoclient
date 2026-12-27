@@ -2443,8 +2443,14 @@ pub fn draw_low_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
         return;
     };
     const BORDER: f32 = 3.0;
-    let columns = [(0.0, x, rect.w - BORDER), (rect.w - BORDER, x + w - BORDER, BORDER)];
-    let rows = [(0.0, y, rect.h - BORDER), (rect.h - BORDER, y + h - BORDER, BORDER)];
+    let columns = [
+        (0.0, x, rect.w - BORDER),
+        (rect.w - BORDER, x + w - BORDER, BORDER),
+    ];
+    let rows = [
+        (0.0, y, rect.h - BORDER),
+        (rect.h - BORDER, y + h - BORDER, BORDER),
+    ];
     for (dx, u, width) in columns {
         for (dy, v, height) in rows {
             let src = [u, v, width, height];

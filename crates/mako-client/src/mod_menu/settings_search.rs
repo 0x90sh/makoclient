@@ -1,7 +1,7 @@
 use super::{
     BUILTIN, Hit, Item, ModMenu, ROW_H, Rect, SECTIONS, TEXT, Ui, Weight, centered_text,
-    chevron_right, contains_query, fit, limited_rows, outline, query_offset, rgb, search_query, section_rows,
-    split_line,
+    chevron_right, contains_query, fit, limited_rows, outline, query_offset, rgb, search_query,
+    section_rows, split_line,
 };
 use mako_inventory::text_edit::TextEdit;
 use mako_render::Color;

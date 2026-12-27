@@ -5984,9 +5984,7 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 let dial = match dynamic::parse_lodestone_key(name) {
-                    Some((dimension, x, z)) => {
-                        Some(dials.lodestone(&dial_view, dimension, (x, z)))
-                    }
+                    Some((dimension, x, z)) => Some(dials.lodestone(&dial_view, dimension, (x, z))),
                     None => dials.dial(name),
                 };
                 if let Some(texture) = dial.map(dynamic::Dial::texture) {
@@ -8147,9 +8145,7 @@ impl Game {
         let lookups = &self.world.registries;
         let tags = lookups
             .id("minecraft:block", name)
-            .map_or_else(Vec::new, |id| {
-                lookups.tags_of("minecraft:block", id as i32)
-            });
+            .map_or_else(Vec::new, |id| lookups.tags_of("minecraft:block", id as i32));
         Some(v774_debug::Looked {
             at,
             state: self.assets.registry.state_name(state)?,

@@ -821,7 +821,12 @@ impl RecipeBookUi {
                 ingredients,
                 result,
                 ..
-            } => (false, *width, ingredients.iter().map(options).collect(), result),
+            } => (
+                false,
+                *width,
+                ingredients.iter().map(options).collect(),
+                result,
+            ),
             RecipeDisplay::Shapeless {
                 ingredients,
                 result,
@@ -857,19 +862,23 @@ impl RecipeBookUi {
         let inner = |(x, y): (f32, f32)| (x + 1.0, y + 1.0);
         let from_panel = move |(x, y): (f32, f32)| (panel.0 + x, panel.1 + y);
         self.ghost.iter().flat_map(move |ghost| {
-            let cells = ghost.items.iter().enumerate().filter_map(move |(n, items)| {
-                let at = if ghost.furnace {
-                    from_panel(*FURNACE_GHOST_SLOTS.get(n)?)
-                } else {
-                    inner(ghost_slot(ghost, n, screen, panel)?)
-                };
-                Some(GhostSlot {
-                    at,
-                    large: false,
-                    items,
-                    count: 1,
-                })
-            });
+            let cells = ghost
+                .items
+                .iter()
+                .enumerate()
+                .filter_map(move |(n, items)| {
+                    let at = if ghost.furnace {
+                        from_panel(*FURNACE_GHOST_SLOTS.get(n)?)
+                    } else {
+                        inner(ghost_slot(ghost, n, screen, panel)?)
+                    };
+                    Some(GhostSlot {
+                        at,
+                        large: false,
+                        items,
+                        count: 1,
+                    })
+                });
             let result = match screen {
                 _ if ghost.furnace => Some(from_panel(FURNACE_GHOST_RESULT)),
                 Screen::Table => table_slot_rect(panel, 0).map(inner),
@@ -1125,12 +1134,13 @@ impl RecipeBookUi {
         let mut icons = std::mem::take(&mut self.ghost_icons);
         icons.clear();
         let turn = self.ghost_turn();
-        icons.extend(self.ghost_slots(screen, (0.0, 0.0)).map(|slot| {
-            match slot.shown(turn) {
-                Some(id) => item_icon(id, slot.count, lookups, items, &mut *resolve),
-                None => SlotIcon::EMPTY,
-            }
-        }));
+        icons.extend(
+            self.ghost_slots(screen, (0.0, 0.0))
+                .map(|slot| match slot.shown(turn) {
+                    Some(id) => item_icon(id, slot.count, lookups, items, &mut *resolve),
+                    None => SlotIcon::EMPTY,
+                }),
+        );
         self.ghost_icons = icons;
     }
 
