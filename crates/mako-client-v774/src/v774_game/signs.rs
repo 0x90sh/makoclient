@@ -7,9 +7,10 @@
 //! "lidless" while it is out of range: the mesher then leaves the board out, and the block is
 //! meshed again whenever the sign crosses the range.
 
-use mako_render::v774::block_entities::sign_of;
-use mako_world_v774::{BlockRegistry, World};
+use mako_world_v774::World;
 use rustc_hash::FxHashSet;
+
+use super::near::{Kind, Kinds, distance_squared, walk};
 
 /// Boards are drawn within this many blocks of the camera.
 pub const RANGE: f64 = 64.0;
@@ -43,7 +44,7 @@ impl Signs {
     pub fn tick(
         &mut self,
         world: &mut World,
-        registry: &BlockRegistry,
+        kinds: &Kinds,
         eye: [f64; 3],
         dirty: &mut Vec<[i32; 3]>,
     ) {
@@ -52,8 +53,7 @@ impl Signs {
         for &at in &self.hidden {
             let still_sign = world
                 .block(at[0], at[1], at[2])
-                .and_then(|state| registry.short_name(state))
-                .is_some_and(|name| sign_of(name).is_some());
+                .is_some_and(|state| kinds.get(state) == Kind::Sign);
             if !still_sign {
                 self.gone.push(at);
             }
@@ -67,26 +67,15 @@ impl Signs {
         }
         // The signs near the range.
         self.changes.clear();
-        for (at, _) in world.block_entities_near(eye[0], eye[2], SCAN) {
-            let Some(name) = world
-                .block(at[0], at[1], at[2])
-                .and_then(|state| registry.short_name(state))
-            else {
-                continue;
-            };
-            if sign_of(name).is_none() {
-                continue;
+        walk(world, eye, SCAN, |at, state| {
+            if kinds.get(state) != Kind::Sign {
+                return;
             }
-            let d = [
-                f64::from(at[0]) + 0.5 - eye[0],
-                f64::from(at[1]) + 0.5 - eye[1],
-                f64::from(at[2]) + 0.5 - eye[2],
-            ];
-            let out = out_of_range(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            let out = out_of_range(distance_squared(at, eye));
             if out != self.hidden.contains(&at) {
                 self.changes.push((at, out));
             }
-        }
+        });
         for i in 0..self.changes.len() {
             let (at, out) = self.changes[i];
             if out {

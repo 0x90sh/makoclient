@@ -152,6 +152,7 @@ mod lids;
 pub(crate) mod maps;
 mod mesh_pool;
 mod mouse_look;
+mod near;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
@@ -159,6 +160,7 @@ use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 use mesh_pool::MeshPool;
 use mouse_look::MouseLook;
+use near::{Kinds, NearBlocks};
 
 pub const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
@@ -290,6 +292,7 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
 pub struct Assets {
     registry: Arc<BlockRegistry>,
     physics: BlockPhysicsTable,
+    block_kinds: Kinds,
     items: ItemRegistry,
     models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
@@ -1077,6 +1080,8 @@ pub struct Game {
     sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
+    /// What `banners`, `skulls` and `block_things` draw this frame.
+    near: NearBlocks,
     block_things: block_things::BlockThings,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
@@ -1404,6 +1409,7 @@ impl Game {
             sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
+            near: NearBlocks::default(),
             block_things: block_things::BlockThings::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
@@ -1940,6 +1946,7 @@ fn load_pictures(
     let icons = ItemIcons::new(move |path| icon_jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
+        block_kinds: Kinds::new(&registry),
         registry: Arc::new(registry),
         items,
         models: Arc::new(models),
@@ -5776,10 +5783,12 @@ impl Game {
                     },
                 );
             }
+            self.near
+                .find(&self.world, &self.assets.block_kinds, [eye.x, eye.y, eye.z]);
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
-                [eye.x, eye.y, eye.z],
+                &self.near,
                 game_ticks,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
@@ -5790,19 +5799,18 @@ impl Game {
             self.skulls.fill(
                 &self.world,
                 &self.assets.registry,
-                [eye.x, eye.y, eye.z],
+                &self.near,
                 game_ticks,
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
-            let readers = block_things::book_readers(&self.world, &self.local);
             // Opened once for all the textures a frame may load.
             let mut jar = None;
             self.block_things.fill(
                 &self.world,
                 &self.assets.registry,
-                [eye.x, eye.y, eye.z],
-                &readers,
+                &self.near,
+                &self.local,
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
                 game_ticks,
                 Instant::now(),
@@ -7787,7 +7795,7 @@ impl Game {
         self.sign_dirty.clear();
         self.signs.tick(
             &mut self.world,
-            &self.assets.registry,
+            &self.assets.block_kinds,
             [eye.x, eye.y, eye.z],
             &mut self.sign_dirty,
         );
