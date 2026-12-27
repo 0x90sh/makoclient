@@ -346,8 +346,7 @@ fn a_wall_stops_a_rocket_and_not_an_eye() -> Result {
     Ok(())
 }
 
-/// How far our bobber is from the real one on each tick: through the air, and once it met water or a
-/// block.
+/// How far our bobber is from the real one on each tick: before and after it met water.
 fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("traces/1.21.11-shots-thrown")
@@ -381,15 +380,14 @@ fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
             }
             let [x, y, z] = bobber.position();
             let cell = |y: f64| [x, y, z].map(|v| v.floor() as i32);
-            *landed |= arena.at(cell(y)).is_some() || y < 4.3;
+            *landed |= arena.at(cell(y)) == Some(true);
             gaps[usize::from(*landed)].push(off);
         }
     }
     Ok(gaps)
 }
 
-/// The real bobber gets a random push each tick in water, so there and on a floor ours only stays
-/// near it.
+/// The real bobber gets a random push each tick in water, so there ours only stays near it.
 #[test]
 fn a_bobber_flies_like_the_real_one_and_floats_near_it() -> Result {
     for name in ["b_floor", "c_wall", "d_water"] {

@@ -2,8 +2,7 @@
 //!
 //! Every number is measured on the real 1.21.11 client (`shots_1211`, oracle runs 51205283107 and
 //! 52107270373). In water the real one also gets a random push each tick, which is left out: the
-//! height follows the mean of 360 recorded ticks. How the real one slides to a stop on a floor is
-//! not known; ours stops where its way meets it. The server names a new place every five ticks.
+//! height follows the mean of 360 recorded ticks and the server names a new place every five.
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
@@ -12,6 +11,7 @@ use crate::aabb::Aabb;
 use crate::collision::{CollisionWorld, collide_with};
 use crate::math::floor_double;
 use crate::player::{fluid_height_of, fluid_in};
+use crate::raycast::raycast_block_in;
 
 const SIZE: f32 = 0.25;
 const GRAVITY: f64 = 0.03;
@@ -109,7 +109,10 @@ impl Bobber {
                 self.velocity[1] =
                     self.velocity[1] * FLOAT_KEEP - (self.pos[1] - surface) * FLOAT_PULL;
             }
-            None => self.velocity[1] -= GRAVITY,
+            None => {
+                self.slow_before_a_block(world, scratch);
+                self.velocity[1] -= GRAVITY;
+            }
         }
         let pull = if self.pulls > 0 {
             self.pulls -= 1;
@@ -120,22 +123,30 @@ impl Bobber {
         let step = [0, 1, 2].map(|i| (self.velocity[i] + pull[i]).clamp(-MAX_STEP, MAX_STEP));
         let [x, y, z] = self.pos;
         let moved = collide_with(&Aabb::from_feet(x, y, z, SIZE, SIZE), step, world, scratch);
-        if step[1] < 0.0 && moved[1] != step[1] {
-            // Its own way ends where it meets the floor.
-            let share = moved[1] / step[1];
-            let along = |axis: usize| pull[axis] + (moved[axis] - pull[axis]) * share;
-            self.pos = [x + along(0), y + moved[1], z + along(2)];
-            self.velocity = [0.0; 3];
+        for (p, moved) in self.pos.iter_mut().zip(moved) {
+            *p += moved;
+        }
+        // Whatever it hits takes all of its speed (`c_wall`, tick 24).
+        self.velocity = if moved == step {
+            self.velocity.map(|v| v * DRAG)
+        } else {
+            [0.0; 3]
+        };
+    }
+
+    /// A block within the next step takes the speed down to the square of the distance to it: 0.1501
+    /// and 0.0642 of it in two ticks of `b_floor`, where the squares give 0.1501 and 0.0642.
+    fn slow_before_a_block(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
+        if self.velocity.iter().any(|v| v.abs() > MAX_STEP) {
             return;
         }
-        for (axis, p) in self.pos.iter_mut().enumerate() {
-            *p += moved[axis];
-            self.velocity[axis] = if moved[axis] == step[axis] {
-                self.velocity[axis] * DRAG
-            } else {
-                0.0
-            };
-        }
+        let Some(hit) = raycast_block_in(world, self.pos, self.velocity, 1.0, scratch) else {
+            return;
+        };
+        let squared = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        let way = squared([0, 1, 2].map(|i| hit.hit[i] - self.pos[i]));
+        let speed = squared(self.velocity).sqrt();
+        self.velocity = self.velocity.map(|v| v / speed * way);
     }
 
     /// Where it is `t` (0 to 1) of the way from the last tick to the next.
