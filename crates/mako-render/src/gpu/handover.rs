@@ -143,7 +143,7 @@ impl Renderer {
         particle_batch.clear();
         crack_list.clear();
         face_crack_list.clear();
-        outline_shape.clear();
+        *outline_shape = Default::default();
         *starfield_ticks = 0.0;
         *starfield_backdrop = false;
         *end_sky = false;
