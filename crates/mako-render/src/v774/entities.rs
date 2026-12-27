@@ -1076,6 +1076,23 @@ impl EntitiesV774 {
 }
 
 #[cfg(test)]
+pub(super) fn noop_device() -> (wgpu::Device, wgpu::Queue) {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::NOOP,
+        backend_options: wgpu::BackendOptions {
+            noop: wgpu::NoopBackendOptions {
+                enable: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    pollster::block_on(adapter.request_device(&Default::default())).unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1209,22 +1226,6 @@ mod tests {
             }
         }
         assert_ne!(sprites.place(names[0]), sprites.place(names[1]));
-    }
-
-    fn noop_device() -> (wgpu::Device, wgpu::Queue) {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::NOOP,
-            backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions {
-                    enable: true,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-        pollster::block_on(adapter.request_device(&Default::default())).unwrap()
     }
 
     #[test]

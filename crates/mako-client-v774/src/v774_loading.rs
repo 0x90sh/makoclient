@@ -35,20 +35,21 @@ pub enum LoadingBackdrop {
 
 impl LoadingBackdrop {
     /// The backdrop for a change into `dimension` (a name such as `minecraft:the_end`) from
-    /// `from`. Either side being the Nether or the End picks that backdrop; the End wins when both.
+    /// `from`. Either side being the Nether or the End picks that backdrop; the Nether wins when both
+    /// (run 52109114121, `end_to_nether` and `nether_to_end`).
     pub fn for_change(from: Option<&str>, dimension: &str) -> Self {
         let involves = |name: &str| from == Some(name) || dimension == name;
-        if involves("minecraft:the_end") {
-            Self::End
-        } else if involves("minecraft:the_nether") {
+        if involves("minecraft:the_nether") {
             Self::Nether
+        } else if involves("minecraft:the_end") {
+            Self::End
         } else {
             Self::Plain
         }
     }
 
-    /// The mean colour of the real client's frame (854x480, measured outside the text), for the
-    /// End, whose moving starfield is not drawn, and for a picture the game files lack.
+    /// The mean colour of the real client's frame (854x480, measured outside the text), for a
+    /// picture the game files lack.
     fn colour(self) -> u32 {
         match self {
             Self::End => 0x060f18,
@@ -142,6 +143,11 @@ impl LoadingScreen {
         Some(now.saturating_duration_since(since).as_secs_f64())
     }
 
+    /// Whether the End's moving starfield lies behind the screen.
+    pub fn shows_starfield(&self) -> bool {
+        self.is_open() && self.backdrop == LoadingBackdrop::End
+    }
+
     /// The frame of the portal texture to show while the screen is up over it, out of `frames`:
     /// the next one each tick (run 51052406522, `portal`: 50 frames in a row each equal one
     /// frame of the texture, stretched over the screen).
@@ -186,8 +192,8 @@ impl LoadingScreen {
         None
     }
 
-    /// `panorama` says the renderer draws the panorama under the interface.
-    pub fn draw(&self, ui: &mut Ui, lang: &Lang, art: &ContainerTextures, panorama: bool) {
+    /// `behind` says the renderer draws the panorama or the starfield under the interface.
+    pub fn draw(&self, ui: &mut Ui, lang: &Lang, art: &ContainerTextures, behind: bool) {
         if !self.is_open() {
             return;
         }
@@ -195,12 +201,12 @@ impl LoadingScreen {
         // The real screen shows no HUD and nothing else that was open.
         ui.discard();
         let texture = match self.backdrop {
-            LoadingBackdrop::Plain if panorama => art.sheet(Background::MenuBackground),
+            LoadingBackdrop::Plain if behind => art.sheet(Background::MenuBackground),
             LoadingBackdrop::Nether => art.sheet(Background::NetherPortal),
             _ => None,
         };
-        // The menu background is see-through: nothing opaque may lie between it and the panorama.
-        if !(panorama && self.backdrop == LoadingBackdrop::Plain) {
+        // Nothing opaque may lie over the panorama and the starfield.
+        if !behind {
             ui.rect(0.0, 0.0, w, h, rgb(self.backdrop.colour()), 0.0);
         }
         if let Some(src) = texture {
@@ -365,7 +371,11 @@ mod tests {
         );
         assert_eq!(
             change(Some("minecraft:the_nether"), "minecraft:the_end"),
-            LoadingBackdrop::End
+            LoadingBackdrop::Nether
+        );
+        assert_eq!(
+            change(Some("minecraft:the_end"), "minecraft:the_nether"),
+            LoadingBackdrop::Nether
         );
         assert_eq!(change(Some("custom:a"), "custom:b"), LoadingBackdrop::Plain);
     }

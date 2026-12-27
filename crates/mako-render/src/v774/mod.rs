@@ -22,6 +22,7 @@ mod passive_more;
 pub mod primed;
 pub mod projectiles;
 pub mod shot_objects;
+pub mod starfield;
 mod swim_stroke;
 pub mod vehicles;
 

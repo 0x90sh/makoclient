@@ -1732,7 +1732,8 @@ impl Shots {
             asleep: false,
             jump_cooldown: 0,
             game_time: None,
-            real_time: None,
+            // A world age for a scene the oracle has no state of (`harness_world_time`).
+            real_time: json["harness_world_time"].as_f64(),
             glint_millis: None,
             lid_openness: None,
             partial_tick: None,
