@@ -339,7 +339,8 @@ pub fn pick_entity(
             });
         }
     }
-    best.filter(|hit| hit.distance_sq <= range * range)
+    // Exactly at the range is out of it (`interaction_edge`: a box 3 blocks away).
+    best.filter(|hit| hit.distance_sq < range * range)
 }
 
 /// The nearest entity a weapon with its own reach hits: between `min` and `max` blocks along the

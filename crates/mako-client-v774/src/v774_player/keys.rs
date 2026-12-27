@@ -57,8 +57,9 @@ pub(super) struct Aim {
 
 /// The keys do nothing while a screen is open. A dig waits until it closes and ends then, a meal
 /// goes on, and a use click that came just before the screen acts after it, but an attack click
-/// is lost (`close_after_dig`, `eat_chest`, `use_chest_close_3`, `click_chest_close_3`). A key opens its screen inside the tick, so the rest of that tick
-/// still finds the held keys up (`dig_inventory`, `eat_open_0`).
+/// is lost (`close_after_dig`, `eat_chest`, `use_chest_close_3`, `click_chest_close_3`). A key
+/// opens its screen inside the tick, so the rest of that tick still finds the held keys up
+/// (`dig_inventory`, `eat_open_0`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Screen {
     #[default]
