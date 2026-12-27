@@ -1,7 +1,6 @@
 //! Runs the automatic quality mode from a game's frame loop: which frames count, and what frame
 //! rate the limiter, the screen and the battery leave room for.
 
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use crate::auto_quality::{AutoQuality, Quality, target_frame_time};
@@ -9,7 +8,6 @@ use crate::auto_quality::{AutoQuality, Quality, target_frame_time};
 /// A machine that is still building the first chunks of a world by then is slow, not loading.
 const LOADING_AT_MOST: Duration = Duration::from_secs(15);
 const SCREEN_EVERY: Duration = Duration::from_secs(10);
-const POWER_EVERY: Duration = Duration::from_secs(30);
 
 /// The frame that begins now.
 #[derive(Debug, Clone, Copy)]
@@ -36,7 +34,6 @@ pub struct QualityControl {
     loaded: bool,
     worked: Option<Duration>,
     screen: Option<(Instant, Option<u32>)>,
-    power: Power,
 }
 
 impl QualityControl {
@@ -49,7 +46,6 @@ impl QualityControl {
             loaded: false,
             worked: None,
             screen: None,
-            power: Power::default(),
         }
     }
 
@@ -88,8 +84,12 @@ impl QualityControl {
         } else {
             None
         };
-        let on_battery = self.power.on_battery(frame.now);
-        let target = target_frame_time(frame.setting_fps, frame.fps_limit, refresh, on_battery);
+        let target = target_frame_time(
+            frame.setting_fps,
+            frame.fps_limit,
+            refresh,
+            crate::hardware::on_battery(),
+        );
         self.auto.frame(base, target, frame.interval, worked);
     }
 
@@ -122,42 +122,6 @@ impl QualityControl {
         let hz = ask().map(|millihertz| (millihertz / 1000).max(1));
         self.screen = Some((now, hz));
         hz
-    }
-}
-
-/// Whether the machine runs on its battery, asked now and then on a thread of its own.
-#[derive(Debug, Default)]
-struct Power {
-    on_battery: bool,
-    asked: Option<Instant>,
-    answer: Option<Receiver<bool>>,
-}
-
-impl Power {
-    fn on_battery(&mut self, now: Instant) -> bool {
-        if let Some(answer) = &self.answer {
-            match answer.try_recv() {
-                Ok(on_battery) => {
-                    self.on_battery = on_battery;
-                    self.answer = None;
-                }
-                Err(TryRecvError::Disconnected) => self.answer = None,
-                Err(TryRecvError::Empty) => {}
-            }
-        } else if self
-            .asked
-            .is_none_or(|at| now.saturating_duration_since(at) >= POWER_EVERY)
-        {
-            self.asked = Some(now);
-            let (sender, receiver) = channel();
-            let asking = std::thread::Builder::new()
-                .name("mako-power".into())
-                .spawn(move || {
-                    let _ = sender.send(mako_sysmem::power::on_battery());
-                });
-            self.answer = asking.is_ok().then_some(receiver);
-        }
-        self.on_battery
     }
 }
 
