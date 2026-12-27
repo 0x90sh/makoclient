@@ -1,4 +1,4 @@
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 
 use aes::Aes128;
 use aes::cipher::{BlockCipherEncrypt, KeyIvInit};
@@ -116,6 +116,19 @@ impl<R> CipherReader<R> {
 
     pub fn is_encrypted(&self) -> bool {
         self.cipher.is_some()
+    }
+}
+
+impl<R> CipherReader<BufReader<R>> {
+    /// Splits into the stream, the bytes that were read from it but not handed out yet (already
+    /// decrypted) and the cipher for the bytes that follow.
+    pub(crate) fn into_parts(self) -> (R, Vec<u8>, Option<Decryptor>) {
+        let mut cipher = self.cipher;
+        let mut pending = self.inner.buffer().to_vec();
+        if let Some(cipher) = &mut cipher {
+            cipher.decrypt(&mut pending);
+        }
+        (self.inner.into_inner(), pending, cipher)
     }
 }
 
@@ -265,6 +278,24 @@ mod tests {
             assert_eq!(data, plain, "split into {step} byte parts");
         }
         Decryptor::new(&secret).decrypt(&mut []);
+    }
+
+    #[test]
+    fn a_split_reader_hands_over_buffered_bytes_and_the_cipher_state() {
+        let secret = [9u8; SECRET_LEN];
+        let mut wire = b"first second third".to_vec();
+        Encryptor::new(&secret.into(), &secret.into()).encrypt(&mut wire);
+        let mut reader = CipherReader::new(BufReader::with_capacity(13, &wire[..]));
+        reader.enable(&secret);
+        let mut first = [0u8; 6];
+        reader.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"first ");
+        let (mut rest, pending, cipher) = reader.into_parts();
+        assert_eq!(pending, b"second ");
+        let mut third = Vec::new();
+        rest.read_to_end(&mut third).unwrap();
+        cipher.unwrap().decrypt(&mut third);
+        assert_eq!(third, b"third");
     }
 
     #[test]

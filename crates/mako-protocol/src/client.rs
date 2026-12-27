@@ -19,7 +19,7 @@ use crate::chunk::has_sky_light;
 use crate::codec::write_string;
 use crate::crypto::{self, CipherReader, CipherWriter};
 use crate::error::{Error, Result};
-use crate::frame::{FrameCodec, FrameScratch};
+use crate::frame::{FrameCodec, FrameReader, FrameScratch};
 use crate::packet::{
     EncryptionRequest, EncryptionResponse, Handshake, LoginDisconnect, LoginStart, LoginSuccess,
     NextState, PROTOCOL_VERSION, Packet, SetCompression as LoginSetCompression, packet_id,
@@ -446,7 +446,9 @@ impl Shared {
     }
 
     fn take_recorder(&self) -> Option<Option<Recorder>> {
-        if !self.record_pending.swap(false, Ordering::Acquire) {
+        if !self.record_pending.load(Ordering::Relaxed)
+            || !self.record_pending.swap(false, Ordering::Acquire)
+        {
             return None;
         }
         Some(
@@ -742,8 +744,8 @@ fn connect(
     let reader_thread = std::thread::Builder::new()
         .name("mako-net-read".into())
         .spawn({
+            let frames = FrameReader::new(reader);
             let mut ctx = ReadLoop {
-                reader,
                 codec,
                 out: out_tx.clone(),
                 events: event_tx,
@@ -752,9 +754,8 @@ fn connect(
                 bosses: FxHashSet::default(),
                 recorder,
                 world_start: WorldStart::default(),
-                read_scratch: FrameScratch::new(),
             };
-            move || ctx.run()
+            move || ctx.run(frames)
         })?;
 
     Ok(Connection {
@@ -849,7 +850,6 @@ fn write_loop(
 }
 
 struct ReadLoop {
-    reader: Reader,
     codec: FrameCodec,
     out: Sender<Outgoing>,
     events: Sender<ServerEvent>,
@@ -858,7 +858,6 @@ struct ReadLoop {
     bosses: FxHashSet<i32>,
     recorder: Option<Recorder>,
     world_start: WorldStart,
-    read_scratch: FrameScratch,
 }
 
 #[derive(Default)]
@@ -887,8 +886,8 @@ impl WorldStart {
 }
 
 impl ReadLoop {
-    fn run(&mut self) {
-        let reason = match self.pump() {
+    fn run(&mut self, mut frames: FrameReader<TcpStream>) {
+        let reason = match self.pump(&mut frames) {
             Ok(reason) => reason,
             Err(e) => Some(error_reason(&e)),
         };
@@ -900,11 +899,9 @@ impl ReadLoop {
         let _ = self.out.send(Outgoing::Shutdown);
     }
 
-    fn pump(&mut self) -> Result<Option<String>> {
+    fn pump(&mut self, frames: &mut FrameReader<TcpStream>) -> Result<Option<String>> {
         loop {
-            self.codec
-                .read_frame_into(&mut self.reader, &mut self.read_scratch)?;
-            let payload = self.read_scratch.payload();
+            let payload = frames.next_frame(&self.codec)?;
             if let Some(next) = self.shared.take_recorder() {
                 if let Some(recorder) = &next {
                     self.world_start.replay_into(recorder);
