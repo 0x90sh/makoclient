@@ -99,7 +99,6 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
-use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{
@@ -5809,13 +5808,11 @@ impl Game {
                         return None;
                     }
                     let name = self.world.item_name(slot.item_id)?;
-                    let loaded = v774_item_use::loaded_crossbow_model(name, slot, |id| {
-                        self.world.item_name(id)
-                    });
-                    Some(match loaded {
-                        Some(loaded) => loaded.into(),
-                        None => crate::v774_hand::coloured(name, slot, &self.world.registries),
-                    })
+                    Some(crate::v774_hand::coloured(
+                        name,
+                        slot,
+                        &self.world.registries,
+                    ))
                 };
                 let (main_name, off_name) = (name(frame.visible), name(off.visible));
                 let [main, off_hand] = self.entities.rod_models(
@@ -6563,6 +6560,20 @@ impl Game {
                 });
                 self.advancements
                     .resolve_backgrounds(&mut |key| resolve.icon(key));
+            }
+            if self.entities.has_cast(self.local.entity_id()) {
+                let selected = usize::from(self.local.selected_slot().unsigned_abs());
+                let rod = [MENU_HOTBAR_FIRST + selected, OFF_HAND_MENU_INDEX]
+                    .into_iter()
+                    .find(|&menu| {
+                        let stack = self.world.inventory.player_slots.get(menu);
+                        stack.is_some_and(|stack| {
+                            self.world.item_name(stack.item_id) == Some("minecraft:fishing_rod")
+                        })
+                    });
+                if let Some(icon) = rod.and_then(|menu| icons.get_mut(menu)) {
+                    icon.slot = resolve.icon(entities::CAST_ROD).or(icon.slot);
+                }
             }
             input
                 .hotbar

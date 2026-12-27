@@ -917,6 +917,21 @@ fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<Da
     potion.into_iter().chain(dye).collect()
 }
 
+/// What a stack is loaded with and how far it is worn down, from `item[..]` or `{components:{..}}`.
+fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
+    let loaded = components
+        .split_once("charged_projectiles")
+        .and_then(|(_, rest)| rest.split_once("id:\""))
+        .and_then(|(_, rest)| Shots::item_slot(items, rest.split('"').next()?, 1))
+        .map(|stack| DataComponent::ChargedProjectiles(vec![stack]));
+    let worn = components.split_once("damage").and_then(|(_, rest)| {
+        let digits = rest.trim_start_matches(['"', ':', '=']);
+        let digits = digits.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok().map(DataComponent::Damage)
+    });
+    loaded.into_iter().chain(worn).collect()
+}
+
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
 /// the head slot.
 fn camera_overlay_component(components: &str) -> Option<DataComponent> {
@@ -4375,8 +4390,12 @@ impl Shots {
                         .strip_prefix("hotbar.")
                         .and_then(|n| n.parse::<i16>().ok())
                         .filter(|n| (0..9).contains(n))
-                    {
-                        Some(n) => MENU_HOTBAR + n,
+                        .map(|n| MENU_HOTBAR + n)
+                        .or_else(|| {
+                            let main = other.strip_prefix("inventory.")?.parse::<i16>().ok()?;
+                            (0..27).contains(&main).then_some(9 + main)
+                        }) {
+                        Some(menu) => menu,
                         None => bail!("item replace slot {other} is not replayed"),
                     },
                 };
@@ -4389,6 +4408,7 @@ impl Shots {
                     Self::item_slot(items, item, 1).context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
+                stack.added.extend(state_components(items, components));
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));
@@ -5104,6 +5124,9 @@ impl Shots {
                                 .unwrap_or(0);
                             slot.added.push(DataComponent::MapId(id));
                         }
+                        slot.added.extend(state_components(items, line));
+                        slot.added
+                            .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {
                             index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),

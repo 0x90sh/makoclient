@@ -315,16 +315,22 @@ fn keyed_icon(
 }
 
 /// A potion, tipped arrow or piece of dyed leather is asked for as `minecraft:potion|tint:RRGGBB`, so
-/// it shows the colour of its effects or its dye.
+/// it shows the colour of its effects or its dye; a loaded crossbow under the name of its model.
 fn coloured_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
     let name = lookups.item_name(slot.item_id)?;
-    let color = crate::v774_hand::stack_colour(name, slot, lookups)?;
-    let rest = format_args!("|tint:{color:06x}");
-    Some(keyed_icon(name, rest, slot.count, resolve))
+    let model = crate::v774_hand::state_model(name, slot, |id| lookups.item_name(id));
+    match (crate::v774_hand::stack_colour(name, slot, lookups), model) {
+        (Some(color), _) => {
+            let rest = format_args!("|tint:{color:06x}");
+            Some(keyed_icon(model.unwrap_or(name), rest, slot.count, resolve))
+        }
+        (None, Some(model)) => Some(keyed_icon(model, format_args!(""), slot.count, resolve)),
+        (None, None) => None,
+    }
 }
 
 thread_local! {
@@ -2976,6 +2982,68 @@ mod tests {
         assert_eq!(unknown.slot, None);
         assert_eq!(unknown.rgb, color_of(&50_i32.to_le_bytes()));
         assert_eq!(asked, vec!["minecraft:dirt".to_string()]);
+    }
+
+    /// The pictures of the real slots, frames and the inventory (`1.21.11-use-icons`, `static` and
+    /// `frames`, oracle run 52168178421).
+    #[test]
+    fn a_slot_shows_the_state_of_its_stack() {
+        let mut lookups = RegistryLookups::empty();
+        let names = [
+            "air",
+            "crossbow",
+            "arrow",
+            "firework_rocket",
+            "elytra",
+            "wolf_armor",
+            "shield",
+            "trident",
+            "spyglass",
+        ];
+        let names: Vec<String> = names.map(|name| format!("minecraft:{name}")).into();
+        lookups.set_names("minecraft:item", &names);
+        let id = |name: &str| names.iter().position(|n| n[10..] == *name).unwrap() as i32;
+        let items = ItemRegistry::empty();
+        let stack = |name: &str, added: Vec<DataComponent>| Slot {
+            item_id: id(name),
+            count: 1,
+            added,
+            ..Slot::default()
+        };
+        let charge = |with: Option<&str>| {
+            let stacks = with.map(|name| stack(name, Vec::new()));
+            vec![DataComponent::ChargedProjectiles(
+                stacks.into_iter().collect(),
+            )]
+        };
+        for (name, added, shown) in [
+            ("crossbow", Vec::new(), "crossbow"),
+            ("crossbow", charge(None), "crossbow"),
+            ("crossbow", charge(Some("arrow")), "crossbow_arrow"),
+            (
+                "crossbow",
+                charge(Some("firework_rocket")),
+                "crossbow_firework",
+            ),
+            ("elytra", vec![DataComponent::Damage(430)], "elytra"),
+            ("elytra", vec![DataComponent::Damage(431)], "elytra_broken"),
+            ("wolf_armor", Vec::new(), "wolf_armor"),
+            (
+                "wolf_armor",
+                vec![DataComponent::DyedColor(255)],
+                "wolf_armor_dyed|tint:0000ff",
+            ),
+            ("shield", Vec::new(), "shield"),
+            ("trident", vec![DataComponent::Damage(249)], "trident"),
+            ("spyglass", Vec::new(), "spyglass"),
+        ] {
+            let mut asked = Vec::new();
+            slot_icon(&stack(name, added), &lookups, &items, &mut |name: &str| {
+                asked.push(name.to_string());
+                Some(3)
+            });
+            assert_eq!(asked, [format!("minecraft:{shown}")]);
+        }
     }
 
     #[test]

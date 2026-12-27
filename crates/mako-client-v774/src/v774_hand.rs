@@ -14,6 +14,8 @@ use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
+use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
+
 const TICK_SECONDS: f32 = 0.05;
 const SWING_SECONDS: f32 = 6.0 * TICK_SECONDS;
 /// A swing may restart once it is half over.
@@ -117,16 +119,39 @@ pub fn hand_model(item: &str) -> &str {
     }
 }
 
-/// The item's name with the colour its stack gives it, as `minecraft:potion|tint:RRGGBB`: a potion
-/// or tipped arrow with an effect and dyed leather.
+/// The model an item shows because of the state of its stack, in every slot, frame and hand: a loaded
+/// crossbow, wings that are used up and dyed wolf armour (`items/*.json` of the game;
+/// `1.21.11-use-icons`, oracle run 52168178421).
+pub fn state_model<'a>(
+    name: &str,
+    stack: &Slot,
+    item_name: impl Fn(i32) -> Option<&'a str>,
+) -> Option<&'static str> {
+    let dyed = |component: &DataComponent| matches!(component, DataComponent::DyedColor(_));
+    match name {
+        "minecraft:crossbow" => loaded_crossbow_model(name, stack, item_name),
+        "minecraft:elytra" if on_last_point(stack, Some(ELYTRA_DAMAGE)) => {
+            Some("minecraft:elytra_broken")
+        }
+        "minecraft:wolf_armor" if stack.added.iter().any(dyed) => Some("minecraft:wolf_armor_dyed"),
+        _ => None,
+    }
+}
+
+/// `max_damage` of the item, from the game's items report.
+const ELYTRA_DAMAGE: i32 = 432;
+
+/// The model of a stack with the colour it has of its own, as `minecraft:potion|tint:RRGGBB`: a potion
+/// or tipped arrow with an effect, dyed leather and wolf armour.
 pub fn coloured<'a>(
     name: &'a str,
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
+    let model = state_model(name, stack, |id| lookups.item_name(id)).unwrap_or(name);
     match stack_colour(name, stack, lookups) {
-        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
-        None => name.into(),
+        Some(colour) => format!("{model}|tint:{colour:06x}").into(),
+        None => model.into(),
     }
 }
 
@@ -172,7 +197,9 @@ pub fn stack_colour(
         {
             Some(crate::v774_tooltip::potion_color(contents, lookups))
         }
-        DataComponent::DyedColor(rgb) if name.starts_with("minecraft:leather_") => {
+        DataComponent::DyedColor(rgb)
+            if name.starts_with("minecraft:leather_") || name == "minecraft:wolf_armor" =>
+        {
             Some(*rgb as u32 & 0xff_ffff)
         }
         _ => None,
