@@ -246,7 +246,67 @@ fn grown_factor(name: &str, entity: &Entity) -> f32 {
     }
 }
 
+/// The box of what hangs in a block. The server sends the block, not the place: frames and
+/// paintings are 1/32 off the wall their facing turns away from, a knot is in the middle (`frame`,
+/// `kinds_3`). A painting larger than one block is only known by its registry entry, which this
+/// client does not keep, so its box is the block it hangs in.
+fn hanging_bounds(name: &str, entity: &Entity, block: [f64; 3]) -> Option<Aabb> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    if block.iter().any(|v| v.fract() != 0.0) {
+        return None;
+    }
+    let middle = block.map(|v| v + 0.5);
+    if short == "leash_knot" {
+        let size = mako_world_v774::sizes::entity_size(name)?;
+        let [x, _, z] = middle;
+        return Some(Aabb::from_feet(
+            x,
+            block[1] + 0.375,
+            z,
+            size.width,
+            size.height,
+        ));
+    }
+    let plane = match short {
+        "item_frame" | "glow_item_frame" => 0.75,
+        "painting" => 1.0,
+        _ => return None,
+    };
+    let facing = match entity.metadata.get(&8) {
+        Some(EntityDataValue::Direction(direction)) => *direction,
+        _ => entity.data,
+    };
+    let (axis, side) = match facing {
+        0 => (1, -1.0),
+        1 => (1, 1.0),
+        2 => (2, -1.0),
+        3 => (2, 1.0),
+        4 => (0, -1.0),
+        _ => (0, 1.0),
+    };
+    let half = |at: usize| if at == axis { 0.03125 } else { plane / 2.0 };
+    let mut centre = middle;
+    centre[axis] -= side * 0.46875;
+    let low: [f64; 3] = std::array::from_fn(|at| centre[at] - half(at));
+    let high: [f64; 3] = std::array::from_fn(|at| centre[at] + half(at));
+    Some(Aabb::new(low[0], low[1], low[2], high[0], high[1], high[2]))
+}
+
 impl PickTarget {
+    /// At least half the width of the entity's box, without looking at most of its data: for
+    /// leaving out what is too far away.
+    pub fn half_width(name: &str, entity: &Entity, scale_attribute: Option<i32>) -> f64 {
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        let varies = matches!(
+            short,
+            "interaction" | "slime" | "magma_cube" | "phantom" | "player" | "mannequin"
+        ) || scale_attribute.is_some_and(|id| entity.attributes.contains_key(&id));
+        if varies {
+            return f64::INFINITY;
+        }
+        mako_world_v774::sizes::entity_size(name).map_or(0.0, |size| f64::from(size.width) / 2.0)
+    }
+
     /// The crosshair target for one client entity, resolving its metadata and scale attribute
     /// through the same network state the client received.
     /// `position` is where the client has the entity, on its way to the server's place for it.
@@ -268,7 +328,19 @@ impl PickTarget {
                 bounds: Aabb::from_feet(x, y, z, side(8), side(9)),
             });
         }
+        if let Some(bounds) = hanging_bounds(name, entity, position) {
+            return Some(Self {
+                id: entity.id,
+                bounds,
+            });
+        }
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
+            return None;
+        }
+        // A marker armor stand has no box.
+        if name == "minecraft:armor_stand"
+            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x10 != 0)
+        {
             return None;
         }
         let baby = baby_metadata(name, entity);

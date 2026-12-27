@@ -7,6 +7,8 @@ import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerAbilitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
@@ -86,5 +88,15 @@ public abstract class PlayPacketsMixin {
 	@Inject(method = "handleRotatePlayer", at = @At("HEAD"))
 	private void makoOraclePlayRotatePlayer(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("player_rotation", packet);
+	}
+
+	@Inject(method = "handlePlayerInfoUpdate", at = @At("HEAD"))
+	private void makoOraclePlayPlayerInfoUpdate(ClientboundPlayerInfoUpdatePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("player_info_update", packet);
+	}
+
+	@Inject(method = "handlePlayerInfoRemove", at = @At("HEAD"))
+	private void makoOraclePlayPlayerInfoRemove(ClientboundPlayerInfoRemovePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("player_info_remove", packet);
 	}
 }
