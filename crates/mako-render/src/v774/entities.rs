@@ -58,11 +58,26 @@ fn sheet_cell(slot: u16, tex_size: [u32; 2]) -> Cell {
 }
 
 pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
-    let [ox, oy] = cell_origin(slot);
-    [
-        (ox as f32 + uv[0] * tex_size[0] as f32) / SHEET_SIZE as f32,
-        (oy as f32 + uv[1] * tex_size[1] as f32) / SHEET_HEIGHT as f32,
-    ]
+    sheet_cell(slot, tex_size).uv(uv)
+}
+
+/// The corners of `quad` with a texture from `cell`; `None` when one of them is not a place.
+#[inline]
+fn quad_vertices(
+    quad: &MobQuad,
+    cell: Cell,
+    colors: [[f32; 4]; 4],
+    hurt: [u8; 4],
+) -> Option<[EntityVertex; 4]> {
+    if !quad.corners.iter().all(|c| c.is_finite()) {
+        return None;
+    }
+    Some(std::array::from_fn(|i| EntityVertex {
+        pos: quad.corners[i].to_array(),
+        uv: cell.uv(quad.uvs[i]),
+        color: colors[i],
+        hurt,
+    }))
 }
 
 fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
@@ -355,22 +370,17 @@ impl EntityMeshV774 {
                 continue;
             }
             quads = rest;
-            if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
+            if quad.overlay != overlay {
                 continue;
             }
             let color = vertex_color(quad.normal, brightness, tint, alpha);
-            let vertices = if quad.translucent {
-                &mut self.translucent_vertices
-            } else {
-                self.opaque.loose()
+            let Some(vertices) = quad_vertices(quad, cell, [color; 4], hurt) else {
+                continue;
             };
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                vertices.push(EntityVertex {
-                    pos: corner.to_array(),
-                    uv: sheet_uv(slot, tex_size, uv),
-                    color,
-                    hurt,
-                });
+            if quad.translucent {
+                self.translucent_vertices.extend(vertices);
+            } else {
+                self.opaque.loose().extend(vertices);
             }
         }
     }
@@ -378,18 +388,11 @@ impl EntityMeshV774 {
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let cell = sheet_cell(slot, tex_size);
         for quad in quads {
-            if !quad.corners.iter().all(|c| c.is_finite()) {
-                continue;
-            }
             let color = vertex_color(quad.normal, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                self.layer_vertices.push(EntityVertex {
-                    pos: corner.to_array(),
-                    uv: sheet_uv(slot, tex_size, uv),
-                    color,
-                    hurt: [0; 4],
-                });
+            if let Some(vertices) = quad_vertices(quad, cell, [color; 4], [0; 4]) {
+                self.layer_vertices.extend(vertices);
             }
         }
     }
@@ -410,10 +413,13 @@ impl EntityMeshV774 {
         } else {
             [0; 4]
         };
+        let cell = sheet_cell(slot, tex_size);
         for quad in quads {
             let shade = entity_shade(quad.normal);
-            let color = light.map(|c| c * shade);
-            self.push_corners(quad, slot, tex_size, [color; 4], mark);
+            let [r, g, b] = light.map(|c| c * shade);
+            if let Some(vertices) = quad_vertices(quad, cell, [[r, g, b, 1.0]; 4], mark) {
+                self.opaque.loose().extend(vertices);
+            }
         }
     }
 
@@ -425,29 +431,10 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         colors: [[f32; 3]; 4],
     ) {
-        self.push_corners(quad, slot, tex_size, colors, [0; 4]);
-    }
-
-    fn push_corners(
-        &mut self,
-        quad: &MobQuad,
-        slot: u16,
-        tex_size: [u32; 2],
-        colors: [[f32; 3]; 4],
-        hurt: [u8; 4],
-    ) {
-        if !quad.corners.iter().all(|c| c.is_finite()) {
-            return;
-        }
-        let vertices = self.opaque.loose();
-        for ((corner, uv), color) in quad.corners.iter().zip(quad.uvs).zip(colors) {
-            let [r, g, b] = color;
-            vertices.push(EntityVertex {
-                pos: corner.to_array(),
-                uv: sheet_uv(slot, tex_size, uv),
-                color: [r, g, b, 1.0],
-                hurt,
-            });
+        let cell = sheet_cell(slot, tex_size);
+        let colors = colors.map(|[r, g, b]| [r, g, b, 1.0]);
+        if let Some(vertices) = quad_vertices(quad, cell, colors, [0; 4]) {
+            self.opaque.loose().extend(vertices);
         }
     }
 
@@ -459,31 +446,26 @@ impl EntityMeshV774 {
         } else {
             self.opaque.loose()
         };
-        for quad in quads {
-            if !quad.corners.iter().all(|c| c.is_finite()) {
-                continue;
-            }
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                vertices.push(EntityVertex {
-                    pos: corner.to_array(),
-                    uv: sheet_uv(slot, tex_size, uv),
-                    color,
-                    hurt: [0; 4],
-                });
-            }
-        }
+        let cell = sheet_cell(slot, tex_size);
+        vertices.extend(
+            quads
+                .iter()
+                .filter_map(|quad| quad_vertices(quad, cell, [color; 4], [0; 4]))
+                .flatten(),
+        );
     }
 
     /// An end crystal's beam: unshaded triangles, each corner with its own brightness. Each is
     /// sent as a quad with two corners in one place, whose second half covers nothing.
     pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
+        let cell = sheet_cell(slot, tex_size);
         for triangle in triangles {
             if !triangle.iter().all(|v| v.pos.is_finite()) {
                 continue;
             }
             let [a, b, c] = triangle.map(|v| EntityVertex {
                 pos: v.pos.to_array(),
-                uv: sheet_uv(slot, tex_size, v.uv),
+                uv: cell.uv(v.uv),
                 color: [v.shade, v.shade, v.shade, 1.0],
                 hurt: [0; 4],
             });
@@ -508,17 +490,10 @@ impl EntityMeshV774 {
                 continue;
             }
             quads = rest;
-            if !base(quad) || !quad.corners.iter().all(|c| c.is_finite()) {
-                continue;
-            }
-            let vertices = self.opaque.loose();
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                vertices.push(EntityVertex {
-                    pos: corner.to_array(),
-                    uv: sheet_uv(slot, tex_size, uv),
-                    color: [1.0; 4],
-                    hurt: [0; 4],
-                });
+            if base(quad)
+                && let Some(vertices) = quad_vertices(quad, cell, [[1.0; 4]; 4], [0; 4])
+            {
+                self.opaque.loose().extend(vertices);
             }
         }
     }
@@ -529,19 +504,15 @@ impl EntityMeshV774 {
         if alpha <= 0.0 {
             return;
         }
-        for quad in quads {
-            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
-                continue;
-            }
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                self.translucent_vertices.push(EntityVertex {
-                    pos: corner.to_array(),
-                    uv: sheet_uv(slot, tex_size, uv),
-                    color: [1.0, 1.0, 1.0, alpha.min(1.0)],
-                    hurt: [0; 4],
-                });
-            }
-        }
+        let cell = sheet_cell(slot, tex_size);
+        let color = [1.0, 1.0, 1.0, alpha.min(1.0)];
+        self.translucent_vertices.extend(
+            quads
+                .iter()
+                .filter(|quad| !quad.overlay && !quad.translucent)
+                .filter_map(|quad| quad_vertices(quad, cell, [color; 4], [0; 4]))
+                .flatten(),
+        );
     }
 
     /// A ground shadow: black, and drawn however faint it is (the other draws drop pixels

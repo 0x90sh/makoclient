@@ -63,6 +63,17 @@ pub(super) struct Cell {
     pub(super) size: [f32; 2],
 }
 
+impl Cell {
+    /// The place on the sheet of a texture coordinate from 0 to 1.
+    #[inline]
+    pub(super) fn uv(self, uv: [f32; 2]) -> [f32; 2] {
+        [
+            (self.origin[0] + uv[0] * self.size[0]) / SHEET_SIZE as f32,
+            (self.origin[1] + uv[1] * self.size[1]) / SHEET_HEIGHT as f32,
+        ]
+    }
+}
+
 /// How the faces of a box are coloured.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Shading {
