@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -308,7 +309,7 @@ pub struct Assets {
     icons: ItemIcons,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
-    entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
+    entity_textures: Vec<SheetCell>,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
@@ -1782,6 +1783,82 @@ fn load_blocks(
     })
 }
 
+/// A picture for the entity sheet: its cell there, its size and its pixels.
+type SheetCell = (u16, [u32; 2], Vec<u8>);
+
+/// Where a picture for the entity sheet comes from: its cell there, its file, its size and the name
+/// of its kind in the log.
+type SheetTexture = (u16, Cow<'static, str>, [u32; 2], &'static str);
+
+/// Every texture that goes into the entity sheet as it is in the jar.
+fn sheet_textures() -> Vec<SheetTexture> {
+    let mobs = entities::texture_plan()
+        .into_iter()
+        .map(|(slot, path, size)| (slot, Cow::Borrowed(path), size, "entity"));
+    let projectiles = entities::projectile_textures().map(|(slot, path)| {
+        let size = mako_render::v774::PROJECTILE_TEX_SIZE;
+        (slot, Cow::Borrowed(path), size, "projectile")
+    });
+    let dragon = (
+        entities::dragon_slot(),
+        Cow::Borrowed("assets/minecraft/textures/entity/enderdragon/dragon.png"),
+        [256, 256],
+        "dragon",
+    );
+    let (slot, path, size) = entities::crystal_texture();
+    let crystal = (slot, Cow::Borrowed(path), size, "entity");
+    let armour = entities::armour_textures().into_iter().map(|(slot, path)| {
+        let size = mako_render::v774::ARMOUR_TEX_SIZE;
+        (slot, Cow::Owned(path), size, "armour")
+    });
+    mobs.chain(projectiles)
+        .chain([dragon, crystal])
+        .chain(armour)
+        .collect()
+}
+
+/// The entity sheet's textures by cell, and the default skins by their index. All are decoded
+/// together, on every core.
+fn load_entity_textures(
+    jar: &mut VersionJar,
+) -> (Vec<SheetCell>, Vec<(usize, mako_assets::Image)>) {
+    let sheet = sheet_textures();
+    let skins: Vec<String> = (0..18).map(entities::default_skin_path).collect();
+    let [beam_width, beam_height] = mako_render::v774::BEAM_TEX_SIZE;
+    let wanted: Vec<(&str, u32, u32)> = sheet
+        .iter()
+        .map(|(_, path, [width, height], _)| (&**path, *width, *height))
+        .chain([(entities::beam_texture(), beam_width, beam_height)])
+        .chain(skins.iter().map(|path| (path.as_str(), 64, 64)))
+        .collect();
+    let mut images = jar.entity_textures(&wanted).into_iter();
+    let mut textures = Vec::with_capacity(sheet.len() + 2);
+    for ((slot, path, size, name), image) in sheet.iter().zip(images.by_ref()) {
+        if let Some(image) = image {
+            textures.push((*slot, *size, image.rgba));
+        } else if *slot == entities::dragon_slot() {
+            log::warn!("missing dragon texture; dragon heads are not drawn");
+        } else {
+            log::warn!("missing {name} texture {path}");
+        }
+    }
+    let beam = images.next().flatten();
+    if let Some(cell) = beam.and_then(|image| mako_render::v774::beam_cell(&image.rgba)) {
+        textures.push((
+            entities::beam_slot(),
+            mako_render::v774::BEAM_CELL_SIZE,
+            cell,
+        ));
+    } else {
+        log::warn!("missing end crystal beam texture");
+    }
+    let skins = images
+        .enumerate()
+        .filter_map(|(index, image)| Some((index, image?)))
+        .collect();
+    (textures, skins)
+}
+
 /// Loads everything that does not depend on the blocks, and puts the assets together.
 fn load_pictures(
     dir: &MinecraftDir,
@@ -1796,63 +1873,7 @@ fn load_pictures(
     let sprites = SpriteSheet::load(&mut jar);
     let locator = LocatorSprites::load(&mut jar);
     let language = load_language(&mut jar, dir, packs);
-    let mut entity_textures = Vec::new();
-    for (slot, path, tex_size) in entities::texture_plan() {
-        if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
-            entity_textures.push((slot, tex_size, image.rgba));
-        } else {
-            log::warn!("missing entity texture {path}");
-        }
-    }
-    let default_faces: Vec<(usize, mako_assets::Image)> = (0..18)
-        .filter_map(|index| {
-            let image = jar.entity_texture(&entities::default_skin_path(index), 64, 64)?;
-            Some((
-                index,
-                mako_assets::Image {
-                    width: 64,
-                    height: 64,
-                    rgba: image.rgba,
-                },
-            ))
-        })
-        .collect();
-    for (slot, path) in entities::projectile_textures() {
-        let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
-        if let Some(image) = jar.entity_texture(path, w, h) {
-            entity_textures.push((slot, [w, h], image.rgba));
-        } else {
-            log::warn!("missing projectile texture {path}");
-        }
-    }
-    if let Some(image) = jar.entity_texture(
-        "assets/minecraft/textures/entity/enderdragon/dragon.png",
-        256,
-        256,
-    ) {
-        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
-    } else {
-        log::warn!("missing dragon texture; dragon heads are not drawn");
-    }
-    let (slot, path, [w, h]) = entities::crystal_texture();
-    if let Some(image) = jar.entity_texture(path, w, h) {
-        entity_textures.push((slot, [w, h], image.rgba));
-    } else {
-        log::warn!("missing entity texture {path}");
-    }
-    let [w, h] = mako_render::v774::BEAM_TEX_SIZE;
-    if let Some(cell) = jar
-        .entity_texture(entities::beam_texture(), w, h)
-        .and_then(|image| mako_render::v774::beam_cell(&image.rgba))
-    {
-        entity_textures.push((
-            entities::beam_slot(),
-            mako_render::v774::BEAM_CELL_SIZE,
-            cell,
-        ));
-    } else {
-        log::warn!("missing end crystal beam texture");
-    }
+    let (mut entity_textures, default_faces) = load_entity_textures(&mut jar);
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
         // The item glint and, right of it in the same cell, the armour one.
@@ -1870,14 +1891,6 @@ fn load_pictures(
         entity_textures.push((entities::glint_slot(), [size * 2, size], rgba));
     } else {
         log::warn!("missing enchantment glint texture; enchanted things show no glint");
-    }
-    for (slot, path) in entities::armour_textures() {
-        let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
-        if let Some(image) = jar.entity_texture(&path, w, h) {
-            entity_textures.push((slot, [w, h], image.rgba));
-        } else {
-            log::warn!("missing armour texture {path}");
-        }
     }
     let effects = dir
         .registries_report_path(VERSION_ID)
@@ -10565,6 +10578,28 @@ fn size_text(bytes: u64) -> String {
         format!("{:.1} KB", bytes as f64 / 1024.0)
     } else {
         format!("{:.1} MB", bytes as f64 / MEGA as f64)
+    }
+}
+
+#[cfg(test)]
+mod sheet_texture_tests {
+    use super::sheet_textures;
+
+    #[test]
+    fn every_sheet_texture_has_a_cell_of_its_own_and_is_an_entity_texture() {
+        let textures = sheet_textures();
+        let mut cells: Vec<u16> = textures.iter().map(|(cell, ..)| *cell).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        assert_eq!(cells.len(), textures.len());
+        for (_, path, size, _) in &textures {
+            // Other paths are left out without a word.
+            assert!(
+                path.starts_with("assets/minecraft/textures/entity/"),
+                "{path}"
+            );
+            assert!(size.iter().all(|side| *side > 0), "{path}");
+        }
     }
 }
 
