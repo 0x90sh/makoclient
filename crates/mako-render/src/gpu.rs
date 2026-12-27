@@ -106,6 +106,8 @@ fn frame_latency(present_mode: wgpu::PresentMode, low_latency: bool) -> u32 {
         FRAME_LATENCY
     }
 }
+/// How long the blur targets, 2.25 times the memory of the picture, outlive the last blur.
+const BLUR_KEEP: Duration = Duration::from_secs(10);
 const OCCLUSION_REFRESH: Duration = Duration::from_millis(200);
 const GUI_DEPTH_RANGE: f32 = 1000.0;
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -159,8 +161,12 @@ pub struct Renderer {
     blur_regions: bool,
     background_blur: Option<BackgroundBlur>,
     blur_pipelines: Deferred<BlurPipelines>,
+    /// When a blur was last drawn; its targets are freed some time after.
+    blur_used: Instant,
     motion_weight: Option<f32>,
     motion_blur: Option<MotionBlur>,
+    /// The history holds the frame before this one, not one from before a menu.
+    motion_running: bool,
     boxes: Boxes,
     box_renderer: BoxRenderer,
     entities: EntityMesh,
@@ -1124,8 +1130,10 @@ impl Renderer {
             blur_regions: false,
             background_blur: None,
             blur_pipelines,
+            blur_used: Instant::now(),
             motion_weight: None,
             motion_blur: None,
+            motion_running: false,
             boxes: Boxes::default(),
             box_renderer,
             entities: EntityMesh::with_box_instances(),
@@ -2120,13 +2128,23 @@ impl Renderer {
             if let Some(blur) = self.background_blur.as_mut() {
                 blur.set_look(&self.queue, look);
             }
+            self.blur_used = t_prepare;
             self.background_blur.as_ref()
         } else {
+            if self.background_blur.is_some()
+                && t_prepare.saturating_duration_since(self.blur_used) >= BLUR_KEEP
+            {
+                self.background_blur = None;
+                let empty = create_backdrop_pixel(&self.device, &self.queue);
+                self.ui_renderer.set_backdrop(&self.device, &empty);
+            }
             None
         };
         let motion = self
             .motion_weight
             .filter(|_| blur.is_none() && !self.panorama_active);
+        // A menu only pauses it: building its pipeline again made the frame after the menu late.
+        let paused = self.motion_weight.is_some() && !self.panorama_active;
         match motion {
             Some(_) => {
                 let size = self.size();
@@ -2142,9 +2160,11 @@ impl Renderer {
                     ));
                 }
             }
+            None if paused => {}
             None => self.motion_blur = None,
         }
-        let scene_view = match (&self.motion_blur, blur) {
+        let motion_target = self.motion_blur.as_ref().filter(|_| motion.is_some());
+        let scene_view = match (motion_target, blur) {
             (Some(motion), _) => motion.scene.as_ref().unwrap_or(view),
             (None, Some(blur)) => &blur.scene,
             (None, None) => view,
@@ -2590,8 +2610,10 @@ impl Renderer {
         }
         let post = motion.is_some() || self.panorama_active || blur.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
+            let weight = if self.motion_running { weight } else { 0.0 };
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
+        self.motion_running = motion.is_some();
         if self.panorama_active {
             self.panorama.draw(
                 &mut encoder,
@@ -2960,6 +2982,36 @@ fn create_unpresented_view(
             view_formats: &[],
         })
         .create_view(&Default::default())
+}
+
+/// The black pixel the interface samples while no blur is drawn.
+fn create_backdrop_pixel(device: &wgpu::Device, queue: &GatedQueue) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("no backdrop"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &[0, 0, 0, 255],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        size,
+    );
+    texture.create_view(&Default::default())
 }
 
 fn capture_pixel_bytes(format: wgpu::TextureFormat) -> Option<usize> {
