@@ -5366,6 +5366,25 @@ impl Shots {
                 }
                 meta.extend(passive_meta(raw_type, line));
                 meta.extend(display_meta(raw_type, line));
+                if raw_type == "minecraft:wither"
+                    && let Some(health) = nbt_number(line, "Health:")
+                {
+                    meta.push(EntityDataEntry {
+                        index: METADATA_LIVING_HEALTH,
+                        value: EntityDataValue::Float(health as f32),
+                    });
+                    // 300 of its own (Minecraft Wiki, "Wither").
+                    if let Some(&id) = self.names.attributes.get("minecraft:max_health") {
+                        out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                            entity_id,
+                            attributes: vec![entity_cb::EntityAttribute {
+                                id,
+                                base: 300.0,
+                                modifiers: Vec::new(),
+                            }],
+                        }));
+                    }
+                }
                 if raw_type.ends_with("block_display")
                     && let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"")
                 {
