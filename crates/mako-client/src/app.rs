@@ -294,6 +294,7 @@ const MOB_CULL_MIN: f32 = 3.0;
 const MOB_CULL_SCALE: f32 = 2.0;
 const MOB_CULL_BELOW: f32 = 2.0;
 const OBJECT_CULL: f32 = 2.5;
+const SHADOW_CULL_MARGIN: f32 = 1.0;
 const PAINTING_CULL: f32 = 3.5;
 
 pub struct App {
@@ -7963,13 +7964,14 @@ impl App {
         }
     }
 
-    fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
+    fn push_shadows(&self, shadows: &mut Shadows, view: EntityView<'_>) {
         shadows.clear();
         let options = &self.game_options;
         if !self.in_game || !options.entity_shadows {
             return;
         }
         let light = self.shadow_light();
+        let viewer = view.camera.position;
         let t = self.animator.partial();
         let own_id = self.net.as_ref().map(NetSession::entity_id);
         let board = &self.world.scoreboard;
@@ -7985,6 +7987,23 @@ impl App {
                 continue;
             };
             if Some(id) == own_id {
+                continue;
+            }
+            let exact = self
+                .animator
+                .get(id)
+                .map(|motion| motion.exact(t))
+                .unwrap_or_else(|| {
+                    let (x, y, z) = entity.pos.to_blocks();
+                    DVec3::new(x, y, z)
+                });
+            let distance = exact.as_vec3().distance_squared(viewer);
+            let fade = distance_strength(distance);
+            if fade <= 0.0
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
+            {
                 continue;
             }
             let (hidden, radius, strength) = match entity.kind {
@@ -8010,25 +8029,16 @@ impl App {
                 EntityKind::XpOrb { .. } => (false, XP_ORB_SHADOW.0, XP_ORB_SHADOW.1),
                 EntityKind::Painting { .. } => continue,
             };
-            if hidden {
-                continue;
-            }
-            let exact = self
-                .animator
-                .get(id)
-                .map(|motion| motion.sample(t).exact)
-                .unwrap_or_else(|| {
-                    let (x, y, z) = entity.pos.to_blocks();
-                    DVec3::new(x, y, z)
-                });
-            let position = exact.as_vec3();
-            if entity
-                .render_range()
-                .is_some_and(|range| position.distance_squared(viewer) >= range * range)
+            let reach = Vec3::new(radius, 0.0, radius) + Vec3::splat(SHADOW_CULL_MARGIN);
+            if hidden
+                || !view.frustum.intersects_around(
+                    exact,
+                    -reach - Vec3::Y * mako_render::shadows::SHADOW_MAX_HEIGHT,
+                    reach,
+                )
             {
                 continue;
             }
-            let fade = distance_strength(position.distance_squared(viewer));
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
@@ -9363,7 +9373,7 @@ impl App {
         self.label_scratch = label_scratch;
         self.mob_crowd = mob_crowd;
         self.push_hand(&mut hand, lighting);
-        self.push_shadows(&mut shadows, render_camera.position);
+        self.push_shadows(&mut shadows, view);
         let bobbing = self.view_bob_sample();
         let roll = self.view_roll_sample();
         let warp = self.view_warp_sample();
