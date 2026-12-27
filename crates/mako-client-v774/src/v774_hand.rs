@@ -101,6 +101,11 @@ pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
     })
 }
 
+/// The icon the slot of an item in use shows instead of the item's own.
+pub fn use_icon(item: &str, using: HandUse) -> Option<&'static str> {
+    use_model(item, using).filter(|model| *model != "minecraft:trident_throwing")
+}
+
 /// The model an item shows in a hand, where that is another than its flat one.
 pub fn hand_model(item: &str) -> &str {
     match item {
@@ -469,6 +474,16 @@ mod tests {
             sway: [0.0; 2],
             using: None,
         }
+    }
+
+    /// The slot of a raised shield looks like that of a lowered one (`1.21.11-model-use/01_shield`,
+    /// oracle run 52156907421), and neither model has an icon under its own name.
+    #[test]
+    fn the_slot_keeps_the_icon_of_a_shield_and_a_trident_in_use() {
+        assert_eq!(use_icon(SHIELD, HandUse::Block), None);
+        assert_eq!(use_icon(TRIDENT, HandUse::Trident { drawn: 5.0 }), None);
+        let drawn = HandUse::Bow { drawn: 20.0 };
+        assert_eq!(use_icon(BOW, drawn), Some("minecraft:bow_pulling_2"));
     }
 
     #[test]
