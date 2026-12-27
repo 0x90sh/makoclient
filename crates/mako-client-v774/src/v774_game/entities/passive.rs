@@ -1016,7 +1016,6 @@ impl EntitiesV774Client {
                 scene.camera,
                 &super::Ground {
                     blocks: scene.water.as_ref(),
-                    world,
                     lost: self.sky_lost,
                 },
                 &mut self.shadow_boxes,
