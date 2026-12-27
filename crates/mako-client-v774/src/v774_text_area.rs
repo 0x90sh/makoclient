@@ -77,6 +77,8 @@ impl TextArea {
 
     /// Where each shown line begins and ends; the space or line break it ends at is in neither.
     fn rows(&self) -> Vec<(usize, usize)> {
+        #[cfg(test)]
+        tests::WRAPS.set(tests::WRAPS.get() + 1);
         let room = self.width - 2.0 * PAD;
         let mut rows = Vec::new();
         let (mut start, mut used, mut space) = (0, 0.0, None);
@@ -130,16 +132,40 @@ impl TextArea {
         if let Some((from, to)) = self.selection() {
             self.remove(from, to);
         }
-        for c in text.chars().filter(|c| *c == '\n' || allowed_char(*c)) {
-            if Self::units(&self.text) + c.len_utf16() > self.max_units {
-                break;
+        let mut room = self.max_units.saturating_sub(Self::units(&self.text));
+        let fits = |c: &char| {
+            let left = room.checked_sub(c.len_utf16());
+            room = left.unwrap_or(0);
+            left.is_some()
+        };
+        let new: Vec<char> = text
+            .chars()
+            .filter(|c| *c == '\n' || allowed_char(*c))
+            .take_while(fits)
+            .collect();
+        let at = self.cursor;
+        self.text.splice(at..at, new.iter().copied());
+        self.cursor = at + new.len();
+        if let Some(max) = self.max_lines
+            && self.rows().len() > max
+        {
+            // As much of it as leaves no line too many, found by halves: a server can send long
+            // texts.
+            let (mut good, mut bad) = (0, new.len());
+            while good + 1 < bad {
+                let half = good.midpoint(bad);
+                self.text.drain(at..self.cursor);
+                self.text.splice(at..at, new[..half].iter().copied());
+                self.cursor = at + half;
+                if self.rows().len() > max {
+                    bad = half;
+                } else {
+                    good = half;
+                }
             }
-            self.text.insert(self.cursor, c);
-            if self.max_lines.is_some_and(|max| self.rows().len() > max) {
-                self.text.remove(self.cursor);
-                break;
-            }
-            self.cursor += 1;
+            self.text.drain(at..self.cursor);
+            self.text.splice(at..at, new[..good].iter().copied());
+            self.cursor = at + good;
         }
         self.anchor = self.cursor;
         self.follow();
@@ -368,6 +394,10 @@ impl TextArea {
 mod tests {
     use super::*;
 
+    thread_local! {
+        pub(super) static WRAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     struct NoClipboard;
 
     impl Clipboard for NoClipboard {
@@ -440,6 +470,31 @@ mod tests {
         assert_eq!(area.scroll, 54.0);
         press(&mut area, KeyCode::PageUp);
         assert_eq!(area.scroll, 0.0);
+    }
+
+    /// A server may send 32 boxes with 4096 characters each in one packet.
+    #[test]
+    fn a_long_text_goes_in_without_wrapping_it_for_every_character() {
+        let long = "word ".repeat(819);
+        for max_lines in [None, Some(5), Some(4096)] {
+            let shape = Multiline {
+                max_lines,
+                height: None,
+            };
+            WRAPS.set(0);
+            let area = TextArea::new(&long, 4096, 200.0, shape);
+            assert!(WRAPS.get() <= 32, "{max_lines:?}: {}", WRAPS.get());
+            let lines = area.rows().len();
+            assert!(lines <= max_lines.unwrap_or(usize::MAX));
+            assert!(max_lines != Some(5) || lines == 5, "as much as fits");
+        }
+        // One more character is one line more.
+        let mut full = area("", Some(2));
+        full.insert(&"wwwwwwwwww ".repeat(20));
+        let text = full.text();
+        full.insert("w w w w w w w w w w");
+        assert_eq!(full.rows().len(), 2);
+        assert!(full.text().starts_with(&text));
     }
 
     #[test]
