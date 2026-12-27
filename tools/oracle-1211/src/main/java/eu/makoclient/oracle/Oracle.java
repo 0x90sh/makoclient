@@ -367,6 +367,9 @@ public final class Oracle {
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
+		if (shots) {
+			mc.options.fov().set(scenario != null && scenario.fov != null ? scenario.fov : 70);
+		}
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -438,6 +441,7 @@ public final class Oracle {
 					Latency.set(scenario.latencyMs);
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
+					DrawRecorder.start(scenario.recordDraws);
 					phase = Phase.RUN;
 				}
 				break;
@@ -560,6 +564,9 @@ public final class Oracle {
 					state.put("models", ModelRecorder.take());
 					state.put("submitted", ModelRecorder.takeSubmitted());
 					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
+				}
+				if (scenario.recordDraws) {
+					state.put("draws", DrawRecorder.take());
 				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());

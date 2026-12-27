@@ -482,6 +482,9 @@ struct Step {
     tab: bool,
     chat: bool,
     shot: Option<String>,
+    /// How far into its tick the real client drew this step's frame (`harness_partial`), counted
+    /// from our tick: its server answers a tick later, so it may be below 0.
+    partial: f32,
     /// The step turns the player to this yaw and pitch (either may stay as it was).
     look: Option<(Option<f32>, Option<f32>)>,
 }
@@ -1004,6 +1007,7 @@ impl Shots {
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
+                partial: step["harness_partial"].as_f64().unwrap_or(0.0) as f32,
                 look: (step["yaw"].is_number() || step["pitch"].is_number()).then(|| {
                     (
                         step["yaw"].as_f64().map(|v| v as f32),
@@ -1890,6 +1894,9 @@ impl Shots {
             tick
         };
         let tick = tick.min(self.step_end.saturating_sub(1));
+        let partial = self.steps.get(self.step).map_or(0.0, |step| step.partial);
+        crate::v774_game::entities::SHOT_PARTIAL
+            .store(partial.to_bits(), std::sync::atomic::Ordering::Relaxed);
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -4334,12 +4341,17 @@ impl Shots {
                     uuid,
                     kind,
                     position,
-                    // A shot arrow flies along its Motion: the client turns it from this.
+                    // What is shot flies along its Motion: the client moves it from this.
                     velocity: mako_protocol::v774::entities::LpVec3(
-                        if matches!(
-                            raw_type,
-                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
-                        ) {
+                        if mako_physics_v774::ShotKind::of_entity(raw_type).is_some()
+                            || matches!(
+                                raw_type,
+                                "minecraft:arrow"
+                                    | "minecraft:spectral_arrow"
+                                    | "minecraft:trident"
+                                    | "minecraft:snowball"
+                            )
+                        {
                             motion
                         } else {
                             [0.0; 3]
@@ -4359,6 +4371,13 @@ impl Shots {
                         0
                     },
                 })));
+                // Fangs without a warmup bite at once.
+                if raw_type == "minecraft:evoker_fangs" && line.contains("Warmup:0") {
+                    out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                        entity_id,
+                        status: 4,
+                    }));
+                }
                 if raw_type == "minecraft:end_crystal" {
                     let entries = crystal_data(line);
                     if !entries.is_empty() {
@@ -4575,6 +4594,54 @@ impl Shots {
                             value: EntityDataValue::ItemStack(Box::new(slot)),
                         });
                     }
+                }
+                // What a thrown or shot object shows: the stack of an eye of ender, a fireball or an
+                // item spawner (`item:` there), and a wither skull's blue flag.
+                if matches!(
+                    raw_type,
+                    "minecraft:eye_of_ender"
+                        | "minecraft:fireball"
+                        | "minecraft:small_fireball"
+                        | "minecraft:ominous_item_spawner"
+                ) {
+                    let default = match raw_type {
+                        "minecraft:eye_of_ender" => Some("minecraft:ender_eye"),
+                        "minecraft:fireball" | "minecraft:small_fireball" => {
+                            Some("minecraft:fire_charge")
+                        }
+                        _ => None,
+                    };
+                    let named = ["Item:{id:\"", "item:{id:\""]
+                        .iter()
+                        .find_map(|key| line.find(key).map(|at| &line[at + key.len()..]))
+                        .and_then(|rest| rest.split('"').next());
+                    if let Some(slot) = named
+                        .or(default)
+                        .and_then(|name| Self::item_slot(items, name, 1))
+                    {
+                        meta.push(EntityDataEntry {
+                            index: 8,
+                            value: EntityDataValue::ItemStack(Box::new(slot)),
+                        });
+                    }
+                }
+                if raw_type == "minecraft:firework_rocket" && line.contains("ShotAtAngle:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 10,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if raw_type == "minecraft:llama_spit" && line.contains("NoGravity:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 5,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if raw_type == "minecraft:wither_skull" && line.contains("dangerous:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 8,
+                        value: EntityDataValue::Boolean(true),
+                    });
                 }
                 if raw_type.ends_with("item_frame")
                     && let Some(at) = line.find("Item:{id:\"")

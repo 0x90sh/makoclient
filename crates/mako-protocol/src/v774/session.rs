@@ -13,6 +13,7 @@ use super::configuration::{
     KnownPack, MAX_REGISTRIES, RESOURCE_PACK_DECLINED, Registry, RegistryTags,
 };
 use super::containers::clientbound as containers_cb;
+use super::debug::clientbound as debug_cb;
 use super::entities::clientbound as entity_cb;
 use super::hud::clientbound as hud_cb;
 use super::hud::serverbound as hud_sb;
@@ -517,6 +518,7 @@ pub enum PlayEvent {
     SyncEntityPosition(entity_cb::SyncEntityPosition),
     TeleportEntity(entity_cb::TeleportEntity),
     EntityMotion(entity_cb::SetEntityMotion),
+    ProjectilePower(debug_cb::ProjectilePower),
     EntityEvent(entity_cb::EntityEvent),
     HurtAnimation(entity_cb::HurtAnimation),
     Passengers(entity_cb::SetPassengers),
@@ -883,6 +885,7 @@ impl PlaySession {
             PlayPacket::SyncEntityPosition(p) => PlayEvent::SyncEntityPosition(p),
             PlayPacket::TeleportEntity(t) => PlayEvent::TeleportEntity(t),
             PlayPacket::SetEntityMotion(m) => PlayEvent::EntityMotion(m),
+            PlayPacket::ProjectilePower(p) => PlayEvent::ProjectilePower(p),
             PlayPacket::EntityEvent(e) => PlayEvent::EntityEvent(e),
             PlayPacket::HurtAnimation(h) => PlayEvent::HurtAnimation(h),
             PlayPacket::SetPassengers(p) => PlayEvent::Passengers(p),
@@ -1016,7 +1019,6 @@ impl PlaySession {
             PlayPacket::GameTestHighlightPos(_) => PlayEvent::Other(0x27),
             PlayPacket::TagQuery(_) => PlayEvent::Other(0x79),
             PlayPacket::TestInstanceBlockStatus(_) => PlayEvent::Other(0x7c),
-            PlayPacket::ProjectilePower(_) => PlayEvent::Other(0x85),
             PlayPacket::CustomReportDetails(_) => PlayEvent::Other(0x86),
             PlayPacket::Other(id) => PlayEvent::Other(id),
         })

@@ -9,6 +9,7 @@ pub(crate) mod falling;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
+mod shot_objects;
 mod trims;
 pub(super) mod vehicles;
 mod worn_head;
@@ -51,7 +52,8 @@ use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
-use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
+use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
+pub use shot_objects::shot_object_cells;
 
 pub const SKIN_RING_SLOTS: usize = 32;
 const EXTRA_SKIN_CELLS_LOW: usize = 12;
@@ -134,6 +136,17 @@ pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// Seconds of harness ticks since the last entity pass, as `f32` bits.
 pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The part of a tick a shot shows projectiles and shot objects at, as `f32` bits.
+pub static SHOT_PARTIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The part of the tick that has passed, from the seconds left over in `accumulator`.
+fn partial_tick(accumulator: f64) -> f32 {
+    if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+        f32::from_bits(SHOT_PARTIAL.load(std::sync::atomic::Ordering::Relaxed))
+    } else {
+        (accumulator / mako_world_v774::TICK_SECONDS).clamp(0.0, 1.0) as f32
+    }
+}
 
 /// Shot harness only: how far the harness world lies below a real world that is not flat, 0 for the
 /// flat ones. The sky counts its horizon from the real height.
@@ -1412,6 +1425,7 @@ pub struct EntitiesV774Client {
     own_profile: OwnProfile,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    shot_objects: shot_objects::ShotObjects,
     falling: falling::FallingBlocks,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
@@ -1575,6 +1589,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.shot_objects.clear();
         self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
@@ -1589,7 +1604,14 @@ impl EntitiesV774Client {
         blocks: &impl CollisionWorld,
         local: (i32, [f64; 3]),
     ) {
+        let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // `fill` takes them out later in the frame.
+            f32::from_bits(SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed))
+        } else {
+            dt
+        };
         self.projectiles.advance(dt, world, blocks, local);
+        self.shot_objects.advance(dt, world, blocks);
     }
 
     /// Lets primed TNT and falling blocks fall, `dt` seconds on.
@@ -1617,6 +1639,7 @@ impl EntitiesV774Client {
     /// An entity event packet, for what it changes in the way the entity is drawn.
     pub fn status(&mut self, world: &World, id: i32, status: i8) {
         self.falling.event(world, id, status);
+        self.shot_objects.event(world, id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -2272,9 +2295,17 @@ impl EntitiesV774Client {
                 }
                 let brightness = self.brightness(world, absolute.as_vec3());
                 if kind.is_item() {
-                    if let Some(item) = thrown_item(world, entity, name) {
-                        let matrix = thrown_matrix(position, eye);
-                        self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                    let age = self.projectiles.age(entity.id);
+                    if let Some(item) = thrown_item(world, entity, name)
+                        && !shot_objects::hidden(position, eye, age)
+                    {
+                        self.dropped.draw_display_item(
+                            item,
+                            shot_objects::GROUND,
+                            shot_objects::thrown_pose(position, camera, 1.0, false),
+                            brightness,
+                            mesh,
+                        );
                     }
                 } else {
                     self.projectiles.draw_model(
@@ -2288,6 +2319,9 @@ impl EntitiesV774Client {
                         mesh,
                     );
                 }
+                continue;
+            }
+            if self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh) {
                 continue;
             }
             if let Some((at, look)) = self.falling.sample(entity) {

@@ -128,6 +128,8 @@ final class Scenario {
 	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
 	@SerializedName("glint_speed")
 	Double glintSpeed;
+	/** The FOV option of a screenshot run, 70 unless the scenario says otherwise. */
+	Integer fov;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -186,6 +188,9 @@ final class Scenario {
 	/** Writes the model pose of every living entity drawn since the last tick. */
 	@SerializedName("record_model")
 	boolean recordModel;
+	/** Writes what the renderer was given for every entity that is not alive. */
+	@SerializedName("record_draws")
+	boolean recordDraws;
 	/** Writes the first-person item matrix of every frame drawn since the last tick. */
 	@SerializedName("record_hand")
 	boolean recordHand;
@@ -441,6 +446,8 @@ final class Scenario {
 		@SerializedName("list_order")
 		Integer listOrder;
 		Boolean sneak;
+		/** With `update`: use the item in this hand (`main` or `off`), as a right click would. */
+		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;
 		boolean slim;

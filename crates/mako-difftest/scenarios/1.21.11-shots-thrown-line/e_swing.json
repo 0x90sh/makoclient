@@ -1,0 +1,247 @@
+{
+ "name": "e_swing",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    3
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r0_7"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r1_7"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "r2_7"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 25.0
+  }
+ ],
+ "loose": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:fishing_rod",
+   "count": 4
+  }
+ ],
+ "projectiles": true
+}
