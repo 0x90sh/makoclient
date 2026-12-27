@@ -9,11 +9,16 @@ pub fn take_over(
     tiles: Vec<[f32; 4]>,
     atlas: &BlockAtlas,
 ) -> Result<(), RenderError> {
-    renderer.forget_mods();
+    renderer.leave_game();
     // The 1.21.11 tile table first, so the atlas swap does not build
     // (and warn about) a 1.8.9 table that is replaced right away.
     renderer.world_mut().set_tile_table(tiles);
-    renderer.set_block_atlas(atlas)
+    let taken = renderer.set_block_atlas(atlas);
+    if taken.is_err() {
+        // It goes back to 1.8.9, which has other tiles.
+        renderer.leave_game();
+    }
+    taken
 }
 
 #[cfg(test)]
@@ -62,5 +67,14 @@ mod tests {
         assert_eq!(light(&handed_over), plain);
         frame_of_189(&mut handed_over);
         assert_eq!(light(&handed_over), modded, "1.8.9 has its own light again");
+    }
+
+    #[test]
+    fn a_failed_start_leaves_no_tiles_of_1_21_11() {
+        let mut broken = mako_render::checker_atlas();
+        broken.image.rgba.pop();
+        let mut renderer = renderer();
+        assert!(take_over(&mut renderer, vec![[0.0; 4]], &broken).is_err());
+        assert!(!renderer.world().has_tile_table());
     }
 }
