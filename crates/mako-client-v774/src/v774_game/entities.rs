@@ -2285,10 +2285,19 @@ impl EntitiesV774Client {
         let Some(profile) = profile else {
             return steve_slot();
         };
-        let props = match &profile.profile {
-            ProfileKind::Partial { properties, .. } | ProfileKind::Complete { properties, .. } => {
-                properties.as_slice()
-            }
+        // The texture a profile names comes before the skin it carries, and the default skin of its
+        // id stands in for one (oracle run 52172422578, `heads_both`).
+        let named = profile.skin_patch.body.as_deref();
+        if let Some(index) = named.and_then(default_skin_index_of) {
+            return default_skin_slot(index);
+        }
+        let (id, props) = match &profile.profile {
+            ProfileKind::Partial {
+                uuid, properties, ..
+            } => (*uuid, properties.as_slice()),
+            ProfileKind::Complete {
+                uuid, properties, ..
+            } => (Some(*uuid), properties.as_slice()),
         };
         // Cached under an id of its own: the wearer's own skin has the id `wearer`.
         let parsed = self.skins.get(wearer ^ HEAD_PROFILE_KEY, props);
@@ -2298,12 +2307,7 @@ impl EntitiesV774Client {
         {
             return slot;
         }
-        profile
-            .skin_patch
-            .body
-            .as_deref()
-            .and_then(default_skin_index_of)
-            .map_or_else(steve_slot, default_skin_slot)
+        id.map_or_else(steve_slot, |id| default_skin_slot(default_skin_index(id)))
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
