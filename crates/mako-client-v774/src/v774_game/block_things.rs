@@ -83,18 +83,18 @@ pub const CELLS: u16 = 6;
 const BEAM_RANGE: f64 = 192.0;
 /// The beam texture is 16 by 16 and stacked this many times down two sheet cells.
 const BEAM_STACK: u32 = 16;
-/// The height of one repeat of the beam texture, in blocks.
-const BEAM_REPEAT: f32 = 0.34;
 /// The corners of the turning core from its middle, and half the side of the still shell
 /// around it.
 const BEAM_CORE: f32 = 0.2;
 const BEAM_SHELL: f32 = 0.25;
 const BEAM_SHELL_ALPHA: f32 = 0.125;
-/// Degrees the core turns and repeats its texture climbs in one tick, and the core's turn at
-/// game time zero. These and the repeat are fitted to 44 real frames, one per tick.
-const BEAM_SPIN: f32 = -2.39;
-const BEAM_PHASE: f32 = 36.0;
-const BEAM_SCROLL: f32 = 0.2;
+/// Degrees the core of a beam turns in a tick, its turn at world age zero, and the repeats its texture
+/// moves down in a tick. One repeat of a full beam's texture is two corner radii of the core high. All
+/// fitted to one frame per tick, of gateways and of beacons (`1.21.11-shots-beacon-beam`, runs
+/// 52112249100 and 52113128613).
+const BEAM_SPIN: f64 = -2.25;
+const BEAM_PHASE: f64 = 45.0;
+const BEAM_SCROLL: f64 = 0.2;
 /// The beam of a gateway, fitted to one frame per tick (`1.21.11-shots-gateway-beam`, run 52106562422,
 /// and `1.21.11-dimension-endsky`, run 52107836200): ticks it lasts after the gateway appeared and after something went through it.
 const GATEWAY_SPAWN: i64 = 200;
@@ -104,11 +104,6 @@ const GATEWAY_COOLDOWN: i64 = 40;
 const GATEWAY_COOLDOWN_REACH: f64 = 50.0;
 const GATEWAY_CORE: f32 = 0.15;
 const GATEWAY_SHELL: f32 = 0.175;
-/// The height of one repeat of its texture when it is longest; a shorter beam stretches it.
-const GATEWAY_REPEAT: f64 = 0.3;
-const GATEWAY_SPIN: f64 = -2.25;
-const GATEWAY_PHASE: f64 = 45.0;
-const GATEWAY_SCROLL: f64 = 0.2;
 /// The blocks of a beacon's pyramid.
 const PYRAMID: [&str; 5] = [
     "iron_block",
@@ -423,9 +418,6 @@ impl BlockThings {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let origin = mesh.origin();
-        let turn =
-            (f64::from(BEAM_PHASE) + game_ticks * f64::from(BEAM_SPIN)).rem_euclid(360.0) as f32;
-        let climb = (game_ticks * f64::from(BEAM_SCROLL)).rem_euclid(1.0) as f32;
         for (pos, _) in world.block_entities_near(eye[0], eye[2], BEAM_RANGE) {
             let is_beacon = world
                 .block(pos[0], pos[1], pos[2])
@@ -441,21 +433,19 @@ impl BlockThings {
             let Some(slot) = self.beam_cell(read) else {
                 return;
             };
-            let middle = Vec3::new(
-                (pos[0] - origin.x) as f32 + 0.5,
-                -origin.y as f32,
-                (pos[2] - origin.z) as f32 + 0.5,
-            );
             for segment in segments {
-                let [r, g, b] = segment.color;
-                let size = [16, 16 * BEAM_STACK];
-                self.quads.clear();
-                prism(middle, BEAM_CORE, turn, &segment, climb, &mut self.quads);
-                mesh.push_flat(&self.quads, slot, size, [r, g, b, 1.0]);
-                self.quads.clear();
-                let corner = BEAM_SHELL * std::f32::consts::SQRT_2;
-                prism(middle, corner, 45.0, &segment, climb, &mut self.quads);
-                mesh.push_flat(&self.quads, slot, size, [r, g, b, BEAM_SHELL_ALPHA]);
+                let column = Column {
+                    middle: Vec3::new(
+                        (pos[0] - origin.x) as f32 + 0.5,
+                        (segment.from - origin.y) as f32,
+                        (pos[2] - origin.z) as f32 + 0.5,
+                    ),
+                    height: f64::from(segment.to - segment.from),
+                    core: BEAM_CORE,
+                    shell: BEAM_SHELL,
+                    stretch: 1.0,
+                };
+                column.draw(game_ticks, segment.color, slot, &mut self.quads, mesh);
             }
         }
     }
@@ -511,13 +501,11 @@ impl BlockThings {
         let Some(slot) = self.beam_texture(GATEWAY_BEAM_CELL, "end_gateway_beam", read) else {
             return;
         };
-        let turn = (GATEWAY_PHASE + game_ticks * GATEWAY_SPIN).rem_euclid(360.0) as f32;
-        let start = (-game_ticks * GATEWAY_SCROLL).rem_euclid(1.0);
         for (&pos, gateway) in &self.gateways {
             let Some((reach, swell, dye)) = gateway.beam(partial, top) else {
                 continue;
             };
-            let Some([r, g, b]) = dye_color(dye) else {
+            let Some(color) = dye_color(dye) else {
                 continue;
             };
             let column = Column {
@@ -527,18 +515,11 @@ impl BlockThings {
                     (pos[2] - origin.z) as f32 + 0.5,
                 ),
                 height: f64::from(2 * reach),
-                per_block: swell / GATEWAY_REPEAT,
-                start,
+                core: GATEWAY_CORE,
+                shell: GATEWAY_SHELL,
+                stretch: swell,
             };
-            let size = [16, 16 * BEAM_STACK];
-            let shell = GATEWAY_SHELL * std::f32::consts::SQRT_2;
-            for (radius, angle, alpha) in
-                [(GATEWAY_CORE, turn, 1.0), (shell, 45.0, BEAM_SHELL_ALPHA)]
-            {
-                self.quads.clear();
-                column.walls(radius, angle, &mut self.quads);
-                mesh.push_flat(&self.quads, slot, size, [r, g, b, alpha]);
-            }
+            column.draw(game_ticks, color, slot, &mut self.quads, mesh);
         }
     }
 
@@ -674,7 +655,7 @@ fn on_pyramid(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> bool {
 fn beam_segments(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> Vec<Segment> {
     let top = world.dimension.min_y + 16 * world.dimension.sections() as i32;
     let mut segments = vec![Segment {
-        from: at[1] + 1,
+        from: at[1],
         to: top,
         color: [1.0; 3],
     }];
@@ -726,63 +707,41 @@ fn dye_color(name: &str) -> Option<[f32; 3]> {
     Some([r, g, b].map(|c| f32::from(c) / 255.0))
 }
 
-/// The four walls of a beam stretch: a square column whose corners lie `radius` from `middle`,
-/// the first at `angle` degrees. The texture has climbed `climb` of one repeat.
-fn prism(
-    middle: Vec3,
-    radius: f32,
-    angle: f32,
-    segment: &Segment,
-    climb: f32,
-    out: &mut Vec<MobQuad>,
-) {
-    let corner = |i: u8| {
-        let a = (angle + 90.0 * f32::from(i)).to_radians();
-        middle + Vec3::new(a.cos() * radius, 0.0, a.sin() * radius)
-    };
-    let mut y = segment.from as f32;
-    let end = segment.to as f32;
-    while y < end {
-        // One piece reaches at most to where the stacked texture runs out.
-        let phase = (y / BEAM_REPEAT - climb).rem_euclid(1.0);
-        let repeats = ((end - y) / BEAM_REPEAT).min(BEAM_STACK as f32 - phase);
-        let height = repeats * BEAM_REPEAT;
-        let v_low = 1.0 - phase / BEAM_STACK as f32;
-        let v_high = 1.0 - (phase + repeats) / BEAM_STACK as f32;
-        for i in 0..4 {
-            // Left and right as seen from outside.
-            let (left, right) = (corner(i + 1), corner(i));
-            out.push(MobQuad {
-                corners: [
-                    left + Vec3::Y * (y + height),
-                    right + Vec3::Y * (y + height),
-                    right + Vec3::Y * y,
-                    left + Vec3::Y * y,
-                ],
-                uvs: [[0.0, v_high], [1.0, v_high], [1.0, v_low], [0.0, v_low]],
-                normal: Vec3::Y,
-                part: "beam",
-                overlay: false,
-                translucent: false,
-            });
-        }
-        // Never less than a sliver, so the walk ends.
-        y += height.max(0.01);
-    }
-}
-
-/// A gateway's beam: a square column that stands on `middle` with its texture running up it.
+/// A stretch of a beam: a turning square core and a still, see-through shell around it.
 struct Column {
+    /// The middle of its lower end.
     middle: Vec3,
     height: f64,
-    /// Repeats of the texture in a block, and the place in the texture the column starts at.
-    per_block: f64,
-    start: f64,
+    /// The corners of the core from the middle, and half the side of the shell.
+    core: f32,
+    shell: f32,
+    /// How many of a full beam's repeats the texture has.
+    stretch: f64,
 }
 
 impl Column {
-    /// The four walls, whose corners lie `radius` from the middle, the first at `angle` degrees.
-    fn walls(&self, radius: f32, angle: f32, out: &mut Vec<MobQuad>) {
+    fn draw(
+        &self,
+        game_ticks: f64,
+        [r, g, b]: [f32; 3],
+        slot: u16,
+        quads: &mut Vec<MobQuad>,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let turn = (BEAM_PHASE + game_ticks * BEAM_SPIN).rem_euclid(360.0) as f32;
+        let start = (-game_ticks * BEAM_SCROLL).rem_euclid(1.0);
+        let shell = self.shell * std::f32::consts::SQRT_2;
+        for (radius, angle, alpha) in [(self.core, turn, 1.0), (shell, 45.0, BEAM_SHELL_ALPHA)] {
+            quads.clear();
+            self.walls(radius, angle, start, quads);
+            mesh.push_flat(quads, slot, [16, 16 * BEAM_STACK], [r, g, b, alpha]);
+        }
+    }
+
+    /// The four walls, whose corners lie `radius` from the middle, the first at `angle` degrees. Their
+    /// texture runs up from its place `start`.
+    fn walls(&self, radius: f32, angle: f32, start: f64, out: &mut Vec<MobQuad>) {
+        let per_block = self.stretch * 0.5 / f64::from(self.core);
         let corner = |i: u8, y: f64| {
             let a = (angle + 90.0 * f32::from(i)).to_radians();
             self.middle + Vec3::new(a.cos() * radius, y as f32, a.sin() * radius)
@@ -790,10 +749,10 @@ impl Column {
         let stack = f64::from(BEAM_STACK);
         let mut y = 0.0;
         while y < self.height {
-            let phase = (self.start + y * self.per_block).rem_euclid(1.0);
-            let repeats = ((self.height - y) * self.per_block).min(stack - phase);
+            let phase = (start + y * per_block).rem_euclid(1.0);
+            let repeats = ((self.height - y) * per_block).min(stack - phase);
             // Never less than a sliver, so the walk ends.
-            let top = y + (repeats / self.per_block).max(0.01);
+            let top = y + (repeats / per_block).max(0.01);
             let (low, high) = ((phase / stack) as f32, ((phase + repeats) / stack) as f32);
             for i in 0..4 {
                 out.push(MobQuad {
@@ -945,23 +904,6 @@ mod tests {
         assert!(bottom.x > 0.0);
     }
 
-    #[test]
-    fn a_beam_piece_never_runs_past_the_stacked_texture() {
-        let segment = Segment {
-            from: 65,
-            to: 320,
-            color: [1.0; 3],
-        };
-        let mut quads = Vec::new();
-        prism(Vec3::ZERO, BEAM_CORE, 0.0, &segment, 0.7, &mut quads);
-        assert!(!quads.is_empty());
-        for quad in &quads {
-            assert!(quad.uvs.iter().all(|[_, v]| (-1e-4..=1.0001).contains(v)));
-        }
-        let top = quads.iter().flat_map(|q| q.corners).map(|c| c.y);
-        assert!((top.fold(0.0, f32::max) - 320.0).abs() < 0.02);
-    }
-
     /// Reaches of the beam by the ticks since the gateway appeared, in the overworld (run 52106562422,
     /// `g0_length`) and the End (run 52107836200, `gateway`), and at 10 and 20 ticks of the cooldown
     /// (`g2_tall`).
@@ -976,7 +918,10 @@ mod tests {
         for (top, reaches) in [(320, overworld), (256, end)] {
             for (age, reach) in reaches {
                 let (blocks, _, dye) = spawned(age).beam(0.0, top).unwrap();
-                assert!((blocks - reach).abs() <= 1, "{age}: {blocks} against {reach}");
+                assert!(
+                    (blocks - reach).abs() <= 1,
+                    "{age}: {blocks} against {reach}"
+                );
                 assert_eq!(dye, "magenta");
             }
         }
@@ -998,16 +943,17 @@ mod tests {
     }
 
     #[test]
-    fn a_gateways_beam_covers_its_whole_height() {
-        for per_block in [0.01, 1.0, 1.0 / GATEWAY_REPEAT] {
+    fn a_beams_texture_never_runs_past_its_stack_and_it_reaches_the_top() {
+        for (core, stretch) in [(GATEWAY_CORE, 0.01), (GATEWAY_CORE, 1.0), (BEAM_CORE, 1.0)] {
             let column = Column {
                 middle: Vec3::ZERO,
                 height: 640.0,
-                per_block,
-                start: 0.7,
+                core,
+                shell: BEAM_SHELL,
+                stretch,
             };
             let mut quads = Vec::new();
-            column.walls(GATEWAY_CORE, 0.0, &mut quads);
+            column.walls(core, 0.0, 0.7, &mut quads);
             for quad in &quads {
                 assert!(quad.uvs.iter().all(|[_, v]| (-1e-4..=1.0001).contains(v)));
             }
