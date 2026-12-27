@@ -511,7 +511,7 @@ impl State {
     }
 
     fn tick_items(&mut self) {
-        let reach = f64::from(self.config.view_distance.max(2) + 1) * 16.0;
+        let reach = f64::from(self.config.simulation().max(2) + 1) * 16.0;
         let centres: Vec<[f64; 3]> = self
             .peers
             .values()
@@ -593,7 +593,7 @@ impl State {
         if !orbs.is_empty() {
             self.broadcast(&orbs);
         }
-        let radius = self.config.view_distance;
+        let radius = self.config.simulation();
         let players: Vec<PlayerRef> = self
             .peers
             .iter()
@@ -1074,6 +1074,10 @@ impl State {
                 || peer
                     .session
                     .environment_tick(&mut self.world, raining, &mut out)
+                    .is_err()
+                || peer
+                    .session
+                    .follow_distances(&mut self.world, &mut out)
                     .is_err()
             {
                 continue;

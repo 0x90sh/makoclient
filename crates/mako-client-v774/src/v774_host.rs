@@ -4,7 +4,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_integrated_server::v774::{
-    FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig, TcpHost, item_blocks,
+    Distances, FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig, TcpHost,
+    item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -15,11 +16,17 @@ const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
 
 pub struct Hosted {
     host: TcpHost,
+    distances: Arc<Distances>,
 }
 
 impl Hosted {
     pub fn address(&self) -> SocketAddr {
         self.host.local_addr()
+    }
+
+    /// The player's Render Distance and Simulation Distance, which a running world follows.
+    pub fn set_distances(&self, view: i32, simulation: i32) {
+        self.distances.set(view, simulation);
     }
 }
 
@@ -75,14 +82,17 @@ pub fn saves() -> SavesV774 {
 pub fn open_world(
     folder: &str,
     config: HostConfig,
+    distances: Distances,
     blocks: &BlockRegistry,
     items: &ItemRegistry,
     nameless: Option<&str>,
 ) -> Result<Hosted> {
+    let distances = Arc::new(distances);
     let blocks = Arc::new(blocks.clone());
     let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
+        distances: Some(distances.clone()),
         ..ServerConfig::default()
     };
     let target = saves()
@@ -97,7 +107,7 @@ pub fn open_world(
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world {folder} is open on {}", host.local_addr());
-    Ok(Hosted { host })
+    Ok(Hosted { host, distances })
 }
 
 pub fn start(config: HostConfig) -> Result<Hosted> {
@@ -145,7 +155,10 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world is open on {}", host.local_addr());
-    Ok(Hosted { host })
+    Ok(Hosted {
+        host,
+        distances: Arc::new(Distances::new(8, 8)),
+    })
 }
 
 #[cfg(test)]

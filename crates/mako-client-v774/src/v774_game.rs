@@ -9186,6 +9186,10 @@ impl Game {
             let hosted = crate::v774_host::open_world(
                 folder,
                 mako_integrated_server::v774::HostConfig::localhost(0),
+                mako_integrated_server::v774::Distances::new(
+                    i32::from(v774_settings::render_distance(&self.options)),
+                    self.options.modern.int(Setting::SimulationDistance),
+                ),
                 &self.assets.registry,
                 &self.assets.items,
                 self.player
@@ -9796,6 +9800,12 @@ impl Game {
                 .set_cloud_settings(cloud_settings(&self.options));
         }
         self.limiter.reset();
+        if let Some(hosted) = &self.hosted {
+            hosted.set_distances(
+                i32::from(v774_settings::render_distance(&self.options)),
+                self.options.modern.int(Setting::SimulationDistance),
+            );
+        }
         self.apply_render_distance();
         self.apply_terrain();
         let information = v774_settings::client_information(&self.options);
