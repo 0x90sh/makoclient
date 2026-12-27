@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
@@ -658,7 +659,7 @@ pub struct LocalPlayer {
     predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
     block_predictions: BlockPredictions,
     /// The cells of `predicted_placements`, shared with the view a tick moves in.
-    predicted_cells: std::sync::Arc<std::sync::Mutex<Vec<[i32; 3]>>>,
+    predicted_cells: Arc<PlacedCells>,
 }
 
 /// The equipment slot of a happy ghast's harness.
@@ -3332,15 +3333,11 @@ impl LocalPlayer {
                             let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
                             if plain {
                                 self.predicted_placements.push((state, at, sequence));
-                                if let Ok(mut cells) = self.predicted_cells.lock() {
-                                    cells.push(at);
-                                }
+                                self.predicted_cells.push(at);
                             } else {
                                 for (cell, at) in plan {
                                     self.predicted_placements.push((cell, at, sequence));
-                                    if let Ok(mut cells) = self.predicted_cells.lock() {
-                                        cells.push(at);
-                                    }
+                                    self.predicted_cells.push(at);
                                 }
                             }
                             self.motion_sounds.push(MotionSound {
@@ -3612,7 +3609,7 @@ impl LocalPlayer {
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
-        let cells = std::sync::Arc::clone(&self.predicted_cells);
+        let cells = Arc::clone(&self.predicted_cells);
         for _ in 0..ticks {
             let [px, _, pz] = self.player.position;
             let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
@@ -4029,9 +4026,7 @@ impl LocalPlayer {
     /// Puts the blocks placed since the last call into `world` now, as the real client does
     /// while it waits for the server, and returns the cells that changed.
     pub fn commit_predicted_placements(&mut self, world: &mut World) -> Vec<[i32; 3]> {
-        if let Ok(mut cells) = self.predicted_cells.lock() {
-            cells.clear();
-        }
+        self.predicted_cells.clear();
         let mut changed = Vec::new();
         for (state, at, sequence) in self.predicted_placements.drain(..) {
             self.block_predictions.predict(world, at, state, sequence);
@@ -4045,9 +4040,7 @@ impl LocalPlayer {
     pub fn take_predicted_placement_count(&mut self) -> usize {
         let count = self.predicted_placements.len();
         self.predicted_placements.clear();
-        if let Ok(mut cells) = self.predicted_cells.lock() {
-            cells.clear();
-        }
+        self.predicted_cells.clear();
         count
     }
 
@@ -4175,11 +4168,39 @@ pub fn pick_targets(
     })
 }
 
+/// The cells of the placements the owner of the world has not committed yet.
+#[derive(Debug, Default)]
+struct PlacedCells {
+    /// Whether `cells` holds any, so that looking into the usual empty list takes no lock.
+    any: AtomicBool,
+    cells: Mutex<Vec<[i32; 3]>>,
+}
+
+impl PlacedCells {
+    fn push(&self, at: [i32; 3]) {
+        if let Ok(mut cells) = self.cells.lock() {
+            cells.push(at);
+            self.any.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut cells) = self.cells.lock() {
+            cells.clear();
+            self.any.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn contains(&self, at: [i32; 3]) -> bool {
+        self.any.load(Ordering::Relaxed) && self.cells.lock().is_ok_and(|cells| cells.contains(&at))
+    }
+}
+
 /// `world` with plain full cubes at `cells`: placements the player made that the owner of the
 /// world has not committed yet.
 struct PredictedCells<'a, W> {
     world: &'a W,
-    cells: &'a std::sync::Mutex<Vec<[i32; 3]>>,
+    cells: &'a PlacedCells,
     /// The chunk under the player arrived but the server's next ping is still unanswered.
     hold_chunk: bool,
 }
@@ -4200,9 +4221,7 @@ enum ChunkAck {
 
 impl<W> PredictedCells<'_, W> {
     fn has_cell(&self, x: i32, y: i32, z: i32) -> bool {
-        self.cells
-            .lock()
-            .is_ok_and(|cells| cells.contains(&[x, y, z]))
+        self.cells.contains([x, y, z])
     }
 }
 
