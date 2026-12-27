@@ -1441,6 +1441,9 @@ impl Creative {
                         },
                     ]))
                 }),
+                "light" | "test_block" => variant.split_once(':').map(|(key, value)| {
+                    DataComponent::BlockState(vec![(key.to_string(), value.to_string())])
+                }),
                 "ominous_bottle" => variant
                     .parse()
                     .ok()
