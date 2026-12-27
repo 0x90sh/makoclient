@@ -8588,11 +8588,46 @@ impl Game {
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
     }
 
+    /// Make Backup: the toast names the file and its size, as the real one does.
+    fn back_up_world(&mut self, world: &std::path::Path) {
+        let text = |key: &str, english: &str, value: &str| {
+            let pattern = self.assets.language.get(key);
+            pattern
+                .map_or(english, String::as_str)
+                .replacen("%s", value, 1)
+        };
+        let time = jiff::Zoned::now().strftime("%Y-%m-%d_%H-%M-%S").to_string();
+        let to = world.parent().map(crate::v774_world_backup::folder);
+        let made = to
+            .ok_or_else(|| std::io::Error::other("no folder for worlds"))
+            .and_then(|to| crate::v774_world_backup::make(world, &to, &time));
+        match made {
+            Ok(backup) => {
+                let title = text(
+                    "selectWorld.edit.backupCreated",
+                    "Backed up: %s",
+                    &backup.name,
+                );
+                let size = backup.megabytes().to_string();
+                let size = text("selectWorld.edit.backupSize", "size: %s MB", &size);
+                self.advancements.toasts.notice(title, size);
+            }
+            Err(error) => {
+                log::warn!("cannot back up a world: {error}");
+                let title = text("selectWorld.edit.backupFailed", "Backup failed", "");
+                self.advancements
+                    .toasts
+                    .failure(title, error.to_string());
+            }
+        }
+    }
+
     fn world_action(&mut self, action: WorldAction, event_loop: &ActiveEventLoop) {
         match action {
             WorldAction::None => {}
             WorldAction::Play(folder) => self.enter_world(&folder),
             WorldAction::OpenFolder(path) => crate::v774_packs::open_folder(&path),
+            WorldAction::Backup(world) => self.back_up_world(&world),
             WorldAction::Quit => self.finish(event_loop, Exit::Menu(None)),
         }
     }
