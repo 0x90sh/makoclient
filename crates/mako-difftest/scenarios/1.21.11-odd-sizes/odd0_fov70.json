@@ -1,0 +1,24 @@
+{
+ "name": "odd0_fov70",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "window": [1280, 960],
+ "options": {"cloudStatus": 0, "particles": 2, "ambientOcclusion": 0},
+ "start": {"x": 0, "y": 4, "z": -2.0, "yaw": 0, "pitch": 12},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 62], "state": "minecraft:dirt"},
+  {"from": [1, 4, 1], "to": [1, 4, 60], "state": "minecraft:stone"},
+  {"from": [0, 4, 1], "to": [0, 4, 60], "state": "minecraft:andesite"},
+  {"from": [-1, 4, 1], "to": [-1, 4, 60], "state": "minecraft:granite"},
+  {"from": [-2, 4, 1], "to": [-2, 4, 60], "state": "minecraft:diorite"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000"]},
+  {"tick": 2, "ui": {"open": "hide_gui"}}
+ ],
+ "steps": [
+  {"ticks": 60, "keys": "", "screenshot": "a"}
+ ]
+}
