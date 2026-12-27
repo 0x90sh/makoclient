@@ -1535,6 +1535,27 @@ fn connection_ended(reason: &str) -> anyhow::Error {
     crate::connect_error::ConnectionEnded(format!("the 1.21.11 connection ended: {reason}")).into()
 }
 
+/// Takes everything of a 1.21.11 game off the renderer, for the title screen and 1.8.9.
+pub fn leave_renderer(renderer: &mut Renderer) {
+    renderer.ui_mut().set_mc_font(None);
+    renderer.world_mut().forget_tile_table();
+    renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
+    renderer.entities_mut().clear();
+    renderer.entities_v774_mut().clear();
+    renderer.hand_v774_mut().clear();
+    renderer.set_gui_v774_at(None);
+    renderer.gui_v774_mut().clear();
+    renderer.set_boss_darken(0.0);
+    renderer.set_camera_overlay_texture(None);
+    renderer.set_cracks(&[]);
+    renderer.set_face_cracks(&[]);
+    renderer.set_outline_shape([0; 3], &[]);
+    renderer.set_cloud_weather(0.0, 0.0);
+    renderer.set_cloud_layer(None);
+    renderer.set_weather(WeatherView::default());
+    renderer.set_sky_state(SkyState::default());
+}
+
 /// Joins with the saved options; used off the main thread by the title screen.
 pub fn connect_saved(target: &Target) -> Result<Net> {
     connect(
@@ -9297,23 +9318,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
-                renderer.ui_mut().set_mc_font(None);
-                renderer.world_mut().forget_tile_table();
-                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
-                renderer.entities_mut().clear();
-                renderer.entities_v774_mut().clear();
-                renderer.hand_v774_mut().clear();
-                renderer.set_gui_v774_at(None);
-                renderer.gui_v774_mut().clear();
-                renderer.set_boss_darken(0.0);
-                renderer.set_camera_overlay_texture(None);
-                renderer.set_cracks(&[]);
-                renderer.set_face_cracks(&[]);
-                renderer.set_outline_shape([0; 3], &[]);
-                renderer.set_cloud_weather(0.0, 0.0);
-                renderer.set_cloud_layer(None);
-                renderer.set_weather(WeatherView::default());
-                renderer.set_sky_state(SkyState::default());
+                leave_renderer(&mut renderer);
                 (window, renderer)
             },
         );
