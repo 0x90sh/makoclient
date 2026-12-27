@@ -1097,6 +1097,8 @@ pub struct Game {
     #[cfg(feature = "dev")]
     shot_use: bool,
     #[cfg(feature = "dev")]
+    shot_chat: bool,
+    #[cfg(feature = "dev")]
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_jump_key: bool,
@@ -1386,6 +1388,8 @@ impl Game {
             shot_attack: false,
             #[cfg(feature = "dev")]
             shot_use: false,
+            #[cfg(feature = "dev")]
+            shot_chat: false,
             #[cfg(feature = "dev")]
             shot_sneak: false,
             #[cfg(feature = "dev")]
@@ -3218,7 +3222,15 @@ impl Game {
             // when no screen wants it.
             if !slept {
                 self.set_grab(false);
-            } else if !self.screen_wants_mouse() {
+                if !self.screen_wants_mouse() {
+                    self.chat.open("", Instant::now());
+                }
+            } else {
+                // A line that was begun in bed stays open after getting up
+                // (`1.21.11-screens-bed`).
+                self.chat.close_empty();
+            }
+            if slept && !self.screen_wants_mouse() {
                 self.set_grab(true);
             }
         }
@@ -6668,6 +6680,12 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
+            crate::v774_options::set_button_sprites(button_sprites);
+            crate::v774_options::begin_buttons();
+            if self.local.sleeping() {
+                let label = self.chat.lang().get("multiplayer.stopSleeping");
+                crate::v774_death::draw_bed(ui, chat_cursor, label.map(String::as_str));
+            }
             if chat_over && (!self.hud_hidden || self.chat.is_open()) {
                 self.chat.draw(ui, now, chat_cursor);
                 if let Some(events) = self.chat.hovered_item()
@@ -6729,14 +6747,8 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
-            crate::v774_options::set_button_sprites(button_sprites);
-            crate::v774_options::begin_buttons();
             self.death
                 .draw(ui, self.local.hardcore(), cursor, self.chat.lang());
-            if self.local.sleeping() {
-                let label = self.chat.lang().get("multiplayer.stopSleeping");
-                crate::v774_death::draw_bed(ui, cursor, label.map(String::as_str));
-            }
             self.advancements
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
@@ -8016,18 +8028,14 @@ impl Game {
         // The oracle's typed text and keys reach the open chat before the step that closes it.
         for (code, text, mods) in &frame.keys {
             if self.chat.is_open() {
-                let outcome = self
-                    .chat
-                    .key(*code, text.as_deref(), mods.ctrl, mods.shift, false);
-                if let Some(send) = outcome.send
-                    && let Some(net) = &self.net
-                    && let Err(error) = send.deliver(&net.sender)
-                {
-                    log::warn!("cannot send a chat packet: {error}");
-                }
+                self.chat_key(*code, text.as_deref(), *mods, false);
             }
         }
-        self.chat.hold_open(frame.chat, now);
+        // Only a step opens and closes it here: the bed screen has its own box.
+        if frame.chat || self.shot_chat {
+            self.shot_chat = frame.chat;
+            self.chat.hold_open(frame.chat, now);
+        }
         self.chat.drop_request();
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
@@ -9475,6 +9483,29 @@ impl Game {
         }
     }
 
+    /// A key on the open chat; whether it closed it. The box on the bed screen stays: Escape
+    /// leaves the bed and Enter empties it (`1.21.11-screens-bed`).
+    fn chat_key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods, repeat: bool) -> bool {
+        let in_bed = self.local.sleeping();
+        if in_bed && code == KeyCode::Escape {
+            if !repeat {
+                self.leave_bed(2);
+            }
+            return false;
+        }
+        let outcome = self.chat.key(code, text, mods.ctrl, mods.shift, repeat);
+        if let Some(send) = outcome.send
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+        if outcome.closed && in_bed {
+            self.chat.open("", Instant::now());
+        }
+        outcome.closed && !in_bed
+    }
+
     /// The real client sends the command twice on Escape (`22_bed_leave`).
     fn leave_bed(&mut self, times: usize) {
         for _ in 0..times {
@@ -9759,6 +9790,9 @@ impl ApplicationHandler for Game {
                         let (size, cursor) = self.gui_geometry();
                         if crate::v774_death::bed_button(size.0, size.1).contains(cursor) {
                             self.leave_bed(1);
+                        } else if self.chat.is_open() {
+                            let outcome = self.chat.press(cursor, self.shift);
+                            self.chat_clicked(outcome);
                         }
                     }
                     return;
@@ -9898,20 +9932,11 @@ impl ApplicationHandler for Game {
                 }
                 if self.chat.is_open() {
                     if pressed {
-                        let outcome = self.chat.key(
-                            code,
-                            event.text.as_deref(),
-                            self.ctrl,
-                            self.shift,
-                            event.repeat,
-                        );
-                        if let Some(send) = outcome.send
-                            && let Some(net) = &self.net
-                            && let Err(error) = send.deliver(&net.sender)
-                        {
-                            log::warn!("cannot send a chat packet: {error}");
-                        }
-                        if outcome.closed {
+                        let mods = Mods {
+                            ctrl: self.ctrl,
+                            shift: self.shift,
+                        };
+                        if self.chat_key(code, event.text.as_deref(), mods, event.repeat) {
                             self.set_grab(true);
                         }
                     }
