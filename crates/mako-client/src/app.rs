@@ -3068,6 +3068,9 @@ impl App {
         };
         net.set_pose(&self.sim.player);
         let mut changes = net.poll(&mut self.world)?;
+        // Without a packet the entities are the ones tracked last time.
+        let track =
+            net.packets_mut().take_arrived() || !self.animator.in_step(&self.world.entities);
         let now = Instant::now();
         for entries in std::mem::take(&mut changes.statistics) {
             self.hud.stats.apply(entries, now);
@@ -3092,7 +3095,9 @@ impl App {
         if let Some(reason) = changes.disconnected {
             return Err(anyhow::anyhow!(reason));
         }
-        animate_batch(&mut self.animator, &self.world.entities, &changes);
+        if track {
+            animate_batch(&mut self.animator, &self.world.entities, &changes);
+        }
         for event in &mut changes.particles {
             if let ParticleEvent::Firework { entity, at, .. } = event
                 && let Some(flown) = self.projectiles.position(*entity)
@@ -3100,7 +3105,9 @@ impl App {
                 *at = flown;
             }
         }
-        self.projectiles.sync(&self.world.entities);
+        if track {
+            self.projectiles.sync(&self.world.entities);
+        }
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
             if is_own_swing(id, event, own) {
@@ -4389,8 +4396,10 @@ impl App {
                 self.sounds
                     .named(sound.event, sound.at, sound.volume, sound.pitch);
             }
-            self.animator.track(&self.world.entities);
-            self.projectiles.sync(&self.world.entities);
+            if peakstone_ticks > 0 || !self.animator.in_step(&self.world.entities) {
+                self.animator.track(&self.world.entities);
+                self.projectiles.sync(&self.world.entities);
+            }
             self.sync_local_vitals();
         }
         if !self.broken.is_empty() {

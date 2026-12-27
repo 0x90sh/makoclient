@@ -435,11 +435,6 @@ pub struct Animator {
     dead: Vec<i32>,
 }
 
-fn animated(entity: &Entity) -> bool {
-    let _ = entity;
-    true
-}
-
 impl Animator {
     pub fn clear(&mut self) {
         self.motions.clear();
@@ -447,22 +442,25 @@ impl Animator {
     }
 
     pub fn track(&mut self, entities: &Entities) {
-        self.motions
-            .retain(|id, _| entities.get(*id).is_some_and(animated));
+        self.motions.retain(|id, _| entities.get(*id).is_some());
         for (id, entity) in entities.iter() {
-            if animated(entity) {
-                let motion = self
-                    .motions
-                    .entry(*id)
-                    .or_insert_with(|| Motion::new(entity));
-                // A new spawn under the same id (respawn, or Destroy and Spawn
-                // in one batch) starts over: otherwise a death animation left
-                // from before would end and remove the respawned entity.
-                if motion.kind != entity.kind || motion.spawn != entity.spawn {
-                    *motion = Motion::new(entity);
-                }
+            let motion = self
+                .motions
+                .entry(*id)
+                .or_insert_with(|| Motion::new(entity));
+            // A new spawn under the same id (respawn, or Destroy and Spawn
+            // in one batch) starts over: otherwise a death animation left
+            // from before would end and remove the respawned entity.
+            if motion.kind != entity.kind || motion.spawn != entity.spawn {
+                *motion = Motion::new(entity);
             }
         }
+    }
+
+    /// Whether every entity has its motion. An entity swapped for another one since the last
+    /// `track` goes unseen here: that only happens in a network batch or a game tick.
+    pub fn in_step(&self, entities: &Entities) -> bool {
+        self.motions.len() == entities.len()
     }
 
     pub fn event(&mut self, id: i32, event: EntityEvent) {
@@ -773,9 +771,12 @@ mod tests {
         assert_eq!(animator.get(1).unwrap().age, 2);
         animator.advance(100.0, &entities);
         assert_eq!(animator.get(1).unwrap().age, 2 + MAX_CATCH_UP_TICKS);
+        assert!(animator.in_step(&entities));
         entities.remove(1);
+        assert!(!animator.in_step(&entities));
         animator.track(&entities);
         assert_eq!(animator.len(), 1);
+        assert!(animator.in_step(&entities));
         animator.clear();
         assert_eq!(animator.partial(), 0.0);
     }
