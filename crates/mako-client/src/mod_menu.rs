@@ -1175,6 +1175,7 @@ pub struct ModMenu {
     wheel_rest: f32,
     anim_tick: Option<Instant>,
     drawer: f32,
+    drawer_held: Option<f32>,
     tab_anim: f32,
     locker_anim: f32,
     peakstone_anim: f32,
@@ -1298,19 +1299,78 @@ fn matches(info: &ModInfo, filter: Filter, query: &str, mods: &Mods) -> bool {
             || contains_query(info.category.name(), query))
 }
 
+/// `text`, or its start with "..." when it is wider than `max`. Advances add up, so one pass finds the cut.
 fn fit(ui: &mut Ui, text: &str, size: f32, weight: Weight, max: f32) -> String {
     if ui.text_width(text, size, weight) <= max {
         return text.to_string();
     }
-    let mut chars: Vec<char> = text.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let candidate: String = chars.iter().collect::<String>().trim_end().to_string() + "...";
-        if ui.text_width(&candidate, size, weight) <= max {
-            return candidate;
-        }
+    let mut used = ui.text_width("...", size, weight);
+    if used > max {
+        return String::new();
     }
-    String::new()
+    let mut end = 0;
+    let mut buffer = [0; 4];
+    for (at, c) in text.char_indices() {
+        used += ui.text_width(c.encode_utf8(&mut buffer), size, weight);
+        if used > max {
+            break;
+        }
+        end = at + c.len_utf8();
+    }
+    format!("{}...", text[..end].trim_end())
+}
+
+/// Where the card grid puts its cards at one width of the sidebar.
+#[derive(Clone, Copy)]
+struct CardGrid {
+    x: f32,
+    columns: usize,
+    card_w: f32,
+}
+
+impl CardGrid {
+    fn new(x: f32, width: f32) -> Self {
+        let columns = (((width + GAP) / (CARD_MIN_W + GAP)).floor() as usize).max(1);
+        let card_w = ((width - GAP * (columns as f32 - 1.0)) / columns as f32).floor();
+        Self { x, columns, card_w }
+    }
+
+    fn slot(self, at: usize) -> (usize, usize) {
+        (at / self.columns, at % self.columns)
+    }
+
+    fn card(self, at: usize, top: f32) -> Rect {
+        let (row, column) = self.slot(at);
+        Rect::new(
+            self.x + column as f32 * (self.card_w + GAP),
+            top + row as f32 * (CARD_H + GAP),
+            self.card_w,
+            CARD_H,
+        )
+    }
+
+    fn height(self, cards: usize) -> f32 {
+        (cards.div_ceil(self.columns) as f32 * (CARD_H + GAP) - GAP).max(0.0)
+    }
+}
+
+/// A card's place while the sidebar is `open` of the way out, and how solid it is. A card that keeps its row and
+/// column glides. One that moves to another fades out on the way and comes back in its new place, so the change
+/// of columns never jumps and two cards never cross.
+fn sliding_card(closed: CardGrid, opened: CardGrid, at: usize, top: f32, open: f32) -> (Rect, f32) {
+    let (from, to) = (closed.card(at, top), opened.card(at, top));
+    let shift = DRAWER_W - RAIL_W;
+    if closed.slot(at) == opened.slot(at) {
+        let between = |a: f32, b: f32| a + (b - a) * open;
+        let rect = Rect::new(between(from.x, to.x), from.y, between(from.w, to.w), from.h);
+        (rect, 1.0)
+    } else if open < 0.5 {
+        let rect = Rect::new(from.x + shift * open, from.y, from.w, from.h);
+        (rect, 1.0 - 2.0 * open)
+    } else {
+        let rect = Rect::new(to.x - shift * (1.0 - open), to.y, to.w, to.h);
+        (rect, 2.0 * open - 1.0)
+    }
 }
 
 fn wrap(ui: &mut Ui, text: &str, size: f32, max: f32) -> Vec<String> {
@@ -1990,6 +2050,7 @@ impl ModMenu {
             wheel_rest: 0.0,
             anim_tick: None,
             drawer: 0.0,
+            drawer_held: None,
             tab_anim: 0.0,
             locker_anim: 0.0,
             peakstone_anim: 0.0,
@@ -2202,10 +2263,6 @@ impl ModMenu {
 
     pub fn pin_sidebar(&mut self, pinned: bool) {
         self.drawer_pinned = pinned;
-    }
-
-    pub fn hover_sidebar(&mut self) {
-        self.drawer_hover = true;
     }
 
     pub fn set_importer(&mut self, importer: Importer) {
@@ -2697,8 +2754,12 @@ impl ModMenu {
     }
 
     fn drawer_amount(&self) -> f32 {
-        let left = 1.0 - self.drawer.clamp(0.0, 1.0);
-        1.0 - left * left * left
+        smoothstep(self.drawer_held.unwrap_or(self.drawer))
+    }
+
+    /// Stops the sidebar part way through its slide, for pictures of it.
+    pub fn hold_sidebar(&mut self, at: f32) {
+        self.drawer_held = Some(at.clamp(0.0, 1.0));
     }
 
     fn hub_fade(&mut self) -> f32 {
@@ -4142,14 +4203,10 @@ impl ModMenu {
         self.push(p, Hit::Card(usize::MAX));
 
         let sidebar = !self.themes_only && !self.shop_frame();
-        // Only a pinned sidebar moves the content. A hovered one slides over it, so nothing is laid out again
-        // while it animates.
-        let left = if !sidebar {
-            p.x
-        } else if self.drawer_pinned {
-            p.x + DRAWER_W
+        let left = if sidebar {
+            p.x + RAIL_W + (DRAWER_W - RAIL_W) * self.drawer_amount()
         } else {
-            p.x + RAIL_W
+            p.x
         };
         let mut x = left + PAD;
         if !sidebar {
@@ -4541,7 +4598,16 @@ impl ModMenu {
         }
     }
 
-    fn sidebar_back(&self, ui: &mut Ui, side: Rect) {
+    fn draw_sidebar(&mut self, ui: &mut Ui, p: Rect, mods: &Mods) {
+        let open = self.drawer_amount();
+        let side = Rect::new(p.x, p.y, RAIL_W + (DRAWER_W - RAIL_W) * open, p.h);
+        self.rail = side;
+        if open > 0.0 && !self.drawer_pinned {
+            let shadow = rgba(0, 0.3 * open);
+            ui.rect(side.x + 2.0, side.y, side.w, side.h, shadow, PANEL_RADIUS);
+            let fill = alpha(rgba(0x101216, 0.97), open);
+            ui.rect(side.x, side.y, side.w, side.h, fill, PANEL_RADIUS);
+        }
         ui.rect(
             side.x,
             side.y,
@@ -4558,26 +4624,8 @@ impl ModMenu {
             self.palette.divider,
             0.0,
         );
-    }
-
-    fn draw_sidebar(&mut self, ui: &mut Ui, p: Rect, mods: &Mods) {
-        let open = self.drawer_amount();
-        let width = RAIL_W + (DRAWER_W - RAIL_W) * open;
-        let side = Rect::new(p.x, p.y, width, p.h);
-        self.rail = side;
-        if !self.drawer_pinned && open > 0.0 {
-            let dim = rgba(0, 0.4 * open);
-            ui.rect(p.x, p.y, p.w, p.h, dim, PANEL_RADIUS);
-            let shadow = rgba(0, 0.6 * open);
-            ui.soft_rect(side.x, side.y, side.w, side.h, shadow, PANEL_RADIUS, 18.0);
-            let solid = (open * 4.0).min(1.0);
-            let fill = rgba(0x101216, solid);
-            ui.rect(side.x, side.y, side.w, side.h, fill, PANEL_RADIUS);
-            let edge = alpha(self.palette.border, solid);
-            ui.stroke(side.x, side.y, side.w, side.h, edge, PANEL_RADIUS, 0.7);
-        }
-        self.sidebar_back(ui, side);
         self.push(side, Hit::Drawer);
+
         self.set_clip(ui, Some(side));
         let (mark_w, logo_h) = brand::lockup_size(ui, RAIL_BRAND, false);
         brand::lockup(
@@ -4802,13 +4850,24 @@ impl ModMenu {
         }
         self.visible
             .sort_by_key(|&i| !mods.config.favorite(BUILTIN[i].id));
-        self.columns = (((grid.w + GAP) / (CARD_MIN_W + GAP)).floor() as usize).max(1);
-        let total_rows = self.visible.len().div_ceil(self.columns);
-        let step = CARD_H + GAP;
-        let content = (total_rows as f32 * step - GAP).max(0.0);
+        // The grid as it is with the sidebar closed and open. The frames between only move between the two.
+        let open = if self.themes_only || self.shop_frame() {
+            0.0
+        } else {
+            self.drawer_amount()
+        };
+        let shift = DRAWER_W - RAIL_W;
+        let closed = CardGrid::new(grid.x - shift * open, grid.w + shift * open);
+        let opened = CardGrid::new(closed.x + shift, grid.w + shift * open - shift);
+        self.columns = if open < 0.5 {
+            closed.columns
+        } else {
+            opened.columns
+        };
+        let count = self.visible.len();
+        let content = closed.height(count) + (opened.height(count) - closed.height(count)) * open;
         self.grid_view = grid.h;
         self.grid_scroll.set_max(content - grid.h);
-        let card_w = ((grid.w - GAP * (self.columns as f32 - 1.0)) / self.columns as f32).floor();
         if self.visible.is_empty() {
             let text = match filter {
                 Filter::Server => "No mod is limited by this server.",
@@ -4819,23 +4878,23 @@ impl ModMenu {
             centered_text(ui, grid, text, 6.5, Weight::Regular, self.palette.muted);
             return;
         }
-        let offset = self.grid_scroll.offset();
-        let first_row = (offset / step).floor() as usize;
-        let last_row = (((offset + grid.h) / step).ceil() as usize).min(total_rows);
+        let top = grid.y - self.grid_scroll.offset();
+        let moving = open > 0.0 && open < 1.0;
         self.set_clip(ui, Some(grid));
-        for row in first_row..last_row {
-            for col in 0..self.columns {
-                let Some(&index) = self.visible.get(row * self.columns + col) else {
-                    break;
-                };
-                let card = Rect::new(
-                    grid.x + col as f32 * (card_w + GAP),
-                    grid.y + row as f32 * step - offset,
-                    card_w,
-                    CARD_H,
-                );
-                self.draw_card(ui, card, index, mods);
+        for at in 0..count {
+            let (card, solid) = sliding_card(closed, opened, at, top, open);
+            if card.y + card.h <= grid.y || card.y >= grid.y + grid.h || solid <= 0.0 {
+                continue;
             }
+            // Text is cut for the narrower card while it moves, so the cut does not creep from frame to frame.
+            let text_w = if moving {
+                closed.card_w.min(opened.card_w)
+            } else {
+                card.w
+            };
+            let start = ui.vertex_count();
+            self.draw_card(ui, card, self.visible[at], mods, text_w);
+            ui.fade_since(start, solid);
         }
         self.set_clip(ui, None);
         self.scrollbar(
@@ -4915,7 +4974,7 @@ impl ModMenu {
         self.list_scroll.finish();
     }
 
-    fn draw_card(&mut self, ui: &mut Ui, card: Rect, index: usize, mods: &Mods) {
+    fn draw_card(&mut self, ui: &mut Ui, card: Rect, index: usize, mods: &Mods, text_w: f32) {
         let info = &BUILTIN[index];
         let locked = mods.reason(info.id);
         let hovered = self.hovered.is_some_and(|h| {
@@ -4949,7 +5008,7 @@ impl ModMenu {
             Some(reason) => (reason, rgba(DANGER, 0.85)),
             None => (info.description, alpha(self.palette.muted, 0.9)),
         };
-        let about = fit(ui, about, about_size, Weight::Regular, card.w - 2.0 * pad);
+        let about = fit(ui, about, about_size, Weight::Regular, text_w - 2.0 * pad);
         centered_text(
             ui,
             Rect::new(card.x + pad, about_y, card.w - 2.0 * pad, about_h),
@@ -4963,7 +5022,7 @@ impl ModMenu {
             info.name,
             name_size,
             Weight::SemiBold,
-            card.w - 2.0 * pad,
+            text_w - 2.0 * pad,
         );
         let name_color = if enabled { rgb(TEXT) } else { rgba(TEXT, 0.82) };
         centered_text(
@@ -8577,40 +8636,69 @@ mod tests {
     }
 
     #[test]
-    fn a_hovered_drawer_covers_the_content_and_a_pinned_one_pushes_it() {
+    fn sliding_cards_never_jump_and_end_where_the_plain_grid_puts_them() {
+        let closed = CardGrid::new(50.0, 528.0);
+        let opened = CardGrid::new(50.0 + DRAWER_W - RAIL_W, 528.0 - DRAWER_W + RAIL_W);
+        assert_ne!(closed.columns, opened.columns);
+        for at in 0..12 {
+            assert_eq!(
+                sliding_card(closed, opened, at, 0.0, 0.0),
+                (closed.card(at, 0.0), 1.0)
+            );
+            let (end, solid) = sliding_card(closed, opened, at, 0.0, 1.0);
+            let plain = opened.card(at, 0.0);
+            assert!((end.x - plain.x).abs() < 0.01 && (end.w - plain.w).abs() < 0.01);
+            assert_eq!((end.y, solid), (plain.y, 1.0));
+            let mut last = sliding_card(closed, opened, at, 0.0, 0.0);
+            for step in 1..=200 {
+                let next = sliding_card(closed, opened, at, 0.0, step as f32 / 200.0);
+                let moved = (next.0.x - last.0.x).abs() + (next.0.y - last.0.y).abs();
+                let seen = next.1.min(last.1) > 0.02;
+                assert!(!seen || moved < 2.0, "card {at} jumps at step {step}");
+                last = next;
+            }
+        }
+    }
+
+    #[test]
+    fn content_starts_clear_of_the_drawer_pinned_or_not() {
         let fixture = Fixture::new();
         let frame = fixture.frame();
         let mut mods = Mods::new(ModConfig::default(), None);
-        let cards = |menu: &ModMenu| {
+        let left_edge = |menu: &ModMenu, pick: fn(Hit) -> bool| {
             menu.hits
                 .iter()
-                .filter(|(_, hit)| matches!(hit, Hit::Card(i) if *i != usize::MAX))
-                .map(|(rect, _)| (rect.x, rect.y, rect.w))
-                .collect::<Vec<_>>()
+                .filter(|(_, hit)| pick(*hit))
+                .map(|(rect, _)| rect.x)
+                .fold(f32::MAX, f32::min)
         };
+        let is_row = |hit: Hit| matches!(hit, Hit::Theme(_));
+        let is_card = |hit: Hit| matches!(hit, Hit::Card(i) if i != usize::MAX);
+
+        let mut menu = ModMenu::new();
+        menu.open(Page::Settings);
+        draw(&mut menu, &mods, &fixture);
+        assert!(left_edge(&menu, is_row) >= RAIL_W);
+        let (x, y) = center_of(&menu, Hit::Section(0));
+        menu.cursor(x, y, VIEW, &mut mods, &frame);
+        menu.advance(Some(DRAWER_SECONDS));
+        draw(&mut menu, &mods, &fixture);
+        assert_eq!(menu.drawer_amount(), 1.0);
+        let drawer_right = menu.rail.x + menu.rail.w;
+        assert!(drawer_right >= DRAWER_W);
+        assert!(left_edge(&menu, is_row) >= drawer_right);
+        assert!(left_edge(&menu, |hit| hit == Hit::TabSettings) >= drawer_right);
+
         let mut menu = ModMenu::new();
         menu.open(Page::Mods);
         draw(&mut menu, &mods, &fixture);
-        let closed = cards(&menu);
-        let tab = center_of(&menu, Hit::TabMods);
+        assert!(left_edge(&menu, is_card) >= RAIL_W);
         let (x, y) = center_of(&menu, filter_hit(Filter::All));
         menu.cursor(x, y, VIEW, &mut mods, &frame);
-        for _ in 0..4 {
-            menu.advance(Some(DRAWER_SECONDS / 4.0));
-            draw(&mut menu, &mods, &fixture);
-            assert_eq!(cards(&menu), closed, "nothing is laid out again");
-        }
-        let scale = VIEW.menu_scale();
-        let covered_tab = (tab.0 / scale, tab.1 / scale);
-        assert_eq!(menu.hit_at(covered_tab), Some(Hit::Drawer), "full height");
-        let covered = (menu.rail.x + menu.rail.w - 1.0, closed[0].1 + 1.0);
-        assert_eq!(menu.hit_at(covered), Some(Hit::Drawer));
-
-        click(&mut menu, &mut mods, &fixture, Hit::SidebarPin);
-        menu.advance(Some(1.0));
+        menu.advance(Some(DRAWER_SECONDS));
         draw(&mut menu, &mods, &fixture);
         let drawer_right = menu.rail.x + menu.rail.w;
-        assert!(cards(&menu).iter().all(|card| card.0 >= drawer_right));
+        assert!(left_edge(&menu, is_card) >= drawer_right);
     }
 
     #[test]

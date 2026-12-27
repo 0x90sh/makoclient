@@ -1100,9 +1100,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
         "peakstone-catalog" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
-        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-drawer" | "mods-profiles" => {
-            Some(ModPage::Mods)
-        }
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-slide-0" | "mods-slide-50"
+        | "mods-slide-100" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
@@ -1345,8 +1344,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             peakstone_scene_menu(&mut menu);
         }
         menu.pin_sidebar(name == "mods-sidebar");
-        if name == "mods-drawer" {
-            menu.hover_sidebar();
+        if let Some(percent) = name.strip_prefix("mods-slide-") {
+            menu.hold_sidebar(percent.parse().unwrap_or(0.0) / 100.0);
         }
         menu.set_crosshair_editor(name == "crosshair-editor");
         if help {
