@@ -506,10 +506,7 @@ impl VersionJar {
             first_person,
             head: display("head"),
         };
-        Ok(Some((
-            ItemModel::Block(quads),
-            held,
-        )))
+        Ok(Some((ItemModel::Block(quads), held)))
     }
 }
 

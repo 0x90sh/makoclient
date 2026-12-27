@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -10,6 +11,8 @@ const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_OBJECT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_OBJECTS: usize = 1 << 18;
 const HASH_LEN: usize = 40;
+
+type Hash = [u8; HASH_LEN / 2];
 
 #[derive(Deserialize)]
 struct RawIndex {
@@ -24,7 +27,7 @@ struct RawObject {
 #[derive(Debug, Clone)]
 pub struct AssetStore {
     objects_dir: PathBuf,
-    hashes: HashMap<String, String>,
+    hashes: Arc<HashMap<Box<str>, Hash>>,
     packs: Vec<ResourcePack>,
 }
 
@@ -60,12 +63,11 @@ impl AssetStore {
         let hashes = raw
             .objects
             .into_iter()
-            .filter(|(_, o)| is_hash(&o.hash))
-            .map(|(name, o)| (name, o.hash.to_ascii_lowercase()))
+            .filter_map(|(name, o)| Some((name.into_boxed_str(), parse_hash(&o.hash)?)))
             .collect();
         Ok(Self {
             objects_dir,
-            hashes,
+            hashes: Arc::new(hashes),
             packs: Vec::new(),
         })
     }
@@ -127,7 +129,8 @@ impl AssetStore {
             .hashes
             .get(name)
             .ok_or_else(|| Error::MissingFile(name.to_string()))?;
-        let path = self.objects_dir.join(&hash[..2]).join(hash);
+        let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        let path = self.objects_dir.join(&hex[..2]).join(&hex);
         let file = std::fs::File::open(path)?;
         if file.metadata()?.len() > MAX_OBJECT_BYTES {
             return Err(Error::UnsupportedImage(format!("{name} is too large")));
@@ -138,8 +141,17 @@ impl AssetStore {
     }
 }
 
-fn is_hash(hash: &str) -> bool {
-    hash.len() == HASH_LEN && hash.bytes().all(|b| b.is_ascii_hexdigit())
+fn parse_hash(hex: &str) -> Option<Hash> {
+    if hex.len() != HASH_LEN {
+        return None;
+    }
+    let mut hash = Hash::default();
+    for (byte, pair) in hash.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+        let high = char::from(pair[0]).to_digit(16)?;
+        let low = char::from(pair[1]).to_digit(16)?;
+        *byte = (high * 16 + low) as u8;
+    }
+    Some(hash)
 }
 
 #[cfg(test)]
