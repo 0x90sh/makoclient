@@ -211,7 +211,14 @@ pub(crate) fn place_icons_with_blocks(
 
     let decoded_raw: Vec<(usize, Option<Image>)> = pending_raw
         .into_par_iter()
-        .map(|(slot, bytes)| (slot, crate::decode_png(&bytes).ok().and_then(icon_strip)))
+        .map(|(slot, bytes)| {
+            let animated = is_animated(&entries[slot].0);
+            let image = crate::decode_png(&bytes)
+                .ok()
+                .and_then(icon_strip)
+                .map(|image| trim_icon(image, animated));
+            (slot, image)
+        })
         .collect();
     let mut decoded_slots: Vec<Option<Image>> = vec![None; entries.len()];
     for (slot, img) in decoded_raw {
@@ -219,8 +226,11 @@ pub(crate) fn place_icons_with_blocks(
     }
     for (slot, (_, cached)) in entries.iter().enumerate() {
         if cached.is_none() && decoded_slots[slot].is_none() {
+            let animated = is_animated(&entries[slot].0);
             decoded_slots[slot] = jar
-                .usable_image(names[slot], icon_strip)
+                .usable_image(names[slot], |image| {
+                    icon_strip(image).map(|image| trim_icon(image, animated))
+                })
                 .inspect_err(|error| log::warn!("skipping icon {}: {error}", names[slot]))
                 .ok();
         }
@@ -285,6 +295,44 @@ pub(crate) fn place_icons_with_blocks(
         }
     }
     Ok(icons)
+}
+
+fn is_animated(key: &str) -> bool {
+    key.strip_prefix("items/")
+        .is_some_and(|stem| ANIMATED_ICONS.contains(&stem))
+}
+
+/// Keeps only what the atlas samples of an item picture: the first frame (every frame of the
+/// compass and the clock), at most `MAX_ICON_SIZE` wide. Each kept pixel is the one the blit
+/// would have taken from the full picture, so a high-resolution pack is not held whole.
+fn trim_icon(image: Image, animated: bool) -> Image {
+    let width = image.width as usize;
+    let side = width.min(MAX_ICON_SIZE as usize);
+    let frames = if animated {
+        (image.height / image.width).min(MAX_FRAMES) as usize
+    } else {
+        1
+    };
+    if image.rgba.len() != width * image.height as usize * 4
+        || (side == width && image.height as usize == frames * side)
+    {
+        return image;
+    }
+    let mut rgba = Vec::with_capacity(side * side * frames * 4);
+    for frame in 0..frames {
+        for y in 0..side {
+            let row = (frame * width + y * width / side) * width;
+            for x in 0..side {
+                let at = (row + x * width / side) * 4;
+                rgba.extend_from_slice(&image.rgba[at..at + 4]);
+            }
+        }
+    }
+    Image {
+        width: side as u32,
+        height: (side * frames) as u32,
+        rgba,
+    }
 }
 
 /// An item picture is a square or a strip of them.
