@@ -1588,6 +1588,9 @@ impl Shots {
                     } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
+                            "entityShadows" => {
+                                text.push_str(&format!("entityShadows:{}\n", number != 0.0));
+                            }
                             "cloudStatus" => {
                                 let saved = match number as u8 {
                                     0 => "false",

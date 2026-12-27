@@ -35,6 +35,7 @@ pub mod v774_debug;
 mod v774_debug_world;
 pub mod v774_dialog;
 pub mod v774_displays;
+pub mod v774_draw_range;
 pub mod v774_dynamic_icons;
 pub mod v774_edit;
 pub mod v774_effect_colors;
