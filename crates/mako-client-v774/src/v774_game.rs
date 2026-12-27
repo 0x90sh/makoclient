@@ -130,6 +130,7 @@ use crate::v774_spectator_view::eye_height;
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
+use crate::v774_world_change::{far_columns, opens_new_world};
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -1576,10 +1577,6 @@ fn particle_seed() -> u64 {
         .map_or(1, |elapsed| elapsed.as_nanos() as u64)
 }
 
-/// How many chunks past the view distance a column may be before a new chunk centre drops it. The
-/// server decides about everything nearer.
-const FAR_COLUMNS: u32 = 8;
-
 /// The largest camera overlay picture taken from a server's pack.
 const MAX_OVERLAY_SIDE: u32 = 4096;
 
@@ -2332,20 +2329,6 @@ fn fill_from_report(lookups: &mut RegistryLookups, path: &Path) {
         }
         Err(error) => log::warn!("cannot read the registry names: {error}"),
     }
-}
-
-/// Whether a Join Game or Respawn puts the player into a new, empty world. A Respawn into the
-/// dimension the player is in keeps the world with its chunks: servers that only refresh the player (a
-/// new skin) do not send them again (`respawn_no_chunks` in `scenarios/1.21.11-network`).
-fn opens_new_world(name: &mut Option<String>, event: &PlayEvent) -> bool {
-    let (joined, to) = match event {
-        PlayEvent::Joined(login) => (true, &login.spawn.dimension),
-        PlayEvent::Respawn(respawn) => (false, &respawn.spawn.dimension),
-        _ => return false,
-    };
-    let stays = !joined && name.as_ref() == Some(to);
-    *name = Some(to.clone());
-    !stays
 }
 
 /// Names the entity types from the report when the session has none.
@@ -4803,16 +4786,9 @@ impl Game {
         }
     }
 
-    /// Forgets the columns far from the new centre: a server that respawns the player far away in
-    /// the same world does not take the old ones back.
     fn drop_far_columns(&mut self, x: i32, z: i32) {
-        let reach = self.server_distance.saturating_add(FAR_COLUMNS);
-        let far: Vec<(i32, i32)> = self
-            .world
-            .column_positions()
-            .filter(|&(cx, cz)| cx.abs_diff(x).max(cz.abs_diff(z)) > reach)
-            .collect();
-        for (cx, cz) in far {
+        let columns = self.world.column_positions();
+        for (cx, cz) in far_columns(columns, (x, z), self.server_distance) {
             if self.world.unload(cx, cz) {
                 self.drop_column(cx, cz);
             }
