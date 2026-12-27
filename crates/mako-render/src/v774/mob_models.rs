@@ -23,6 +23,8 @@ pub enum Baby {
     /// A quadruped whose baby head shrinks less than its body (polar bear).
     Bear,
     Chicken,
+    /// Its own head and body sizes, of a grown rabbit's before that is made smaller.
+    Rabbit,
     Whole,
 }
 
@@ -1977,6 +1979,12 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
         Baby::Chicken => Some((
             shift(0.0, 5.0, 2.0),
             Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
+        )),
+        // The baby's part offsets in the model recorder (`1.21.11-shots-mob-scale/03_rabbits`,
+        // oracle run 52111570780) are the grown one's moved and scaled like this.
+        Baby::Rabbit => Some((
+            Mat4::from_scale(Vec3::splat(0.566_04)) * shift(0.0, 22.0, 2.0),
+            Mat4::from_scale(Vec3::splat(0.4)) * shift(0.0, 36.0, 0.0),
         )),
         Baby::Whole | Baby::None => None,
     }

@@ -386,7 +386,12 @@ impl PModel {
         } else {
             1.0
         };
-        let scale = self.scale * pose.scale * whole_baby;
+        let own = if pose.baby && self.baby == Baby::Rabbit {
+            1.0
+        } else {
+            self.scale
+        };
+        let scale = own * pose.scale * whole_baby;
         let lean = if look.flop {
             // Out of water a fish lies on its side.
             Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0)) * Mat4::from_rotation_z(HALF_PI)
@@ -2016,7 +2021,7 @@ fn snow_golem_layers(look: &Look, out: &mut Layers) {
 pub static PASSIVE_MODELS: [PModel; 18] = [
     model("minecraft:cat", 0.8, &CAT_PARTS, cat_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:ocelot", 1.0, &CAT_PARTS, ocelot_layers, 0.4).with_baby(Baby::Whole),
-    model("minecraft:rabbit", 1.0, &RABBIT_PARTS, rabbit_layers, 0.3).with_baby(Baby::Whole),
+    model("minecraft:rabbit", 0.6, &RABBIT_PARTS, rabbit_layers, 0.3).with_baby(Baby::Rabbit),
     model("minecraft:fox", 1.0, &FOX_PARTS, fox_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:bee", 1.0, &BEE_PARTS, bee_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:parrot", 1.0, &PARROT_PARTS, parrot_layers, 0.3),
@@ -2108,6 +2113,32 @@ mod tests {
             for l in layers.as_slice() {
                 assert!(l.path.ends_with(".png"), "{}: {}", m.name, l.path);
             }
+        }
+    }
+
+    /// The offsets the real client's model recorder gave for a baby rabbit (oracle run
+    /// 52111570780), in pixels, y down.
+    #[test]
+    fn a_baby_rabbit_has_a_big_head() {
+        let model = passive_model("minecraft:rabbit").unwrap();
+        let pose = MobPose {
+            baby: true,
+            body_yaw: 180.0,
+            ..MobPose::default()
+        };
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        model.pose_parts(&pose, &Look::default(), &mut mats);
+        for (part, real) in [
+            ("head", [0.0, 21.5094, 0.566]),
+            ("body", [0.0, 22.0, 3.2]),
+            ("left_front_leg", [1.2, 21.2, -0.4]),
+            ("left_haunch", [1.2, 21.4, 1.48]),
+            ("tail", [0.0, 22.4, 2.8]),
+        ] {
+            let index = model.parts.iter().position(|p| p.name == part).unwrap();
+            let at = mats[index].transform_point3(Vec3::ZERO) * 16.0;
+            let ours = Vec3::new(-at.x, MODEL_LIFT * 16.0 - at.y, at.z);
+            assert!((ours - Vec3::from(real)).length() < 0.02, "{part}: {ours}");
         }
     }
 
