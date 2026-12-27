@@ -743,6 +743,7 @@ impl FoundGpu {
         surface: wgpu::Surface<'static>,
         size: (u32, u32),
         vsync: bool,
+        low_latency: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
         let Self {
@@ -760,6 +761,7 @@ impl FoundGpu {
         }
         config.present_mode =
             choose_present_mode(&capabilities.present_modes, vsync, gpu.adapter_info.backend);
+        config.desired_maximum_frame_latency = frame_latency(config.present_mode, low_latency);
         log::info!(
             "present mode {:?} (the surface offers {:?})",
             config.present_mode,
@@ -775,7 +777,7 @@ impl FoundGpu {
             vsync,
             refresh_millihertz,
             false,
-            false,
+            low_latency,
         );
         Ok(OpenedGpu {
             surface,
@@ -785,6 +787,7 @@ impl FoundGpu {
             present_modes: capabilities.present_modes,
             size,
             vsync,
+            low_latency,
             refresh_millihertz,
             adapter_time,
             device_time,
@@ -830,6 +833,7 @@ impl EarlyGpu {
         window: impl Into<wgpu::SurfaceTarget<'static>>,
         size: (u32, u32),
         vsync: bool,
+        low_latency: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
         let (instance, found) = self
@@ -839,7 +843,7 @@ impl EarlyGpu {
         let surface = instance
             .create_surface(window)
             .map_err(|_| RenderError::UnsupportedSurface)?;
-        found.attach(surface, size, vsync, refresh_millihertz)
+        found.attach(surface, size, vsync, low_latency, refresh_millihertz)
     }
 }
 
@@ -851,6 +855,7 @@ pub struct OpenedGpu {
     present_modes: Vec<wgpu::PresentMode>,
     size: (u32, u32),
     vsync: bool,
+    low_latency: bool,
     refresh_millihertz: Option<u32>,
     adapter_time: Duration,
     device_time: Duration,
@@ -872,7 +877,8 @@ impl Renderer {
         refresh_millihertz: Option<u32>,
     ) -> Result<Self, RenderError> {
         check_atlas(atlas)?;
-        let opened = Self::connect(instance, surface, size, vsync, refresh_millihertz).await?;
+        let opened =
+            Self::connect(instance, surface, size, vsync, false, refresh_millihertz).await?;
         Self::from_opened(opened, atlas)
     }
 
@@ -881,11 +887,16 @@ impl Renderer {
         surface: wgpu::Surface<'static>,
         size: (u32, u32),
         vsync: bool,
+        low_latency: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
-        find_gpu(instance, Some(&surface))
-            .await?
-            .attach(surface, size, vsync, refresh_millihertz)
+        find_gpu(instance, Some(&surface)).await?.attach(
+            surface,
+            size,
+            vsync,
+            low_latency,
+            refresh_millihertz,
+        )
     }
 
     pub fn from_opened(opened: OpenedGpu, atlas: &BlockAtlas) -> Result<Self, RenderError> {
@@ -898,6 +909,7 @@ impl Renderer {
             present_modes,
             size,
             vsync,
+            low_latency,
             refresh_millihertz,
             adapter_time,
             device_time,
@@ -917,6 +929,8 @@ impl Renderer {
             renderer.latency.clone(),
         );
         renderer.queue.set_deferred(renderer.worker.is_some());
+        renderer.low_latency = low_latency;
+        renderer.latency.store(low_latency, Ordering::Relaxed);
         renderer.present_modes = present_modes;
         renderer.refresh_millihertz = refresh_millihertz;
         renderer.vsync = vsync;

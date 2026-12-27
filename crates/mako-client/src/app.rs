@@ -1929,6 +1929,7 @@ impl App {
                 window.clone(),
                 (size.width, size.height),
                 self.options.vsync && self.game_options.vsync,
+                self.game_options.low_latency,
                 refresh_millihertz(&window),
             ) {
                 Ok(gpu) => opened = Some(gpu),
@@ -1969,6 +1970,7 @@ impl App {
                 surface,
                 (size.width, size.height),
                 self.options.vsync && self.game_options.vsync,
+                self.game_options.low_latency,
                 refresh_millihertz(&window),
             )) {
                 Ok(gpu) => {
