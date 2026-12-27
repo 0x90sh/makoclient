@@ -1079,7 +1079,10 @@ impl Shots {
                     .flatten()
                     .filter_map(|s| {
                         // A damaged tool is written `item#damage`, split again in `open_window`.
-                        if s["bundle"].is_array() || s["unbreakable"] == true {
+                        if s["bundle"].is_array()
+                            || s["unbreakable"] == true
+                            || s["ench"].is_array()
+                        {
                             return Some((
                                 s["slot"].as_u64()? as usize,
                                 format!("{}{WORN_MARK}{s}", s["item"].as_str()?),

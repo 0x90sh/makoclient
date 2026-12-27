@@ -46,6 +46,7 @@ pub mod v774_elder;
 pub mod v774_entity_events;
 pub mod v774_event_particles;
 pub mod v774_game;
+pub mod v774_glint_sprites;
 pub mod v774_gui_stand;
 pub mod v774_hand;
 pub mod v774_hand_motion;

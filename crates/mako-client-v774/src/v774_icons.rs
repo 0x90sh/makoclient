@@ -6,6 +6,7 @@
 //! `particle` texture. Icons are 64x64 and live in the UI icon atlas.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
@@ -13,6 +14,7 @@ use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
     worn_skull_quads,
 };
+use mako_render::v774::{GlintSprites, SpritePlace};
 use serde_json::Value;
 
 const SIZE: usize = ICON_SIZE as usize;
@@ -1025,6 +1027,43 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     build_icon_tinted(read, item, None)
 }
 
+/// The textures (`minecraft:item/apple`) a flat icon is made of, bottom one first; none for the
+/// icon of a block model. `item` may be the key of an icon drawn in another way: a texture of its
+/// own (`item/clock_05`) or an item with something after a `|`.
+fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
+    if item.starts_with("item/") {
+        return vec![format!("minecraft:{item}")];
+    }
+    let item = item.split('|').next().unwrap_or(item);
+    let definition = read_json(read, &asset_path(item, "items", "json"));
+    let node = definition.as_ref().and_then(|json| json.get("model"));
+    if node.and_then(pick_special).is_some() {
+        return Vec::new();
+    }
+    let id = node.and_then(pick_model).map_or_else(
+        || {
+            format!(
+                "item/{}",
+                item.split_once(':').map_or(item, |(_, path)| path)
+            )
+        },
+        |(id, _)| id,
+    );
+    let Some(model) = resolve_model(read, &id, 0).filter(|model| model.generated) else {
+        return Vec::new();
+    };
+    (0..)
+        .map_while(|index| model.texture(model.textures.get(&format!("layer{index}"))?))
+        .map(|name| {
+            if name.contains(':') {
+                name.to_string()
+            } else {
+                format!("minecraft:{name}")
+            }
+        })
+        .collect()
+}
+
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
     let definition = read_json(read, &asset_path(item, "items", "json"));
@@ -1161,6 +1200,10 @@ pub struct ItemIcons {
     owners: Vec<Option<String>>,
     last_used: Vec<u64>,
     frame: u64,
+    glint: Arc<GlintSprites>,
+    /// Atlas slots filled since the last frame, with where each layer of the icon lies in the
+    /// game's atlas.
+    pub placed: Vec<(u16, Vec<SpritePlace>)>,
 }
 
 impl ItemIcons {
@@ -1179,6 +1222,8 @@ impl ItemIcons {
             owners: vec![None; usize::from(slots)],
             last_used: vec![0; usize::from(slots)],
             frame: 1,
+            glint: Arc::default(),
+            placed: Vec::new(),
         }
     }
 
@@ -1187,6 +1232,11 @@ impl ItemIcons {
         self.entries.clear();
         self.owners.fill(None);
         self.last_used.fill(0);
+    }
+
+    pub fn with_glint(mut self, glint: Arc<GlintSprites>) -> Self {
+        self.glint = glint;
+        self
     }
 
     /// The average colour of each quarter of the item's icon (top left, top right, bottom left,
@@ -1234,6 +1284,9 @@ impl ItemIcons {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         }
+        let layers = flat_layers(&mut self.read, item);
+        let places = layers.iter().filter_map(|name| self.glint.place(name));
+        self.placed.push((slot, places.collect()));
         self.owners[usize::from(slot)] = Some(item.to_string());
         self.last_used[usize::from(slot)] = self.frame;
         self.entries.insert(item.to_string(), Entry::Slot(slot));
