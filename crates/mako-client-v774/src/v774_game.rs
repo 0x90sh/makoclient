@@ -3365,6 +3365,7 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        self.world.registries.set_paintings(&shots.paintings());
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
@@ -6031,13 +6032,18 @@ impl Game {
                     }
                 },
             );
+            // Opened once, and only when a picture has to be read.
+            let mut hanging_jar = None;
             self.entities.prepare_hanging(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                    if hanging_jar.is_none() {
+                        let jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok()?;
+                        hanging_jar = Some(jar.with_packs(v774_packs::current_stack()));
+                    }
+                    hanging_jar.as_mut()?.read(path).ok()
                 },
             );
             // Opened once, and only when a trim has to be baked.

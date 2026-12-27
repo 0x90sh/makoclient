@@ -1,4 +1,5 @@
 use crate::environment::{self, Attributes, BiomeInfo};
+use crate::hanging::{PAINTING_VARIANTS, Painting};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -8,7 +9,7 @@ use serde::Deserialize;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::configuration::{
-    MAX_REGISTRIES, MAX_REGISTRY_ENTRIES, MAX_TAG_ENTRIES, Registry, RegistryTags,
+    MAX_REGISTRIES, MAX_REGISTRY_ENTRIES, MAX_TAG_ENTRIES, Registry, RegistryEntry, RegistryTags,
 };
 use mako_protocol::v774::nbt::Nbt;
 
@@ -1056,6 +1057,8 @@ pub struct RegistryLookups {
     dimension_types: Vec<Attributes>,
     /// By dialog registry id; `None` where the server sent no data.
     dialogs: Vec<Option<Nbt>>,
+    /// By painting variant registry id.
+    paintings: Vec<Painting>,
 }
 
 pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
@@ -1281,6 +1284,7 @@ impl RegistryLookups {
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
         let mut dialogs = Vec::new();
+        let mut paintings = Vec::new();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1321,6 +1325,9 @@ impl RegistryLookups {
                             .unwrap_or_default()
                     })
                     .collect();
+            }
+            if registry.id == PAINTING_VARIANTS {
+                paintings = registry.entries.iter().map(Painting::of_entry).collect();
             }
             if registry.id == REGISTRY_DIALOG {
                 dialogs = registry
@@ -1380,7 +1387,19 @@ impl RegistryLookups {
             biomes,
             dimension_types,
             dialogs,
+            paintings,
         })
+    }
+
+    /// The dev shot harness gives a hosted world the paintings with it.
+    pub fn set_paintings(&mut self, entries: &[RegistryEntry]) {
+        let names: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
+        self.set_names(PAINTING_VARIANTS, &names);
+        self.paintings = entries.iter().map(Painting::of_entry).collect();
+    }
+
+    pub fn painting(&self, variant: i32) -> Option<&Painting> {
+        self.paintings.get(usize::try_from(variant).ok()?)
     }
 
     /// Replaces the names of one registry, in id order. The dev shot harness uses it to give a
@@ -1542,7 +1561,7 @@ impl RegistryLookups {
 
 #[cfg(test)]
 mod tests {
-    use mako_protocol::v774::configuration::{RegistryEntry, TagSet};
+    use mako_protocol::v774::configuration::TagSet;
 
     use super::*;
 

@@ -7,6 +7,7 @@ use mako_render::{
     rgba,
 };
 use mako_world_v774::World;
+use mako_world_v774::hanging::Hanging;
 use mako_world_v774::sizes::{entity_size, eye_fraction, is_living};
 
 use crate::v774_server_hud::entity_height;
@@ -101,12 +102,13 @@ pub fn hitboxes(boxes: &mut Boxes, view: &LineView, world: &World, own: i32) {
         };
         let width = entity_size(kind).map_or(0.6, |size| f64::from(size.width));
         let height = entity_height(kind, entity);
-        let feet = DVec3::from_array(entity.position) - origin;
+        let hanging = Hanging::of(kind, &world.registries, entity);
+        let feet = DVec3::from_array(hanging.map_or(entity.position, |h| h.place)) - origin;
         let half = DVec3::new(width / 2.0, 0.0, width / 2.0);
-        let (min, max) = (
-            (feet - half).as_vec3(),
-            (feet + half + DVec3::Y * height).as_vec3(),
-        );
+        let (min, max) = hanging.map_or((feet - half, feet + half + DVec3::Y * height), |h| {
+            (DVec3::from(h.min) - origin, DVec3::from(h.max) - origin)
+        });
+        let (min, max) = (min.as_vec3(), max.as_vec3());
         let eye = (feet + DVec3::Y * eyes(kind, height)).as_vec3();
         for level in [min.y, max.y] {
             square(boxes, view, min, max, level, WHITE);

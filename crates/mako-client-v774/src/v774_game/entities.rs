@@ -50,6 +50,7 @@ use mako_render::v774::{
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
 use mako_world_v774::display;
+use mako_world_v774::hanging::painting;
 use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{EntityStore, MotionEvent, MotionRules, Motions, World, motion_rules};
 use rustc_hash::FxHashMap;
@@ -2381,7 +2382,7 @@ impl EntitiesV774Client {
             let size = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
             f64::from(size.width * 2.0 + size.height) / 3.0
         } else if name == "minecraft:painting" {
-            let (width, height) = self.hanging.painting_size(world, entity);
+            let ((width, height), _) = painting(&world.registries, entity);
             (f64::from(width + height) + 1.0 / 16.0) / 3.0
         } else {
             let size = entity_size(name).map_or(0.0, |s| s.width * 2.0 + s.height);
@@ -2512,7 +2513,7 @@ impl EntitiesV774Client {
             };
             mesh.set_outline(outline::color_of(world, entity, name, scene.viewer, false));
             let reach = self.draw_reach(world, entity, name);
-            if DVec3::from_array(entity.position).distance_squared(view) >= reach * reach
+            if DVec3::from_array(world.place_of(entity)).distance_squared(view) >= reach * reach
                 && display::kind_of(name).is_none()
             {
                 continue;
@@ -2591,7 +2592,7 @@ impl EntitiesV774Client {
                 continue;
             }
             if name == leash::LEASH_KNOT {
-                let absolute = DVec3::from_array(entity.position);
+                let absolute = DVec3::from_array(world.place_of(entity));
                 let position = (absolute - origin).as_vec3();
                 let reach = Vec3::splat(HANGING_CULL);
                 if position.distance_squared(eye) <= max_distance * max_distance
@@ -2608,7 +2609,7 @@ impl EntitiesV774Client {
                         None => continue,
                     }
                 } else {
-                    (DVec3::from_array(entity.position), 0.0)
+                    (DVec3::from_array(world.place_of(entity)), 0.0)
                 };
                 let position = (absolute - origin).as_vec3();
                 let reach = HANGING_CULL;
@@ -2625,9 +2626,16 @@ impl EntitiesV774Client {
                 let brightness =
                     self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
                 match kind {
-                    Kind::Painting => self
-                        .hanging
-                        .draw_painting(world, entity, position, brightness, mesh),
+                    Kind::Painting => {
+                        let lighting = self.lighting.0;
+                        let light = |at: Vec3| {
+                            let [x, y, z] = (at.as_dvec3() + origin).floor().as_ivec3().to_array();
+                            let sky = world.sky_light(x, y, z).unwrap_or(15);
+                            lighting.against_day(sky, world.block_light(x, y, z).unwrap_or(0))
+                        };
+                        self.hanging
+                            .draw_painting(world, entity, position, light, mesh);
+                    }
                     Kind::ItemFrame | Kind::GlowItemFrame => {
                         let stack = hanging::frame_stack(entity);
                         let map_id = stack

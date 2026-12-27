@@ -74,7 +74,7 @@ fn quad(corners: [Vec3; 4], uvs: [[f32; 2]; 4]) -> MobQuad {
 
 const FULL_UV: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
-/// The painting's picture: one quad `width` x `height` blocks, uv over the
+/// The painting's picture: a quad for each of its `width` x `height` blocks, uv over the
 /// whole texture, in front of the box centre at `center`. `back` gets the
 /// back and the four edges, uv over the whole 16 x 16 back texture. Both
 /// vectors are cleared first. Wall paintings only (direction 2 to 5).
@@ -94,16 +94,22 @@ pub fn painting_quads(
     let m = Mat4::from_translation(center) * facing_rotation(direction);
     let (hw, hh, d) = (width / 2.0, height / 2.0, HALF_DEPTH);
     let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z));
-    // Seen from the front (looking +Z), +X is on the left.
-    front.push(quad(
-        [
-            p(hw, hh, -d),
-            p(-hw, hh, -d),
-            p(-hw, -hh, -d),
-            p(hw, -hh, -d),
-        ],
-        FULL_UV,
-    ));
+    // Seen from the front (looking +Z), +X is on the left. Every block of it is lit by itself.
+    let (columns, rows) = (
+        width.round().max(1.0) as u16,
+        height.round().max(1.0) as u16,
+    );
+    for row in 0..rows {
+        for column in 0..columns {
+            let [u0, u1] = [column, column + 1].map(|c| f32::from(c) / f32::from(columns));
+            let [v0, v1] = [row, row + 1].map(|r| f32::from(r) / f32::from(rows));
+            let at = |u: f32, v: f32| p(hw - u * width, hh - v * height, -d);
+            front.push(quad(
+                [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)],
+                [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            ));
+        }
+    }
     back.push(quad(
         [p(-hw, hh, d), p(hw, hh, d), p(hw, -hh, d), p(-hw, -hh, d)],
         FULL_UV,
@@ -356,14 +362,15 @@ mod tests {
         let at = Vec3::new(10.0, 20.0, 30.0);
         for d in 2..6 {
             painting_quads(at, d, 4.0, 2.0, &mut front, &mut back);
-            assert_eq!((front.len(), back.len()), (1, 5));
-            let f = &front[0];
+            assert_eq!((front.len(), back.len()), (8, 5));
+            let (f, last) = (&front[0], &front[7]);
             assert!((f.normal - facing_vector(d)).length() < 1e-5, "{d}");
             assert!((centre(&front) - (at + facing_vector(d) * HALF_DEPTH)).length() < 1e-5);
-            let top = f.corners[0].y - f.corners[3].y;
+            let top = f.corners[0].y - last.corners[3].y;
             assert!((top - 2.0).abs() < 1e-5);
-            let across = (f.corners[0] - f.corners[1]).length();
+            let across = (f.corners[0] - front[3].corners[1]).length();
             assert!((across - 4.0).abs() < 1e-5);
+            assert_eq!((f.uvs[2], last.uvs[0]), ([0.25, 0.5], [0.75, 0.5]));
             for q in front.iter().chain(&back) {
                 let c = q.corners;
                 let n = (c[3] - c[0]).cross(c[2] - c[0]);
@@ -381,9 +388,9 @@ mod tests {
         let (mut front, mut back) = (Vec::new(), Vec::new());
         // Facing north the viewer looks +Z, so the texture's left edge is at +X.
         painting_quads(Vec3::ZERO, 2, 2.0, 1.0, &mut front, &mut back);
-        let f = &front[0];
-        assert!(f.corners[0].x > 0.0 && f.uvs[0][0] == 0.0);
-        assert!(f.corners[1].x < 0.0 && f.uvs[1][0] == 1.0);
+        let (left, right) = (&front[0], &front[1]);
+        assert!(left.corners[0].x > 0.0 && left.uvs[0][0] == 0.0);
+        assert!(right.corners[1].x < 0.0 && right.uvs[1][0] == 1.0);
     }
 
     #[test]
