@@ -1404,6 +1404,8 @@ pub struct PreviewHands {
     pub left_handed: bool,
     /// The skin is not drawn (invisible or spectator); armour and held items are.
     pub hidden: bool,
+    /// The Cape option of Skin Customization.
+    pub cape: bool,
 }
 
 /// The local player as the entity pass sees it: one entity of its own, so it moves, turns,
@@ -1935,15 +1937,38 @@ impl EntitiesV774Client {
         if hands.left_handed {
             items.swap(0, 1);
         }
+        let worn_item = |menu: usize| {
+            let stack = world.inventory.player_slots.get(menu)?;
+            world.item_name(Some(stack).filter(|stack| !stack.is_empty())?.item_id)
+        };
+        let wings = !hands.hidden && worn_item(6) == Some("minecraft:elytra");
+        let cape = self
+            .own_cape(world, uuid)
+            .filter(|_| hands.cape && !hands.hidden)
+            .map(|cell| (cell, [64, 64]));
         let pose = MobPose {
             body_yaw: look.body_yaw,
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.map(|item| item.is_some()),
             spear: items.map(|item| item.is_some_and(|(name, _)| is_spear(name))),
+            accessories: match (wings, cape) {
+                (true, _) => 2,
+                (false, Some(_)) => 1,
+                (false, None) => 0,
+            },
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
+        self.accessory_quads.clear();
+        let accessory = &mut self.accessory_quads;
+        self.quads.retain(|quad| {
+            let worn = matches!(quad.part, "cloak" | "left_wing" | "right_wing");
+            if worn {
+                accessory.push(*quad);
+            }
+            !worn
+        });
         let place = |quads: &mut Vec<mako_render::v774::MobQuad>| {
             for quad in quads {
                 for corner in &mut quad.corners {
@@ -1954,6 +1979,23 @@ impl EntitiesV774Client {
         if !hands.hidden {
             place(&mut self.quads);
             mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
+        }
+        let plain = || sheet_texture("entity/equipment/wings/elytra").filter(|_| wings);
+        if let Some((cell, size)) = cape.or_else(plain) {
+            for quad in &mut self.accessory_quads {
+                // As in the world: the sheet is half as high, and a wing's one painted face is
+                // shaded as if it looked at the player.
+                if size[1] == 32 {
+                    quad.uvs.iter_mut().for_each(|uv| uv[1] *= 2.0);
+                }
+                if wings && matrix.transform_vector3(quad.normal).z < 0.0 {
+                    quad.normal = -quad.normal;
+                }
+            }
+            place(&mut self.accessory_quads);
+            let alpha = if wings { 1.0 } else { SOLID_ALPHA };
+            let quads = &self.accessory_quads;
+            mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
         }
         for piece in ArmourPiece::ALL {
             let menu = match piece {
@@ -2022,6 +2064,13 @@ impl EntitiesV774Client {
                 self.dropped.draw_held(item, arm, left, 1.0, glint, mesh);
             }
         }
+    }
+
+    /// The texture cell of the local player's cape once it is ready.
+    pub fn own_cape(&mut self, world: &World, uuid: u128) -> Option<u16> {
+        let skin = player_skin_of(&mut self.skins, &mut self.own_profile, world, uuid)?;
+        let url = skin.cape_url.clone()?;
+        self.textures.cape_slot(&url)
     }
 
     /// The texture cell and arm model of the local player's skin: the
