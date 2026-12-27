@@ -126,7 +126,8 @@ Same skeleton as oracle-189, with modern block states:
   server back that long, so the client acts before an answer arrives.
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
-  tick has no new click.
+  tick has no new click. `click_early` gives the clicks of the first tick before the packets
+  that arrive between the ticks, for a click that meets an opening screen.
 - `inventory` slots are 0..26, the three main inventory rows (the recorder
   writes them into `Inventory` slots 9..35, matching the player menu order);
   `hotbar` slots are 0..8, `armor` slots are 0..3 (feet, legs, chest, head).

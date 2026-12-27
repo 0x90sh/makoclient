@@ -1074,7 +1074,7 @@ impl Combat {
 
     /// An axe hit on the raised shield: the server ends the use and sends the cooldown.
     fn shield_disabled(&mut self) {
-        self.user.server_flag(false, UseEffects::DEFAULT);
+        self.user.server_flag(false, UseEffects::DEFAULT, None);
         self.cooldowns.set("minecraft:shield", SHIELD_DISABLE_TICKS);
     }
 
@@ -1172,7 +1172,7 @@ impl Combat {
             && matches!(item.action, UseAction::Consume { .. })
             && self.use_ticks >= CONSUME_TICKS
         {
-            self.user.server_flag(false, UseEffects::DEFAULT);
+            self.user.server_flag(false, UseEffects::DEFAULT, None);
             self.food_level = (self.food_level + item.nutrition).min(20);
             if let Some(remainder) = item.remainder {
                 if self.using_offhand {

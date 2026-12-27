@@ -19,7 +19,7 @@ use crate::bot::route::{Frame, Route};
 use crate::net::Target;
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{Key, LocalPlayer, Outgoing};
 
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
@@ -226,7 +226,9 @@ impl Bot {
                 sync.relative
             );
         }
-        if self.local.apply_event(&event, &mut self.outgoing) {
+        let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        self.local.commit_spent(&mut self.world);
+        if consumed {
             return;
         }
         match event {
@@ -550,29 +552,26 @@ fn run_tick(
     number: u64,
 ) -> Result<()> {
     if let Some(slot) = frame.slot {
-        bot.local.select_slot(i16::from(slot));
+        bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
-    let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
-    let targets = || pick_targets(&bot.world, bot.local.scale_attribute_id());
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
-            bot.local
-                .press_attack(&collider, targets(), &mut bot.outgoing);
+            bot.local.press(Key::Attack);
             bot.attack_down = true;
         }
         if !frame.left_held {
-            bot.local.release_attack(&mut bot.outgoing);
+            bot.local.release_attack();
             bot.attack_down = false;
         }
     } else if bot.attack_down {
-        bot.local.release_attack(&mut bot.outgoing);
+        bot.local.release_attack();
         bot.attack_down = false;
     }
     if frame.right_held || frame.right_click {
         if !bot.use_down {
-            bot.local.press_use(&collider, &mut bot.outgoing);
+            bot.local.press(Key::Use);
             bot.use_down = true;
         }
         if !frame.right_held {

@@ -16,6 +16,7 @@ final class Input {
 	final boolean pick;
 	final int attackClicks;
 	final int useClicks;
+	final boolean early;
 	final Float yaw;
 	final Float pitch;
 	final double[] velocity;
@@ -63,6 +64,7 @@ final class Input {
 		pick = keys.indexOf('M') >= 0 && first;
 		attackClicks = (click ? 1 : 0) + (first ? step.attack_clicks : 0);
 		useClicks = (useClick ? 1 : 0) + (first ? step.use_clicks : 0);
+		early = first && step.click_early;
 		f5 = first ? step.f5 : 0;
 		f1 = first && step.f1;
 		tab = step.tab;

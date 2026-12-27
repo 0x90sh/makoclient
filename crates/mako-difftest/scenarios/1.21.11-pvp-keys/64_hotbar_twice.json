@@ -1,0 +1,32 @@
+{
+ "name": "hotbar_twice",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:diamond_sword"},
+  {"slot": 1, "item": "minecraft:iron_axe"}
+ ],
+ "offhand": {"slot": 0, "item": "minecraft:shield"},
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 1, "keys": "", "hotbar_keys": [5, 5, 5]},
+  {"ticks": 1, "keys": "", "hotbar_keys": [2]},
+  {"ticks": 6, "keys": ""},
+  {"ticks": 1, "keys": "C", "hotbar_keys": [2, 1]},
+  {"ticks": 1, "keys": "V", "hotbar_keys": [3, 1]},
+  {"ticks": 8, "keys": ""}
+ ]
+}

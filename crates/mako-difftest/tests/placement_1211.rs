@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mako_client::v774_player::{LocalPlayer, Outgoing};
+use mako_client::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_integrated_server::v774::{
     FlatWorld, ItemPatch, Output as ServerOutput, PlayerDataV774, SaveTarget, SavedItemV774,
     SavedSlotV774, SavesV774, ServerConfig, ServerWorld, Session, WorldTypeV774, item_blocks,
@@ -1250,7 +1250,6 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
     let mut tick = 0usize;
     let mut out = Vec::new();
     let mut use_down = false;
-    let mut release_after_tick = false;
     let mut predicted = 0usize;
     let wire_server = scenario["received_wire"].as_bool().unwrap_or(false);
     let positions = if scenario.get("probe").is_some() {
@@ -1308,7 +1307,7 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
             );
             if first && let Some(slot) = step.slot {
                 // The oracle sets the slot before the tick, as the wheel does.
-                local.scroll_slot(slot);
+                local.select_slot(slot);
             }
             // A click on a chest opens its screen, which then takes every later click.
             let screen = scenario["screen_from_tick"]
@@ -1319,20 +1318,11 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                     local.release_use();
                     use_down = false;
                 }
-                {
-                    let collider = WorldCollider::new(&fixture.world, &fixture.blocks)
-                        .with_table(&fixture.physics);
-                    local.press_use(&collider, &mut out);
-                }
-                if keep_predictions {
-                    predicted += local.commit_predicted_placements(&mut fixture.world).len();
-                } else {
-                    predicted += local.take_predicted_placement_count();
-                }
+                local.press(Key::Use);
                 if step.use_down {
                     use_down = true;
                 } else {
-                    release_after_tick = true;
+                    local.release_use();
                 }
             } else if first && use_down && !step.use_down {
                 local.release_use();
@@ -1343,13 +1333,11 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                     .with_table(&fixture.physics);
                 local.advance(0.05, step.input, &collider, &mut out);
             }
-            if keep_predictions {
-                predicted += local.commit_predicted_placements(&mut fixture.world).len();
-            }
-            if release_after_tick {
-                local.release_use();
-                release_after_tick = false;
-            }
+            predicted += if keep_predictions {
+                local.commit_predicted_placements(&mut fixture.world).len()
+            } else {
+                local.take_predicted_placement_count()
+            };
             if preserve_starting_pose {
                 let mut player = local.physics().clone();
                 player.pose = starting_pose;
