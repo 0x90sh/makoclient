@@ -1014,7 +1014,11 @@ impl EntitiesV774Client {
             super::push_shadow(
                 shadow,
                 scene.camera,
-                scene.water.as_ref(),
+                &super::Ground {
+                    blocks: scene.water.as_ref(),
+                    world,
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
