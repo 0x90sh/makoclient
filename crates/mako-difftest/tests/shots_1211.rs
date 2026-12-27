@@ -6,7 +6,7 @@
 //! where the real entity had them. The scenarios are in
 //! `crates/mako-difftest/scenarios/1.21.11-shots-thrown-more` (`c_fly`, oracle run 51203850660),
 //! `-line` (`a_rockets`, `b_water`, run 51205283107), `-edge` (`b_wall`, `c_water`, run
-//! 51206407406) and `-long` (run 52104676347).
+//! 51206407406) and `-long` (run 52104676347, `b_wind_far` 52105841146).
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -233,6 +233,14 @@ fn every_object_flies_like_the_real_one() -> Result {
         let kind = format!("minecraft:{kind}");
         assert_eq!(compared.get(&kind), Some(&ticks), "{kind}");
     }
+    Ok(())
+}
+
+/// The server's position syncs leave its speed as it was; only a named speed drives it.
+#[test]
+fn a_thrown_wind_charge_keeps_its_speed() -> Result {
+    let compared = replay("1.21.11-shots-thrown-long", "b_wind_far")?;
+    assert!(compared["minecraft:wind_charge"] > 30, "{compared:?}");
     Ok(())
 }
 
