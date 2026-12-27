@@ -39,6 +39,9 @@ const SINGLE: usize = 2;
 const PROBE_EVERY: Duration = Duration::from_secs(1);
 const OCCLUDED_SHARE: u32 = 8;
 
+/// The level sizes of the depth pyramid. Level 0 has half the depth buffer's size and is only worked
+/// out on the way to level 1: hardly any section is so small on the screen that it would be tested
+/// there.
 type LevelSizes = [[u32; 4]; HIZ_MAX_LEVELS / 2];
 
 fn hiz_level_sizes(depth: (u32, u32)) -> Vec<(u32, u32)> {
@@ -198,6 +201,8 @@ pub struct GpuCull {
     sorted_at: Instant,
     sort_entries: Vec<[u32; 4]>,
     info: Vec<[u32; 8]>,
+    /// The depth buffer and its size.
+    depth: Option<(wgpu::TextureView, (u32, u32))>,
     hiz: Option<Hiz>,
     bind_group: Option<wgpu::BindGroup>,
     slots: u32,
@@ -438,6 +443,7 @@ impl GpuCull {
             sorted_at: Instant::now(),
             sort_entries: Vec::new(),
             info: Vec::new(),
+            depth: None,
             hiz: None,
             bind_group: None,
             slots: 0,
@@ -798,19 +804,32 @@ impl GpuCull {
         self.info.truncate(self.info.len() - before);
     }
 
+    /// The pyramid for it is made when the GPU next culls.
     pub fn set_depth(&mut self, depth: &wgpu::TextureView, width: u32, height: u32) {
         self.changed();
-        let sizes = hiz_level_sizes((width, height));
-        let levels = sizes.len() as u32;
-        let size = sizes.first().copied().unwrap_or((1, 1));
+        self.depth = Some((depth.clone(), (width, height)));
+        self.hiz = None;
+        self.bind_group = None;
+    }
+
+    pub fn has_depth(&self) -> bool {
+        self.depth.is_some()
+    }
+
+    fn build_hiz(&self, depth: &wgpu::TextureView, size: (u32, u32)) -> Hiz {
+        let mut sizes = hiz_level_sizes(size);
+        if sizes.len() < 2 {
+            sizes.push((1, 1));
+        }
+        let kept = &sizes[1..];
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hiz"),
             size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
+                width: kept[0].0,
+                height: kept[0].1,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: levels,
+            mip_level_count: kept.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: HIZ_FORMAT,
@@ -824,8 +843,8 @@ impl GpuCull {
                 ..Default::default()
             })
         };
-        let views: Vec<wgpu::TextureView> = (0..levels).map(level).collect();
-        let steps = hiz_steps(levels as usize)
+        let views: Vec<wgpu::TextureView> = (0..kept.len() as u32).map(level).collect();
+        let steps = hiz_steps(kept.len())
             .into_iter()
             .map(|(reduce, mip)| {
                 let source = match mip.checked_sub(1) {
@@ -861,22 +880,17 @@ impl GpuCull {
                         layout: &self.reduce_layouts[reduce],
                         entries: &entries,
                     }),
-                    size: sizes[last],
+                    size: kept[last],
                 }
             })
             .collect();
-        self.hiz = Some(Hiz {
-            size: (width, height),
-            levels,
+        Hiz {
+            size,
+            levels: sizes.len() as u32,
             sizes,
             full: texture.create_view(&Default::default()),
             steps,
-        });
-        self.bind_group = None;
-    }
-
-    pub fn has_depth(&self) -> bool {
-        self.hiz.is_some()
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -902,6 +916,11 @@ impl GpuCull {
         self.write_touched(queue);
         self.collect_stats();
         self.occlusion = occlusion && self.gate.wanted(Instant::now());
+        if self.hiz.is_none()
+            && let Some((depth, size)) = &self.depth
+        {
+            self.hiz = Some(self.build_hiz(depth, *size));
+        }
         let Some(hiz) = &self.hiz else {
             return;
         };
@@ -970,9 +989,13 @@ impl GpuCull {
         self.run
     }
 
+    /// The GPU does not cull this frame. The pyramid is made again when it does.
     pub fn forget(&mut self) {
         self.culled = None;
         self.run = true;
+        if self.hiz.take().is_some() {
+            self.bind_group = None;
+        }
     }
 
     fn select(&self, pass: &mut wgpu::ComputePass<'_>, phase: usize) {

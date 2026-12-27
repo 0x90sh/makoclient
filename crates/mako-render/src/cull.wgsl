@@ -71,9 +71,10 @@ fn hiz_dims(level: u32) -> vec2<i32> {
     return vec2<i32>(select(pair.xy, pair.zw, (level & 1u) != 0u));
 }
 
+// The texture starts with level 1.
 fn hiz_depth(at: vec2<i32>, level: u32) -> f32 {
     let dims = hiz_dims(level);
-    return textureLoad(hiz, min(at, dims - 1), i32(level)).r;
+    return textureLoad(hiz, min(at, dims - 1), i32(level) - 1).r;
 }
 
 fn occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {
@@ -116,7 +117,7 @@ fn occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {
     let coarse = select(0u, firstLeadingBit(span), span > 0u);
     let fine = max(coarse, 1u) - 1u;
     let fits = all((b >> vec2<u32>(fine + 1u)) - (a >> vec2<u32>(fine + 1u)) <= vec2<u32>(1u));
-    let level = select(coarse, fine, fits);
+    let level = max(select(coarse, fine, fits), 1u);
     if level >= params.hiz.z {
         return false;
     }
