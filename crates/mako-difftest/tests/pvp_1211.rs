@@ -51,6 +51,8 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-interaction",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-spectator-more",
+    "1.21.11-spectator-switch",
 ];
 const TICK: f32 = 0.05;
 const ATTACK_SPEED: i32 = 4;
@@ -249,14 +251,18 @@ struct Game {
 
 impl Game {
     fn new(scenario: &Value, ticks: &[Value]) -> Result<Self> {
+        let water: Vec<Value> = (0..16)
+            .map(|level| {
+                json!({"id": 86 + level, "default": level == 0,
+                    "properties": {"level": level.to_string()}})
+            })
+            .collect();
         let blocks = BlockRegistry::from_blocks_report(
             json!({
                 "minecraft:air": {"states": [{"id": 0, "default": true}]},
                 "minecraft:stone": {"states": [{"id": 1, "default": true}]},
                 "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
-                "minecraft:water": {"states": [
-                    {"id": 86, "default": true, "properties": {"level": "0"}}
-                ]},
+                "minecraft:water": {"states": water},
                 "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
                 "minecraft:chest": {"states": [{"id": 3787, "default": true, "properties": {
                     "facing": "north", "type": "single", "waterlogged": "false"
