@@ -5904,6 +5904,7 @@ mod tests {
             "minecraft:wither",
             "minecraft:hunger",
             "minecraft:levitation",
+            "minecraft:nausea",
         ]);
         Arc::new(DigData::new(&items, attributes, effects))
     }
@@ -5987,7 +5988,7 @@ mod tests {
     fn nausea_grows_and_turns_like_the_real_client() {
         let mut local = hud_state();
         let mut out = Vec::new();
-        let nausea = effect_packet(8, 20000, EFFECT_FLAG_BLEND);
+        let nausea = effect_packet(7, 20000, EFFECT_FLAG_BLEND);
         assert!(local.apply_event(&PlayEvent::MobEffect(nausea), &mut out));
         let mut age = 0;
         for (at, partial, strength, turn) in [
