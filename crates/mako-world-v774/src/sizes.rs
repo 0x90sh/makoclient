@@ -275,7 +275,9 @@ pub fn pushes_player(name: &str) -> bool {
     if matches!(
         short,
         "armor_stand"
+            | "breeze_wind_charge"
             | "end_crystal"
+            | "falling_block"
             | "fireball"
             | "glow_item_frame"
             | "interaction"
@@ -283,6 +285,8 @@ pub fn pushes_player(name: &str) -> bool {
             | "leash_knot"
             | "painting"
             | "shulker_bullet"
+            | "tnt"
+            | "wind_charge"
     ) {
         return false;
     }
