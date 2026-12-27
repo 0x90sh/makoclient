@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
-use serde::de::{Deserializer, MapAccess, Visitor};
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::configuration::{
@@ -741,8 +741,14 @@ impl ItemEntry {
     }
 }
 
+/// The items and their components. A clone shares the table.
 #[derive(Debug, Clone, Default)]
 pub struct ItemRegistry {
+    table: Arc<ItemTable>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ItemTable {
     items: Vec<ItemEntry>,
     by_name: FxHashMap<String, u16>,
 }
@@ -782,20 +788,100 @@ impl ItemRegistry {
 
     /// Reads `items.json` and, when `registries.json` sits next to it, puts
     /// the items in network id order. Without it the order is alphabetical.
+    /// Two registries of the same unchanged files share their table.
     pub fn from_file(path: &Path) -> Result<Self, RegistryError> {
-        let items = Self::from_items_report(&read_report_bytes(path)?)?;
+        static TABLES: SharedTables<ItemTable> = SharedTables::new();
         let registries = path.with_file_name("registries.json");
-        if !registries.is_file() {
-            return Ok(items);
-        }
-        let names = ReportNames::from_file(&registries, &[REGISTRY_ITEM])?;
-        Ok(match names.first() {
-            Some(order) if !order.is_empty() => items.in_network_order(order),
-            _ => items,
-        })
+        let table = if registries.is_file() {
+            TABLES.get(&[path, &registries], || {
+                let items = ItemTable::from_report(&read_report_bytes(path)?)?;
+                let names = ReportNames::from_file(&registries, &[REGISTRY_ITEM])?;
+                Ok(match names.first() {
+                    Some(order) if !order.is_empty() => items.in_network_order(order),
+                    _ => items,
+                })
+            })
+        } else {
+            TABLES.get(&[path], || {
+                ItemTable::from_report(&read_report_bytes(path)?)
+            })
+        };
+        table.map(|table| Self { table })
     }
 
     pub fn in_network_order(self, order: &ReportNames) -> Self {
+        Self {
+            table: Arc::new(Arc::unwrap_or_clone(self.table).in_network_order(order)),
+        }
+    }
+
+    pub fn from_items_report(bytes: &[u8]) -> Result<Self, RegistryError> {
+        let table = Arc::new(ItemTable::from_report(bytes)?);
+        Ok(Self { table })
+    }
+
+    /// Builds a registry from `(name, max stack size, components)` in network id order.
+    pub fn from_listing(
+        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
+    ) -> Self {
+        let mut items = Vec::new();
+        let mut by_name = FxHashMap::default();
+        for (name, max_stack_size, components) in listing {
+            by_name.insert(name.clone(), items.len() as u16);
+            items.push(ItemEntry {
+                short_name: strip_minecraft_prefix(&name).to_string(),
+                name,
+                max_stack_size,
+                max_damage: component_i64(&components, "minecraft:max_damage")
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
+                is_food: false,
+                is_equippable: components.contains_key("minecraft:equippable"),
+                is_damageable: components.contains_key("minecraft:max_damage"),
+                tool: None,
+                components,
+            });
+        }
+        Self {
+            table: Arc::new(ItemTable { items, by_name }),
+        }
+    }
+
+    pub fn item(&self, index: u16) -> Option<&ItemEntry> {
+        self.table.items.get(usize::from(index))
+    }
+
+    pub fn name(&self, index: u16) -> Option<&str> {
+        self.item(index).map(|i| i.name.as_str())
+    }
+
+    pub fn index(&self, name: &str) -> Option<u16> {
+        find(&self.table.by_name, name).copied()
+    }
+
+    pub fn by_name(&self, name: &str) -> Option<&ItemEntry> {
+        self.item(self.index(name)?)
+    }
+
+    pub fn item_count(&self) -> usize {
+        self.table.items.len()
+    }
+
+    /// The item an item leaves behind when it is used up in a recipe (a
+    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
+    pub fn use_remainder(&self, index: u16) -> Option<u16> {
+        let name = self
+            .item(index)?
+            .components
+            .get("minecraft:use_remainder")?
+            .get("id")?
+            .as_str()?;
+        self.index(name)
+    }
+}
+
+impl ItemTable {
+    fn in_network_order(self, order: &ReportNames) -> Self {
         let mut slots: Vec<Option<ItemEntry>> = self.items.into_iter().map(Some).collect();
         let mut items = Vec::with_capacity(slots.len());
         for name in order.names.iter().flatten() {
@@ -814,7 +900,7 @@ impl ItemRegistry {
         Self { items, by_name }
     }
 
-    pub fn from_items_report(bytes: &[u8]) -> Result<Self, RegistryError> {
+    fn from_report(bytes: &[u8]) -> Result<Self, RegistryError> {
         if bytes.len() > MAX_REPORT_BYTES {
             return Err(RegistryError::FileTooLarge(bytes.len() as u64));
         }
@@ -848,70 +934,6 @@ impl ItemRegistry {
             });
         }
         Ok(Self { items, by_name })
-    }
-
-    /// Builds a registry from `(name, max stack size, components)` in network id order.
-    pub fn from_listing(
-        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
-    ) -> Self {
-        let mut items = Vec::new();
-        let mut by_name = FxHashMap::default();
-        for (name, max_stack_size, components) in listing {
-            by_name.insert(name.clone(), items.len() as u16);
-            items.push(ItemEntry {
-                short_name: strip_minecraft_prefix(&name).to_string(),
-                name,
-                max_stack_size,
-                max_damage: component_i64(&components, "minecraft:max_damage")
-                    .and_then(|v| i32::try_from(v).ok())
-                    .unwrap_or(0),
-                is_food: false,
-                is_equippable: components.contains_key("minecraft:equippable"),
-                is_damageable: components.contains_key("minecraft:max_damage"),
-                tool: None,
-                components,
-            });
-        }
-        Self { items, by_name }
-    }
-
-    pub fn item(&self, index: u16) -> Option<&ItemEntry> {
-        self.items.get(usize::from(index))
-    }
-
-    pub fn name(&self, index: u16) -> Option<&str> {
-        self.item(index).map(|i| i.name.as_str())
-    }
-
-    pub fn index(&self, name: &str) -> Option<u16> {
-        if name.contains(':') {
-            self.by_name.get(name).copied()
-        } else {
-            self.by_name
-                .get(name)
-                .copied()
-                .or_else(|| self.by_name.get(&format!("minecraft:{name}")).copied())
-        }
-    }
-
-    pub fn by_name(&self, name: &str) -> Option<&ItemEntry> {
-        self.item(self.index(name)?)
-    }
-
-    pub fn item_count(&self) -> usize {
-        self.items.len()
-    }
-
-    /// The item an item leaves behind when it is used up in a recipe (a
-    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
-    pub fn use_remainder(&self, index: u16) -> Option<u16> {
-        let name = self
-            .item(index)?
-            .components
-            .get("minecraft:use_remainder")?
-            .get("id")?
-            .as_str()?;
-        self.index(name)
     }
 }
 
@@ -1021,14 +1043,7 @@ impl EntityTypeRegistry {
     }
 
     pub fn id(&self, name: &str) -> Option<u32> {
-        if name.contains(':') {
-            self.by_name.get(name).copied()
-        } else {
-            self.by_name
-                .get(name)
-                .copied()
-                .or_else(|| self.by_name.get(&format!("minecraft:{name}")).copied())
-        }
+        find(&self.by_name, name).copied()
     }
 
     pub fn by_name(&self, name: &str) -> Option<&EntityTypeEntry> {
@@ -1129,6 +1144,29 @@ struct RawNamesSection {
     entries: BTreeMap<String, RawSoundEvent>,
 }
 
+/// Reads these registries of a report and skips the others.
+struct NamesOf<'r>(&'r [&'r str]);
+
+impl<'de> Visitor<'de> for NamesOf<'_> {
+    type Value = BTreeMap<String, RawNamesSection>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a map of registries")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut sections = BTreeMap::new();
+        while let Some(name) = map.next_key::<String>()? {
+            if self.0.contains(&name.as_str()) {
+                sections.insert(name, map.next_value::<RawNamesSection>()?);
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(sections)
+    }
+}
+
 impl ReportNames {
     pub fn from_file(path: &Path, registries: &[&str]) -> Result<Vec<Self>, RegistryError> {
         Self::from_registries_report(&read_report_bytes(path)?, registries)
@@ -1141,7 +1179,9 @@ impl ReportNames {
         if bytes.len() > MAX_REPORT_BYTES {
             return Err(RegistryError::FileTooLarge(bytes.len() as u64));
         }
-        let mut raw: BTreeMap<String, RawNamesSection> = serde_json::from_slice(bytes)?;
+        let mut report = serde_json::Deserializer::from_slice(bytes);
+        let mut raw = Deserializer::deserialize_map(&mut report, NamesOf(registries))?;
+        report.end()?;
         registries
             .iter()
             .map(|registry| {
@@ -1385,17 +1425,7 @@ impl RegistryLookups {
     }
 
     pub fn id(&self, registry: &str, name: &str) -> Option<u32> {
-        let order = self.orders.get(registry)?;
-        if name.contains(':') {
-            order.by_name.get(name).copied()
-        } else {
-            order.by_name.get(name).copied().or_else(|| {
-                order
-                    .by_name
-                    .get(format!("minecraft:{name}").as_str())
-                    .copied()
-            })
-        }
+        find(&self.orders.get(registry)?.by_name, name).copied()
     }
 
     /// The highest level of enchantment `id`, if the server sent it.
@@ -1430,14 +1460,7 @@ impl RegistryLookups {
     }
 
     pub fn tag(&self, registry: &str, name: &str) -> Option<&[i32]> {
-        let sets = self.tags.get(registry)?;
-        let tag = if name.contains(':') {
-            sets.get(name)
-        } else {
-            sets.get(name)
-                .or_else(|| sets.get(&format!("minecraft:{name}")))
-        }?;
-        Some(tag.as_ref())
+        find(self.tags.get(registry)?, name).map(AsRef::as_ref)
     }
 
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {
@@ -1735,7 +1758,41 @@ mod tests {
         assert_eq!(ordered.name(1), Some("minecraft:diamond_pickaxe"));
         assert_eq!(ordered.name(2), Some("minecraft:stick"));
         assert!(ordered.by_name("diamond_pickaxe").unwrap().tool.is_some());
+        let again = ItemRegistry::from_file(&dir.join("items.json")).unwrap();
+        assert!(Arc::ptr_eq(&again.table, &ordered.table));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn names_are_read_from_the_registries_asked_for() {
+        let report = br#"{
+            "minecraft:block": {"entries": {"minecraft:air": {"protocol_id": 0}}},
+            "minecraft:potion": {"default": "x", "entries": {"minecraft:b": {"protocol_id": 1},
+                "minecraft:a": {"protocol_id": 0}}, "protocol_id": 4}
+        }"#;
+        let names = ReportNames::from_registries_report(report, &["minecraft:potion", "a:b"]);
+        let names = names.unwrap();
+        assert_eq!(names[0].name(1), Some("minecraft:b"));
+        assert_eq!(names[0].len(), 2);
+        assert!(names[1].is_empty());
+        assert!(ReportNames::from_registries_report(b"{} x", &[]).is_err());
+    }
+
+    #[test]
+    fn long_and_foreign_names_are_found_as_they_are() {
+        let long = "a".repeat(90);
+        let map: FxHashMap<String, u8> = [
+            (format!("minecraft:{long}"), 1),
+            ("minecraft:stone".to_string(), 2),
+            ("other:stone".to_string(), 3),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(find(&map, &long), Some(&1));
+        assert_eq!(find(&map, "stone"), Some(&2));
+        assert_eq!(find(&map, "other:stone"), Some(&3));
+        assert_eq!(find(&map, "mod:dirt"), None);
+        assert_eq!(find(&map, ""), None);
     }
 
     const ITEMS_REPORT: &[u8] = br#"{
