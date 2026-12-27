@@ -167,6 +167,7 @@ impl LocalServer {
         target: SaveTarget,
     ) -> Result<Self, ServerError> {
         config.game_mode = target.meta.game_mode;
+        config.hardcore = target.meta.hardcore;
         config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
@@ -284,6 +285,7 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
     let mut data = PlayerDataV774::new();
     let vitals = session.vitals();
     data.dead = vitals.dead;
+    data.spectator = session.is_spectator();
     if game_mode == GameMode::Survival {
         data.vitals = Some(vitals.to_saved());
         data.score = session.score();
@@ -778,7 +780,10 @@ impl State {
         let Some(peer) = self.peers.get_mut(&id) else {
             return true;
         };
-        if peer.session.phase() != Phase::Play || peer.session.vitals().dead {
+        if peer.session.phase() != Phase::Play
+            || peer.session.vitals().dead
+            || peer.session.is_spectator()
+        {
             return true;
         }
         let held = peer.session.held_item_name();
@@ -834,7 +839,9 @@ impl State {
                 if let Some(clicked) = out.bed.take() {
                     self.use_bed(id, clicked, &mut out);
                 }
-                if let Some(difficulty) = out.difficulty.take() {
+                if let Some(difficulty) = out.difficulty.take()
+                    && !self.config.hardcore
+                {
                     self.mobs.set_difficulty(difficulty);
                     if let Ok(payload) = (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
                         difficulty: i32::from(difficulty.index()),

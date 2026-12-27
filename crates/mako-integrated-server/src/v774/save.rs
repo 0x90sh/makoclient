@@ -74,6 +74,8 @@ pub struct WorldMetaV774 {
     pub generator: u32,
     #[serde(default)]
     pub weather: crate::v774::weather::SavedWeather,
+    #[serde(default)]
+    pub hardcore: bool,
 }
 
 fn first_generator() -> u32 {
@@ -104,6 +106,7 @@ impl WorldMetaV774 {
             difficulty: normal_difficulty(),
             generator: GENERATOR_VERSION,
             weather: Default::default(),
+            hardcore: false,
         })
     }
 
@@ -188,6 +191,9 @@ pub struct PlayerDataV774 {
     pub format: u32,
     #[serde(default)]
     pub dead: bool,
+    /// Died in a hardcore world and looks on.
+    #[serde(default)]
+    pub spectator: bool,
     #[serde(default)]
     pub vitals: Option<SavedVitalsV774>,
     #[serde(default)]
@@ -220,6 +226,7 @@ impl PlayerDataV774 {
         Self {
             format: PLAYER_FORMAT,
             dead: false,
+            spectator: false,
             vitals: None,
             position: None,
             selected: 0,
@@ -878,6 +885,15 @@ impl SavesV774 {
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
         meta.difficulty = difficulty.min(3);
+        write_meta(&dir, &meta)
+    }
+
+    /// Hardcore: always hard, and one life.
+    pub fn set_hardcore(&self, folder: &str) -> Result<(), SaveError> {
+        let dir = self.dir(folder)?;
+        let mut meta = read_meta(&dir)?;
+        meta.hardcore = true;
+        meta.difficulty = 3;
         write_meta(&dir, &meta)
     }
 
