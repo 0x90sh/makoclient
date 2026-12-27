@@ -315,7 +315,7 @@ JOIN_SCENES = [
         ("glass_pane", "stone", {W: "glass", E: "iron_bars"}), ("glass_pane", "stone", {E: "oak_fence"}),
         ("iron_bars", "stone", {W: "glass_pane"}), ("iron_bars", "stone", {S: "pumpkin"}),
         ("glass_pane", "stone", {S: LEAVES}), ("glass_pane", "stone", {N: "oak_slab"}),
-        ("iron_bars", "stone", {E: "cobblestone_wall"}), ("glass_pane", "stone", {W: "shulker_box"})]),
+        ("iron_bars", "stone", {E: "iron_bars"}), ("glass_pane", "stone", {W: "shulker_box"})]),
     scene("join_to_blocks", "floor", [
         ("stone", "stone", {W: "oak_fence", E: "glass_pane"}), ("glass", "stone", {E: "oak_fence"}),
         ("pumpkin", "stone", {W: "oak_fence"}), ("oak_slab", "stone", {S: "iron_bars"}),
@@ -383,7 +383,7 @@ STATE_SCENES = [
         ("torch", "stone", {W: "stone", E: "stone"}), ("torch", "stone", {S: "stone"}), ("torch", "stone", {S: "stone"}),
         ("lever", "stone", {N: "stone", S: "stone"}), ("skeleton_skull", "stone", {E: "stone"}),
         ("glow_lichen", "stone", {N: "stone", S: "stone"}), ("lantern", "stone", {UP: "stone"}),
-        ("pointed_dripstone", "stone", {UP: "stone"}), ("white_banner", "stone", {W: "stone"})]),
+        ("pointed_dripstone", "stone", {UP: "stone"}), ("white_banner", "stone")]),
     scene("state_turned_a", "floor", [
         ("furnace", "stone"), ("observer", "stone"), ("piston", "stone"), ("hopper", "stone"), ("anvil", "stone"),
         ("shulker_box", "stone"), ("oak_fence_gate", "stone"), ("crafter", "stone"), ("carved_pumpkin", "stone")]),

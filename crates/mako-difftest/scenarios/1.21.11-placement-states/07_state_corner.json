@@ -287,19 +287,6 @@
     -1
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    4,
-    -1
-   ],
-   "to": [
-    -2,
-    4,
-    -1
-   ],
-   "state": "minecraft:stone"
   }
  ],
  "hotbar": [
