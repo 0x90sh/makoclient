@@ -237,16 +237,19 @@ impl BiomeTints {
                 match visual.modifier {
                     GrassModifier::None => base,
                     GrassModifier::DarkForest => dark_forest(base),
-                    GrassModifier::Swamp => {
-                        if crate::biome_colors::swamp_noise_at(x, z) < SWAMP_SPLIT {
-                            SWAMP_DARK
-                        } else {
-                            SWAMP_LIGHT
-                        }
-                    }
+                    GrassModifier::Swamp => swamp_grass(x, z),
                 }
             }
         }
+    }
+}
+
+/// The grass of a swamp, the only colour that differs within a biome.
+pub(super) fn swamp_grass(x: i32, z: i32) -> [u8; 3] {
+    if crate::biome_colors::swamp_noise_at(x, z) < SWAMP_SPLIT {
+        SWAMP_DARK
+    } else {
+        SWAMP_LIGHT
     }
 }
 

@@ -18,6 +18,7 @@ pub mod primed;
 pub mod projectiles;
 mod surroundings;
 mod swim_stroke;
+mod tinter;
 pub mod vehicles;
 
 pub use end_crystal::{
