@@ -582,6 +582,16 @@ const OFF_HAND_MENU: usize = 45;
 
 type Place = Option<(String, [i32; 3])>;
 
+/// A player head in the default skin of this index.
+fn default_head_icon(
+    read: &mut crate::v774_icons::Reader,
+    index: &str,
+) -> Option<mako_assets::Image> {
+    let skin = read(&entities::default_skin_path(index.parse().unwrap_or(15)))?;
+    let skin = mako_assets::decode_png(&skin).ok()?;
+    crate::v774_icons::build_head_icon(read, &skin)
+}
+
 fn death_place(spawn: &mako_protocol::v774::play::SpawnInfo) -> Place {
     spawn.death.as_ref().map(|place| {
         let at = place.block_pos();
@@ -1165,6 +1175,7 @@ pub struct Game {
     displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    head_icons: entities::head_icons::HeadIcons,
     icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
@@ -1501,6 +1512,7 @@ impl Game {
             sign_text: SignTexts::default(),
             displays: Displays::default(),
             banners: banners::Banners::default(),
+            head_icons: Default::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
@@ -6546,6 +6558,7 @@ impl Game {
             }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
+            let head_icons = &mut self.head_icons;
             use crate::v774_dynamic_icons as dynamic;
             let dial_view = dial_view(
                 &self.dimension_name,
@@ -6577,6 +6590,38 @@ impl Game {
                     }),
                     Some((_, state)) if state.starts_with("state:") => {
                         icon_cache.slot(name, &mut upload)
+                    }
+                    // The default skin stands in while the head's own loads.
+                    Some((item, layers)) if layers.starts_with("head:") => {
+                        let (index, textures) = layers["head:".len()..].split_once(':')?;
+                        match head_icons.skin(textures) {
+                            Some((hash, skin)) => {
+                                let key = format!("{item}|skin:{hash}");
+                                icon_cache.slot_with(&key, &mut upload, |read| {
+                                    crate::v774_icons::build_head_icon(read, skin)
+                                })
+                            }
+                            None => {
+                                let key = format!("{item}|default:{index}");
+                                icon_cache.slot_with(&key, &mut upload, |read| {
+                                    default_head_icon(read, index)
+                                })
+                            }
+                        }
+                    }
+                    Some((item, layers)) if layers.starts_with("skin:") => {
+                        let index = &layers["skin:".len()..];
+                        let key = format!("{item}|default:{index}");
+                        icon_cache
+                            .slot_with(&key, &mut upload, |read| default_head_icon(read, index))
+                    }
+                    Some((_, layers)) if layers.starts_with("texture:") => {
+                        icon_cache.slot_with(name, &mut upload, |read| {
+                            crate::v774_icons::build_textured_head_icon(
+                                read,
+                                &layers["texture:".len()..],
+                            )
+                        })
                     }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
@@ -6791,7 +6836,11 @@ impl Game {
                     let open = lookups
                         .item_name(stack.item_id)
                         .zip(lookups.item_name(picked.item_id))
-                        .and_then(|(bag, item)| resolve.icon(&format!("open|{bag}|{item}")));
+                        .and_then(|(bag, item)| {
+                            let tint = crate::v774_hand::stack_colour(item, picked, lookups)
+                                .map_or_else(String::new, |tint| format!("|tint:{tint:06x}"));
+                            resolve.icon(&format!("open|{bag}|{item}{tint}"))
+                        });
                     if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {
                         if container {
                             self.containers.set_icon(menu, open);

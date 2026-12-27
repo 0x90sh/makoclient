@@ -8,6 +8,7 @@ mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
 mod hanging;
+pub mod head_icons;
 mod leash;
 mod outline;
 mod passive;

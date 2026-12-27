@@ -222,6 +222,7 @@ pub fn slot_icon(
         return SlotIcon::EMPTY;
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
         .or_else(|| state_slot_icon(slot, lookups, resolve))
@@ -289,6 +290,51 @@ fn state_slot_icon(
         slot.count,
         resolve,
     ))
+}
+
+/// A player head with a profile is asked for as `minecraft:player_head` and `|texture:<path>` for a
+/// texture of its own, which counts first, `|head:<index>:<textures>` for the value of the profile's
+/// `textures` property and the default skin that stands in for it, or `|skin:<index>` for one of the
+/// default skins.
+fn head_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use crate::v774_game::entities::{default_skin_index, default_skin_index_of};
+    use mako_protocol::v774::slot::ProfileKind;
+    const STEVE: usize = 15;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:player_head" {
+        return None;
+    }
+    let profile = slot.added.iter().find_map(|c| match c {
+        DataComponent::Profile(profile) => Some(profile),
+        _ => None,
+    })?;
+    let (uuid, properties) = match &profile.profile {
+        ProfileKind::Partial {
+            uuid, properties, ..
+        } => (*uuid, properties),
+        ProfileKind::Complete {
+            uuid, properties, ..
+        } => (Some(*uuid), properties),
+    };
+    let own = profile.skin_patch.body.as_deref();
+    let default = own.and_then(default_skin_index_of);
+    if let Some(path) = own.filter(|_| default.is_none()) {
+        let rest = format_args!("|texture:{path}");
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let textures = properties.iter().find(|p| p.name == "textures");
+    if let Some(textures) = textures.filter(|_| default.is_none()) {
+        let index = uuid.map_or(STEVE, default_skin_index);
+        let rest = format_args!("|head:{index}:{}", textures.value);
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let index = default.or_else(|| uuid.map(default_skin_index))?;
+    let rest = format_args!("|skin:{index}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
 }
 
 /// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
@@ -2920,6 +2966,63 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Oracle runs 52172422578 (`heads_both`) and 52142511949 (`heads`).
+    #[test]
+    fn a_head_wears_its_own_texture_before_the_skin_of_its_profile() {
+        use mako_protocol::v774::login::ProfileProperty;
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ProfileKind, ResolvableProfile};
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:player_head": {}}"#).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &["minecraft:player_head".to_string()]);
+        let asked = |body: Option<&str>, value: Option<&str>, uuid| {
+            let property = |value: &str| ProfileProperty {
+                name: "textures".into(),
+                value: value.into(),
+                signature: None,
+            };
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: value.map(property).into_iter().collect(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let slot = Slot {
+                count: 1,
+                item_id: 0,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                removed: Vec::new(),
+            };
+            let mut asked = String::new();
+            let _ = slot_icon(&slot, &lookups, &items, &mut |name: &str| {
+                asked = name.to_string();
+                None
+            });
+            asked
+                .trim_start_matches("minecraft:player_head")
+                .to_string()
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(asked(alex, Some("dmFsdWU="), Some(5)), "|skin:0");
+        assert_eq!(asked(alex, None, Some(5)), "|skin:0");
+        assert_eq!(
+            asked(
+                Some("minecraft:block/gold_block"),
+                Some("dmFsdWU="),
+                Some(5)
+            ),
+            "|texture:minecraft:block/gold_block"
+        );
+        assert_eq!(asked(None, Some("dmFsdWU="), Some(5)), "|head:5:dmFsdWU=");
+        assert_eq!(asked(None, Some("dmFsdWU="), None), "|head:15:dmFsdWU=");
+        assert_eq!(asked(None, None, Some(5)), "|skin:5");
+        assert_eq!(asked(None, None, None), "");
     }
 
     #[test]

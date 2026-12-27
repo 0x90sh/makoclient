@@ -972,7 +972,7 @@ fn profile_component(components: &str) -> Option<DataComponent> {
                 properties,
             },
             skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
-                body: after(rest, "{texture:\"", '"').map(str::to_string),
+                body: after(rest, "texture:\"", '"').map(str::to_string),
                 ..Default::default()
             },
         },
