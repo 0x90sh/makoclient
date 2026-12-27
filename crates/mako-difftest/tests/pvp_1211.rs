@@ -44,6 +44,8 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-more",
     "1.21.11-pvp-moving",
     "1.21.11-pvp-pushers",
+    "1.21.11-double-tap",
+    "1.21.11-sprint-hit",
 ];
 const TICK: f32 = 0.05;
 const ATTACK_SPEED: i32 = 4;

@@ -10,10 +10,10 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
-    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
-    Pusher, Rear, SpinTarget, UseAction, UseContext, Viewer, WithEntityBoxes, WorldCollider,
-    attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click, entity_hit_point,
-    held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
+    Posture, Pusher, Rear, SpinTarget, UseAction, UseContext, Viewer, WithEntityBoxes,
+    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
+    entity_hit_point, held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
     placement_supported, raycast_pick_block_in, rider_keys, seat_offset, slab_merge_target,
     snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
 };
@@ -79,6 +79,7 @@ const ANIMATE_OFF_HAND: u8 = 3;
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
+const METADATA_POSE: u8 = 6;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_SCORE: u8 = 18;
@@ -94,6 +95,8 @@ const LIVING_FLAG_OFF_HAND: u8 = 0x02;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 /// Shared entity flags bit 7: gliding with an elytra.
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
+const SHARED_FLAG_SPRINTING: u8 = 0x08;
+const SHARED_FLAG_SWIMMING: u8 = 0x10;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
@@ -2175,7 +2178,7 @@ impl LocalPlayer {
         let walking = f64::from(self.player.abilities.walking_speed);
         let mut target = 1.0;
         if walking > 0.0 {
-            let sprint = if self.sprinting() {
+            let sprint = if self.player.sprint_speed {
                 1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
             } else {
                 1.0
@@ -2203,6 +2206,11 @@ impl LocalPlayer {
     }
 
     /// The FOV Effects option, from 0 to 1.
+    /// The Sprint Window option, in ticks; 0 turns the double tap off.
+    pub fn set_sprint_window(&mut self, ticks: u8) {
+        self.player.sprint_window = ticks;
+    }
+
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
     }
@@ -2545,8 +2553,7 @@ impl LocalPlayer {
                 modifiers: attribute
                     .modifiers
                     .iter()
-                    // The physics adds the sprint bonus itself from its own
-                    // sprint state; the server's copy may lag behind it.
+                    // The physics adds the sprint bonus itself (`Player::sprint_speed`).
                     .filter(|m| m.id != SPRINTING_MODIFIER)
                     .map(|m| (m.id.clone(), (m.amount, m.operation)))
                     .collect(),
@@ -2557,7 +2564,13 @@ impl LocalPlayer {
             let value = exact as f32;
             let attributes = &mut self.player.attributes;
             match name {
-                "minecraft:movement_speed" => attributes.movement_speed = exact,
+                "minecraft:movement_speed" => {
+                    attributes.movement_speed = exact;
+                    self.player.sprint_speed = attribute
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier.id == SPRINTING_MODIFIER);
+                }
                 "minecraft:gravity" => attributes.gravity = exact,
                 "minecraft:jump_strength" => attributes.jump_strength = exact,
                 "minecraft:step_height" => attributes.step_height = exact,
@@ -2595,8 +2608,18 @@ impl LocalPlayer {
         for entry in &packet.entries {
             match (entry.index, &entry.value) {
                 (METADATA_SHARED_FLAGS, EntityDataValue::Byte(flags)) => {
+                    // A late answer overwrites what the keys said since (`sprint_hit_late`).
+                    self.player.sprinting = (*flags as u8) & SHARED_FLAG_SPRINTING != 0;
+                    self.player.swimming = (*flags as u8) & SHARED_FLAG_SWIMMING != 0;
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
+                }
+                // Sleeping and dying have their own handling.
+                (METADATA_POSE, EntityDataValue::Pose(id)) => {
+                    let pose = Pose::from_id(*id);
+                    if !matches!(pose, Pose::Sleeping | Pose::Dying) {
+                        self.player.pose = pose;
+                    }
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
                 (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
@@ -2917,7 +2940,7 @@ impl LocalPlayer {
             speed,
             &mut self.interaction_scratch,
         );
-        if entity.is_some()
+        if entity.is_some_and(|hit| self.is_player(world, hit.id))
             && attack_knocks_back(
                 self.player.attributes.attack_knockback,
                 self.player.sprinting,
@@ -2932,6 +2955,16 @@ impl LocalPlayer {
         if entity.is_some() {
             self.send_selected_before(at, out);
         }
+    }
+
+    /// Only a hit on another player slows the attacker on the client; mobs, armor stands and
+    /// mannequins do not (`1.21.11-sprint-hit`).
+    fn is_player(&self, world: &impl CollisionWorld, id: i32) -> bool {
+        world.dig_world().is_some_and(|view| {
+            view.world.entities.get(id).is_some_and(|entity| {
+                view.world.registries.entity_type_name(entity.kind) == Some("minecraft:player")
+            })
+        })
     }
 
     /// The attack key after the clicks of the tick: held it digs on, let go it stops.
@@ -3999,12 +4032,13 @@ impl LocalPlayer {
                 }
                 let packet = ride.mount.move_packet();
                 ride.mount.set_keys(rider_keys(input));
+                let tapped = self.player.tap_forward(input, false);
                 ride.sprint = ride.mount.kind == MountKind::Camel
                     && input.forward
                     && !input.backward
-                    && (ride.sprint || input.sprint);
+                    && (ride.sprint || input.sprint || tapped);
                 ride.mount.sprinting = ride.sprint;
-                self.player.sprinting = ride.sprint;
+                self.player.set_sprinting(ride.sprint);
                 (tick, Some(packet))
             }
             RideKind::Passive(ride) => {
@@ -5471,7 +5505,7 @@ mod tests {
     #[test]
     fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
         let (mut local, _) = joined();
-        local.player.sprinting = true;
+        local.player.set_sprinting(true);
         for real in [1.075, 1.1125, 1.13125, 1.140625] {
             local.tick_fov();
             assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
