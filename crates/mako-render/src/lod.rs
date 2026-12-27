@@ -504,6 +504,7 @@ impl LodGpu {
 pub struct LodRenderer {
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
     multi_draw: bool,
+    skip_back_walls: bool,
     gpu: Option<LodGpu>,
     fog: FogUniform,
     cache: LodCache<GpuTile>,
@@ -528,6 +529,7 @@ impl LodRenderer {
         Self {
             formats: (color_format, depth_format),
             multi_draw,
+            skip_back_walls: std::env::var_os("MAKO_LOD_BACKFACE").is_none_or(|v| v != "0"),
             gpu: None,
             fog: FogUniform::disabled(),
             cache: LodCache::default(),
@@ -750,7 +752,12 @@ impl LodRenderer {
         let uniform = LodUniform {
             view_proj: view_proj.to_cols_array_2d(),
             light,
-            camera_block: [block_x as i32, 0, block_z as i32, 0],
+            camera_block: [
+                block_x as i32,
+                i32::from(self.skip_back_walls),
+                block_z as i32,
+                0,
+            ],
             camera_frac: [
                 (cam.x - block_x) as f32,
                 cam.y as f32,

@@ -80,6 +80,17 @@ fn face_shade(face: u32) -> f32 {
     }
 }
 
+// A wall seen from behind is always covered by the block it belongs to.
+fn faces_away(face: u32, rel: vec3<f32>) -> bool {
+    switch face {
+        case 2u: { return rel.z < 0.0; }
+        case 3u: { return rel.z > 0.0; }
+        case 4u: { return rel.x < 0.0; }
+        case 5u: { return rel.x > 0.0; }
+        default: { return false; }
+    }
+}
+
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32, quad: QuadInput) -> VertexOutput {
     let corner = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u));
@@ -121,6 +132,12 @@ fn vs_main(@builtin(vertex_index) index: u32, quad: QuadInput) -> VertexOutput {
     let occlusion = 1.0 - 0.2 * f32(packed & 3u);
     var out: VertexOutput;
     out.clip = frame.view_proj * vec4<f32>(rel, 1.0);
+    if frame.camera_block.y != 0 && faces_away(face, rel) {
+        let water = (u32(round(quad.color.a * 255.0)) & FLAG_WATER) != 0u;
+        if !water {
+            out.clip = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        }
+    }
     out.color = quad.color.rgb;
     out.light = sky_lightmap(sky) * (occlusion * face_shade(face));
     out.rel = rel;
