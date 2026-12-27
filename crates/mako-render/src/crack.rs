@@ -540,6 +540,7 @@ mod tests {
                 rgba,
             },
             tiles,
+            mips: None,
         }
     }
 

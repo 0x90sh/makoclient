@@ -51,3 +51,27 @@ pub use projectiles::{
 pub use vehicles::{
     VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
 };
+
+/// The terrain shader with the 1.21.11 passes.
+pub(crate) const TERRAIN_SHADER: &str =
+    concat!(include_str!("../shader.wgsl"), include_str!("terrain.wgsl"));
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn terrain_shader_parses_and_validates() {
+        use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+        let module = wgpu::naga::front::wgsl::parse_str(super::TERRAIN_SHADER).unwrap();
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap();
+        for name in [
+            "vs_v774",
+            "fs_v774_opaque",
+            "fs_v774_cutout",
+            "fs_v774_translucent",
+        ] {
+            assert!(module.entry_points.iter().any(|e| e.name == name), "{name}");
+        }
+    }
+}
