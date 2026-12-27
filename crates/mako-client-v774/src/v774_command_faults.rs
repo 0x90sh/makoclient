@@ -292,7 +292,7 @@ pub fn word_fault(parser: i32, word: &str, at: usize, lacks: &Lacks) -> Result<(
             // The letters may stand in any order, each once.
             for (index, c) in word.char_indices() {
                 if !"xyz".contains(c) || word[..index].contains(c) {
-                    return fault("arguments.swizzle.invalid", &[], at + index + 1);
+                    return fault("arguments.swizzle.invalid", &[], at + index + c.len_utf8());
                 }
             }
             Ok(())
