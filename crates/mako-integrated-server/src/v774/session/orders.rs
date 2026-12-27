@@ -13,7 +13,6 @@ use crate::v774::world::ServerWorld;
 
 /// Game Event 3: a new game mode.
 const EVENT_GAME_MODE: u8 = 3;
-const EVENT_DEATH: i8 = 3;
 /// `entity.item.pickup` among the game's sounds, and how loud a command's items sound (recorded,
 /// `1.21.11-own-commands/items`).
 const SOUND_PICKUP: i32 = 870;
@@ -208,10 +207,6 @@ impl Session {
             source_position: None,
         })?;
         self.send_death(DAMAGE_GENERIC_KILL, 0.0, out)?;
-        out.send_all(&EntityEvent {
-            entity_id: self.entity_id,
-            status: EVENT_DEATH,
-        })?;
         self.send_health(out)?;
         self.drop_inventory(out)
     }

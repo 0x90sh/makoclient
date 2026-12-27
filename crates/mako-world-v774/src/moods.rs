@@ -1,0 +1,296 @@
+//! What a client counts by itself for the way some animals move: how far a fox has crept down, a
+//! rabbit's hop, a goat's lowered head, a parrot's flapping, a cat lying down. The server only says
+//! that it begins or ends. Every step is read off the recorded render states of `1.21.11-model-mobs`
+//! (oracle run 52117287179), where each value is named.
+
+use mako_protocol::v774::metadata::EntityDataValue;
+
+use crate::entities::Entity;
+
+const FOX_FLAGS: u8 = 18;
+const FOX_CREEPS: i8 = 4;
+const FOX_ASKS: i8 = 8;
+const CREEP_STEP: f32 = 0.2;
+const CREEP_FULL: f32 = 3.0;
+const ASK_EASE: f32 = 0.4;
+
+const HOP: i8 = 1;
+const HOP_TICKS: u8 = 10;
+
+const GOAT_LOWERS: i8 = 58;
+const GOAT_LIFTS: i8 = 59;
+const RAM_TICKS: f32 = 20.0;
+
+const CAT_LIES: u8 = 20;
+const CAT_RELAXES: u8 = 21;
+
+const GUARDIAN_MOVES: u8 = 16;
+/// The tail's swing in radians a tick: it sets off at once, then settles for the way it moves.
+const TAIL_START: f32 = 4.0;
+const TAIL_SWIMS: f32 = 0.5;
+const TAIL_RESTS: f32 = 0.125;
+const TAIL_DRY: f32 = 2.0;
+
+/// `crouchAmount`, `headRollAngle` and so on: this tick's value and the last one's.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Eased {
+    now: f32,
+    before: f32,
+}
+
+impl Eased {
+    fn set(&mut self, value: f32) {
+        self.before = self.now;
+        self.now = value;
+    }
+
+    /// Up by `rise` while `on`, down by `fall` while not, between 0 and `full`.
+    fn walk(&mut self, on: bool, rise: f32, fall: f32, full: f32) {
+        let step = if on { rise } else { -fall };
+        self.set((self.now + step).clamp(0.0, full));
+    }
+
+    fn at(self, t: f32) -> f32 {
+        self.before + (self.now - self.before) * t
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MoodKind {
+    Fox,
+    Rabbit,
+    Goat,
+    Parrot,
+    Cat,
+    Guardian,
+}
+
+impl MoodKind {
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "minecraft:fox" => Self::Fox,
+            "minecraft:rabbit" => Self::Rabbit,
+            "minecraft:goat" => Self::Goat,
+            "minecraft:parrot" => Self::Parrot,
+            "minecraft:cat" => Self::Cat,
+            "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moods {
+    kind: MoodKind,
+    creep: Eased,
+    ask: Eased,
+    ram: Eased,
+    lowers: bool,
+    hop: Option<u8>,
+    flap: Eased,
+    flap_speed: Eased,
+    flapping: f32,
+    lie: Eased,
+    lie_tail: Eased,
+    relax: Eased,
+    tail: Eased,
+    tail_speed: f32,
+    spikes: Eased,
+    /// A guardian out of the water flaps its tail and shakes its spikes.
+    dry: bool,
+    noise: u32,
+}
+
+/// The values of a frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Mood {
+    /// How far a fox has crept down, 0 to 3 pixels.
+    pub creep: f32,
+    /// How far a fox tilts its head to the side, 0 to 1.
+    pub ask: f32,
+    /// How far a goat has lowered its head, 0 to 1.
+    pub ram: f32,
+    /// How far a rabbit's hop has gone; it runs past 1 for a moment before it ends.
+    pub hop: f32,
+    /// How far a parrot has its wings up, 0 to 2.
+    pub flap: f32,
+    /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
+    pub lie: f32,
+    pub lie_tail: f32,
+    pub relax: f32,
+    /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
+    pub tail: f32,
+    pub spikes: f32,
+}
+
+impl Moods {
+    /// `seed` stands in for the real client's random number: every guardian's tail starts elsewhere.
+    pub fn new(kind: MoodKind, seed: i32) -> Self {
+        let mut noise = seed.cast_unsigned() ^ 0x9e37_79b9;
+        let start = random(&mut noise);
+        Self {
+            kind,
+            creep: Eased::default(),
+            ask: Eased::default(),
+            ram: Eased::default(),
+            lowers: false,
+            hop: None,
+            flap: Eased::default(),
+            flap_speed: Eased::default(),
+            flapping: 1.0,
+            lie: Eased::default(),
+            lie_tail: Eased::default(),
+            relax: Eased::default(),
+            tail: Eased {
+                now: start,
+                before: start,
+            },
+            tail_speed: 0.0,
+            spikes: Eased::default(),
+            dry: false,
+            noise,
+        }
+    }
+
+    /// An Entity Event for this animal.
+    pub fn event(&mut self, status: i8) {
+        match (self.kind, status) {
+            (MoodKind::Rabbit, HOP) => self.hop = Some(0),
+            (MoodKind::Goat, GOAT_LOWERS) => self.lowers = true,
+            (MoodKind::Goat, GOAT_LIFTS) => self.lowers = false,
+            _ => {}
+        }
+    }
+
+    pub fn tick(&mut self, entity: &Entity) {
+        let flag = |index: u8| {
+            matches!(
+                entity.metadata.get(&index),
+                Some(EntityDataValue::Boolean(true))
+            )
+        };
+        match self.kind {
+            MoodKind::Fox => {
+                let flags = match entity.metadata.get(&FOX_FLAGS) {
+                    Some(EntityDataValue::Byte(flags)) => *flags,
+                    _ => 0,
+                };
+                self.creep
+                    .walk(flags & FOX_CREEPS != 0, CREEP_STEP, CREEP_FULL, CREEP_FULL);
+                let ask = f32::from(u8::from(flags & FOX_ASKS != 0));
+                self.ask.set(self.ask.now + (ask - self.ask.now) * ASK_EASE);
+            }
+            MoodKind::Rabbit => {
+                self.hop = self.hop.filter(|&t| t < HOP_TICKS).map(|t| t + 1);
+            }
+            MoodKind::Goat => {
+                let step = 1.0 / RAM_TICKS;
+                self.ram.walk(self.lowers, step, 2.0 * step, 1.0);
+            }
+            MoodKind::Parrot => {
+                let step = if entity.on_ground { -0.3 } else { 1.2 };
+                self.flap_speed
+                    .set((self.flap_speed.now + step).clamp(0.0, 1.0));
+                if !entity.on_ground && self.flapping < 1.0 {
+                    self.flapping = 1.0;
+                }
+                self.flapping *= 0.9;
+                self.flap.set(self.flap.now + self.flapping * 2.0);
+            }
+            MoodKind::Cat => {
+                let lies = flag(CAT_LIES);
+                self.lie.walk(lies, 0.15, 0.22, 1.0);
+                self.lie_tail.walk(lies, 0.08, 0.13, 1.0);
+                self.relax.walk(flag(CAT_RELAXES), 0.1, 0.13, 1.0);
+            }
+            MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
+        }
+    }
+
+    pub fn is_guardian(&self) -> bool {
+        self.kind == MoodKind::Guardian
+    }
+
+    pub fn set_dry(&mut self, dry: bool) {
+        self.dry = dry;
+    }
+
+    fn tick_guardian(&mut self, moves: bool) {
+        if self.dry {
+            self.tail_speed = TAIL_DRY;
+            let shake = random(&mut self.noise);
+            self.spikes.set(shake);
+        } else if moves {
+            if self.tail_speed < TAIL_SWIMS {
+                self.tail_speed = TAIL_START;
+            } else {
+                self.tail_speed += (TAIL_SWIMS - self.tail_speed) * 0.1;
+            }
+            self.spikes.set(self.spikes.now * 0.75);
+        } else {
+            self.tail_speed += (TAIL_RESTS - self.tail_speed) * 0.2;
+            self.spikes
+                .set(self.spikes.now + (1.0 - self.spikes.now) * 0.06);
+        }
+        self.tail.set(self.tail.now + self.tail_speed);
+    }
+
+    /// `t` of the way from the last tick to the next.
+    pub fn sample(&self, t: f32) -> Mood {
+        Mood {
+            creep: self.creep.at(t),
+            ask: self.ask.at(t),
+            ram: self.ram.at(t),
+            hop: self
+                .hop
+                .map_or(0.0, |hop| (f32::from(hop) + t) / f32::from(HOP_TICKS)),
+            flap: (self.flap.at(t).sin() + 1.0) * self.flap_speed.at(t),
+            lie: self.lie.at(t),
+            lie_tail: self.lie_tail.at(t),
+            relax: self.relax.at(t),
+            tail: self.tail.at(t),
+            spikes: self.spikes.at(t),
+        }
+    }
+}
+
+/// 0 to 1, from the xorshift generator.
+fn random(state: &mut u32) -> f32 {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    (*state >> 8) as f32 / (1u32 << 24) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The recorded tail and spikes of `1.21.11-model-moves/c_guardians` (oracle run 52124889723):
+    /// it rests, swims from the 28th tick on and rests again 40 ticks later.
+    #[test]
+    fn a_guardians_tail_and_spikes_follow_the_recording() {
+        let mut moods = Moods::new(MoodKind::Guardian, 7);
+        let mut speeds = Vec::new();
+        for tick in 0..95 {
+            moods.tick_guardian((27..67).contains(&tick));
+            speeds.push((moods.tail_speed, moods.spikes.now));
+        }
+        assert!((speeds[25].0 - 0.125).abs() < 0.001);
+        assert!((speeds[27].0 - 4.0).abs() < 1e-6);
+        assert!((speeds[37].0 - 1.720).abs() < 0.01);
+        assert!(speeds[66].1 < 0.001);
+        assert!((speeds[94].1 - 0.823).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_hop_ends_after_ten_ticks_and_a_ram_after_twenty() {
+        let mut rabbit = Moods::new(MoodKind::Rabbit, 1);
+        rabbit.event(HOP);
+        assert_eq!(rabbit.sample(0.5).hop, 0.05);
+        let mut goat = Moods::new(MoodKind::Goat, 1);
+        goat.event(GOAT_LOWERS);
+        goat.ram.walk(true, 0.05, 0.1, 1.0);
+        assert_eq!(goat.sample(1.0).ram, 0.05);
+    }
+}

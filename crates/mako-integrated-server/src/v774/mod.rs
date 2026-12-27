@@ -5,6 +5,7 @@ mod crafting;
 mod drops;
 mod environment;
 mod items;
+mod joined;
 mod maps;
 mod mob_path;
 mod mob_sounds;
@@ -19,6 +20,7 @@ mod special;
 mod tcp;
 mod terrain;
 mod terrain_v2;
+mod turned;
 mod vitals;
 mod weather;
 mod world;
@@ -26,7 +28,10 @@ mod world;
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
 pub use mobs::{Difficulty, MobKind, Mobs, armour_piece, armour_reduction};
-pub use placement::{Placement, PlacementClick, PlacementWorld, resolve as resolve_placement};
+pub use placement::{
+    Placement, PlacementClick, PlacementWorld, Target, find_target, predict as predict_placement,
+    resolve as resolve_placement,
+};
 pub use recipes::{Crafted, RecipeBook, UnlockEvent};
 pub use registries::{BIOME_NAMES, OVERWORLD, item_blocks, overworld_dimension_type};
 pub use save::{
@@ -38,7 +43,7 @@ pub use save::{
     write_mobs, write_player,
 };
 pub use server::{LocalConnection, LocalServer, tick_millis};
-pub use session::{Output, Phase, PlayerMode, ServerConfig, Session, SessionError};
+pub use session::{Distances, Output, Phase, PlayerMode, ServerConfig, Session, SessionError};
 pub use tcp::{DEFAULT_PORT, HostConfig, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
 pub use vitals::{

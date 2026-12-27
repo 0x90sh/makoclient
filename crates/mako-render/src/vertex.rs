@@ -35,6 +35,10 @@ pub const MODEL_TINT_SHIFT: u32 = 26;
 pub const MODEL_FRACTION_SHIFT: u32 = 19;
 pub const MODEL_SHADE_SHIFT: u32 = 28;
 pub const MODEL_NO_SHADE: u32 = 6;
+/// A quad the 1.21.11 client draws as a block entity: the shade of its own direction stands in
+/// the tint lane, in 1/63.
+pub const MODEL_ENTITY_SHADE: u32 = 7;
+pub const ENTITY_SHADE_STEPS: f32 = 63.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Pod, Zeroable)]

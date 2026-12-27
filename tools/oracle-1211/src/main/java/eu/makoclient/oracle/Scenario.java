@@ -20,6 +20,12 @@ final class Scenario {
 	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
 	@SerializedName("block_use_probe")
 	boolean blockUseProbe;
+	/** Asks the client what it predicts for every block item it places (BlockPlaceProbe). */
+	@SerializedName("block_place_probe")
+	boolean blockPlaceProbe;
+	/** The items it asks about, all when empty: for a probe in the dark. */
+	@SerializedName("block_place_items")
+	List<String> blockPlaceItems = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
@@ -36,6 +42,12 @@ final class Scenario {
 	/** Leaves a chat screen open that something else than a step opened. */
 	@SerializedName("keep_chat")
 	boolean keepChat;
+	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
+	@SerializedName("entity_range")
+	boolean entityRange;
+	/** Saves the options at every screenshot and writes the lines of options.txt into its state. */
+	@SerializedName("options_file")
+	boolean optionsFile;
 	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
 	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
@@ -137,6 +149,8 @@ final class Scenario {
 	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
 	@SerializedName("glint_speed")
 	Double glintSpeed;
+	/** The FOV option of a screenshot run, 70 unless the scenario says otherwise. */
+	Integer fov;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -166,6 +180,12 @@ final class Scenario {
 	@SerializedName("free_start")
 	boolean freeStart;
 	boolean combat;
+	/** Records every handled packet that changes the own player or its blocks (`recv_...`, wire bytes). */
+	@SerializedName("play_packets")
+	boolean playPackets;
+	/** Packets for the client arrive this much later than the integrated server sent them. */
+	@SerializedName("latency_ms")
+	int latencyMs;
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
 	boolean allPackets;
@@ -189,6 +209,9 @@ final class Scenario {
 	/** Writes the model pose of every living entity drawn since the last tick. */
 	@SerializedName("record_model")
 	boolean recordModel;
+	/** Writes what the renderer was given for every entity that is not alive. */
+	@SerializedName("record_draws")
+	boolean recordDraws;
 	/** Writes the first-person item matrix of every frame drawn since the last tick. */
 	@SerializedName("record_hand")
 	boolean recordHand;
@@ -305,6 +328,13 @@ final class Scenario {
 		boolean always;
 	}
 
+	/** A synced data entry of every server entity carrying `tag`; an enum takes the constant's name. */
+	static final class EntityDataSpec {
+		String tag;
+		int index;
+		String value;
+	}
+
 	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
 	static final class EntityEventSpec {
 		String tag;
@@ -320,6 +350,8 @@ final class Scenario {
 		int stallMs;
 		@SerializedName("send_particles")
 		ParticleSpec sendParticles;
+		@SerializedName("entity_data")
+		List<EntityDataSpec> entityData = new ArrayList<>();
 		@SerializedName("entity_event")
 		EntityEventSpec entityEvent;
 		@SerializedName("level_event")
@@ -397,6 +429,15 @@ final class Scenario {
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
 		@SerializedName("client_waypoint")
 		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
+		@SerializedName("client_crack")
+		List<String> clientCrack = new ArrayList<>();
+		/**
+		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
+		 * the player and of the entity with that tag.
+		 */
+		@SerializedName("client_particles")
+		List<String> clientParticles = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
@@ -444,6 +485,8 @@ final class Scenario {
 		@SerializedName("list_order")
 		Integer listOrder;
 		Boolean sneak;
+		/** With `update`: use the item in this hand (`main` or `off`), as a right click would. */
+		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;
 		boolean slim;
@@ -631,6 +674,13 @@ final class Scenario {
 	static final class Step {
 		int ticks;
 		String keys = "";
+		/** Extra clicks of the attack and use keys on the first tick of this step, besides `C` and `V`. */
+		int attack_clicks;
+		/** The keys `L` and `U` are still down from the step before: no click on the first tick. */
+		boolean still_held;
+		int use_clicks;
+		/** The clicks of the first tick come before the packets that arrive between it and the tick before. */
+		boolean click_early;
 		Float yaw;
 		Float pitch;
 		double[] velocity;

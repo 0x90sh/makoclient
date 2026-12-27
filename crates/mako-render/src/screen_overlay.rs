@@ -544,6 +544,16 @@ impl ScreenOverlay {
         self.view = view;
     }
 
+    #[cfg(test)]
+    pub fn view(&self) -> OverlayView {
+        self.view
+    }
+
+    #[cfg(test)]
+    pub fn has_camera_overlay(&self) -> bool {
+        self.pumpkin.is_some()
+    }
+
     fn shows(&self, layer: Layer) -> bool {
         match layer {
             Layer::Block => self.atlas.is_some() && self.view.block.is_some(),

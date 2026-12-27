@@ -6,6 +6,7 @@
 //! `particle` texture. Icons are 64x64 and live in the UI icon atlas.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
@@ -13,10 +14,15 @@ use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
     worn_skull_quads,
 };
+use mako_render::v774::block_things::{
+    POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
+};
+use mako_render::v774::{GlintSprites, SpritePlace};
 use serde_json::Value;
 
 const SIZE: usize = ICON_SIZE as usize;
 const MAX_PARENTS: usize = 16;
+const POT_BASE_TEXTURE: f32 = 32.0;
 const WHITE: u32 = 0xff_ffff;
 const DEFAULT_GRASS: u32 = 0x7c_bd6b;
 const DEFAULT_FOLIAGE: u32 = 0x59_ae30;
@@ -424,7 +430,9 @@ fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
                 continue;
             }
             depth[at] = z;
-            canvas.rgba[at * 4..at * 4 + 4].fill(0);
+            if pixel[3] == 255 {
+                canvas.rgba[at * 4..at * 4 + 4].fill(0);
+            }
             canvas.over(x, y, modulate(pixel, patch.tint, patch.shade));
         }
     }
@@ -464,7 +472,7 @@ fn draw_elements(
         rotate_x(v, gui.rotation[0])
     };
     let mut depth = vec![f32::MIN; SIZE * SIZE];
-    let mut drawn = false;
+    let mut patches = Vec::new();
     for element in &model.elements {
         let corner = |key: &str| -> Option<Vec3> {
             let values = element.get(key)?.as_array()?;
@@ -586,11 +594,22 @@ fn draw_elements(
             if outward[2] <= 0.0 && !model.front_light {
                 continue;
             }
-            fill_patch(canvas, &mut depth, &patch);
-            drawn = true;
+            patches.push(patch);
         }
     }
-    drawn.then_some(())
+    // The inner cube of slime and honey shows through the outer one: the far faces come first.
+    let glassy = |patch: &Patch| {
+        let mut alphas = patch.image.rgba.iter().skip(3).step_by(4);
+        alphas.any(|alpha| (26..255).contains(alpha))
+    };
+    if patches.iter().any(glassy) {
+        let middle = |patch: &Patch| patch.origin[2] + (patch.u[2] + patch.v[2]) / 2.0;
+        patches.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+    }
+    for patch in &patches {
+        fill_patch(canvas, &mut depth, patch);
+    }
+    (!patches.is_empty()).then_some(())
 }
 
 fn draw_layers(
@@ -917,6 +936,19 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
                 ),
             ])
         }
+        "decorated_pot" => {
+            let folder = "entity/decorated_pot/decorated_pot";
+            let base = (POT_BASE_TEXTURE, POT_BASE_TEXTURE);
+            let mut elements: Vec<Value> = pot_base_quads()
+                .iter()
+                .filter_map(|quad| quad_element(quad, &format!("{folder}_base"), base))
+                .collect();
+            let side = format!("{folder}_side");
+            elements.extend((POT_FACING..=POT_OPPOSITE).filter_map(|wall| {
+                quad_element(&pot_wall_quad(wall, "south"), &side, (POT_TILE, POT_TILE))
+            }));
+            Some(elements)
+        }
         "shulker_box" => {
             let t = named("entity/shulker")?;
             Some(vec![
@@ -1018,11 +1050,77 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
+    if let Some((item, state)) = item.split_once("|state:") {
+        return build_state_icon(read, item, state.split_once('=')?);
+    }
     if item.contains('|') {
         // A patterned banner: `ItemIcons::slot_with` builds those from their flag.
         return None;
     }
     build_icon_tinted(read, item, None)
+}
+
+/// The icon of an item whose definition looks at a block state of the stack (a light's level).
+fn build_state_icon(read: &mut Reader, item: &str, (key, value): (&str, &str)) -> Option<Image> {
+    let definition = read_json(read, &asset_path(item, "items", "json"))?;
+    let node = definition.get("model")?;
+    let looks_at = |name: &str| node.get(name).and_then(Value::as_str);
+    if looks_at("property").map(strip_namespace) != Some("block_state")
+        || looks_at("block_state_property") != Some(key)
+    {
+        return build_icon_tinted(read, item, None);
+    }
+    let case = node
+        .get("cases")?
+        .as_array()?
+        .iter()
+        .find(|case| match case.get("when") {
+            Some(Value::Array(values)) => values.iter().any(|when| when == value),
+            Some(when) => when == value,
+            None => false,
+        });
+    let chosen = case
+        .and_then(|case| case.get("model"))
+        .or(node.get("fallback"))?;
+    let (model, tints) = pick_model(chosen)?;
+    draw_model(read, &model, &tints)
+}
+
+/// The textures (`minecraft:item/apple`) a flat icon is made of, bottom one first; none for the
+/// icon of a block model. `item` may be the key of an icon drawn in another way: a texture of its
+/// own (`item/clock_05`) or an item with something after a `|`.
+fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
+    if item.starts_with("item/") {
+        return vec![format!("minecraft:{item}")];
+    }
+    let item = item.split('|').next().unwrap_or(item);
+    let definition = read_json(read, &asset_path(item, "items", "json"));
+    let node = definition.as_ref().and_then(|json| json.get("model"));
+    if node.and_then(pick_special).is_some() {
+        return Vec::new();
+    }
+    let id = node.and_then(pick_model).map_or_else(
+        || {
+            format!(
+                "item/{}",
+                item.split_once(':').map_or(item, |(_, path)| path)
+            )
+        },
+        |(id, _)| id,
+    );
+    let Some(model) = resolve_model(read, &id, 0).filter(|model| model.generated) else {
+        return Vec::new();
+    };
+    (0..)
+        .map_while(|index| model.texture(model.textures.get(&format!("layer{index}"))?))
+        .map(|name| {
+            if name.contains(':') {
+                name.to_string()
+            } else {
+                format!("minecraft:{name}")
+            }
+        })
+        .collect()
 }
 
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
@@ -1061,11 +1159,15 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
             None => tints.push(constant),
         }
     }
-    let model = resolve_model(read, &model_id, 0)?;
+    draw_model(read, &model_id, &tints)
+}
+
+fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
+    let model = resolve_model(read, id, 0)?;
     let mut canvas = Canvas::new();
     if model.generated {
-        draw_layers(&mut canvas, read, &model, &tints)?;
-    } else if draw_elements(&mut canvas, read, &model, &tints).is_none() {
+        draw_layers(&mut canvas, read, &model, tints)?;
+    } else if draw_elements(&mut canvas, read, &model, tints).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }
@@ -1161,6 +1263,10 @@ pub struct ItemIcons {
     owners: Vec<Option<String>>,
     last_used: Vec<u64>,
     frame: u64,
+    glint: Arc<GlintSprites>,
+    /// Atlas slots filled since the last frame, with where each layer of the icon lies in the
+    /// game's atlas.
+    pub placed: Vec<(u16, Vec<SpritePlace>)>,
 }
 
 impl ItemIcons {
@@ -1179,7 +1285,21 @@ impl ItemIcons {
             owners: vec![None; usize::from(slots)],
             last_used: vec![0; usize::from(slots)],
             frame: 1,
+            glint: Arc::default(),
+            placed: Vec::new(),
         }
+    }
+
+    /// Forgets which cell of the icon atlas holds what, for when somebody else drew into them.
+    pub fn forget_cells(&mut self) {
+        self.entries.clear();
+        self.owners.fill(None);
+        self.last_used.fill(0);
+    }
+
+    pub fn with_glint(mut self, glint: Arc<GlintSprites>) -> Self {
+        self.glint = glint;
+        self
     }
 
     /// The average colour of each quarter of the item's icon (top left, top right, bottom left,
@@ -1227,6 +1347,9 @@ impl ItemIcons {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         }
+        let layers = flat_layers(&mut self.read, item);
+        let places = layers.iter().filter_map(|name| self.glint.place(name));
+        self.placed.push((slot, places.collect()));
         self.owners[usize::from(slot)] = Some(item.to_string());
         self.last_used[usize::from(slot)] = self.frame;
         self.entries.insert(item.to_string(), Entry::Slot(slot));
@@ -1518,6 +1641,22 @@ mod tests {
         assert_eq!(icons.slot("minecraft:nothing", &mut upload), None);
         assert_eq!(icons.slot("minecraft:nothing", &mut upload), None);
         assert_eq!(*uploads.borrow(), vec![apple]);
+    }
+
+    #[test]
+    fn forgotten_cells_are_drawn_again() {
+        let (mut icons, uploads) = icons_with_slots(4);
+        let log = uploads.clone();
+        let mut upload = move |slot: u16, _: &Image| {
+            log.borrow_mut().push(slot);
+            true
+        };
+        let stone = icons.slot("minecraft:stone", &mut upload).unwrap();
+        let apple = icons.slot("minecraft:apple", &mut upload).unwrap();
+        assert_ne!(stone, apple);
+        icons.forget_cells();
+        assert_eq!(icons.slot("minecraft:apple", &mut upload), Some(stone));
+        assert_eq!(*uploads.borrow(), [stone, apple, stone]);
     }
 
     #[test]

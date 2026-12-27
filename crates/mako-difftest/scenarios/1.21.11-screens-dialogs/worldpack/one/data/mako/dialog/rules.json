@@ -1,0 +1,9 @@
+{
+ "type": "minecraft:notice",
+ "title": "Rules of the server",
+ "external_title": "Rules",
+ "body": {
+  "type": "minecraft:plain_message",
+  "contents": "Be kind."
+ }
+}

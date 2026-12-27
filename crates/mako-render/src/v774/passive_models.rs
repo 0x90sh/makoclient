@@ -6,11 +6,14 @@
 //! no fixed cell. The geometry is fitted to real 1.21.11 frames (see the checklist row for the
 //! numbers); the texture nets (box sizes and UVs) come from the game's own textures.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI};
 
 use glam::{Mat4, Vec3};
 
+use super::animal_poses::{self, Act, Rig};
+use super::ghast_nautilus::NautilusPart;
 use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, push_cube};
+use super::young::{self, Young};
 use crate::mob_parts::{Cube, MAX_PARTS, NO_PARENT, c};
 use crate::player_model::Joint;
 
@@ -50,6 +53,8 @@ pub enum PAnim {
         amp: f32,
         phase: f32,
     },
+    /// A part of a nautilus that moves with its breath ([`super::ghast_nautilus`]).
+    Nautilus(NautilusPart),
     /// Like `Sine`, scaled by the walk amount (`limb_amount`) and driven by the stride.
     Stride {
         axis: u8,
@@ -69,8 +74,8 @@ pub struct PPart {
     /// Bit mask of the geometry layers the part belongs to ([`BASE`], [`SADDLE`], ...).
     pub mask: u8,
     pub anim: PAnim,
-    /// Uniform scale of the part and its cubes (1 for none), about the pivot.
-    pub scale: f32,
+    /// Scale of the part and its cubes (1 for none), about the pivot.
+    pub scale: [f32; 3],
 }
 
 pub const fn pp(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> PPart {
@@ -83,7 +88,7 @@ pub const fn pp(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> 
         head: false,
         mask: BASE,
         anim: PAnim::Static,
-        scale: 1.0,
+        scale: [1.0; 3],
     }
 }
 
@@ -105,6 +110,11 @@ impl PPart {
     }
 
     pub const fn scaled(mut self, scale: f32) -> Self {
+        self.scale = [scale; 3];
+        self
+    }
+
+    pub const fn stretched(mut self, scale: [f32; 3]) -> Self {
         self.scale = scale;
         self
     }
@@ -168,10 +178,28 @@ pub struct Look {
     pub puff: u8,
     pub sitting: bool,
     pub sleeping: bool,
-    pub lying: bool,
     pub hanging: bool,
-    /// The entity is out of water (fish lie on their side).
-    pub flop: bool,
+    /// A bee that has lost its sting.
+    pub stung: bool,
+    /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
+    pub dives: bool,
+    pub stuck: bool,
+    /// How far a stuck fox has paddled, in radians.
+    pub paddle: f32,
+    /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
+    pub creeps: bool,
+    pub creep: f32,
+    pub ask: f32,
+    /// How far a goat has lowered its head, 0 to 1.
+    pub ram: f32,
+    /// How far a rabbit's hop has gone, 0 to 1.
+    pub hop: f32,
+    /// How far a parrot has its wings up, 0 to 2.
+    pub flap: f32,
+    /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
+    pub lie: f32,
+    pub lie_tail: f32,
+    pub relax: f32,
     /// The mob has a mushroom / charged / sheared style flag of its own.
     pub flag: bool,
     /// Goat horns present: bit 0 the first horn, bit 1 the second (entity data 18 and 19).
@@ -196,9 +224,20 @@ impl Default for Look {
             puff: 0,
             sitting: false,
             sleeping: false,
-            lying: false,
             hanging: false,
-            flop: false,
+            stung: false,
+            dives: false,
+            stuck: false,
+            paddle: 0.0,
+            creeps: false,
+            creep: 0.0,
+            ask: 0.0,
+            ram: 0.0,
+            hop: 0.0,
+            flap: 0.0,
+            lie: 0.0,
+            lie_tail: 0.0,
+            relax: 0.0,
             flag: false,
             horns: 3,
         }
@@ -215,7 +254,7 @@ pub struct Layer {
     pub mask: u8,
     /// How far each cube is inflated for this layer (pixels).
     pub grow: f32,
-    /// Drawn at full brightness without shading (glowing eyes, the glow squid).
+    /// Drawn at full brightness without shading (glowing eyes).
     pub emissive: bool,
 }
 
@@ -235,6 +274,25 @@ impl Layer {
         self.mask = mask;
         self.grow = grow;
         self
+    }
+
+    /// Whether this is something the mob wears (armour, a saddle, a carpet), which stays when the
+    /// mob is invisible (`1.21.11-shots-invisible`).
+    pub fn is_worn(&self) -> bool {
+        self.path
+            .starts_with("assets/minecraft/textures/entity/equipment/")
+    }
+
+    /// Whether a see-through body hides what is behind it of this layer. The plain saddles are drawn
+    /// before such a body and show through it (`1.21.11-shots-invisible/25_team_a`, `26_team_b`).
+    pub fn is_hidden_by_see_through(&self) -> bool {
+        const PLAIN_SADDLES: [&str; 4] = [
+            "/pig_saddle/",
+            "/strider_saddle/",
+            "/camel_saddle/",
+            "/camel_husk_saddle/",
+        ];
+        self.is_worn() && !PLAIN_SADDLES.iter().any(|kind| self.path.contains(kind))
     }
 
     pub const fn tinted(mut self, tint: [f32; 3]) -> Self {
@@ -288,10 +346,15 @@ pub struct PModel {
     pub name: &'static str,
     pub scale: f32,
     pub baby: Baby,
+    pub young: Option<&'static Young>,
+    /// Moves the parts beyond what [`PAnim`] says.
+    pub act: Option<Act>,
     pub parts: &'static [PPart],
     pub layers: fn(&Look, &mut Layers),
     /// The shadow radius on the ground (blocks); 0 draws none.
     pub shadow: f32,
+    /// A face seen from behind is lit as if it faced the viewer.
+    pub two_sided: bool,
 }
 
 impl std::fmt::Debug for PModel {
@@ -311,15 +374,33 @@ pub(super) const fn model(
         name,
         scale,
         baby: Baby::None,
+        young: None,
+        act: None,
         parts,
         layers,
         shadow,
+        two_sided: false,
     }
 }
 
 impl PModel {
     pub(super) const fn with_baby(mut self, baby: Baby) -> Self {
         self.baby = baby;
+        self
+    }
+
+    pub(super) const fn with_young(mut self, young: &'static Young) -> Self {
+        self.young = Some(young);
+        self
+    }
+
+    pub(super) const fn acting(mut self, act: Act) -> Self {
+        self.act = Some(act);
+        self
+    }
+
+    pub(super) const fn two_sided(mut self) -> Self {
+        self.two_sided = true;
         self
     }
 
@@ -343,38 +424,27 @@ impl PModel {
             joint.pivot = Vec3::from(part.pivot);
             joint.angles = Vec3::from(part.angles);
         }
-        animate(&mut joints, self.parts, pose, look);
-        self.state_pose(&mut joints, look);
-        self.apply_fit(&mut joints, look);
-        #[cfg(any(debug_assertions, feature = "dev"))]
-        {
-            let state = if look.sitting {
-                "sit"
-            } else if look.sleeping {
-                "sleep"
-            } else if look.lying {
-                "lie"
-            } else if look.hanging {
-                "hang"
-            } else {
-                "none"
-            };
-            let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
-            let names = self.parts.iter().map(|p| p.name);
-            super::dev_pose::apply(short, state, &mut joints, names);
+        let young = self.young.filter(|_| pose.baby);
+        if let Some(young) = young {
+            for (joint, part) in joints.iter_mut().zip(self.parts) {
+                if part.parent == NO_PARENT {
+                    joint.pivot = young.group(part.name, part.head).place(joint.pivot);
+                }
+            }
         }
-        let whole_baby = if pose.baby && self.baby == Baby::Whole {
-            0.5
-        } else {
-            1.0
+        animate(&mut joints, self.parts, pose, look);
+        let mut lean = Mat4::IDENTITY;
+        if let Some(act) = self.act {
+            let mut rig = Rig::new(&mut joints, self.parts, pose.baby);
+            act(&mut rig, pose, look);
+            lean = rig.lean;
+        }
+        let own = match (young, self.baby) {
+            (Some(young), _) => young.whole,
+            (None, Baby::Whole) if pose.baby => self.scale * 0.5,
+            _ => self.scale,
         };
-        let scale = self.scale * pose.scale * whole_baby;
-        let lean = if look.flop {
-            // Out of water a fish lies on its side.
-            Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0)) * Mat4::from_rotation_z(HALF_PI)
-        } else {
-            Mat4::IDENTITY
-        };
+        let scale = own * pose.scale;
         // Named Dinnerbone or Grumm: the body turns over about the height of the mob.
         let flip = if pose.upside_down > 0.0 {
             Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
@@ -404,8 +474,16 @@ impl PModel {
                 mats[usize::from(part.parent)]
             };
             mats[i] = group * joints[i].matrix();
-            if part.scale != 1.0 {
-                mats[i] *= Mat4::from_scale(Vec3::splat(part.scale));
+            if let Some(young) = young.filter(|_| part.parent == NO_PARENT) {
+                let size = young.group(part.name, part.head).scale;
+                mats[i] *= Mat4::from_scale(Vec3::from(size));
+            }
+            if part.scale != [1.0; 3] {
+                mats[i] *= Mat4::from_scale(Vec3::from(part.scale));
+            }
+            if let PAnim::Nautilus(part) = part.anim {
+                let stretch = part.stretch(pose.age, pose.limb_swing, pose.limb_amount);
+                mats[i] *= Mat4::from_scale(stretch);
             }
         }
     }
@@ -439,193 +517,12 @@ impl PModel {
         }
     }
 
-    /// Adds the `POSE_FIT` offsets of the pose the entity data asks for.
-    fn apply_fit(&self, joints: &mut [Joint], look: &Look) {
-        let state = if look.sitting {
-            "sit"
-        } else if look.sleeping {
-            "sleep"
-        } else if look.lying {
-            "lie"
-        } else if look.hanging {
-            "hang"
-        } else {
-            return;
-        };
-        let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
-        for (mob, st, part, v) in POSE_FIT {
-            if *mob != short || *st != state {
-                continue;
+    /// Turns the normals of the quads seen from behind to `eye`, for a [`Self::two_sided`] model.
+    pub fn face_eye(quads: &mut [MobQuad], eye: Vec3) {
+        for quad in quads {
+            if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
+                quad.normal = -quad.normal;
             }
-            if let Some(i) = self.part_index(part)
-                && let Some(j) = joints.get_mut(i)
-            {
-                for k in 0..3 {
-                    j.pivot[k] += v[k].unwrap_or(0.0);
-                    j.angles[k] += v[3 + k].unwrap_or(0.0);
-                }
-            }
-        }
-    }
-
-    /// Sitting, sleeping, lying and hanging poses: the part positions and angles the real
-    /// client's model takes while the entity data says so (fitted to the real frames of
-    /// `1.21.11-shots-passive2/p2_pose`).
-    fn state_pose(&self, joints: &mut [Joint], look: &Look) {
-        if !(look.sitting || look.sleeping || look.lying || look.hanging) {
-            return;
-        }
-        let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
-        let mut set = |name: &str, pivot: Option<[f32; 3]>, angles: Option<[f32; 3]>| {
-            if let Some(i) = self.part_index(name)
-                && let Some(joint) = joints.get_mut(i)
-            {
-                if let Some(p) = pivot {
-                    joint.pivot = Vec3::from(p);
-                }
-                if let Some(a) = angles {
-                    joint.angles = Vec3::from(a);
-                }
-            }
-        };
-        match short {
-            "wolf" if look.sitting => {
-                set("mane", Some([-1.0, 16.0, -3.0]), Some([1.2566, 0.0, 0.0]));
-                set("body", Some([0.0, 18.0, 0.0]), Some([FRAC_PI_4, 0.0, 0.0]));
-                set("tail", Some([-1.0, 21.0, 6.0]), None);
-                set(
-                    "leg_back_right",
-                    Some([-2.5, 22.7, 2.0]),
-                    Some([4.7124, 0.0, 0.0]),
-                );
-                set(
-                    "leg_back_left",
-                    Some([0.5, 22.7, 2.0]),
-                    Some([4.7124, 0.0, 0.0]),
-                );
-                set(
-                    "leg_front_right",
-                    Some([-2.49, 17.0, -4.0]),
-                    Some([5.8119, 0.0, 0.0]),
-                );
-                set(
-                    "leg_front_left",
-                    Some([0.51, 17.0, -4.0]),
-                    Some([5.8119, 0.0, 0.0]),
-                );
-            }
-            "cat" | "ocelot" if look.sitting => {
-                set("body", Some([0.0, 8.0, -5.0]), Some([FRAC_PI_4, 0.0, 0.0]));
-                set("head", Some([0.0, 11.7, -8.0]), None);
-                set("tail1", Some([0.0, 23.0, 6.0]), Some([1.7279, 0.0, 0.0]));
-                set("tail2", Some([0.0, 22.0, 13.2]), Some([2.6704, 0.0, 0.0]));
-                set(
-                    "back_left_leg",
-                    Some([1.1, 21.0, 2.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "back_right_leg",
-                    Some([-1.1, 21.0, 2.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "front_left_leg",
-                    Some([1.2, 14.1, -5.0]),
-                    Some([-0.157, 0.0, 0.0]),
-                );
-                set(
-                    "front_right_leg",
-                    Some([-1.2, 14.1, -5.0]),
-                    Some([-0.157, 0.0, 0.0]),
-                );
-            }
-            "cat" | "ocelot" if look.lying => {
-                set("body", Some([0.0, 14.0, -10.0]), None);
-                set("head", Some([0.0, 17.0, -9.0]), None);
-            }
-            "fox" if look.sitting => {
-                set(
-                    "body",
-                    Some([0.0, 12.0, -3.0]),
-                    Some([std::f32::consts::FRAC_PI_6, 0.0, 0.0]),
-                );
-                set("head", Some([-1.0, 9.5, -2.5]), None);
-                set(
-                    "right_hind_leg",
-                    Some([-5.0, 22.0, 3.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "left_hind_leg",
-                    Some([-1.0, 22.0, 3.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set("right_front_leg", None, Some([0.0, 0.0, 0.0]));
-                set("left_front_leg", None, Some([0.0, 0.0, 0.0]));
-                set("tail", Some([-4.0, 9.5, 2.0]), Some([1.05, 0.0, 0.0]));
-            }
-            "fox" if look.sleeping => {
-                set("head", Some([-1.0, 14.5, -1.0]), Some([0.0, 0.0, 0.0]));
-                set("body", Some([0.0, 19.0, -6.0]), None);
-                set(
-                    "right_hind_leg",
-                    Some([-5.0, 21.5, 7.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "left_hind_leg",
-                    Some([-1.0, 21.5, 7.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "right_front_leg",
-                    Some([-5.0, 21.5, 0.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "left_front_leg",
-                    Some([-1.0, 21.5, 0.0]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-            }
-            "parrot" if look.sitting => {
-                set("body", Some([0.0, 18.5, -3.0]), None);
-                set("tail", Some([0.0, 22.5, 1.0]), None);
-                set("left_wing", Some([1.5, 18.9, -2.8]), None);
-                set("right_wing", Some([-1.5, 18.9, -2.8]), None);
-                set("head", Some([0.0, 17.7, -2.8]), None);
-                set("crest", Some([0.0, 17.7, -2.8]), None);
-                set("beak_a", Some([0.0, 18.0, -2.8]), None);
-                set("beak_b", Some([0.0, 18.0, -2.8]), None);
-            }
-            "camel" | "camel_husk" if look.sitting => {
-                set("body", Some([0.0, 14.0, 9.5]), None);
-                set(
-                    "left_hind_leg",
-                    Some([4.9, 15.0, 10.5]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "right_hind_leg",
-                    Some([-4.9, 15.0, 10.5]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "left_front_leg",
-                    Some([4.9, 15.0, -10.5]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-                set(
-                    "right_front_leg",
-                    Some([-4.9, 15.0, -10.5]),
-                    Some([-HALF_PI, 0.0, 0.0]),
-                );
-            }
-            "bat" if look.hanging => {
-                set("body", Some([0.0, 5.0, 0.0]), Some([PI, 0.0, 0.0]));
-            }
-            _ => {}
         }
     }
 
@@ -639,560 +536,6 @@ impl PModel {
             * 6
     }
 }
-
-/// Offsets (pivot x y z, angle x y z) added to the sitting, sleeping and hanging poses above, found by
-/// minimising the region difference against the real frames of `1.21.11-shots-passive3` (`p3_pose`, side and
-/// front) with a random search over the joints (tools/gen_passive3.py scenarios).
-const POSE_FIT: &[(&str, &str, &str, [Option<f32>; 6])] = &[
-    (
-        "bat",
-        "hang",
-        "body",
-        [None, Some(3.109), None, Some(-0.100), None, None],
-    ),
-    (
-        "bat",
-        "hang",
-        "head",
-        [None, Some(-0.511), None, Some(0.172), None, None],
-    ),
-    (
-        "bat",
-        "hang",
-        "right_wing",
-        [None, Some(1.292), Some(-1.534), Some(0.354), None, None],
-    ),
-    (
-        "bat",
-        "hang",
-        "left_wing",
-        [None, Some(1.292), Some(-1.534), Some(0.354), None, None],
-    ),
-    (
-        "bat",
-        "hang",
-        "feet",
-        [None, None, Some(-0.947), Some(0.291), None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "body",
-        [None, None, None, Some(0.139), None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "hump",
-        [None, None, Some(1.044), None, None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "tail2",
-        [None, Some(0.572), None, Some(-0.057), None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "back_left_leg",
-        [None, None, Some(-0.374), None, None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "back_right_leg",
-        [None, None, Some(-0.374), None, None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "front_left_leg",
-        [None, Some(0.286), None, None, None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "front_right_leg",
-        [None, Some(0.286), None, None, None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "body",
-        [None, None, None, Some(0.224), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "head",
-        [None, None, Some(0.266), Some(-0.075), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "right_hind_leg",
-        [None, Some(0.748), None, Some(0.106), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "left_hind_leg",
-        [None, Some(0.748), None, Some(0.106), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "body",
-        [None, None, None, Some(-0.088), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "head",
-        [None, Some(1.146), Some(-0.463), Some(0.270), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "tail",
-        [None, Some(-0.974), None, Some(-0.089), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "right_hind_leg",
-        [None, Some(-0.704), Some(1.389), Some(0.336), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "left_hind_leg",
-        [None, Some(-0.704), Some(1.389), Some(0.336), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "right_front_leg",
-        [None, None, None, Some(-0.102), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "left_front_leg",
-        [None, None, None, Some(-0.102), None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "head",
-        [None, None, Some(-0.192), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "crest",
-        [None, None, Some(-0.192), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "beak_a",
-        [None, None, Some(-0.192), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "beak_b",
-        [None, None, Some(-0.192), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "tail",
-        [None, Some(0.364), Some(0.346), Some(0.346), None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "left_wing",
-        [None, Some(-1.327), Some(-0.500), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "right_wing",
-        [None, Some(-1.327), Some(-0.500), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "left_leg",
-        [None, None, Some(-0.442), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "right_leg",
-        [None, None, Some(-0.442), None, None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "body",
-        [None, Some(-0.500), None, None, None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "leg_back_right",
-        [None, None, Some(0.500), None, None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "leg_back_left",
-        [None, None, Some(0.500), None, None, None],
-    ),
-    // Second pass 2026-12-19 on the aligned frames, with all three views of each mob.
-    (
-        "bat",
-        "hang",
-        "body",
-        [None, Some(-0.397), Some(1.399), Some(-0.066), None, None],
-    ),
-    (
-        "bat",
-        "hang",
-        "head",
-        [None, Some(-2.042), None, None, None, None],
-    ),
-    (
-        "bat",
-        "hang",
-        "right_wing",
-        [None, Some(0.624), Some(0.594), None, Some(-0.547), None],
-    ),
-    (
-        "bat",
-        "hang",
-        "left_wing",
-        [None, Some(0.624), Some(0.594), None, Some(-0.547), None],
-    ),
-    (
-        "bat",
-        "hang",
-        "right_wing_tip",
-        [
-            None,
-            Some(1.660),
-            Some(0.951),
-            Some(0.187),
-            None,
-            Some(-0.418),
-        ],
-    ),
-    (
-        "bat",
-        "hang",
-        "left_wing_tip",
-        [
-            None,
-            Some(1.660),
-            Some(0.951),
-            Some(0.187),
-            None,
-            Some(-0.418),
-        ],
-    ),
-    (
-        "bat",
-        "hang",
-        "feet",
-        [None, None, None, Some(-0.029), None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "body",
-        [None, Some(3.410), Some(1.411), Some(0.121), None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "head",
-        [None, Some(0.590), Some(-0.093), Some(-0.212), None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "left_hind_leg",
-        [None, Some(0.531), Some(0.750), None, None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "right_hind_leg",
-        [None, Some(0.531), Some(0.750), None, None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "left_front_leg",
-        [None, Some(2.741), Some(-1.414), None, None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "right_front_leg",
-        [None, Some(2.741), Some(-1.414), None, None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "hump",
-        [None, Some(1.650), None, Some(0.681), None, None],
-    ),
-    (
-        "camel",
-        "sit",
-        "tail",
-        [None, None, Some(-0.897), Some(-0.208), None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "tail1",
-        [None, Some(0.348), Some(0.756), Some(-0.230), None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "tail2",
-        [None, Some(-0.265), Some(-0.530), None, None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "back_left_leg",
-        [None, Some(-0.322), Some(-0.448), Some(0.036), None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "back_right_leg",
-        [None, Some(-0.322), Some(-0.448), Some(0.036), None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "front_left_leg",
-        [None, Some(1.844), Some(-1.117), Some(-0.111), None, None],
-    ),
-    (
-        "cat",
-        "sit",
-        "front_right_leg",
-        [None, Some(1.844), Some(-1.117), Some(-0.111), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "body",
-        [None, Some(-0.567), Some(0.048), Some(-0.104), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "head",
-        [None, None, Some(0.103), Some(0.059), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "tail",
-        [
-            Some(-0.044),
-            Some(0.521),
-            Some(0.432),
-            Some(-0.832),
-            None,
-            None,
-        ],
-    ),
-    (
-        "fox",
-        "sit",
-        "right_hind_leg",
-        [None, Some(0.327), Some(0.312), Some(0.266), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "left_hind_leg",
-        [None, Some(0.327), Some(0.312), Some(0.266), None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "right_front_leg",
-        [None, Some(0.178), Some(-0.951), None, None, None],
-    ),
-    (
-        "fox",
-        "sit",
-        "left_front_leg",
-        [None, Some(0.178), Some(-0.951), None, None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "body",
-        [None, Some(0.550), Some(-0.750), None, None, Some(0.091)],
-    ),
-    (
-        "fox",
-        "sleep",
-        "head",
-        [
-            Some(2.472),
-            Some(3.753),
-            Some(0.863),
-            Some(0.123),
-            None,
-            Some(-0.450),
-        ],
-    ),
-    (
-        "fox",
-        "sleep",
-        "tail",
-        [
-            None,
-            Some(-2.137),
-            Some(-1.479),
-            Some(-0.830),
-            Some(0.151),
-            Some(-0.785),
-        ],
-    ),
-    (
-        "fox",
-        "sleep",
-        "right_hind_leg",
-        [None, Some(1.683), Some(2.740), None, None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "left_hind_leg",
-        [None, Some(1.683), Some(2.740), None, None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "right_front_leg",
-        [None, Some(2.037), Some(2.781), Some(0.247), None, None],
-    ),
-    (
-        "fox",
-        "sleep",
-        "left_front_leg",
-        [None, Some(2.037), Some(2.781), Some(0.247), None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "body",
-        [None, Some(-0.068), None, None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "head",
-        [None, Some(-1.170), None, Some(-0.154), None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "tail",
-        [None, None, None, Some(0.117), None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "left_wing",
-        [
-            None,
-            Some(1.481),
-            Some(1.224),
-            Some(0.692),
-            None,
-            Some(-0.129),
-        ],
-    ),
-    (
-        "parrot",
-        "sit",
-        "right_wing",
-        [
-            None,
-            Some(1.481),
-            Some(1.224),
-            Some(0.692),
-            None,
-            Some(-0.129),
-        ],
-    ),
-    (
-        "parrot",
-        "sit",
-        "left_leg",
-        [None, Some(0.465), Some(0.347), None, None, None],
-    ),
-    (
-        "parrot",
-        "sit",
-        "right_leg",
-        [None, Some(0.465), Some(0.347), None, None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "head",
-        [None, None, Some(0.560), Some(0.038), None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "tail",
-        [None, Some(-0.596), None, Some(-0.325), None, Some(-0.202)],
-    ),
-    (
-        "wolf",
-        "sit",
-        "leg_back_right",
-        [None, Some(-0.383), Some(-0.842), Some(-0.060), None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "leg_back_left",
-        [None, Some(-0.383), Some(-0.842), Some(-0.060), None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "leg_front_right",
-        [None, Some(0.329), None, Some(0.168), None, None],
-    ),
-    (
-        "wolf",
-        "sit",
-        "leg_front_left",
-        [None, Some(0.329), None, Some(0.168), None, None],
-    ),
-];
 
 fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -1221,6 +564,9 @@ fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
             } => {
                 let v = (pose.age * speed + phase).sin() * amp;
                 add_axis(a, axis, v);
+            }
+            PAnim::Nautilus(part) => {
+                a.x = part.turn(pose.age, pose.limb_swing, amount, pose.head_pitch);
             }
             PAnim::Stride { axis, phase, gain } => {
                 let v = (stride + phase).sin() * gain * amount;
@@ -1291,11 +637,11 @@ static CAT_PARTS: [PPart; 8] = [
     pp("head", &CAT_HEAD, [0.0, 15.0, -9.0]).look(),
     pp("body", &CAT_BODY, [0.0, 12.0, -10.0]).rot(HALF_PI, 0.0, 0.0),
     pp("tail1", &CAT_TAIL1, [0.0, 15.0, 8.0]).rot(0.9, 0.0, 0.0),
-    pp("tail2", &CAT_TAIL2, [0.0, 20.0, 14.0]).rot(1.7278, 0.0, 0.0),
-    pp("back_left_leg", &CAT_BACK_LEG, [1.1, 18.0, 5.0]).limb(PI, LEG_SWING),
-    pp("back_right_leg", &CAT_BACK_LEG, [-1.1, 18.0, 5.0]).limb(0.0, LEG_SWING),
-    pp("front_left_leg", &CAT_FRONT_LEG, [1.2, 14.1, -5.0]).limb(0.0, LEG_SWING),
-    pp("front_right_leg", &CAT_FRONT_LEG, [-1.2, 14.1, -5.0]).limb(PI, LEG_SWING),
+    pp("tail2", &CAT_TAIL2, [0.0, 20.0, 14.0]).rot(1.7279, 0.0, 0.0),
+    pp("left_hind_leg", &CAT_BACK_LEG, [1.1, 18.0, 5.0]).limb(0.0, 1.0),
+    pp("right_hind_leg", &CAT_BACK_LEG, [-1.1, 18.0, 5.0]).limb(PI, 1.0),
+    pp("left_front_leg", &CAT_FRONT_LEG, [1.2, 14.1, -5.0]).limb(PI, 1.0),
+    pp("right_front_leg", &CAT_FRONT_LEG, [-1.2, 14.1, -5.0]).limb(0.0, 1.0),
 ];
 
 /// The cat coats in the order of the variant registry's names (see `cat_variant_index`).
@@ -1360,19 +706,23 @@ const RABBIT_TAIL: [Cube; 1] = [c([52.0, 6.0], [-1.5, -1.5, 0.0], [3.0, 3.0, 2.0
 
 static RABBIT_PARTS: [PPart; 11] = [
     pp("head", &RABBIT_HEAD, [0.0, 16.0, -1.0]).look(),
-    pp("body", &RABBIT_BODY, [0.0, 19.0, 8.0]).rot(-FRAC_PI_8, 0.0, 0.0),
-    pp("left_foot", &RABBIT_FOOT, [3.0, 17.5, 3.7]),
-    pp("right_foot", &RABBIT_FOOT_R, [-3.0, 17.5, 3.7]),
-    pp("left_haunch", &RABBIT_HAUNCH_L, [3.0, 17.5, 3.7]),
-    pp("right_haunch", &RABBIT_HAUNCH_R, [-3.0, 17.5, 3.7]),
-    pp("left_front_leg", &RABBIT_FRONT_L, [3.0, 17.0, -1.0]),
-    pp("right_front_leg", &RABBIT_FRONT_R, [-3.0, 17.0, -1.0]),
-    pp("right_ear", &RABBIT_EAR_R, [0.0, 16.0, -1.0])
-        .rot(0.0, -0.2618, 0.0)
-        .head(),
-    pp("left_ear", &RABBIT_EAR_L, [0.0, 16.0, -1.0])
-        .rot(0.0, 0.2618, 0.0)
-        .head(),
+    pp("body", &RABBIT_BODY, [0.0, 19.0, 8.0]).rot(-0.3491, 0.0, 0.0),
+    pp("left_haunch", &RABBIT_HAUNCH_L, [3.0, 17.5, 3.7]).rot(-0.3665, 0.0, 0.0),
+    pp("right_haunch", &RABBIT_HAUNCH_R, [-3.0, 17.5, 3.7]).rot(-0.3665, 0.0, 0.0),
+    pp("left_hind_foot", &RABBIT_FOOT, [0.0; 3])
+        .of(2)
+        .rot(0.3665, 0.0, 0.0),
+    pp("right_hind_foot", &RABBIT_FOOT_R, [0.0; 3])
+        .of(3)
+        .rot(0.3665, 0.0, 0.0),
+    pp("left_front_leg", &RABBIT_FRONT_L, [3.0, 17.0, -1.0]).rot(-0.192, 0.0, 0.0),
+    pp("right_front_leg", &RABBIT_FRONT_R, [-3.0, 17.0, -1.0]).rot(-0.192, 0.0, 0.0),
+    pp("right_ear", &RABBIT_EAR_R, [0.0; 3])
+        .of(0)
+        .rot(0.0, -0.2618, 0.0),
+    pp("left_ear", &RABBIT_EAR_L, [0.0; 3])
+        .of(0)
+        .rot(0.0, 0.2618, 0.0),
     pp("tail", &RABBIT_TAIL, [0.0, 20.0, 7.0]).rot(-0.3491, 0.0, 0.0),
 ];
 
@@ -1395,11 +745,11 @@ fn rabbit_layers(look: &Look, out: &mut Layers) {
 // net: fox/fox.png
 const FOX_HEAD: [Cube; 4] = [
     c([1.0, 5.0], [-3.0, -2.0, -5.0], [8.0, 6.0, 6.0]),
-    c([8.0, 1.0], [-3.0, -4.0, -1.0], [2.0, 2.0, 1.0]),
-    c([15.0, 1.0], [3.0, -4.0, -1.0], [2.0, 2.0, 1.0]),
+    c([8.0, 1.0], [-3.0, -4.0, -4.0], [2.0, 2.0, 1.0]),
+    c([15.0, 1.0], [3.0, -4.0, -4.0], [2.0, 2.0, 1.0]),
     c([6.0, 18.0], [-1.0, 2.01, -8.0], [4.0, 2.0, 3.0]),
 ];
-const FOX_BODY: [Cube; 1] = [c([24.0, 15.0], [-3.0, 3.0, -3.0], [6.0, 11.0, 6.0])];
+const FOX_BODY: [Cube; 1] = [c([24.0, 15.0], [-3.0, 4.0, -3.5], [6.0, 11.0, 6.0])];
 const FOX_LEG_A: [Cube; 1] = [c([13.0, 24.0], [2.0, 0.5, -1.0], [2.0, 6.0, 2.0])];
 const FOX_LEG_B: [Cube; 1] = [c([4.0, 24.0], [2.0, 0.5, -1.0], [2.0, 6.0, 2.0])];
 const FOX_TAIL: [Cube; 1] = [c([30.0, 0.0], [2.0, 0.0, -1.0], [4.0, 9.0, 5.0])];
@@ -1429,27 +779,25 @@ fn fox_layers(look: &Look, out: &mut Layers) {
 // net: bee/bee.png
 const BEE_BODY: [Cube; 1] = [c([0.0, 0.0], [-3.5, -4.0, -5.0], [7.0, 7.0, 10.0])];
 const BEE_STINGER: [Cube; 1] = [c([26.0, 7.0], [0.0, -1.0, 5.0], [0.0, 1.0, 2.0])];
-const BEE_ANT_L: [Cube; 1] = [c([2.0, 0.0], [1.5, -2.0, -3.0], [1.0, 2.0, 1.0])];
-const BEE_ANT_R: [Cube; 1] = [c([2.0, 3.0], [-2.5, -2.0, -3.0], [1.0, 2.0, 1.0])];
+const BEE_ANT_L: [Cube; 1] = [c([2.0, 0.0], [1.5, -2.0, -3.0], [1.0, 2.0, 3.0])];
+const BEE_ANT_R: [Cube; 1] = [c([2.0, 3.0], [-2.5, -2.0, -3.0], [1.0, 2.0, 3.0])];
 const BEE_WING_R: [Cube; 1] = [c([0.0, 18.0], [-9.0, 0.0, 0.0], [9.0, 0.0, 6.0])];
 const BEE_WING_L: [Cube; 1] = [c([0.0, 18.0], [0.0, 0.0, 0.0], [9.0, 0.0, 6.0]).flip()];
-const BEE_LEG: [Cube; 1] = [c([26.0, 1.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
+const BEE_LEGS_F: [Cube; 1] = [c([26.0, 1.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
+const BEE_LEGS_M: [Cube; 1] = [c([26.0, 3.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
+const BEE_LEGS_B: [Cube; 1] = [c([26.0, 5.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
 
-static BEE_PARTS: [PPart; 8] = [
-    pp("body", &BEE_BODY, [0.0, 19.0, 0.0]),
-    pp("stinger", &BEE_STINGER, [0.0, 0.0, 0.0]).of(0),
-    pp("left_antenna", &BEE_ANT_L, [0.0, -2.0, -5.0]).of(0),
-    pp("right_antenna", &BEE_ANT_R, [0.0, -2.0, -5.0]).of(0),
-    pp("right_wing", &BEE_WING_R, [-1.5, -4.0, -3.0])
-        .rot(0.0, -0.2618, 0.0)
-        .of(0)
-        .sine(2, 2.1, 0.5, 0.0),
-    pp("left_wing", &BEE_WING_L, [1.5, -4.0, -3.0])
-        .rot(0.0, 0.2618, 0.0)
-        .of(0)
-        .sine(2, 2.1, -0.5, 0.0),
-    pp("front_legs", &BEE_LEG, [1.5, 3.0, -2.0]).of(0),
-    pp("back_legs", &BEE_LEG, [1.5, 3.0, 1.0]).of(0),
+static BEE_PARTS: [PPart; 10] = [
+    pp("bone", &NO_CUBES, [0.0, 19.0, 0.0]),
+    pp("body", &BEE_BODY, [0.0; 3]).of(0),
+    pp("stinger", &BEE_STINGER, [0.0; 3]).of(1).mask(STATE_A),
+    pp("left_antenna", &BEE_ANT_L, [0.0, -2.0, -5.0]).of(1),
+    pp("right_antenna", &BEE_ANT_R, [0.0, -2.0, -5.0]).of(1),
+    pp("right_wing", &BEE_WING_R, [-1.5, -4.0, -3.0]).of(0),
+    pp("left_wing", &BEE_WING_L, [1.5, -4.0, -3.0]).of(0),
+    pp("front_legs", &BEE_LEGS_F, [1.5, 3.0, -2.0]).of(0),
+    pp("middle_legs", &BEE_LEGS_M, [1.5, 3.0, 0.0]).of(0),
+    pp("back_legs", &BEE_LEGS_B, [1.5, 3.0, 2.0]).of(0),
 ];
 
 fn bee_layers(look: &Look, out: &mut Layers) {
@@ -1459,7 +807,9 @@ fn bee_layers(look: &Look, out: &mut Layers) {
         (true, false) => tex!("bee/bee_angry.png"),
         (true, true) => tex!("bee/bee_angry_nectar.png"),
     };
-    out.push(Layer::base(path, [64, 64]));
+    // A bee that has stung (bit 2 of its flags) has lost its sting.
+    let mask = if look.stung { BASE } else { BASE | STATE_A };
+    out.push(Layer::base(path, [64, 64]).on(mask, 0.0));
 }
 
 // net: parrot/parrot_red_blue.png
@@ -1467,22 +817,26 @@ const PARROT_BODY: [Cube; 1] = [c([2.0, 8.0], [-1.5, 0.0, -1.5], [3.0, 6.0, 3.0]
 const PARROT_TAIL: [Cube; 1] = [c([22.0, 1.0], [-1.5, -1.0, -1.0], [3.0, 4.0, 1.0])];
 const PARROT_WING: [Cube; 1] = [c([19.0, 8.0], [-0.5, 0.0, -1.5], [1.0, 5.0, 3.0])];
 const PARROT_HEAD: [Cube; 1] = [c([2.0, 2.0], [-1.0, -1.5, -1.0], [2.0, 3.0, 2.0])];
-const PARROT_CREST: [Cube; 1] = [c([10.0, 0.0], [-1.0, -0.5, -2.0], [2.0, 1.0, 4.0])];
-const PARROT_BEAK_A: [Cube; 1] = [c([11.0, 7.0], [-0.5, -1.0, -1.5], [1.0, 2.0, 1.0])];
-const PARROT_BEAK_B: [Cube; 1] = [c([16.0, 7.0], [-0.5, 0.0, -1.5], [1.0, 2.0, 1.0])];
+const PARROT_BROW: [Cube; 1] = [c([10.0, 0.0], [-1.0, -0.5, -2.0], [2.0, 1.0, 4.0])];
+const PARROT_BEAK_1: [Cube; 1] = [c([11.0, 7.0], [-0.5, -1.0, -0.5], [1.0, 2.0, 1.0])];
+const PARROT_BEAK_2: [Cube; 1] = [c([16.0, 7.0], [-0.5, 0.0, -0.5], [1.0, 2.0, 1.0])];
+const PARROT_FEATHER: [Cube; 1] = [c([2.0, 18.0], [0.0, -4.0, -2.0], [0.0, 5.0, 4.0])];
 const PARROT_LEG: [Cube; 1] = [c([14.0, 18.0], [-0.5, 0.0, -0.5], [1.0, 2.0, 1.0])];
 
-static PARROT_PARTS: [PPart; 10] = [
+static PARROT_PARTS: [PPart; 11] = [
     pp("body", &PARROT_BODY, [0.0, 16.5, -3.0]).rot(0.4937, 0.0, 0.0),
     pp("tail", &PARROT_TAIL, [0.0, 21.07, 1.16]).rot(1.015, 0.0, 0.0),
-    pp("left_wing", &PARROT_WING, [1.5, 16.94, -2.76]).rot(-0.6981, 0.0, 0.0),
-    pp("right_wing", &PARROT_WING, [-1.5, 16.94, -2.76]).rot(-0.6981, 0.0, 0.0),
+    pp("left_wing", &PARROT_WING, [1.5, 16.94, -2.76]).rot(-0.6981, -PI, 0.0),
+    pp("right_wing", &PARROT_WING, [-1.5, 16.94, -2.76]).rot(-0.6981, -PI, 0.0),
     pp("head", &PARROT_HEAD, [0.0, 15.69, -2.76]).look(),
-    pp("crest", &PARROT_CREST, [0.0, 15.69, -2.76]).look(),
-    pp("beak_a", &PARROT_BEAK_A, [0.0, 16.0, -2.76]).look(),
-    pp("beak_b", &PARROT_BEAK_B, [0.0, 16.0, -2.76]).look(),
-    pp("left_leg", &PARROT_LEG, [1.0, 22.0, -1.0]).limb(0.0, 0.0),
-    pp("right_leg", &PARROT_LEG, [-1.0, 22.0, -1.0]).limb(0.0, 0.0),
+    pp("head2", &PARROT_BROW, [0.0, -2.0, -1.0]).of(4),
+    pp("beak1", &PARROT_BEAK_1, [0.0, -0.5, -1.5]).of(4),
+    pp("beak2", &PARROT_BEAK_2, [0.0, -1.75, -2.45]).of(4),
+    pp("feather", &PARROT_FEATHER, [0.0, -2.15, 0.15])
+        .of(4)
+        .rot(-0.2214, 0.0, 0.0),
+    pp("left_leg", &PARROT_LEG, [1.0, 22.0, -1.05]).rot(-0.0299, 0.0, 0.0),
+    pp("right_leg", &PARROT_LEG, [-1.0, 22.0, -1.05]).rot(-0.0299, 0.0, 0.0),
 ];
 
 const PARROT_TEXTURES: [&str; 5] = [
@@ -1499,19 +853,21 @@ fn parrot_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: horse/horse_brown.png
-const HORSE_BODY: [Cube; 1] = [c([0.0, 32.0], [-5.0, -8.0, -17.0], [10.0, 10.0, 22.0])];
+const HORSE_BODY: [Cube; 1] = [c([0.0, 32.0], [-5.0, -8.0, -17.0], [10.0, 10.0, 22.0]).grow(0.05)];
 const HORSE_HEAD: [Cube; 1] = [c([0.0, 13.0], [-3.0, -11.0, -2.0], [6.0, 5.0, 7.0])];
 const HORSE_MOUTH: [Cube; 1] = [c([0.0, 25.0], [-2.0, -11.0, -7.0], [4.0, 5.0, 5.0])];
-const HORSE_NECK: [Cube; 1] = [c([0.0, 35.0], [-2.0, -11.0, -2.0], [4.0, 12.0, 7.0])];
-const HORSE_MANE: [Cube; 1] = [c([56.0, 36.0], [-1.0, -11.0, 5.0], [2.0, 16.0, 2.0])];
-const HORSE_EAR_L: [Cube; 1] = [c([19.0, 16.0], [0.55, -13.0, 4.0], [2.0, 3.0, 1.0])];
-const HORSE_EAR_R: [Cube; 1] = [c([19.0, 16.0], [-2.55, -13.0, 4.0], [2.0, 3.0, 1.0])];
+const HORSE_NECK: [Cube; 1] = [c([0.0, 35.0], [-2.05, -6.0, -2.0], [4.0, 12.0, 7.0])];
+const HORSE_MANE: [Cube; 1] = [c([56.0, 36.0], [-1.0, -11.0, 5.01], [2.0, 16.0, 2.0])];
+const HORSE_EAR_L: [Cube; 1] = [c([19.0, 16.0], [0.55, -13.0, 4.0], [2.0, 3.0, 1.0]).grow(-0.001)];
+const HORSE_EAR_R: [Cube; 1] = [c([19.0, 16.0], [-2.55, -13.0, 4.0], [2.0, 3.0, 1.0]).grow(-0.001)];
 const HORSE_TAIL: [Cube; 1] = [c([42.0, 36.0], [-1.5, 0.0, 0.0], [3.0, 14.0, 4.0])];
-const HORSE_LEG: [Cube; 1] = [c([48.0, 21.0], [-2.0, 0.0, -2.0], [4.0, 11.0, 4.0])];
-const HORSE_LEG_M: [Cube; 1] = [c([48.0, 21.0], [-2.0, 0.0, -2.0], [4.0, 11.0, 4.0]).flip()];
+const HORSE_HIND_L: [Cube; 1] = [c([48.0, 21.0], [-3.0, -1.01, -1.0], [4.0, 11.0, 4.0]).flip()];
+const HORSE_HIND_R: [Cube; 1] = [c([48.0, 21.0], [-1.0, -1.01, -1.0], [4.0, 11.0, 4.0])];
+const HORSE_FRONT_L: [Cube; 1] = [c([48.0, 21.0], [-3.0, -1.01, -1.9], [4.0, 11.0, 4.0]).flip()];
+const HORSE_FRONT_R: [Cube; 1] = [c([48.0, 21.0], [-1.0, -1.01, -1.9], [4.0, 11.0, 4.0])];
 // net: horse/donkey.png
-const DONKEY_EAR_L: [Cube; 1] = [c([0.0, 12.0], [-0.5, -18.0, 4.0], [2.0, 7.0, 1.0])];
-const DONKEY_EAR_R: [Cube; 1] = [c([0.0, 12.0], [-1.5, -18.0, 4.0], [2.0, 7.0, 1.0]).flip()];
+const DONKEY_EAR_L: [Cube; 1] = [c([0.0, 12.0], [-1.0, -7.0, 0.0], [2.0, 7.0, 1.0])];
+const DONKEY_EAR_R: [Cube; 1] = [c([0.0, 12.0], [-1.0, -7.0, 0.0], [2.0, 7.0, 1.0])];
 
 // net: equipment/horse_saddle/saddle.png (7 uncovered pixels)
 const HORSE_SADDLE: [Cube; 1] = [c([26.0, 0.0], [-5.0, -8.0, -9.0], [10.0, 9.0, 9.0]).grow(0.5)];
@@ -1526,24 +882,23 @@ const HORSE_REIN_R: [Cube; 1] = [c([32.0, 2.0], [-3.1, -6.0, -8.0], [0.0, 3.0, 1
 // net: horse/donkey.png (chests at (26,21), 8 x 8 x 3)
 const DONKEY_CHEST: [Cube; 1] = [c([26.0, 21.0], [-4.0, 0.0, -2.0], [8.0, 8.0, 3.0])];
 
-const FRONT_GAIN: f32 = LEG_SWING;
-static HORSE_PARTS: [PPart; 17] = [
+static HORSE_PARTS: [PPart; 16] = [
     pp("body", &HORSE_BODY, [0.0, 11.0, 5.0]),
-    pp("head_parts", &NO_CUBES, [0.0, 4.0, -10.0])
+    pp("head_parts", &HORSE_NECK, [0.0, 4.0, -12.0])
         .rot(FRAC_PI_6, 0.0, 0.0)
-        .anim(PAnim::LookAdd)
         .head(),
     pp("head", &HORSE_HEAD, [0.0; 3]).of(1),
-    pp("mouth", &HORSE_MOUTH, [0.0; 3]).of(1),
-    pp("neck", &HORSE_NECK, [0.0; 3]).of(1),
+    pp("upper_mouth", &HORSE_MOUTH, [0.0; 3]).of(1),
     pp("mane", &HORSE_MANE, [0.0; 3]).of(1),
-    pp("left_ear", &HORSE_EAR_L, [0.0; 3]).of(1),
-    pp("right_ear", &HORSE_EAR_R, [0.0; 3]).of(1),
-    pp("tail", &HORSE_TAIL, [0.0, 4.0, 10.0]).rot(FRAC_PI_6, 0.0, 0.0),
-    pp("right_hind_leg", &HORSE_LEG_M, [-4.0, 13.0, 7.0]).limb(0.0, FRONT_GAIN),
-    pp("left_hind_leg", &HORSE_LEG, [4.0, 13.0, 7.0]).limb(PI, FRONT_GAIN),
-    pp("right_front_leg", &HORSE_LEG_M, [-4.0, 13.0, -9.0]).limb(PI, FRONT_GAIN),
-    pp("left_front_leg", &HORSE_LEG, [4.0, 13.0, -9.0]).limb(0.0, FRONT_GAIN),
+    pp("left_ear", &HORSE_EAR_L, [0.0; 3]).of(2),
+    pp("right_ear", &HORSE_EAR_R, [0.0; 3]).of(2),
+    pp("tail", &HORSE_TAIL, [0.0, -5.0, 2.0])
+        .of(0)
+        .rot(FRAC_PI_6, 0.0, 0.0),
+    pp("right_hind_leg", &HORSE_HIND_R, [-4.0, 14.0, 7.0]).limb(PI, 0.5),
+    pp("left_hind_leg", &HORSE_HIND_L, [4.0, 14.0, 7.0]).limb(0.0, 0.5),
+    pp("right_front_leg", &HORSE_FRONT_R, [-4.0, 14.0, -10.0]).limb(0.0, 0.8),
+    pp("left_front_leg", &HORSE_FRONT_L, [4.0, 14.0, -10.0]).limb(PI, 0.8),
     pp("saddle", &HORSE_SADDLE, [0.0; 3]).of(0).mask(SADDLE),
     pp("head_saddle", &HORSE_HEAD_SADDLE, [0.0; 3])
         .of(1)
@@ -1557,19 +912,19 @@ static HORSE_PARTS: [PPart; 17] = [
         .rot(-FRAC_PI_6, 0.0, 0.0)
         .mask(RIDDEN),
 ];
-static DONKEY_PARTS: [PPart; 19] = [
+static DONKEY_PARTS: [PPart; 18] = [
     HORSE_PARTS[0],
     HORSE_PARTS[1],
     HORSE_PARTS[2],
     HORSE_PARTS[3],
     HORSE_PARTS[4],
-    HORSE_PARTS[5],
-    pp("left_ear", &DONKEY_EAR_L, [0.0; 3])
-        .of(1)
-        .rot(0.0, 0.0, 0.2618),
-    pp("right_ear", &DONKEY_EAR_R, [0.0; 3])
-        .of(1)
-        .rot(0.0, 0.0, -0.2618),
+    pp("left_ear", &DONKEY_EAR_L, [1.25, -10.0, 4.0])
+        .of(2)
+        .rot(0.2618, 0.0, 0.2618),
+    pp("right_ear", &DONKEY_EAR_R, [-1.25, -10.0, 4.0])
+        .of(2)
+        .rot(0.2618, 0.0, -0.2618),
+    HORSE_PARTS[7],
     HORSE_PARTS[8],
     HORSE_PARTS[9],
     HORSE_PARTS[10],
@@ -1578,7 +933,6 @@ static DONKEY_PARTS: [PPart; 19] = [
     HORSE_PARTS[13],
     HORSE_PARTS[14],
     HORSE_PARTS[15],
-    HORSE_PARTS[16],
     pp("left_chest", &DONKEY_CHEST, [6.0, -8.0, 0.0])
         .of(0)
         .rot(0.0, -HALF_PI, 0.0)
@@ -1760,7 +1114,14 @@ fn llama_layers(look: &Look, out: &mut Layers) {
 fn trader_llama_layers(look: &Look, out: &mut Layers) {
     let mask = if look.chested { BASE | DECOR } else { BASE };
     out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]).on(mask, 0.0));
-    llama_extra(look, out);
+    if look.body_item >= 8 {
+        llama_extra(look, out);
+    } else {
+        out.push(Layer::base(
+            tex!("equipment/llama_body/trader_llama.png"),
+            [128, 64],
+        ));
+    }
 }
 
 // net: bear/polarbear.png
@@ -1792,27 +1153,25 @@ fn bear_layers(_: &Look, out: &mut Layers) {
 
 // net: wolf/wolf.png
 const WOLF_HEAD: [Cube; 4] = [
-    c([0.0, 0.0], [-3.0, -3.0, -3.0], [6.0, 6.0, 4.0]),
-    c([16.0, 14.0], [-3.0, -5.0, 0.0], [2.0, 2.0, 1.0]),
-    c([16.0, 14.0], [1.0, -5.0, 0.0], [2.0, 2.0, 1.0]),
-    c([0.0, 10.0], [-1.5, 0.0, -3.0], [3.0, 3.0, 4.0]),
+    c([0.0, 0.0], [-2.0, -3.0, -2.0], [6.0, 6.0, 4.0]),
+    c([16.0, 14.0], [-2.0, -5.0, 0.0], [2.0, 2.0, 1.0]),
+    c([16.0, 14.0], [2.0, -5.0, 0.0], [2.0, 2.0, 1.0]),
+    c([0.0, 10.0], [-0.5, 0.0, -5.0], [3.0, 3.0, 4.0]),
 ];
-const WOLF_BODY: [Cube; 1] = [c([18.0, 14.0], [-4.0, -2.0, -3.0], [6.0, 9.0, 6.0])];
-const WOLF_MANE: [Cube; 1] = [c([21.0, 0.0], [-4.0, -3.0, -3.0], [8.0, 6.0, 7.0])];
-const WOLF_LEG: [Cube; 1] = [c([0.0, 18.0], [-1.0, 0.0, -1.0], [2.0, 8.0, 2.0])];
-const WOLF_TAIL: [Cube; 1] = [c([9.0, 18.0], [-1.0, 0.0, -1.0], [2.0, 8.0, 2.0])];
+const WOLF_BODY: [Cube; 1] = [c([18.0, 14.0], [-3.0, -2.0, -3.0], [6.0, 9.0, 6.0])];
+const WOLF_MANE: [Cube; 1] = [c([21.0, 0.0], [-3.0, -3.0, -3.0], [8.0, 6.0, 7.0])];
+const WOLF_LEG: [Cube; 1] = [c([0.0, 18.0], [0.0, 0.0, -1.0], [2.0, 8.0, 2.0])];
+const WOLF_TAIL: [Cube; 1] = [c([9.0, 18.0], [0.0, 0.0, -1.0], [2.0, 8.0, 2.0])];
 
 static WOLF_PARTS_P: [PPart; 8] = [
     pp("head", &WOLF_HEAD, [-1.0, 13.5, -7.0]).look(),
     pp("body", &WOLF_BODY, [0.0, 14.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
-    pp("mane", &WOLF_MANE, [-1.0, 14.0, -3.0]).rot(HALF_PI, 0.0, 0.0),
-    pp("leg_back_right", &WOLF_LEG, [-2.5, 16.0, 7.0]).limb(0.0, LEG_SWING),
-    pp("leg_back_left", &WOLF_LEG, [0.5, 16.0, 7.0]).limb(PI, LEG_SWING),
-    pp("leg_front_right", &WOLF_LEG, [-2.5, 16.0, -4.0]).limb(PI, LEG_SWING),
-    pp("leg_front_left", &WOLF_LEG, [0.5, 16.0, -4.0]).limb(0.0, LEG_SWING),
-    pp("tail", &WOLF_TAIL, [-1.0, 12.0, 8.0])
-        .rot(0.6283, 0.0, 0.0)
-        .sine(0, 0.1, 0.1, 0.0),
+    pp("upper_body", &WOLF_MANE, [-1.0, 14.0, -3.0]).rot(HALF_PI, 0.0, 0.0),
+    pp("right_hind_leg", &WOLF_LEG, [-2.5, 16.0, 7.0]).limb(0.0, LEG_SWING),
+    pp("left_hind_leg", &WOLF_LEG, [0.5, 16.0, 7.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &WOLF_LEG, [-2.5, 16.0, -4.0]).limb(PI, LEG_SWING),
+    pp("left_front_leg", &WOLF_LEG, [0.5, 16.0, -4.0]).limb(0.0, LEG_SWING),
+    pp("tail", &WOLF_TAIL, [-1.0, 12.0, 8.0]).rot(0.6283, 0.0, 0.0),
 ];
 
 /// Wolf variants in the order of the variant registry's names.
@@ -1909,30 +1268,28 @@ fn squid_layers(_: &Look, out: &mut Layers) {
 }
 
 fn glow_squid_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("squid/glow_squid.png"), [64, 32]).glowing());
+    out.push(Layer::base(tex!("squid/glow_squid.png"), [64, 32]));
 }
 
 // net: snow_golem.png
-const SNOW_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
-// Measured against the real frames (`p3_shape` snow golem): the middle section is the 10 wide one and the
-// bottom the 12 wide one, and the whole model is drawn at 0.844 of its box size.
-const SNOW_UPPER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
-const SNOW_LOWER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0])];
-const SNOW_ARM: [Cube; 1] = [c([32.0, 0.0], [-1.0, 0.0, -1.0], [12.0, 2.0, 2.0])];
+const SNOW_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(-0.5)];
+const SNOW_UPPER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0]).grow(-0.5)];
+const SNOW_LOWER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0]).grow(-0.5)];
+const SNOW_ARM: [Cube; 1] = [c([32.0, 0.0], [-1.0, 0.0, -1.0], [12.0, 2.0, 2.0]).grow(-0.5)];
 
 // The pumpkin is a block drawn 0.625 times its size on the head: six flat 16 x 16 planes of the
 // block textures, scaled to 10 pixels.
 const PUMPKIN_PLANE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -8.0, -8.0], [16.0, 16.0, 0.0])];
-const PUMPKIN_SCALE: f32 = 0.74;
-const PUMPKIN_PIVOT: [f32; 3] = [0.0, -6.5, 0.0];
+const PUMPKIN_SCALE: f32 = 0.625;
+const PUMPKIN_PIVOT: [f32; 3] = [0.0, -5.5, 0.0];
 
-static SNOW_PARTS: [PPart; 10] = [
-    pp("head", &SNOW_HEAD, [0.0, 0.13, 0.0]).look(),
-    pp("upper_body", &SNOW_UPPER, [0.0, 10.88, 0.0]),
-    pp("lower_body", &SNOW_LOWER, [0.0, 22.76, 0.0]),
-    pp("left_arm", &SNOW_ARM, [5.0, 4.5, 0.0]).rot(0.0, 0.0, 0.72),
-    pp("right_arm", &SNOW_ARM, [-3.47, 4.31, 0.0]).rot(0.0, PI, -1.35),
-    pp("pumpkin_front", &PUMPKIN_PLANE, [0.0, -6.5, 0.7])
+static SNOW_PARTS: [PPart; 11] = [
+    pp("head", &SNOW_HEAD, [0.0, 4.0, 0.0]).look(),
+    pp("upper_body", &SNOW_UPPER, [0.0, 13.0, 0.0]),
+    pp("lower_body", &SNOW_LOWER, [0.0, 24.0, 0.0]),
+    pp("left_arm", &SNOW_ARM, [5.0, 6.0, 0.0]).rot(0.0, 0.0, 1.0),
+    pp("right_arm", &SNOW_ARM, [-5.0, 6.0, 0.0]).rot(0.0, PI, -1.0),
+    pp("pumpkin_front", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
         .of(0)
         .scaled(PUMPKIN_SCALE)
         .mask(STATE_A),
@@ -1941,7 +1298,7 @@ static SNOW_PARTS: [PPart; 10] = [
         .rot(0.0, PI, 0.0)
         .scaled(PUMPKIN_SCALE)
         .mask(DECOR),
-    pp("pumpkin_left", &PUMPKIN_PLANE, [0.64, -6.5, 0.0])
+    pp("pumpkin_left", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
         .of(0)
         .rot(0.0, HALF_PI, 0.0)
         .scaled(PUMPKIN_SCALE)
@@ -1951,7 +1308,12 @@ static SNOW_PARTS: [PPart; 10] = [
         .rot(0.0, -HALF_PI, 0.0)
         .scaled(PUMPKIN_SCALE)
         .mask(DECOR),
-    pp("pumpkin_top", &PUMPKIN_PLANE, [0.0, -6.15, 0.0])
+    pp("pumpkin_top", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+        .of(0)
+        .rot(-HALF_PI, 0.0, 0.0)
+        .scaled(PUMPKIN_SCALE)
+        .mask(STATE_B),
+    pp("pumpkin_bottom", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
         .of(0)
         .rot(HALF_PI, 0.0, 0.0)
         .scaled(PUMPKIN_SCALE)
@@ -1980,15 +1342,31 @@ fn snow_golem_layers(look: &Look, out: &mut Layers) {
 }
 
 pub static PASSIVE_MODELS: [PModel; 18] = [
-    model("minecraft:cat", 0.8, &CAT_PARTS, cat_layers, 0.4).with_baby(Baby::Whole),
-    model("minecraft:ocelot", 1.0, &CAT_PARTS, ocelot_layers, 0.4).with_baby(Baby::Whole),
-    model("minecraft:rabbit", 1.0, &RABBIT_PARTS, rabbit_layers, 0.3).with_baby(Baby::Whole),
-    model("minecraft:fox", 1.0, &FOX_PARTS, fox_layers, 0.4).with_baby(Baby::Whole),
-    model("minecraft:bee", 1.0, &BEE_PARTS, bee_layers, 0.4).with_baby(Baby::Whole),
-    model("minecraft:parrot", 1.0, &PARROT_PARTS, parrot_layers, 0.3),
-    model("minecraft:horse", 1.0, &HORSE_PARTS, horse_layers, 0.75).with_baby(Baby::Whole),
-    model("minecraft:donkey", 0.87, &DONKEY_PARTS, donkey_layers, 0.75).with_baby(Baby::Whole),
-    model("minecraft:mule", 0.92, &DONKEY_PARTS, mule_layers, 0.75).with_baby(Baby::Whole),
+    model("minecraft:cat", 0.8, &CAT_PARTS, cat_layers, 0.4)
+        .with_young(&young::CAT)
+        .acting(animal_poses::cat),
+    model("minecraft:ocelot", 1.0, &CAT_PARTS, ocelot_layers, 0.4)
+        .with_young(&young::OCELOT)
+        .acting(animal_poses::cat),
+    model("minecraft:rabbit", 0.6, &RABBIT_PARTS, rabbit_layers, 0.3)
+        .with_young(&young::RABBIT)
+        .acting(animal_poses::rabbit),
+    model("minecraft:fox", 1.0, &FOX_PARTS, fox_layers, 0.4)
+        .with_young(&young::FOX)
+        .acting(animal_poses::fox),
+    model("minecraft:bee", 1.0, &BEE_PARTS, bee_layers, 0.4)
+        .with_baby(Baby::Whole)
+        .acting(animal_poses::bee),
+    model("minecraft:parrot", 1.0, &PARROT_PARTS, parrot_layers, 0.3).acting(animal_poses::parrot),
+    model("minecraft:horse", 1.1, &HORSE_PARTS, horse_layers, 0.75)
+        .with_young(&young::HORSE)
+        .acting(animal_poses::horse),
+    model("minecraft:donkey", 0.87, &DONKEY_PARTS, donkey_layers, 0.75)
+        .with_young(&young::DONKEY)
+        .acting(animal_poses::horse),
+    model("minecraft:mule", 0.92, &DONKEY_PARTS, mule_layers, 0.75)
+        .with_young(&young::MULE)
+        .acting(animal_poses::horse),
     model(
         "minecraft:skeleton_horse",
         1.0,
@@ -1996,7 +1374,8 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         skeleton_horse_layers,
         0.75,
     )
-    .with_baby(Baby::Whole),
+    .with_young(&young::UNDEAD_HORSE)
+    .acting(animal_poses::horse),
     model(
         "minecraft:zombie_horse",
         1.0,
@@ -2004,26 +1383,30 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         zombie_horse_layers,
         0.75,
     )
-    .with_baby(Baby::Whole),
-    model("minecraft:llama", 1.0, &LLAMA_PARTS, llama_layers, 0.75).with_baby(Baby::Whole),
+    .with_young(&young::UNDEAD_HORSE)
+    .acting(animal_poses::horse),
+    model("minecraft:llama", 1.0, &LLAMA_PARTS, llama_layers, 0.7).with_young(&young::LLAMA),
     model(
         "minecraft:trader_llama",
         1.0,
         &LLAMA_PARTS,
         trader_llama_layers,
-        0.75,
+        0.7,
     )
-    .with_baby(Baby::Whole),
-    model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 1.0).with_baby(Baby::Bear),
-    model("minecraft:wolf", 1.0, &WOLF_PARTS_P, wolf_layers, 0.5).with_baby(Baby::Quad),
+    .with_young(&young::LLAMA),
+    model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 0.9)
+        .with_young(&young::POLAR_BEAR),
+    model("minecraft:wolf", 1.0, &WOLF_PARTS_P, wolf_layers, 0.5)
+        .with_young(&young::WOLF)
+        .acting(animal_poses::wolf),
     model(
         "minecraft:snow_golem",
-        0.844,
+        1.0,
         &SNOW_PARTS,
         snow_golem_layers,
         0.5,
     )
-    .with_baby(Baby::Whole),
+    .acting(animal_poses::snow_golem),
     model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0).with_baby(Baby::Whole),
     model(
         "minecraft:glow_squid",
@@ -2035,13 +1418,18 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     .with_baby(Baby::Whole),
 ];
 
-/// The passive model called `name` (`minecraft:` prefix optional).
-pub fn passive_model(name: &str) -> Option<&'static PModel> {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+fn models() -> impl Iterator<Item = &'static PModel> {
     PASSIVE_MODELS
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())
-        .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
+        .chain(super::ghast_nautilus::GHAST_NAUTILUS_MODELS.iter())
+        .chain([&super::dragon::DRAGON_MODEL])
+}
+
+/// The passive model called `name` (`minecraft:` prefix optional).
+pub fn passive_model(name: &str) -> Option<&'static PModel> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    models().find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
 #[allow(dead_code)]
@@ -2055,10 +1443,7 @@ mod tests {
 
     #[test]
     fn models_fit_the_part_budget() {
-        for m in PASSIVE_MODELS
-            .iter()
-            .chain(super::super::passive_more::MORE_MODELS.iter())
-        {
+        for m in models() {
             assert!(m.parts.len() <= MAX_PARTS, "{} has too many parts", m.name);
             assert!(m.quad_count() > 0, "{} draws nothing", m.name);
             assert!(passive_model(m.name).is_some());
@@ -2067,10 +1452,7 @@ mod tests {
 
     #[test]
     fn every_model_has_a_base_layer_for_default_look() {
-        for m in PASSIVE_MODELS
-            .iter()
-            .chain(super::super::passive_more::MORE_MODELS.iter())
-        {
+        for m in models() {
             let layers = m.layers_of(&Look::default());
             assert!(!layers.as_slice().is_empty(), "{} has no layers", m.name);
             for l in layers.as_slice() {
@@ -2079,12 +1461,35 @@ mod tests {
         }
     }
 
+    /// The offsets the real client's model recorder gave for a baby rabbit (oracle run
+    /// 52111570780), in pixels, y down.
+    #[test]
+    fn a_baby_rabbit_has_a_big_head() {
+        let model = passive_model("minecraft:rabbit").unwrap();
+        let pose = MobPose {
+            baby: true,
+            body_yaw: 180.0,
+            ..MobPose::default()
+        };
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        model.pose_parts(&pose, &Look::default(), &mut mats);
+        for (part, real) in [
+            ("head", [0.0, 21.5094, 0.566]),
+            ("body", [0.0, 22.0, 3.2]),
+            ("left_front_leg", [1.2, 21.2, -0.4]),
+            ("left_haunch", [1.2, 21.4, 1.48]),
+            ("tail", [0.0, 22.4, 2.8]),
+        ] {
+            let index = model.parts.iter().position(|p| p.name == part).unwrap();
+            let at = mats[index].transform_point3(Vec3::ZERO) * 16.0;
+            let ours = Vec3::new(-at.x, MODEL_LIFT * 16.0 - at.y, at.z);
+            assert!((ours - Vec3::from(real)).length() < 0.02, "{part}: {ours}");
+        }
+    }
+
     #[test]
     fn variants_never_index_out_of_range() {
-        for m in PASSIVE_MODELS
-            .iter()
-            .chain(super::super::passive_more::MORE_MODELS.iter())
-        {
+        for m in models() {
             for variant in [0u8, 1, 5, 11, 99, 255] {
                 let look = Look {
                     variant,

@@ -524,6 +524,17 @@ pub struct PeakstoneMods {
     loads: u64,
 }
 
+/// `<id>.json`, or `<id>.mod.json` for an id that would give the name of one of the game's own files. An id never
+/// holds a dot, so no other mod can have that name.
+fn settings_file_name(id: &str) -> String {
+    let name = format!("{id}.json");
+    if [DISABLED_FILE, BINDS_FILE].contains(&name.as_str()) {
+        format!("{id}.mod.json")
+    } else {
+        name
+    }
+}
+
 fn load_settings(file: &PathBuf) -> BTreeMap<String, String> {
     fs::read(file)
         .ok()
@@ -606,7 +617,7 @@ impl PeakstoneMods {
         };
         let element = intern(&format!("{PEAKSTONE_PREFIX}{}", manifest.id));
         let label = intern(&manifest.name);
-        let settings_file = folders.settings.join(format!("{}.json", manifest.id));
+        let settings_file = folders.settings.join(settings_file_name(&manifest.id));
         let host = GameHost {
             frame: Rc::clone(&self.frame),
             camera: None,
@@ -1827,6 +1838,29 @@ mod tests {
         let again = PeakstoneMods::new(Some(tmp.path().to_path_buf()));
         assert!(again.disabled.contains("travel-stats"));
         assert!(!again.disabled.contains("my-hud"));
+    }
+
+    #[test]
+    fn a_mods_settings_never_replace_the_games_own_files() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let wasm = wat::parse_str(DRAWING_MOD).expect("wat");
+        let folders = Folders::at(tmp.path());
+        fs::create_dir_all(&folders.drop).expect("drop folder");
+        for id in ["disabled", "binds"] {
+            fs::write(folders.drop.join(format!("{id}.mpk")), package(id, &wasm)).expect("write");
+        }
+        let mut mods = PeakstoneMods::new(Some(tmp.path().to_path_buf()));
+        mods.set_enabled("travel-stats", false);
+        mods.reload(&BitmapFont::from_atlas(&[]));
+        assert_eq!(mods.statuses().len(), 2);
+        assert!(!folders.settings.join(BINDS_FILE).exists());
+        for id in ["disabled", "binds"] {
+            let saved = fs::read_to_string(folders.settings.join(format!("{id}.mod.json")));
+            assert_eq!(saved.expect("settings"), r#"{"scale":"2"}"#);
+        }
+        let again = PeakstoneMods::new(Some(tmp.path().to_path_buf()));
+        assert!(again.disabled.contains("travel-stats"));
+        assert_eq!(settings_file_name("travel-stats"), "travel-stats.json");
     }
 
     #[test]

@@ -4,8 +4,10 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_integrated_server::v774::{
-    FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig, TcpHost, item_blocks,
+    Distances, FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig, TcpHost,
+    item_blocks,
 };
+use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 
 const VERSION_ID: &str = "1.21.11";
@@ -14,11 +16,17 @@ const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
 
 pub struct Hosted {
     host: TcpHost,
+    distances: Arc<Distances>,
 }
 
 impl Hosted {
     pub fn address(&self) -> SocketAddr {
         self.host.local_addr()
+    }
+
+    /// The player's Render Distance and Simulation Distance, which a running world follows.
+    pub fn set_distances(&self, view: i32, simulation: i32) {
+        self.distances.set(view, simulation);
     }
 }
 
@@ -39,20 +47,18 @@ pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
         log::warn!("the 1.21.11 jar is missing; crafting has no recipes");
         return RecipeBook::empty();
     };
-    let files: Vec<(String, Vec<u8>)> = jar
-        .names_with(RECIPE_DIR, ".json")
+    let paths = jar.names_with(RECIPE_DIR, ".json");
+    let files: Vec<(String, Vec<u8>)> = paths
         .iter()
-        .filter_map(|path| {
+        .zip(jar.read_all(&paths))
+        .filter_map(|(path, bytes)| {
             let name = path.strip_prefix(RECIPE_DIR)?.strip_suffix(".json")?;
-            Some((format!("minecraft:{name}"), jar.read(path).ok()?))
+            Some((format!("minecraft:{name}"), bytes.ok()?))
         })
         .collect();
     // When each recipe unlocks: the recipe advancements of the same jar.
-    let advancements: Vec<Vec<u8>> = jar
-        .names_with(ADVANCEMENT_DIR, ".json")
-        .iter()
-        .filter_map(|path| jar.read(path).ok())
-        .collect();
+    let paths = jar.names_with(ADVANCEMENT_DIR, ".json");
+    let advancements: Vec<Vec<u8>> = jar.read_all(&paths).into_iter().flatten().collect();
     let book = RecipeBook::load_with_unlocks(items, &files, &advancements, &mut |tag| {
         let path = tag.strip_prefix("minecraft:")?;
         jar.read(&format!("data/minecraft/tags/item/{path}.json"))
@@ -71,27 +77,38 @@ pub fn saves() -> SavesV774 {
     )
 }
 
-/// Opens a saved world and serves it on `config`. Dropping the result saves it.
-pub fn open_world(folder: &str, config: HostConfig) -> Result<Hosted> {
-    let (blocks, items) =
-        read_registries().context("the 1.21.11 block and item lists are missing")?;
-    let blocks = Arc::new(blocks);
-    let items = Arc::new(items.unwrap_or_else(ItemRegistry::empty));
+/// Opens a saved world and serves it on `config`. Dropping the result saves it. `nameless` is the
+/// name of an owner without an account.
+pub fn open_world(
+    folder: &str,
+    config: HostConfig,
+    nameless: Option<&str>,
+    blocks: &BlockRegistry,
+    items: &ItemRegistry,
+    distances: Distances,
+) -> Result<Hosted> {
+    let distances = Arc::new(distances);
+    let blocks = Arc::new(blocks.clone());
+    let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
+        distances: Some(distances.clone()),
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
     };
     let target = saves()
         .open_locked(folder, blocks.clone(), items)
         .with_context(|| format!("cannot open the world {folder}"))?;
+    if let Some(name) = nameless {
+        target.hand_over_nameless_player(offline_uuid(name));
+    }
     let flat = FlatBlocks::from_registry(&blocks);
     let server = LocalServer::spawn_saved(config_with_recipes, flat, target)
         .context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world {folder} is open on {}", host.local_addr());
-    Ok(Hosted { host })
+    Ok(Hosted { host, distances })
 }
 
 pub fn start(config: HostConfig) -> Result<Hosted> {
@@ -139,7 +156,10 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world is open on {}", host.local_addr());
-    Ok(Hosted { host })
+    Ok(Hosted {
+        host,
+        distances: Arc::new(Distances::new(8, 8)),
+    })
 }
 
 #[cfg(test)]

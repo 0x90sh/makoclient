@@ -7,7 +7,8 @@ use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolde
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
-use crate::held_name::{self, HeldName};
+use crate::held_name;
+use crate::v774_held_name::HeldName;
 
 pub mod bundle_tooltip;
 pub mod item_bars;
@@ -74,6 +75,11 @@ const XP_LEVEL_GREEN: u32 = 0x80ff20;
 const HEART_ROW_STEP: f32 = 10.0;
 const MIN_HEART_ROW_STEP: f32 = 3.0;
 const MAX_HEART_SLOTS: u32 = 100;
+/// The hearts of 2048 points, the most the `max_absorption` attribute allows (minecraft.wiki,
+/// Attribute).
+const MAX_ABSORPTION_HEARTS: u32 = 1024;
+/// More air than any entity has: a hundred bubbles.
+const MAX_SHOWN_AIR: i32 = 100 * AIR_BUBBLE_TICKS;
 /// A heart in the regeneration wave sits two pixels higher.
 const REGENERATION_LIFT: f32 = 2.0;
 const FROZEN_TICKS_FOR_HEARTS: i32 = 140;
@@ -217,7 +223,8 @@ pub fn slot_icon(
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
-        .or_else(|| potion_slot_icon(slot, lookups, resolve))
+        .or_else(|| coloured_slot_icon(slot, lookups, resolve))
+        .or_else(|| state_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
     icon.bar = item_bars::bar(slot, items);
@@ -247,49 +254,77 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:experience_bottle"
                     | "minecraft:enchanted_book"
                     | "minecraft:nether_star"
+                    | "minecraft:debug_stick"
             )
         )
     })
 }
 
-/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
-/// the colour of its effects.
-fn potion_slot_icon(
+/// A light or test block with a state of its own is asked for as `minecraft:light|state:level=7`.
+fn state_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    use std::fmt::Write;
     let name = lookups.item_name(slot.item_id)?;
-    if !matches!(
-        name,
-        "minecraft:potion"
-            | "minecraft:splash_potion"
-            | "minecraft:lingering_potion"
-            | "minecraft:tipped_arrow"
-    ) {
+    if !matches!(name, "minecraft:light" | "minecraft:test_block") {
         return None;
     }
-    let contents = slot.added.iter().find_map(|c| match c {
-        DataComponent::PotionContents(contents) => Some(contents),
+    let state = slot.added.iter().find_map(|component| match component {
+        DataComponent::BlockState(state) => state.first(),
         _ => None,
-    })?;
-    let color = crate::v774_tooltip::potion_color(contents, lookups);
+    });
+    let (key, value) = match state {
+        Some((key, value)) => (key.as_str(), value.as_str()),
+        // A light without a state shows the brightest one (oracle run 52116537840).
+        None if name == "minecraft:light" => ("level", "15"),
+        None => return None,
+    };
+    Some(keyed_icon(
+        name,
+        format_args!("|state:{key}={value}"),
+        slot.count,
+        resolve,
+    ))
+}
+
+/// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
+/// buffer.
+fn keyed_icon(
+    name: &str,
+    rest: std::fmt::Arguments,
+    count: i32,
+    resolve: IconResolver,
+) -> SlotIcon {
+    use std::fmt::Write;
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|tint:{color:06x}");
+        let _ = key.write_fmt(rest);
         resolve.icon(&key)
     });
-    Some(SlotIcon {
+    SlotIcon {
         rgb: color_of(name.as_bytes()),
-        count: slot.count,
+        count,
         slot: found,
         glint: false,
         bar: None,
         cooldown: 0,
-    })
+    }
+}
+
+/// A potion, tipped arrow or piece of dyed leather is asked for as `minecraft:potion|tint:RRGGBB`, so
+/// it shows the colour of its effects or its dye.
+fn coloured_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    let name = lookups.item_name(slot.item_id)?;
+    let color = crate::v774_hand::stack_colour(name, slot, lookups)?;
+    let rest = format_args!("|tint:{color:06x}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
 }
 
 thread_local! {
@@ -1414,7 +1449,9 @@ pub fn health_hearts(max_health: f32) -> u32 {
 }
 
 pub fn absorption_hearts(absorption: i32) -> u32 {
-    (absorption.max(0) as u32).div_ceil(2)
+    (absorption.max(0) as u32)
+        .div_ceil(2)
+        .min(MAX_ABSORPTION_HEARTS)
 }
 
 pub fn heart_rows(hearts: u32) -> u32 {
@@ -1472,6 +1509,7 @@ fn ceil_div(value: i32, divisor: i32) -> i32 {
 
 /// Whole bubbles and the bubble that is bursting, counted from the right.
 pub fn air_bubbles(air: i32) -> (u32, u32) {
+    let air = air.clamp(0, MAX_SHOWN_AIR);
     let full = ceil_div(air - AIR_BURST_TICKS, AIR_BUBBLE_TICKS);
     let total = ceil_div(air, AIR_BUBBLE_TICKS);
     (full as u32, (total - full).max(0) as u32)
@@ -1784,9 +1822,7 @@ enum Bar {
 #[derive(Default)]
 pub struct Hud {
     vitals: Vitals,
-    held: HeldName,
-    held_title: Vec<FlatSpan>,
-    held_seen: Slot,
+    pub held: HeldName,
     /// The theme's crosshair and hotbar colours; empty draws the vanilla sprites untinted.
     colors: mako_mods::HudColors,
     pub locator: Locator,
@@ -1801,27 +1837,7 @@ impl Hud {
         self.colors = colors;
     }
 
-    /// Called every frame with the main hand stack; `name` runs only when the
-    /// stack changed, so a frame with the same item allocates nothing.
-    pub fn set_held(&mut self, slot: &Slot, name: impl FnOnce() -> Vec<FlatSpan>) {
-        if *slot == self.held_seen {
-            return;
-        }
-        self.held_seen.clone_from(slot);
-        let spans = if slot.is_empty() { Vec::new() } else { name() };
-        if spans.is_empty() {
-            self.held_title.clear();
-            self.held.change(None);
-            return;
-        }
-        let text: String = spans.iter().map(|span| span.text.as_str()).collect();
-        let key = u16::try_from(slot.item_id).unwrap_or(u16::MAX);
-        self.held.change(Some((key, text)));
-        self.held_title = spans;
-    }
-
     pub fn advance(&mut self, dt: f32, input: &HudInput) {
-        self.held.advance(dt);
         self.locator.advance(dt);
         if !bars_visible(input.game_mode) {
             return;
@@ -1931,10 +1947,10 @@ impl Hud {
         let Some(alpha) = self.held.alpha() else {
             return;
         };
-        let text_width = spans_width(ui, &self.held_title);
+        let text_width = spans_width(ui, self.held.spans());
         let x = ((width - text_width) / 2.0).floor();
         let y = held_name::name_top(height, bars_visible(input.game_mode));
-        draw_spans(ui, (x, y), &self.held_title, alpha, true);
+        draw_spans(ui, (x, y), self.held.spans(), alpha, true);
     }
 
     fn experience(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
@@ -2190,58 +2206,10 @@ mod tests {
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
 
-    fn stack(item_id: i32, count: i32) -> Slot {
-        Slot {
-            count,
-            item_id,
-            added: Vec::new(),
-            removed: Vec::new(),
-        }
-    }
-
-    fn span(text: &str) -> Vec<FlatSpan> {
-        vec![FlatSpan {
-            text: text.to_string(),
-            color: 0xffffff,
-            bold: false,
-            marks: 0,
-            events: None,
-        }]
-    }
-
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
         // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
         assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
-    }
-
-    #[test]
-    fn the_held_name_is_built_only_when_the_stack_changes() {
-        let mut hud = Hud::default();
-        let mut builds = 0;
-        let frames = [
-            stack(1, 1),
-            stack(1, 1),
-            stack(1, 1),
-            stack(2, 1),
-            stack(2, 1),
-        ];
-        for slot in &frames {
-            hud.set_held(slot, || {
-                builds += 1;
-                span("Item")
-            });
-        }
-        assert_eq!(builds, 2);
-        // A count change is a new stack too (the name may carry it).
-        hud.set_held(&stack(2, 3), || {
-            builds += 1;
-            span("Item")
-        });
-        assert_eq!(builds, 3);
-        // Emptying the hand never asks for a name.
-        hud.set_held(&Slot::empty(), || panic!("empty hand has no name"));
-        hud.set_held(&Slot::empty(), || panic!("still empty"));
     }
 
     fn input() -> HudInput {
@@ -2641,7 +2609,8 @@ mod tests {
         let creative = HudInput::from_player(&player, true, false);
         assert_eq!(creative.game_mode, 1);
         assert!(creative.hardcore);
-        assert_eq!(creative.health, 0.0);
+        // A new player has full hearts before the server says so.
+        assert_eq!(creative.health, 20.0);
     }
 
     #[test]
@@ -2649,6 +2618,9 @@ mod tests {
         assert_eq!(health_hearts(20.0), 10);
         assert_eq!(health_hearts(30.0), 15);
         assert_eq!(health_hearts(1.0), 1);
+        assert_eq!(absorption_hearts(i32::MAX), 1024);
+        assert_eq!(air_bubbles(i32::MAX), (100, 0));
+        assert_eq!(air_bubbles(i32::MIN), (0, 0));
         assert_eq!(absorption_hearts(0), 0);
         assert_eq!(absorption_hearts(1), 1);
         assert_eq!(absorption_hearts(4), 2);

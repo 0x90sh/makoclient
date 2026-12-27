@@ -22,8 +22,10 @@ use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 mod husbandry;
+mod lightning;
 
 pub use husbandry::{Husbandry, ItemUse};
+pub(crate) use lightning::DAMAGE_LIGHTNING;
 
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
@@ -460,12 +462,12 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
     (points, toughness)
 }
 
-/// Whether armour softens this kind of damage: mob blows, arrows and explosions do; falls and
-/// fire do not.
+/// Whether armour softens this kind of damage: mob blows, arrows, explosions and
+/// lightning do; falls and fire do not.
 pub fn armour_applies(damage_type: i32) -> bool {
     matches!(
         damage_type,
-        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION
+        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION | DAMAGE_LIGHTNING
     )
 }
 
@@ -1498,6 +1500,7 @@ pub struct Mobs {
     rng: Option<Rng>,
     populated: std::collections::HashSet<(i32, i32)>,
     pending_loot: Vec<PendingLoot>,
+    bolts: Vec<lightning::Bolt>,
     spawn_time: i64,
     /// The `doMobSpawning` rule turned off.
     no_spawning: bool,
@@ -3702,7 +3705,7 @@ mod tests {
         "minecraft:dirt": {}, "minecraft:wheat": {}, "minecraft:bucket": {}, "minecraft:egg": {}
     }"#;
 
-    struct Fixture {
+    pub(super) struct Fixture {
         world: ServerWorld,
         blocks: BlockRegistry,
         items: ItemRegistry,
@@ -3710,7 +3713,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let blocks = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
             let flat = FlatBlocks::from_registry(&blocks);
             Self {
@@ -3721,7 +3724,7 @@ mod tests {
             }
         }
 
-        fn surface(&mut self) -> f64 {
+        pub(super) fn surface(&mut self) -> f64 {
             f64::from(self.world.surface_y())
         }
 
@@ -3734,9 +3737,25 @@ mod tests {
             };
             mobs.tick(&mut ctx, players, time, out);
         }
+
+        pub(super) fn lightning(
+            &mut self,
+            mobs: &mut Mobs,
+            players: &[PlayerRef],
+            storm: bool,
+            out: &mut MobOutput,
+        ) {
+            let mut ctx = World {
+                world: &mut self.world,
+                blocks: &self.blocks,
+                items: &self.items,
+                physics: &self.physics,
+            };
+            mobs.tick_lightning(&mut ctx, players, storm, out);
+        }
     }
 
-    fn player(at: [f64; 3]) -> PlayerRef {
+    pub(super) fn player(at: [f64; 3]) -> PlayerRef {
         PlayerRef {
             peer: 1,
             entity_id: 1,
@@ -3763,7 +3782,7 @@ mod tests {
         }
     }
 
-    fn quiet() -> Mobs {
+    pub(super) fn quiet() -> Mobs {
         let mut mobs = Mobs::new(7);
         mobs.set_spawning(false);
         mobs.mark_populated((-40..40).flat_map(|x| (-40..40).map(move |z| (x, z))));

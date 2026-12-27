@@ -1,3 +1,4 @@
+use mako_protocol::v774::debug::clientbound::ProjectilePower;
 use mako_protocol::v774::entities::clientbound::{
     ACTION_ADD_PLAYER, ACTION_UPDATE_DISPLAY_NAME, ACTION_UPDATE_GAME_MODE, ACTION_UPDATE_HAT,
     ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, AttachEntity,
@@ -25,9 +26,13 @@ const REL_DY: u32 = 1 << 6;
 const REL_DZ: u32 = 1 << 7;
 
 /// A relative move: the client rounds where it thinks the entity is to 1/4096 of a block and
-/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001).
+/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001). An
+/// axis without a delta stays as exact as it was (`b_rocket_placed`: 4.15; `c_flow`: 4.3).
 fn moved(position: [f64; 3], dx: i16, dy: i16, dz: i16) -> [f64; 3] {
-    let step = |p: f64, d: i16| ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0;
+    let step = |p: f64, d: i16| match d {
+        0 => p,
+        d => ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0,
+    };
     [
         step(position[0], dx),
         step(position[1], dy),
@@ -103,6 +108,8 @@ pub struct Entity {
     pub places: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
+    /// How much a fireball, skull or wind charge pushes itself each tick, once the server said it.
+    pub power: Option<f64>,
     /// How many times the server has listed who sits on it.
     pub seatings: u32,
 }
@@ -115,8 +122,25 @@ impl Entity {
         }
     }
 
+    pub fn is_glowing(&self) -> bool {
+        matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x40 != 0)
+    }
+
     pub fn is_invisible(&self) -> bool {
         matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
+    }
+}
+
+/// An angle the server sent as a float. The smoothing unwinds angles one turn at a time, so an
+/// angle of more turns than any server means keeps only its direction.
+fn angle(degrees: f32) -> f32 {
+    const MOST: f32 = 1.0e6;
+    if degrees.abs() <= MOST {
+        degrees
+    } else if degrees.is_finite() {
+        degrees % 360.0
+    } else {
+        0.0
     }
 }
 
@@ -153,6 +177,7 @@ impl EntityStore {
                 teleports: 0,
                 moves: 0,
                 motions: 0,
+                power: None,
                 places: 0,
                 seatings: 0,
             },
@@ -215,8 +240,8 @@ impl EntityStore {
             return false;
         };
         e.position = p.position;
-        e.yaw = p.yaw;
-        e.pitch = p.pitch;
+        e.yaw = angle(p.yaw);
+        e.pitch = angle(p.pitch);
         e.on_ground = p.on_ground;
         e.count_move();
         true
@@ -243,16 +268,16 @@ impl EntityStore {
             apply(REL_DY, e.velocity[1], p.motion[1]),
             apply(REL_DZ, e.velocity[2], p.motion[2]),
         ];
-        e.yaw = if p.relative & REL_YAW != 0 {
+        e.yaw = angle(if p.relative & REL_YAW != 0 {
             e.yaw + p.yaw
         } else {
             p.yaw
-        };
-        e.pitch = if p.relative & REL_PITCH != 0 {
+        });
+        e.pitch = angle(if p.relative & REL_PITCH != 0 {
             e.pitch + p.pitch
         } else {
             p.pitch
-        };
+        });
         e.on_ground = p.on_ground;
         e.teleports = e.teleports.wrapping_add(1);
         e.count_move();
@@ -277,8 +302,8 @@ impl EntityStore {
             f64::from(step.velocity[1]),
             f64::from(step.velocity[2]),
         ];
-        e.yaw = step.yaw;
-        e.pitch = step.pitch;
+        e.yaw = angle(step.yaw);
+        e.pitch = angle(step.pitch);
         e.count_move();
         e.motions = e.motions.wrapping_add(1);
         true
@@ -290,6 +315,14 @@ impl EntityStore {
         };
         e.velocity = p.velocity.0;
         e.motions = e.motions.wrapping_add(1);
+        true
+    }
+
+    pub fn set_power(&mut self, p: &ProjectilePower) -> bool {
+        let Some(e) = self.entities.get_mut(&p.entity_id) else {
+            return false;
+        };
+        e.power = p.power.is_finite().then_some(p.power);
         true
     }
 
@@ -600,6 +633,24 @@ mod tests {
         assert_eq!(ent.yaw, 105.0);
         assert_eq!(ent.pitch, -10.0);
         assert_eq!(ent.velocity, [0.1, 0.0, 0.0]);
+
+        for (sent, kept) in [
+            (100_000.5, 100_000.5),
+            (f32::INFINITY, 0.0),
+            (f32::NAN, 0.0),
+            (1.0e30, 1.0e30 % 360.0),
+        ] {
+            assert!(store.sync_position(&SyncEntityPosition {
+                entity_id: 10,
+                position: [3.5, 100.0, 0.5],
+                motion: [0.0; 3],
+                yaw: sent,
+                pitch: sent,
+                on_ground: false,
+            }));
+            assert_eq!(store.get(10).unwrap().yaw, kept);
+            assert_eq!(store.get(10).unwrap().pitch, kept);
+        }
 
         assert!(store.set_velocity(&SetEntityMotion {
             entity_id: 10,
