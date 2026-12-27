@@ -4528,6 +4528,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-import"
                 | "title-safe-mode"
                 | "title-software-renderer"
+                | "title-versions"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4844,6 +4845,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-import"
         | "title-safe-mode"
         | "title-software-renderer"
+        | "title-versions"
         | "servers"
         | "servers-drag"
         | "servers-hover"
@@ -4871,6 +4873,28 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         title.set_button_style(mako_mods::ButtonStyle::Vanilla);
         if name == "title-modern" {
             title.set_button_style(mako_mods::ButtonStyle::Modern);
+        }
+        if name == "title-versions" {
+            let size = (width as f32 / scale, height as f32 / scale);
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            title.set_versions(
+                mako_protocol::ProtocolVersion::ALL
+                    .into_iter()
+                    .map(|version| crate::version_chip::Choice {
+                        version,
+                        installed: true,
+                    })
+                    .collect(),
+            );
+            for label in ["Version: 1.8.9", "1.21.11"] {
+                if let Some((x, y)) = title.button_center(size, label) {
+                    title.set_cursor(x, y);
+                    if label != "1.21.11" {
+                        title.click(size, &lang);
+                    }
+                }
+            }
         }
         if name == "title-import" {
             title.set_import_offer(Some(

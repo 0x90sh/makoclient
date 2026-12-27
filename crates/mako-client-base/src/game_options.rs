@@ -1116,6 +1116,15 @@ impl GameOptions {
         self
     }
 
+    /// These options for the 1.8.9 client: its own video settings, with those of 1.21.11 kept aside.
+    #[must_use]
+    pub fn for_classic(mut self) -> Self {
+        let (classic, modern) = self.both_videos();
+        self.set_video(classic);
+        self.other_video = modern.map_or(OtherVideo::None, OtherVideo::Modern);
+        self
+    }
+
     /// Settings imported into the shared file, as these options see them: what the import changed
     /// for 1.8.9 is meant for 1.21.11 too when that is what runs.
     #[must_use]
@@ -1715,6 +1724,21 @@ mod tests {
         let mut classic = GameOptions::parse(&text);
         classic.reset_graphics();
         assert_eq!(classic.for_modern().video(), modern.video(), "safe mode");
+    }
+
+    #[test]
+    fn switching_the_version_and_back_keeps_both_video_settings() {
+        let before = GameOptions::parse(CLASSIC_VIDEO);
+        assert_eq!(before.clone().for_classic(), before);
+        let mut modern = before.clone().for_modern();
+        modern.render_distance = 21;
+        modern.clouds = Clouds::Off;
+        let mut classic = modern.clone().for_classic();
+        assert_eq!(classic.video(), before.video());
+        assert_eq!(classic.clone().for_modern(), modern);
+        classic.render_distance = 9;
+        assert_eq!(GameOptions::parse(&classic.to_text()), classic);
+        assert_eq!(classic.for_modern().video(), modern.video());
     }
 
     #[test]

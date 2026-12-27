@@ -1,8 +1,8 @@
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use reqwest::header::CONTENT_TYPE;
@@ -110,13 +110,13 @@ impl Activity {
     }
 }
 
-/// Says which Minecraft version this run plays (`1.8.9` or `1.21.11`). The 1.8.9 client is the default.
+/// Says which Minecraft version plays now (`1.8.9` or `1.21.11`). The 1.8.9 client is the default.
 pub fn set_game(version: &'static str) {
-    let _ = GAME.set(version);
+    *GAME.lock().unwrap_or_else(PoisonError::into_inner) = version;
 }
 
 fn game() -> &'static str {
-    GAME.get().copied().unwrap_or("1.8.9")
+    *GAME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Says which display server the window really uses (`wayland` or `x11`); it can differ from the session when
@@ -141,7 +141,7 @@ fn display_server() -> &'static str {
 
 static CONSENT: OnceLock<Consent> = OnceLock::new();
 static GPU: OnceLock<Gpu> = OnceLock::new();
-static GAME: OnceLock<&'static str> = OnceLock::new();
+static GAME: Mutex<&'static str> = Mutex::new("1.8.9");
 static DISPLAY: OnceLock<&'static str> = OnceLock::new();
 static ACTIVITY: AtomicU8 = AtomicU8::new(0);
 static RUN: std::sync::Mutex<Option<Run>> = std::sync::Mutex::new(None);

@@ -101,6 +101,7 @@ mod trade_ui;
 mod turn_trace;
 mod v774_bot;
 mod v774_mod_menu_host;
+mod version_chip;
 mod view;
 mod view_bob;
 mod view_hurt;
