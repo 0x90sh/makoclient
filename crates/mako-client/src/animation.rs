@@ -1,8 +1,7 @@
-use std::collections::HashMap;
-
 use glam::{DVec3, Vec3};
-use mako_render::CapeShape;
+use mako_render::{CAPE_SEGMENTS, CapeShape, CapeSwing};
 use mako_world::{Entities, Entity, EntityKind, FixedPos};
+use rustc_hash::FxHashMap;
 
 use crate::cape_cloth::CapeCloth;
 use crate::net::EntityEvent;
@@ -29,6 +28,9 @@ const WING_STEP: f32 = 0.3;
 const WING_PHASE_STEP: f32 = 1.8;
 
 pub fn wing_angle(phase: f32, spread: f32) -> f32 {
+    if spread == 0.0 {
+        return 0.0;
+    }
     (phase.sin() + 1.0) * spread
 }
 const HORSE_FLAGS_INDEX: usize = 16;
@@ -83,7 +85,7 @@ pub struct Sample {
     pub cape: CapeShape,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Motion {
     kind: EntityKind,
     spawn: u32,
@@ -128,7 +130,8 @@ pub struct Motion {
     hit_time: i32,
     seen_hit: i32,
     age: u32,
-    cloth: CapeCloth,
+    /// Only players wear capes, and the cloth is half the size of a motion.
+    cloth: Option<Box<CapeCloth>>,
 }
 
 fn blocks(pos: FixedPos) -> [f64; 3] {
@@ -196,7 +199,8 @@ impl Motion {
             hit_time: 0,
             seen_hit: 0,
             age: 0,
-            cloth: CapeCloth::new(pos, yaw),
+            cloth: matches!(entity.kind, EntityKind::Player { .. })
+                .then(|| Box::new(CapeCloth::new(pos, yaw))),
         }
     }
 
@@ -278,9 +282,8 @@ impl Motion {
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
 
-        if matches!(entity.kind, EntityKind::Player { .. }) {
-            self.cloth
-                .tick(self.pos, self.body_yaw, entity.is_sneaking());
+        if let Some(cloth) = &mut self.cloth {
+            cloth.tick(self.pos, self.body_yaw, entity.is_sneaking());
         }
 
         if self.hurt_time > 0 {
@@ -362,8 +365,17 @@ impl Motion {
         }
     }
 
-    pub fn sample(&self, t: f32) -> Sample {
+    /// `Sample::exact` alone, for culling before the rest is worked out.
+    pub fn exact(&self, t: f32) -> DVec3 {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
+        DVec3::new(
+            lerp(self.prev_pos[0], self.pos[0]),
+            lerp(self.prev_pos[1], self.pos[1]),
+            lerp(self.prev_pos[2], self.pos[2]),
+        )
+    }
+
+    pub fn sample(&self, t: f32) -> Sample {
         let body_yaw = lerp_angle(self.prev_body_yaw, self.body_yaw, t);
         let head_yaw = lerp_angle(self.prev_head_yaw, self.head_yaw, t);
         let mut swing_delta = self.swing - self.prev_swing;
@@ -372,11 +384,7 @@ impl Motion {
         }
         let limb_amount =
             (self.prev_limb_amount + (self.limb_amount - self.prev_limb_amount) * t).min(1.0);
-        let exact = DVec3::new(
-            lerp(self.prev_pos[0], self.pos[0]),
-            lerp(self.prev_pos[1], self.pos[1]),
-            lerp(self.prev_pos[2], self.pos[2]),
-        );
+        let exact = self.exact(t);
         Sample {
             position: exact.as_vec3(),
             exact,
@@ -410,7 +418,12 @@ impl Motion {
                 self.wing_phase,
                 self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
             ),
-            cape: self.cloth.sample(t, self.age as f32 + t),
+            cape: self
+                .cloth
+                .as_ref()
+                .map_or([CapeSwing::REST; CAPE_SEGMENTS], |cloth| {
+                    cloth.sample(t, self.age as f32 + t)
+                }),
         }
     }
 }
@@ -418,7 +431,7 @@ impl Motion {
 #[derive(Debug, Default)]
 pub struct Animator {
     accumulator: f64,
-    motions: HashMap<i32, Motion>,
+    motions: FxHashMap<i32, Motion>,
     dead: Vec<i32>,
 }
 
@@ -539,6 +552,25 @@ mod tests {
         entity.pos.x = 0;
         motion.tick(&entity);
         assert_eq!(motion.sample(0.5).position.x, 2.5);
+    }
+
+    #[test]
+    fn only_players_carry_a_cape_and_the_culling_position_is_the_drawn_one() {
+        let at = FixedPos { x: 0, y: 0, z: 0 };
+        let mut player = player_at(0, 0, 0, 0);
+        let mut mob = Entity::new(EntityKind::Mob { kind: 54 }, at, 0, 0);
+        let (mut walker, mut zombie) = (Motion::new(&player), Motion::new(&mob));
+        for _ in 0..20 {
+            player.pos.z += 7;
+            mob.pos.z += 7;
+            walker.tick(&player);
+            zombie.tick(&mob);
+        }
+        assert_ne!(walker.sample(0.5).cape, [CapeSwing::REST; CAPE_SEGMENTS]);
+        assert_eq!(zombie.sample(0.5).cape, [CapeSwing::REST; CAPE_SEGMENTS]);
+        for t in [0.0, 0.3, 1.0] {
+            assert_eq!(walker.exact(t), walker.sample(t).exact);
+        }
     }
 
     #[test]
