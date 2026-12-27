@@ -23,11 +23,62 @@ const EDGE_DEPTH: i32 = 8;
 const COOLING_START: i32 = 64;
 const WATER_SIDE_SHADE: f32 = 0.6;
 
+/// Block states as one byte each into a short list, which fits almost every chunk.
+#[derive(Debug, Clone)]
+enum Blocks {
+    Listed {
+        list: Box<[u16]>,
+        indices: Box<[u8]>,
+    },
+    Wide(Box<[u16]>),
+}
+
+impl Blocks {
+    fn new(states: Vec<u16>) -> Self {
+        let mut list: Vec<u16> = Vec::new();
+        let mut indices = Vec::with_capacity(states.len());
+        let mut last = None;
+        for &state in &states {
+            let index = match last {
+                Some((previous, index)) if previous == state => index,
+                _ => match list.iter().position(|&known| known == state) {
+                    Some(found) => found as u8,
+                    None if list.len() <= usize::from(u8::MAX) => {
+                        list.push(state);
+                        (list.len() - 1) as u8
+                    }
+                    None => return Self::Wide(states.into_boxed_slice()),
+                },
+            };
+            last = Some((state, index));
+            indices.push(index);
+        }
+        Self::Listed {
+            list: list.into_boxed_slice(),
+            indices: indices.into_boxed_slice(),
+        }
+    }
+
+    fn get(&self, at: usize) -> u16 {
+        match self {
+            Self::Listed { list, indices } => list[usize::from(indices[at])],
+            Self::Wide(states) => states[at],
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Listed { list, indices } => list.len() * 2 + indices.len(),
+            Self::Wide(states) => states.len() * 2,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct VoxelChunk {
     floors: [i16; 256],
     starts: [u32; 257],
-    states: Box<[u16]>,
+    states: Blocks,
     under: [u16; 256],
     biomes: [u8; 256],
 }
@@ -103,7 +154,7 @@ impl VoxelChunk {
         Self {
             floors,
             starts,
-            states: states.into_boxed_slice(),
+            states: Blocks::new(states),
             under,
             biomes,
         }
@@ -119,7 +170,7 @@ impl VoxelChunk {
         if at >= self.starts[column + 1] as usize {
             AIR
         } else {
-            self.states[at]
+            self.states.get(at)
         }
     }
 
@@ -137,7 +188,7 @@ impl VoxelChunk {
     }
 
     pub fn bytes(&self) -> usize {
-        std::mem::size_of::<Self>() + self.states.len() * 2
+        std::mem::size_of::<Self>() + self.states.bytes()
     }
 }
 
@@ -965,6 +1016,16 @@ mod tests {
     const SAND: u16 = 12 << 4;
 
     type Shape = fn(i32, i32, i32) -> u16;
+
+    #[test]
+    fn blocks_keep_every_state_listed_or_not() {
+        for distinct in [1u16, 256, 257, 2000] {
+            let states: Vec<u16> = (0..4000).map(|i| (i / 3) % distinct).collect();
+            let blocks = Blocks::new(states.clone());
+            assert!(states.iter().enumerate().all(|(i, &s)| blocks.get(i) == s));
+            assert_eq!(matches!(blocks, Blocks::Wide(_)), distinct > 256);
+        }
+    }
 
     #[test]
     fn build_to_reads_nothing_above_the_highest_row() {
