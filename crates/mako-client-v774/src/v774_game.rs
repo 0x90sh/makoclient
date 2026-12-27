@@ -8421,6 +8421,9 @@ impl Game {
                 self.server_screens.scroll(notches, size);
             }
         }
+        if frame.packs_changed {
+            self.refresh_dialogs();
+        }
         if frame.close_screens {
             self.server_screens.close();
             self.pause.close();

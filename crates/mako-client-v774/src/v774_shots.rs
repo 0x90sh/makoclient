@@ -363,6 +363,8 @@ pub struct Frame {
     pub close_inventory: bool,
     /// The recorder took whatever screen was open away.
     pub close_screens: bool,
+    /// A data pack was switched on or off.
+    pub packs_changed: bool,
     /// Where the mouse rests from the panel's corner, on the screens of `harness_recipes`:
     /// the panel moves when the book opens.
     pub panel_hover: Option<(f32, f32)>,
@@ -738,6 +740,7 @@ pub struct Shots {
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
     asleep: bool,
+    packs: Vec<String>,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -1708,6 +1711,7 @@ impl Shots {
             jump_scale: None,
             bob: None,
             asleep: false,
+            packs: vec!["one".to_owned()],
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -1791,14 +1795,34 @@ impl Shots {
     }
 
     /// The entity type names of the client's own report, in id order.
-    /// The dialogs of the scenario folder's `worldpack/one`, if it has one.
+    /// The dialogs of the scenario folder's `worldpack`, if it has one: those of the packs that
+    /// are on, `one` from the start.
     pub fn dialogs(&self) -> Option<crate::v774_dialog::Dialogs> {
         let scenario = std::env::var_os("MAKO_SHOT_SCENARIO")?;
-        let pack = std::path::Path::new(&scenario)
-            .parent()?
-            .join("worldpack/one");
-        pack.is_dir()
-            .then(|| crate::v774_dialog::Dialogs::from_pack(&pack, &json_nbt))
+        let packs = std::path::Path::new(&scenario).parent()?.join("worldpack");
+        packs.is_dir().then(|| {
+            let mut found = crate::v774_dialog::Dialogs::default();
+            for name in &self.packs {
+                found.read_pack(&packs.join(name), &json_nbt);
+            }
+            found
+        })
+    }
+
+    /// `datapack enable "file/two"` and the like. Whether it was such a command.
+    fn switch_pack(&mut self, command: &str) -> bool {
+        let Some(rest) = command.strip_prefix("datapack ") else {
+            return false;
+        };
+        let Some((what, name)) = rest.split_once(' ') else {
+            return false;
+        };
+        let name = name.trim_matches('"').trim_start_matches("file/");
+        self.packs.retain(|pack| pack != name);
+        if what == "enable" {
+            self.packs.push(name.to_owned());
+        }
+        true
     }
 
     pub fn entity_type_names(&self) -> Vec<String> {
@@ -1894,6 +1918,9 @@ impl Shots {
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
+            for command in &commands {
+                frame.packs_changed |= self.switch_pack(command);
+            }
             for (at, state) in self.events[self.next_event].blocks.clone() {
                 frame
                     .events
@@ -2130,7 +2157,10 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
         56 => KeyCode::Digit8,
         57 => KeyCode::Digit9,
         70 => KeyCode::KeyF,
+        71 => KeyCode::KeyG,
         81 => KeyCode::KeyQ,
+        266 => KeyCode::PageUp,
+        267 => KeyCode::PageDown,
         262 => KeyCode::ArrowRight,
         263 => KeyCode::ArrowLeft,
         264 => KeyCode::ArrowDown,

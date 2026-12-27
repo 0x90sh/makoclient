@@ -2540,6 +2540,7 @@ fn draw_dialog(
         .laid_out
         .filter(|_| d.scrolls)
         .map(|size| dialog_area(d, size));
+    let view = d.laid_out.map(|size| dialog_area(d, size));
     ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
     d.events.clear();
     for (i, body) in d.body.iter().enumerate() {
@@ -2632,7 +2633,9 @@ fn draw_dialog(
                 },
             ) => {
                 label_over(ui, *rect, label);
-                text.draw(ui, (rect.x, rect.y), focused, caret, area);
+                // The counter under a box at the end of the list is cut off even without a bar.
+                text.draw(ui, (rect.x, rect.y), focused, caret, view);
+                ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
             (_, InputState::Bool { value, rect, label }) => {
                 let hover = rect.contains(cursor) || focused;

@@ -274,11 +274,13 @@ impl TextArea {
     fn follow(&mut self) {
         let rows = self.rows();
         let top = Self::row_of(&rows, self.cursor) as f32 * LINE;
-        self.scroll = self
-            .scroll
-            .min(top)
-            .max(top + LINE + 2.0 * PAD - self.height)
-            .clamp(0.0, self.scroll_room(rows.len()));
+        // A caret still inside the box moves nothing, even in the margin at the bottom
+        // (`50_multiline`, frames 3 and 5).
+        if top + LINE > self.scroll + self.height {
+            self.scroll = top + LINE + 2.0 * PAD - self.height;
+        }
+        let scroll = self.scroll.min(top);
+        self.scroll = scroll.clamp(0.0, self.scroll_room(rows.len()));
     }
 
     /// Puts the caret where the box, which has its corner at `origin`, was pressed.

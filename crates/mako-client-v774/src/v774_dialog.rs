@@ -123,8 +123,7 @@ impl Dialogs {
 
     /// The dialogs and tags of a data pack folder, which the harness's world does not send.
     #[cfg(feature = "dev")]
-    pub fn from_pack(pack: &std::path::Path, json: &dyn Fn(&serde_json::Value) -> Nbt) -> Self {
-        let mut found = Self::default();
+    pub fn read_pack(&mut self, pack: &std::path::Path, json: &dyn Fn(&serde_json::Value) -> Nbt) {
         let folders = |path: &std::path::Path| {
             let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
             entries.map(|entry| entry.path()).collect::<Vec<_>>()
@@ -142,16 +141,15 @@ impl Dialogs {
                 serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default()
             };
             for file in folders(&space.join("dialog")) {
-                found.by_name.insert(name(&file), json(&read(&file)));
+                self.by_name.insert(name(&file), json(&read(&file)));
             }
             for file in folders(&space.join("tags/dialog")) {
                 let listed = read(&file);
                 let values = listed["values"].as_array().into_iter().flatten();
                 let values = values.filter_map(|v| v.as_str().map(str::to_owned));
-                found.tags.insert(name(&file), values.collect());
+                self.tags.entry(name(&file)).or_default().extend(values);
             }
         }
-        found
     }
 
     /// The dialog of the Quick Actions key.
