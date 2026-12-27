@@ -5,7 +5,7 @@
 //! `1.21.11-shots-newmobs`); box sizes and UVs are read off the jar textures (`// net:` lines)
 //! and placed by drawing them over the pictures of the same scenes.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use glam::Vec3;
 
@@ -195,9 +195,59 @@ const NAUTILUS_UPPER: [Cube; 1] = [c([54.0, 54.0], [-5.0, -2.0, 0.5], [10.0, 4.0
 const NAUTILUS_LOWER: [Cube; 1] = [c([54.0, 62.0], [-5.0, -2.0, 0.5], [10.0, 4.0, 4.0])];
 const NAUTILUS_INNER: [Cube; 1] = [c([54.0, 70.0], [-3.0, -2.0, -0.2], [6.0, 4.0, 4.0])];
 
-/// How far the head's pitch tips the body (radians); its yaw never does, because the whole
+/// How far the head's pitch tips the body (degrees); its yaw never does, because the whole
 /// nautilus turns with its look.
-const NAUTILUS_PITCH: PAnim = PAnim::Pitch { limit: 10.0 };
+const TIPPED: f32 = 10.0;
+
+/// What moves on a nautilus: every 50 ticks its mouth opens and shuts while the soft parts stretch
+/// and shrink, faster and further while it swims. Fitted to the angles and scales recorded in
+/// `1.21.11-shots-newmobs/nautilus_*` (run 52106490191); the largest error is 0.002.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NautilusPart {
+    Body,
+    InnerMouth,
+    /// Opens to the top (1) or the bottom (-1).
+    Mouth(f32),
+}
+
+impl NautilusPart {
+    /// The cycle's value at 0 and after 25, 37.5 and 43.75 ticks, straight lines between.
+    fn cycle(age: f32, walked: f32, amount: f32, [open, shut]: [f32; 2]) -> f32 {
+        let t = (age + 5.0 * walked).rem_euclid(50.0);
+        let value = if t < 25.0 {
+            open * t / 25.0
+        } else if t < 37.5 {
+            open + (shut - open) * (t - 25.0) / 12.5
+        } else {
+            shut * (1.0 - (t - 37.5) / 6.25).max(0.0)
+        };
+        value * (5.0 * (amount + 0.2)).min(5.0 / 3.0)
+    }
+
+    /// The part's turn about its side axis (radians).
+    pub fn turn(self, age: f32, walked: f32, amount: f32, pitch: f32) -> f32 {
+        match self {
+            Self::Body => pitch.clamp(-TIPPED, TIPPED).to_radians(),
+            Self::InnerMouth => 0.0,
+            Self::Mouth(side) => side * Self::cycle(age, walked, amount, [PI / 10.0, 0.0]),
+        }
+    }
+
+    pub fn stretch(self, age: f32, walked: f32, amount: f32) -> Vec3 {
+        let cycle = |ends| Self::cycle(age, walked, amount, ends);
+        let long = match self {
+            Self::Body => [0.12, -0.06],
+            Self::InnerMouth => [0.0, -0.06],
+            Self::Mouth(_) => [0.24, -0.06],
+        };
+        let wide = if self == Self::InnerMouth {
+            cycle([-0.12, 0.0])
+        } else {
+            0.0
+        };
+        Vec3::ONE + Vec3::new(wide, wide, cycle(long))
+    }
+}
 
 const fn nautilus_parts<const N: usize>(rest: &[PPart]) -> [PPart; N] {
     let shell = pp("shell", &NAUTILUS_SHELL, [0.0, -13.0, 5.0]).of(0);
@@ -206,14 +256,16 @@ const fn nautilus_parts<const N: usize>(rest: &[PPart]) -> [PPart; N] {
         pp("root", &NO_CUBES, [0.0, 29.0, -6.0]),
         pp("body", &NAUTILUS_BODY, [0.0, -8.5, 12.3])
             .of(0)
-            .anim(NAUTILUS_PITCH),
-        pp("inner_mouth", &NAUTILUS_INNER, [0.0, -0.51, 7.5]).of(1),
+            .anim(PAnim::Nautilus(NautilusPart::Body)),
+        pp("inner_mouth", &NAUTILUS_INNER, [0.0, -0.51, 7.5])
+            .of(1)
+            .anim(PAnim::Nautilus(NautilusPart::InnerMouth)),
         pp("lower_mouth", &NAUTILUS_LOWER, [0.0, 1.49, 7.0])
             .of(1)
-            .anim(PAnim::Mouth { side: -1.0 }),
+            .anim(PAnim::Nautilus(NautilusPart::Mouth(-1.0))),
         pp("upper_mouth", &NAUTILUS_UPPER, [0.0, -2.51, 7.0])
             .of(1)
-            .anim(PAnim::Mouth { side: 1.0 }),
+            .anim(PAnim::Nautilus(NautilusPart::Mouth(1.0))),
         shell,
         pp("armour", &NAUTILUS_SHELL, [0.0, -13.0, 5.0])
             .of(0)
@@ -290,14 +342,16 @@ static NAUTILUS_BABY_PARTS: [PPart; 6] = [
     pp("root", &NO_CUBES, [-0.5, 28.0, -0.5]),
     pp("body", &BABY_BODY, [0.5, -5.0, 3.0])
         .of(0)
-        .anim(NAUTILUS_PITCH),
-    pp("inner_mouth", &BABY_INNER, [0.0, -1.01, 4.9]).of(1),
+        .anim(PAnim::Nautilus(NautilusPart::Body)),
+    pp("inner_mouth", &BABY_INNER, [0.0, -1.01, 4.9])
+        .of(1)
+        .anim(PAnim::Nautilus(NautilusPart::InnerMouth)),
     pp("lower_mouth", &BABY_LOWER, [0.0, -0.01, 3.9])
         .of(1)
-        .anim(PAnim::Mouth { side: -1.0 }),
+        .anim(PAnim::Nautilus(NautilusPart::Mouth(-1.0))),
     pp("upper_mouth", &BABY_UPPER, [0.0, -2.01, 3.9])
         .of(1)
-        .anim(PAnim::Mouth { side: 1.0 }),
+        .anim(PAnim::Nautilus(NautilusPart::Mouth(1.0))),
     pp("shell", &BABY_SHELL, [3.0, -8.0, -2.0]).of(0),
 ];
 
@@ -471,6 +525,35 @@ mod tests {
         assert_eq!(state_model(zombie, &warm, false).parts.len(), 16);
         let layers = state_model(ghast, &harnessed, false).layers_of(&harnessed);
         assert!(layers.as_slice()[1].path.ends_with("red_harness.png"));
+    }
+
+    #[test]
+    fn a_nautilus_breathes_like_the_recorded_ones() {
+        // Age, walk position and speed, then the upper mouth's angle and how long the body, the
+        // mouth and the inner mouth are and how wide the last is (run 52106490191).
+        for [age, walked, amount, angle, body, mouth, inner, wide] in [
+            [7.96, 0.0, 0.0, 0.0999, 1.0382, 1.0763, 1.0, 0.9618],
+            [24.76, 0.0, 0.0, 0.311, 1.1188, 1.2376, 1.0, 0.8812],
+            [31.16, 0.0, 0.0, 0.1596, 1.0314, 1.0924, 0.9705, 0.939],
+            [40.86, 0.0, 0.0, 0.0, 0.9722, 0.9722, 0.9722, 1.0],
+            [47.92, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+            [
+                55.88, 14.5687, 0.2343, 0.3686, 1.1112, 1.252, 0.9704, 0.8592,
+            ],
+            [55.3, 4.3459, 0.1026, 0.3993, 1.138, 1.2905, 0.9855, 0.8475],
+        ] {
+            let turn = NautilusPart::Mouth(1.0).turn(age, walked, amount, 0.0);
+            let long = |part: NautilusPart| part.stretch(age, walked, amount);
+            for (ours, real) in [
+                (turn, angle),
+                (long(NautilusPart::Body).z, body),
+                (long(NautilusPart::Mouth(1.0)).z, mouth),
+                (long(NautilusPart::InnerMouth).z, inner),
+                (long(NautilusPart::InnerMouth).x, wide),
+            ] {
+                assert!((ours - real).abs() < 0.0025, "{age}: {ours} not {real}");
+            }
+        }
     }
 
     #[test]
