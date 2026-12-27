@@ -30,7 +30,7 @@
 //!   runs without a block trace and without gravity (no-clip), drag 0.99.
 
 use crate::aabb::Aabb;
-use crate::collision::{BlockKind, CollisionWorld};
+use crate::collision::CollisionWorld;
 use crate::math::floor_double;
 use crate::player::{fluid_height_of, fluid_in, water_flow};
 use crate::raycast::raycast_block_in;
@@ -193,7 +193,7 @@ pub struct Projectile {
     /// The return sound has not been taken yet.
     return_sound: bool,
     /// Whether the box touched water at the end of the last step (set after each move, so
-    /// the drag of the next tick follows it); `None` until the first step decides it.
+    /// the drag of the next tick follows it); `None` until the first tick looks where it starts.
     wet: Option<bool>,
 }
 
@@ -220,18 +220,6 @@ fn unwrap_towards(mut prev: f32, current: f32) -> f32 {
 
 fn length_sq(v: [f64; 3]) -> f64 {
     v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
-}
-
-fn in_water(world: &impl CollisionWorld, pos: [f64; 3]) -> bool {
-    let physics = world.block_physics(
-        floor_double(pos[0]),
-        floor_double(pos[1]),
-        floor_double(pos[2]),
-    );
-    matches!(
-        physics.kind,
-        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-    )
 }
 
 /// Whether `bounds` touches water, and the unit vector flowing water pushes it along (zero
@@ -402,6 +390,9 @@ impl Projectile {
         owner_eye: Option<[f64; 3]>,
         scratch: &mut Vec<Aabb>,
     ) {
+        if self.wet.is_none() {
+            self.wet = Some(water_touch(world, &self.bounds()).0);
+        }
         self.prev = self.pos;
         self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
@@ -455,8 +446,8 @@ impl Projectile {
         }
     }
 
-    fn drag(&self, world: &impl CollisionWorld) -> f64 {
-        if self.wet.unwrap_or_else(|| in_water(world, self.pos)) {
+    fn drag(&self) -> f64 {
+        if self.wet == Some(true) {
             self.kind.water_drag()
         } else {
             DRAG
@@ -469,19 +460,22 @@ impl Projectile {
         }
     }
 
-    /// After a move: whether the box touches water (the next tick's drag) and the push of flowing
-    /// water, which lands on the velocity after the tick's drag (see [`water_touch`]).
-    fn touch_water(&mut self, world: &impl CollisionWorld) {
+    fn bounds(&self) -> Aabb {
         let half = self.kind.size() / 2.0;
-        let bounds = Aabb::new(
+        Aabb::new(
             self.pos[0] - half,
             self.pos[1],
             self.pos[2] - half,
             self.pos[0] + half,
             self.pos[1] + self.kind.size(),
             self.pos[2] + half,
-        );
-        let (touched, push) = water_touch(world, &bounds);
+        )
+    }
+
+    /// After a move: whether the box touches water (the next tick's drag) and the push of flowing
+    /// water, which lands on the velocity after the tick's drag (see [`water_touch`]).
+    fn touch_water(&mut self, world: &impl CollisionWorld) {
+        let (touched, push) = water_touch(world, &self.bounds());
         self.wet = Some(touched);
         for (v, p) in self.velocity.iter_mut().zip(push) {
             *v += p * FLOW_PUSH;
@@ -517,7 +511,7 @@ impl Projectile {
             self.follow_motion();
             // A no-clip trident has no gravity: the recorded return curves with 1e-9
             // error only without it (`loyalty_3_wall`).
-            let drag = self.drag(world);
+            let drag = self.drag();
             self.velocity = self.velocity.map(|v| v * drag);
             return;
         }
@@ -543,7 +537,7 @@ impl Projectile {
         }
         self.advance();
         self.follow_motion();
-        let drag = self.drag(world);
+        let drag = self.drag();
         self.velocity = self.velocity.map(|v| v * drag);
         if !self.no_gravity {
             self.velocity[1] -= self.kind.gravity();
@@ -555,7 +549,7 @@ impl Projectile {
         if !self.no_gravity {
             self.velocity[1] -= self.kind.gravity();
         }
-        let drag = self.drag(world);
+        let drag = self.drag();
         self.velocity = self.velocity.map(|v| v * drag);
         if let Some(hit) = self.trace(world, scratch) {
             self.pos = hit;
@@ -582,7 +576,7 @@ impl Projectile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collision::{BlockPhysics, push_block_boxes};
+    use crate::collision::{BlockKind, BlockPhysics, push_block_boxes};
 
     /// Air everywhere, a stone wall at `x == wall`, water below `water_top`.
     struct TestWorld {

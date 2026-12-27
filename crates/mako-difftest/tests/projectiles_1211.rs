@@ -35,11 +35,14 @@ use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Projectile, ProjectileKind,
     ServerState,
 };
+use mako_world_v774::registry::holds_water;
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-projectiles";
+const PLANT_SET: &str = "1.21.11-projectiles-plants";
+const PLANTS: &[&str] = &["throw_kelp", "throw_wet", "under_kelp", "under_water"];
 const VERBOSE: bool = false;
 /// A flight between server corrections: the numbers are the client's own f64 values and the same
 /// formulas, so only rounding can differ.
@@ -60,7 +63,14 @@ fn root() -> PathBuf {
 }
 
 fn trace(name: &str) -> Result<Vec<Value>> {
-    let path = root().join("traces").join(SET).join(format!("{name}.json"));
+    let path = root()
+        .join("traces")
+        .join(if PLANTS.contains(&name) {
+            PLANT_SET
+        } else {
+            SET
+        })
+        .join(format!("{name}.json"));
     let text = fs::read_to_string(&path).map_err(|e| format!("{} ({e})", path.display()))?;
     let json: Value = serde_json::from_str(&text)?;
     Ok(json["ticks"].as_array().ok_or("ticks")?[1..].to_vec())
@@ -80,17 +90,47 @@ fn f32_bits(v: &Value) -> Result<f32> {
     )?))
 }
 
-/// The scenario's blocks: stone and water boxes.
+/// What fills a box of a scenario.
+#[derive(Clone, Copy, PartialEq)]
+enum Cell {
+    Stone,
+    Water,
+    /// Holds water and lets everything through: kelp, a waterlogged light block.
+    Wet,
+    WetSlab,
+}
+
+impl Cell {
+    fn of(state: &str) -> Result<Self> {
+        let (name, props) = state.split_once('[').unwrap_or((state, ""));
+        let props: Vec<(Box<str>, Box<str>)> = props
+            .trim_end_matches(']')
+            .split(',')
+            .filter_map(|p| p.split_once('='))
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let short = name.trim_start_matches("minecraft:");
+        Ok(match (short, holds_water(short, &props)) {
+            ("water", _) => Self::Water,
+            ("kelp" | "kelp_plant" | "light", true) => Self::Wet,
+            ("stone_slab", true) => Self::WetSlab,
+            ("stone", _) => Self::Stone,
+            _ => return Err(format!("unsupported block state {state}").into()),
+        })
+    }
+}
+
+/// The scenario's blocks.
 struct Arena {
-    boxes: Vec<([i32; 3], [i32; 3], bool)>,
+    boxes: Vec<([i32; 3], [i32; 3], Cell)>,
 }
 
 impl Arena {
     fn load(name: &str) -> Result<Self> {
-        let dir = root().join("scenarios").join(if name == "water_mix" {
-            "1.21.11-projectiles-water"
-        } else {
-            SET
+        let dir = root().join("scenarios").join(match name {
+            "water_mix" => "1.21.11-projectiles-water",
+            _ if PLANTS.contains(&name) => PLANT_SET,
+            _ => SET,
         });
         for entry in fs::read_dir(dir)? {
             let path = entry?.path();
@@ -109,8 +149,8 @@ impl Arena {
                         a[2].as_i64().ok_or("n")? as i32,
                     ])
                 };
-                let water = b["state"].as_str() == Some("minecraft:water");
-                boxes.push((get("from")?, get("to")?, water));
+                let cell = Cell::of(b["state"].as_str().ok_or("state")?)?;
+                boxes.push((get("from")?, get("to")?, cell));
             }
             return Ok(Self { boxes });
         }
@@ -118,7 +158,7 @@ impl Arena {
     }
 
     /// Later boxes replace earlier ones, as the oracle places them.
-    fn at(&self, x: i32, y: i32, z: i32) -> Option<bool> {
+    fn at(&self, x: i32, y: i32, z: i32) -> Option<Cell> {
         self.boxes
             .iter()
             .rev()
@@ -134,17 +174,25 @@ impl Arena {
 impl CollisionWorld for Arena {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         match self.at(x, y, z) {
-            Some(true) => BlockPhysics {
+            Some(Cell::Water) => BlockPhysics {
                 kind: BlockKind::Water,
                 ..BlockPhysics::SOLID
             },
-            Some(false) => BlockPhysics::SOLID,
+            Some(Cell::Wet) => BlockPhysics {
+                kind: BlockKind::Passable,
+                ..BlockPhysics::AIR
+            },
+            Some(Cell::WetSlab) => BlockPhysics {
+                kind: BlockKind::SlabBottom,
+                ..BlockPhysics::SOLID
+            },
+            Some(Cell::Stone) => BlockPhysics::SOLID,
             None => BlockPhysics::AIR,
         }
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.at(x, y, z) == Some(false) {
+        if matches!(self.at(x, y, z), Some(Cell::Stone | Cell::WetSlab)) {
             mako_physics_v774::collision::push_block_boxes(
                 self.block_physics(x, y, z),
                 x,
@@ -164,16 +212,16 @@ impl CollisionWorld for Arena {
     /// pushed by that flowing water where the pool meets the floor.
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
         match self.at(x, y, z) {
-            Some(true) => return FluidState::SOURCE,
-            Some(false) => return FluidState::NONE,
+            Some(Cell::Stone) => return FluidState::NONE,
+            Some(_) => return FluidState::SOURCE,
             None => {}
         }
-        if self.at(x, y - 1, z) != Some(false) {
+        if self.at(x, y - 1, z) != Some(Cell::Stone) {
             return FluidState::NONE;
         }
         let mut level = 8;
-        for (f, t, water) in &self.boxes {
-            if !water || y < f[1] || y > t[1] {
+        for (f, t, cell) in &self.boxes {
+            if *cell != Cell::Water || y < f[1] || y > t[1] {
                 continue;
             }
             let out = |v: i32, lo: i32, hi: i32| (lo - v).max(v - hi).max(0);
@@ -469,6 +517,10 @@ flights! {
     loyalty_1_entity => "loyalty_1_entity",
     trident_plain_entity => "trident_plain_entity",
     water_mix => "water_mix",
+    throw_kelp => "throw_kelp",
+    throw_wet => "throw_wet",
+    under_kelp => "under_kelp",
+    under_water => "under_water",
 }
 
 /// The throw tick: `use` and `swing` in one tick for a thrown item, `use` alone for a bow or a

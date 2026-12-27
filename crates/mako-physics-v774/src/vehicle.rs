@@ -342,7 +342,9 @@ impl Boat {
                         }
                         BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown => {
                             let above = world.block_physics(x, y + 1, z).kind;
-                            if matches!(above, BlockKind::Air | BlockKind::Passable) {
+                            if matches!(above, BlockKind::Air | BlockKind::Passable)
+                                && !world.has_water(x, y + 1, z)
+                            {
                                 continue;
                             }
                             self.velocity[1] = if kind == BlockKind::BubbleColumnUp {
@@ -720,18 +722,10 @@ impl Boat {
 
 /// The water surface height in a cell (1 when the cell above holds water too), or `None`.
 fn water_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> Option<f32> {
-    let kind = world.block_physics(x, y, z).kind;
-    if !matches!(
-        kind,
-        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-    ) {
+    if !world.has_water(x, y, z) {
         return None;
     }
-    let above = world.block_physics(x, y + 1, z).kind;
-    let covered = matches!(
-        above,
-        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-    );
+    let covered = world.has_water(x, y + 1, z);
     Some(if covered { 1.0 } else { WATER_TOP })
 }
 
