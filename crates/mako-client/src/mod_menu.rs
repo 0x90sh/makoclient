@@ -8419,6 +8419,19 @@ mod tests {
     }
 
     #[test]
+    fn results_are_listed_once_under_each_heading() {
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.set_search_query("s");
+        let mut groups = menu.search.groups();
+        groups.dedup();
+        assert!(groups.len() > 2);
+        for (at, group) in groups.iter().enumerate() {
+            assert!(!groups[at + 1..].contains(group), "{group:?}");
+        }
+    }
+
+    #[test]
     fn enter_opens_the_chosen_result_and_arrows_move_it() {
         let fixture = Fixture::new();
         let mut mods = Mods::new(ModConfig::default(), None);

@@ -16,7 +16,7 @@ Right Shift opens the HUD editor and moves the cursor to the middle of the windo
 
 ## Menu search
 
-The search box on the Mods, Peakstone and Settings pages is one search over everything: mods and each of their settings, Mako settings, the Minecraft option screens (video, controls and key binds, sound, chat, skin, language), pages, store items, collections, creators, the Locker and Peakstone mods. Up and Down move through the results and Enter opens one; what it led to is lit up for a moment. The index is built on the first letter and only filtered after that. The 1.21.11 menu searches its mods and their settings only. Code: `mod_menu/search.rs`.
+The search box on the Mods, Peakstone and Settings pages is one search over everything: mods and each of their settings, Mako settings, the Minecraft option screens (video, controls and key binds, sound, chat, skin, language), pages, store items, collections, creators, the Locker and Peakstone mods. Results are listed under Pages, Mods, Settings, Controls, Store and Peakstone headings, with the group that holds the best match first. Up and Down move through the results and Enter opens one; what it led to is lit up for a moment. The index is built on the first letter and only filtered after that. The 1.21.11 menu searches its mods and their settings only. Code: `mod_menu/search.rs`.
 
 ## Profiles
 

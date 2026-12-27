@@ -2,15 +2,58 @@
 //! later letter only filters it.
 
 use super::{
-    BUILTIN, FILTERS, Glyph, Hit, Item, ModMenu, Page, ROW_H, Rect, SECTIONS, StoreView, TEXT, Ui,
-    Weight, centered_text, chevron_right, contains_query, glyph_icon, locker, mod_icon, outline,
-    profiles, query_offset, rgb, search_query, section_rows, shop, split_line,
+    BUILTIN, FILTERS, Glyph, Hit, Item, ModMenu, Page, Rect, SECTIONS, StoreView, TEXT, Ui, Weight,
+    centered_text, chevron_right, contains_query, glyph_icon, locker, mod_icon, outline, profiles,
+    query_offset, rgb, rgba, search_query, section_rows, shop, split_line,
 };
 use crate::options_menu::{OptionsMenu, Spot};
 use mako_inventory::text_edit::TextEdit;
 use mako_render::Color;
 
-const ICON_W: f32 = 22.0;
+const ICON_W: f32 = 30.0;
+const RESULT_H: f32 = 38.0;
+const HEAD_H: f32 = 20.0;
+
+/// The heading a result is listed under.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Group {
+    Pages,
+    Mods,
+    Settings,
+    Controls,
+    Store,
+    Peakstone,
+}
+
+impl Group {
+    const COUNT: usize = 6;
+
+    fn of(target: Target, parent: &str) -> Self {
+        match target {
+            Target::Place(_) => Self::Pages,
+            Target::Mod(..) => Self::Mods,
+            Target::Section(_) if parent == "Controls" => Self::Controls,
+            Target::Row(..) | Target::Option(_) if parent == "Controls" => Self::Controls,
+            Target::Section(_) | Target::Row(..) | Target::Option(_) => Self::Settings,
+            Target::Store(_)
+            | Target::Collection(_)
+            | Target::Creator(_)
+            | Target::LockerTab(_) => Self::Store,
+            Target::Installed(_) | Target::Catalog(_) => Self::Peakstone,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Pages => "Pages",
+            Self::Mods => "Mods",
+            Self::Settings => "Settings",
+            Self::Controls => "Controls",
+            Self::Store => "Store",
+            Self::Peakstone => "Peakstone",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Target {
@@ -104,6 +147,7 @@ const PLACES: [(Place, &str, &str, &str); 11] = [
 
 struct Entry {
     target: Target,
+    group: Group,
     name: String,
     parent: String,
     hint: String,
@@ -156,6 +200,10 @@ impl Index {
     ) {
         self.0.push(Entry {
             target,
+            group: match target {
+                Target::Section(_) => Group::of(target, name),
+                _ => Group::of(target, parent),
+            },
             name: name.to_owned(),
             parent: parent.to_owned(),
             hint: hint.to_owned(),
@@ -173,6 +221,9 @@ pub(super) struct Search {
     query: String,
     index: Index,
     results: Vec<(u8, u32)>,
+    /// The top of every result in the list, and of the heading above each group.
+    tops: Vec<f32>,
+    heads: Vec<(f32, Group)>,
     pub(super) selected: usize,
     view: f32,
     /// How many installed and catalog mods the index was built from. Both can arrive while the player types.
@@ -187,6 +238,8 @@ impl Search {
             query: String::new(),
             index: Index::default(),
             results: Vec::new(),
+            tops: Vec::new(),
+            heads: Vec::new(),
             selected: 0,
             view: 0.0,
             peakstone: (0, 0),
@@ -212,6 +265,14 @@ impl Search {
     }
 
     #[cfg(test)]
+    pub(super) fn groups(&self) -> Vec<Group> {
+        self.results
+            .iter()
+            .map(|&(_, at)| self.index.0[at as usize].group)
+            .collect()
+    }
+
+    #[cfg(test)]
     pub(super) fn found(&self) -> Vec<Target> {
         self.results
             .iter()
@@ -228,8 +289,32 @@ impl Search {
                 .zip(0u32..)
                 .filter_map(|(entry, at)| Some((entry.score(&self.query)?, at))),
         );
-        self.results.sort_unstable();
+        let mut best = [(u8::MAX, u32::MAX); Group::COUNT];
+        for &(score, at) in &self.results {
+            let group = self.index.0[at as usize].group as usize;
+            best[group] = best[group].min((score, at));
+        }
+        let index = &self.index.0;
+        self.results.sort_unstable_by_key(|&(score, at)| {
+            (best[index[at as usize].group as usize], score, at)
+        });
+        self.tops.clear();
+        self.heads.clear();
+        let mut y = 0.0;
+        for &(_, at) in &self.results {
+            let group = self.index.0[at as usize].group;
+            if self.heads.last().is_none_or(|&(_, last)| last != group) {
+                self.heads.push((y, group));
+                y += HEAD_H;
+            }
+            self.tops.push(y);
+            y += RESULT_H;
+        }
         self.selected = 0;
+    }
+
+    fn height(&self) -> f32 {
+        self.tops.last().map_or(0.0, |top| top + RESULT_H)
     }
 }
 
@@ -447,8 +532,13 @@ impl ModMenu {
         let next = (self.search.selected as isize + delta).clamp(0, len as isize - 1) as usize;
         self.search.selected = next;
         self.focus = None;
-        let top = next as f32 * ROW_H;
-        self.list_scroll.reveal(top, top + ROW_H, self.search.view);
+        let Some(&top) = self.search.tops.get(next) else {
+            return;
+        };
+        let head = self.search.heads.iter().any(|&(at, _)| at + HEAD_H == top);
+        let from = if head { top - HEAD_H } else { top };
+        self.list_scroll
+            .reveal(from, top + RESULT_H, self.search.view);
     }
 
     pub(super) fn go_to(&mut self, target: Target, mods: &mut crate::mods::Mods) {
@@ -541,7 +631,7 @@ impl ModMenu {
     fn result_icon(&self, ui: &mut Ui, target: Target, center: (f32, f32), color: Color) {
         let glyph = match target {
             Target::Mod(at, _) => {
-                mod_icon(ui, BUILTIN[at].id, center, 6.0, color);
+                mod_icon(ui, BUILTIN[at].id, center, 9.0, color);
                 return;
             }
             Target::Section(section) | Target::Row(section, _) => SECTIONS[section].3,
@@ -558,7 +648,7 @@ impl ModMenu {
                 Place::Themes => Glyph::Palette,
             },
         };
-        glyph_icon(ui, glyph, center, 4.8, color);
+        glyph_icon(ui, glyph, center, 7.2, color);
     }
 
     pub(super) fn draw_results(&mut self, ui: &mut Ui, list: Rect) {
@@ -569,7 +659,7 @@ impl ModMenu {
             self.search.selected = selected.min(self.search.results.len().saturating_sub(1));
         }
         let total = self.search.results.len();
-        let content = total as f32 * ROW_H;
+        let content = self.search.height();
         self.search.view = list.h;
         self.list_scroll.set_max(content - list.h);
         if total == 0 {
@@ -585,34 +675,51 @@ impl ModMenu {
         }
 
         let offset = self.list_scroll.offset();
-        let first = (offset / ROW_H).floor() as usize;
-        let last = (((offset + list.h) / ROW_H).ceil() as usize).min(total);
+        let first = self
+            .search
+            .tops
+            .partition_point(|top| top + RESULT_H <= offset);
+        let last = self
+            .search
+            .tops
+            .partition_point(|&top| top < offset + list.h);
         self.set_clip(ui, Some(list));
+        for &(top, group) in &self.search.heads {
+            if top + HEAD_H <= offset || top >= offset + list.h {
+                continue;
+            }
+            let y = list.y + top - offset;
+            let title = group.title();
+            ui.text(
+                list.x + 8.0,
+                y + 7.0,
+                title,
+                6.8,
+                Weight::SemiBold,
+                self.palette.accent_text,
+            );
+            let after = list.x + 14.0 + ui.text_width(title, 6.8, Weight::SemiBold);
+            let width = list.x + list.w - 8.0 - after;
+            ui.rect(after, y + 12.0, width, 0.6, self.palette.divider, 0.0);
+        }
         for row in first..last {
             let at = self.search.results[row].1 as usize;
             let target = self.search.index.0[at].target;
-            let y = list.y + row as f32 * ROW_H - offset;
-            let rect = Rect::new(list.x, y, list.w - 8.0, ROW_H);
+            let y = list.y + self.search.tops[row] - offset;
+            let rect = Rect::new(list.x, y, list.w - 8.0, RESULT_H);
             let hit = Hit::SearchResult(target);
             let hovered = self.is_hovered(hit);
             let selected = row == self.search.selected && self.focus.is_none();
             if hovered || selected {
-                ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.card_hover, 4.0);
+                ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.card_hover, 5.0);
             }
             if selected {
-                ui.rect(rect.x, y + 5.0, 1.6, ROW_H - 10.0, self.palette.accent, 0.8);
+                let bar = RESULT_H - 12.0;
+                ui.rect(rect.x, y + 6.0, 1.8, bar, self.palette.accent, 0.9);
             }
             if self.is_focused(hit) {
                 outline(ui, rect, self.palette.accent, 4.0);
             }
-            ui.rect(
-                rect.x,
-                y + ROW_H - 0.5,
-                rect.w,
-                0.5,
-                self.palette.divider,
-                0.0,
-            );
             let icon_color = if hovered || selected {
                 rgb(TEXT)
             } else {
@@ -621,12 +728,12 @@ impl ModMenu {
             self.result_icon(
                 ui,
                 target,
-                (rect.x + ICON_W / 2.0 + 4.0, y + ROW_H / 2.0),
+                (rect.x + ICON_W / 2.0 + 4.0, y + RESULT_H / 2.0),
                 icon_color,
             );
             chevron_right(
                 ui,
-                (rect.x + rect.w - 10.0, y + ROW_H / 2.0),
+                (rect.x + rect.w - 10.0, y + RESULT_H / 2.0),
                 2.7,
                 self.palette.muted,
             );
@@ -634,24 +741,24 @@ impl ModMenu {
             let entry = &self.search.index.0[at];
             let query = &self.search.query;
             let right = rect.x + rect.w - 22.0;
-            let source = ui.text_width(&entry.parent, 5.2, Weight::Regular);
+            let source = ui.text_width(&entry.parent, 6.2, Weight::SemiBold);
             ui.text(
                 right - source,
-                y + 4.0,
+                y + 7.0,
                 &entry.parent,
-                5.2,
-                Weight::Regular,
-                self.palette.muted,
+                6.2,
+                Weight::SemiBold,
+                rgba(TEXT, 0.62),
             );
             let x = rect.x + ICON_W + 10.0;
-            let label = Rect::new(x, y, (right - source - x - 6.0).max(0.0), ROW_H);
+            let label = Rect::new(x, y, (right - source - x - 8.0).max(0.0), RESULT_H);
             let outer = ui.narrow_clip((label.x, label.y, label.w, label.h));
             match_text(
                 ui,
-                (x, y + 3.0),
+                (x, y + 6.0),
                 &entry.name,
                 marked(&entry.name, query),
-                6.2,
+                7.8,
                 Weight::SemiBold,
                 (rgb(TEXT), self.palette.accent_text),
             );
@@ -662,21 +769,21 @@ impl ModMenu {
                 &entry.hint
             };
             let part = marked(text, query);
-            let (mut line, _) = split_line(ui, text, 5.2, right - x);
+            let (mut line, _) = split_line(ui, text, 6.4, right - x);
             if !contains_query(line, part)
                 && let Some(start) = query_offset(text, part)
                 && let Some(rest) = text.get(start..)
             {
-                (line, _) = split_line(ui, rest, 5.2, right - x);
+                (line, _) = split_line(ui, rest, 6.4, right - x);
             }
             match_text(
                 ui,
-                (x, y + 14.0),
+                (x, y + 22.0),
                 line,
                 part,
-                5.2,
+                6.4,
                 Weight::Regular,
-                (self.palette.muted, self.palette.accent_text),
+                (rgba(TEXT, 0.72), self.palette.accent_text),
             );
             self.push(rect, hit);
         }
