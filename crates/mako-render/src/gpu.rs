@@ -649,6 +649,18 @@ fn timing_features() -> wgpu::Features {
     }
 }
 
+/// The default limits stop a surface at 8192 pixels, less than a scaled Retina desktop or three
+/// 4K screens side by side can be.
+fn device_limits(offered: &wgpu::Limits) -> wgpu::Limits {
+    let default = wgpu::Limits::default();
+    wgpu::Limits {
+        max_texture_dimension_2d: default
+            .max_texture_dimension_2d
+            .max(offered.max_texture_dimension_2d),
+        ..default
+    }
+}
+
 async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
     let optional = (wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
@@ -658,6 +670,7 @@ async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("mako"),
             required_features: optional,
+            required_limits: device_limits(&adapter.limits()),
             memory_hints: wgpu::MemoryHints::Manual {
                 suballocated_device_memory_block_size: 4 * MIB..32 * MIB,
             },
@@ -3222,6 +3235,21 @@ mod tests {
             choose_present_mode(&[Mailbox, Fifo], true, Backend::Vulkan),
             Fifo
         );
+    }
+
+    #[test]
+    fn only_the_texture_size_goes_past_the_default_limits() {
+        let default = wgpu::Limits::default();
+        let mut offered = wgpu::Limits {
+            max_texture_dimension_2d: 16384,
+            max_bind_groups: 8,
+            ..default.clone()
+        };
+        let limits = device_limits(&offered);
+        assert_eq!(limits.max_texture_dimension_2d, 16384);
+        assert_eq!(limits.max_bind_groups, default.max_bind_groups);
+        offered.max_texture_dimension_2d = 4096;
+        assert_eq!(device_limits(&offered), default);
     }
 
     #[test]
