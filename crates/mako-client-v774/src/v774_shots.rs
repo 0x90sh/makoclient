@@ -818,7 +818,6 @@ fn fake_selected(fake: &Fake, target: &str) -> bool {
     fake.name == target
 }
 
-
 /// What a score entry shows besides its owner: the score, a replacement name and a number format.
 #[derive(Default, Clone)]
 struct ScoreLook {

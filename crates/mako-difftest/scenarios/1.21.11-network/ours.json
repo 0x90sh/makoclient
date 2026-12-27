@@ -1,0 +1,974 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_accept",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "quiet": 12,
+    "kind": "conduct",
+    "text": "Be nice.\nNo griefing."
+   }
+  ],
+  "click": [
+   134,
+   170
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_long",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "quiet": 12,
+    "kind": "conduct",
+    "text": "Rule 1: be nice to everybody who plays here, also when you lose a fight\nRule 2: be nice to everybody who plays here, also when you lose a fight\nRule 3: be nice to everybody who plays here, also when you lose a fight\nRule 4: be nice to everybody who plays here, also when you lose a fight\nRule 5: be nice to everybody who plays here, also when you lose a fight\nRule 6: be nice to everybody who plays here, also when you lose a fight\nRule 7: be nice to everybody who plays here, also when you lose a fight\nRule 8: be nice to everybody who plays here, also when you lose a fight\nRule 9: be nice to everybody who plays here, also when you lose a fight\nRule 10: be nice to everybody who plays here, also when you lose a fight\nRule 11: be nice to everybody who plays here, also when you lose a fight\nRule 12: be nice to everybody who plays here, also when you lose a fight\nRule 13: be nice to everybody who plays here, also when you lose a fight\nRule 14: be nice to everybody who plays here, also when you lose a fight\nRule 15: be nice to everybody who plays here, also when you lose a fight\nRule 16: be nice to everybody who plays here, also when you lose a fight\nRule 17: be nice to everybody who plays here, also when you lose a fight\nRule 18: be nice to everybody who plays here, also when you lose a fight\nRule 19: be nice to everybody who plays here, also when you lose a fight\nRule 20: be nice to everybody who plays here, also when you lose a fight\nRule 21: be nice to everybody who plays here, also when you lose a fight\nRule 22: be nice to everybody who plays here, also when you lose a fight\nRule 23: be nice to everybody who plays here, also when you lose a fight\nRule 24: be nice to everybody who plays here, also when you lose a fight\nRule 25: be nice to everybody who plays here, also when you lose a fight\nRule 26: be nice to everybody who plays here, also when you lose a fight\nRule 27: be nice to everybody who plays here, also when you lose a fight\nRule 28: be nice to everybody who plays here, also when you lose a fight\nRule 29: be nice to everybody who plays here, also when you lose a fight"
+   }
+  ],
+  "click": [
+   134,
+   null
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_decline",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "quiet": 12,
+    "kind": "conduct",
+    "text": "Be nice.\nNo griefing."
+   }
+  ],
+  "click": [
+   292,
+   170
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "dialog_config",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "quiet": 12,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Before you join",
+     "body": {
+      "type": "minecraft:plain_message",
+      "contents": "Fixture text"
+     },
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:go"
+      }
+     }
+    }
+   }
+  ],
+  "click": [
+   213,
+   224
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "pack_config",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "quiet": 12,
+    "kind": "pack",
+    "prompt": "Use it?"
+   }
+  ],
+  "click": [
+   136,
+   null
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "connect_held",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 8
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_screen",
+  "stage": "play",
+  "track": true,
+  "end": 20000,
+  "end_ticks": 800,
+  "script": [
+   {
+    "at": 9000,
+    "kind": "reconfigure",
+    "quiet": 6.0,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "late": 9,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_dialog",
+  "stage": "play",
+  "track": true,
+  "end": 26000,
+  "end_ticks": 920,
+  "script": [
+   {
+    "at": 9000,
+    "kind": "reconfigure",
+    "quiet": 0.5,
+    "config": [
+     {
+      "quiet": 12,
+      "kind": "dialog",
+      "dialog": {
+       "type": "minecraft:notice",
+       "title": "Switching",
+       "body": {
+        "type": "minecraft:plain_message",
+        "contents": "Fixture text"
+       },
+       "action": {
+        "label": "Go on",
+        "action": {
+         "type": "minecraft:dynamic/custom",
+         "id": "fixture:go"
+        }
+       }
+      }
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "late": 10,
+  "click": [
+   213,
+   224
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_conduct",
+  "stage": "play",
+  "track": true,
+  "end": 26000,
+  "end_ticks": 920,
+  "script": [
+   {
+    "at": 9000,
+    "kind": "reconfigure",
+    "quiet": 0.5,
+    "config": [
+     {
+      "quiet": 12,
+      "kind": "conduct",
+      "text": "Be nice.\nNo griefing."
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "late": 10,
+  "click": [
+   134,
+   170
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_kick",
+  "stage": "play",
+  "track": true,
+  "end": 20000,
+  "end_ticks": 800,
+  "script": [
+   {
+    "at": 9000,
+    "kind": "reconfigure",
+    "quiet": 0.5,
+    "config": [
+     {
+      "kind": "disconnect",
+      "text": "Backend is full"
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer",
+  "stage": "play",
+  "track": true,
+  "end": 12000,
+  "end_ticks": 640,
+  "script": [
+   {
+    "at": 9000,
+    "kind": "transfer",
+    "host": "localhost",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 4000,
+    "config": [
+     {
+      "kind": "store_cookie",
+      "key": "fixture:x",
+      "data": "01",
+      "quiet": 4
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "late": 10,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer_to_nobody",
+  "stage": "play",
+  "track": true,
+  "end": 12000,
+  "end_ticks": 640,
+  "script": [
+   {
+    "at": 9000,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25598
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]
