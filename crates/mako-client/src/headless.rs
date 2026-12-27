@@ -353,7 +353,7 @@ pub fn run(config: &Config) -> Result<()> {
             net.set_pose(&sim.player);
             let mut changes = net.poll(&mut world)?;
             if let Some(reason) = changes.disconnected {
-                return Err(anyhow::anyhow!(reason));
+                return Err(crate::connect_error::ConnectionEnded(reason).into());
             }
             if changes.respawned {
                 sim.respawn(changes.dimension.is_none());
