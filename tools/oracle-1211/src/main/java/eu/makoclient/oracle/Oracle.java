@@ -233,6 +233,20 @@ public final class Oracle {
 		}
 	}
 
+	private static void copyPacks(Minecraft mc, java.nio.file.Path src) throws IOException {
+		java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
+		try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
+			for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
+				java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
+				if (Files.isDirectory(from)) {
+					Files.createDirectories(to);
+				} else {
+					Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				}
+			}
+		}
+	}
+
 	/**
 	 * A folder {@code datapack/<name>} next to the scenario files is copied into the world's datapacks folder, found
 	 * with /reload and turned on with /datapack enable, so the real server sends that pack's advancement tree (or
@@ -251,17 +265,7 @@ public final class Oracle {
 		datapackTicks++;
 		try {
 			if (datapackStage == 0) {
-				java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
-				try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
-					for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
-						java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
-						if (Files.isDirectory(from)) {
-							Files.createDirectories(to);
-						} else {
-							Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-						}
-					}
-				}
+				copyPacks(mc, src);
 				server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload"));
 				datapackStage = 1;
 				datapackTicks = 0;
@@ -1119,6 +1123,14 @@ public final class Oracle {
 		}
 		File saves = new File(mc.gameDirectory, "saves/" + WORLD);
 		deleteTree(saves);
+		java.nio.file.Path worldPacks = java.nio.file.Path.of(System.getProperty("mako.oracle.scenarios", "."), "worldpack");
+		if (Files.isDirectory(worldPacks)) {
+			try {
+				copyPacks(mc, worldPacks);
+			} catch (IOException e) {
+				throw new IllegalStateException("cannot copy the world's packs", e);
+			}
+		}
 		LevelSettings info = new LevelSettings(WORLD, GameType.SURVIVAL, Boolean.getBoolean("mako.oracle.hardcore"),
 				Boolean.getBoolean("mako.oracle.hardcore") ? Difficulty.HARD : Difficulty.NORMAL, true,
 				new GameRules(FeatureFlags.VANILLA_SET), WorldDataConfiguration.DEFAULT);
