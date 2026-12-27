@@ -212,11 +212,16 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
         });
         chat.set_teams(vec!["reds".into()]);
         chat.set_levels(vec!["minecraft:overworld".into()]);
-        // The scene before it had left this in the box: Tab had completed the name.
-        let draft = match name {
-            "14_keys_off" => "/tp @s MakoOracle",
-            _ => "",
-        };
+        // The scene before it had sent two commands and left a line in the box, whose name Tab
+        // had completed (`13_keys`).
+        let mut draft = "";
+        if name == "14_keys_off" {
+            for sent in ["/recipe give @s nothing", "/gamemode survival"] {
+                chat.open(sent, Instant::now());
+                chat.key(KeyCode::Enter, None, false, false, false);
+            }
+            draft = "/tp @s MakoOracle";
+        }
         chat.open(draft, Instant::now());
         while chat.take_request().is_some() {}
         let questions = questions(&trace)?;
@@ -255,9 +260,10 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
                 let ctrl = ui["ctrl"] == true;
                 // The pointer of the recording lay on the second row of a long list, which chose it
                 // (oracle run 52126861617: short lists start with the first row).
-                let long = chat
-                    .offered()
-                    .is_some_and(|(_, _, items)| items.len() > LONG_LIST);
+                let long = scenario["options"]["autoSuggestions"] != 0
+                    && chat
+                        .offered()
+                        .is_some_and(|(_, _, items)| items.len() > LONG_LIST);
                 if code == KeyCode::Tab && !tabbed && long {
                     chat.key(KeyCode::ArrowDown, None, false, false, false);
                 }
