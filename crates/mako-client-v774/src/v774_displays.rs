@@ -389,8 +389,9 @@ impl Displays {
                 base.position_duration,
             );
             let position = at.position;
-            let range =
-                scene.draw_range.factor() * BASE_RANGE * f64::from(base.view_range.clamp(0.0, 64.0));
+            let range = scene.draw_range.factor()
+                * BASE_RANGE
+                * f64::from(base.view_range.clamp(0.0, 64.0));
             if position.distance_squared(eye) >= range * range {
                 continue;
             }

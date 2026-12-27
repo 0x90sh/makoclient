@@ -2161,18 +2161,15 @@ impl EntitiesV774Client {
         } else {
             let size = entity_size(name).map_or(0.0, |s| s.width * 2.0 + s.height);
             let slime = match (name, entity.metadata.get(&16)) {
-                (
-                    "minecraft:slime" | "minecraft:magma_cube",
-                    Some(EntityDataValue::Int(slime)),
-                ) => (*slime).clamp(1, 127) as f32,
+                ("minecraft:slime" | "minecraft:magma_cube", Some(EntityDataValue::Int(slime))) => {
+                    (*slime).clamp(1, 127) as f32
+                }
                 ("minecraft:pufferfish", _) => match entity.metadata.get(&17) {
                     Some(EntityDataValue::Int(2)) => 1.0,
                     Some(EntityDataValue::Int(1)) => 0.7,
                     _ => 0.5,
                 },
-                _ if baby_metadata(name, entity) => {
-                    mako_world_v774::sizes::baby_hitbox_scale(name)
-                }
+                _ if baby_metadata(name, entity) => mako_world_v774::sizes::baby_hitbox_scale(name),
                 _ => 1.0,
             };
             f64::from(size * slime) / 3.0
