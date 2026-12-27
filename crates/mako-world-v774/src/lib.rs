@@ -36,6 +36,7 @@ use mako_protocol::v774::play::clientbound::{
 use rustc_hash::FxHashMap;
 
 use light_section::repeat_layer;
+use section::cell;
 use section_decode::section_from_container;
 
 pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo, PlayerList};
@@ -67,6 +68,8 @@ pub type BlockState = u32;
 pub type BiomeId = u32;
 
 pub const AIR: BlockState = 0;
+/// From this many changes on a section is taken apart and packed again once, not at every change.
+const MANY_CHANGES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dimension {
@@ -592,7 +595,9 @@ impl World {
         let old = s.get(lx, local_y, lz);
         s.set(lx, local_y, lz, state);
         Self::track(&self.tracked, column, (lx as u8, y, lz as u8), old, state);
-        self.note_light_change([x, y, z], old, state);
+        if self.light_tracking && light::matters(old, state) {
+            self.light_changes.push([x, y, z]);
+        }
         true
     }
 
@@ -720,21 +725,50 @@ impl World {
     }
 
     pub fn apply_section_blocks_update(&mut self, update: &SectionBlocksUpdate) -> usize {
-        let Some(section_y_base) = update.section.y.checked_mul(16) else {
+        let Some(base) = update.section.y.checked_mul(16) else {
             return 0;
         };
-        if self.dimension.section_index(section_y_base).is_none()
-            || self.column(update.section.x, update.section.z).is_none()
-        {
+        let Some(index) = self.dimension.section_index(base) else {
             return 0;
-        }
+        };
+        let Some(column) = self.columns.get_mut(&(update.section.x, update.section.z)) else {
+            return 0;
+        };
+        let origin = [
+            update.section.x.wrapping_mul(16),
+            base,
+            update.section.z.wrapping_mul(16),
+        ];
+        let mut states = match column.sections.get(index) {
+            Some(section) if update.records.len() >= MANY_CHANGES => Some(section.states()),
+            _ => None,
+        };
         for change in &update.records {
-            self.set_block(
-                update.section.x.wrapping_mul(16) + i32::from(change.x & 15),
-                section_y_base + i32::from(change.y & 15),
-                update.section.z.wrapping_mul(16) + i32::from(change.z & 15),
-                change.state,
-            );
+            let [x, y, z] = [change.x & 15, change.y & 15, change.z & 15];
+            let i = cell(usize::from(x), usize::from(y), usize::from(z));
+            let old = if let Some(states) = &mut states {
+                std::mem::replace(&mut states[i], change.state)
+            } else if let Some(section) = column.sections.get_mut(index) {
+                let old = section.at(i);
+                section.set(usize::from(x), usize::from(y), usize::from(z), change.state);
+                old
+            } else {
+                break;
+            };
+            let at = [
+                origin[0] + i32::from(x),
+                origin[1] + i32::from(y),
+                origin[2] + i32::from(z),
+            ];
+            Self::track(&self.tracked, column, (x, at[1], z), old, change.state);
+            if self.light_tracking && light::matters(old, change.state) {
+                self.light_changes.push(at);
+            }
+        }
+        if let Some(states) = states
+            && let Some(section) = column.sections.get_mut(index)
+        {
+            *section = Section::from_states(&states);
         }
         update.records.len()
     }
@@ -1044,6 +1078,40 @@ mod tests {
         );
         assert_eq!(Dimension::from_min_y_height(-3, 256), None);
         assert_eq!(Dimension::from_min_y_height(0, 0), None);
+    }
+
+    #[test]
+    fn many_changes_at_once_do_what_single_ones_do() {
+        for count in [1, MANY_CHANGES - 1, MANY_CHANGES, 1500] {
+            let mut together = World::new(Dimension::OVERWORLD);
+            together.track_light_changes();
+            together.track_block_entities([77].into_iter().collect());
+            together.load_chunk(&flat_chunk(-1, 2)).unwrap();
+            let mut single = together.clone();
+            let records: Vec<SectionBlockChange> = (0..count as u32)
+                .map(|i| SectionBlockChange {
+                    x: (i * 7 % 16) as u8,
+                    y: (i * 5 % 16) as u8,
+                    z: (i / 3 % 16) as u8,
+                    state: [77, 1, 0, 3, 20, 85][i as usize * 11 % 6],
+                })
+                .collect();
+            for change in &records {
+                assert!(single.set_block(
+                    -16 + i32::from(change.x),
+                    -64 + i32::from(change.y),
+                    32 + i32::from(change.z),
+                    change.state,
+                ));
+            }
+            let updated = together.apply_section_blocks_update(&SectionBlocksUpdate {
+                section: SectionPos { x: -1, y: -4, z: 2 },
+                records,
+            });
+            assert_eq!(updated, count);
+            assert_eq!(together.column(-1, 2), single.column(-1, 2));
+            assert_eq!(together.light_changes, single.light_changes);
+        }
     }
 
     #[test]

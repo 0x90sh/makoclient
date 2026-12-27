@@ -400,21 +400,18 @@ fn store(world: &mut World, layer: Layer, sections: &[Box<Cached>], dirty: &mut 
     }
 }
 
+/// Whether light can come out different when block `old` becomes `new`.
+pub(crate) fn matters(old: BlockState, new: BlockState) -> bool {
+    let table = LightTable::get();
+    old != new && table.profile(old) != table.profile(new)
+}
+
 impl World {
     /// Keeps the block changes that matter to light for `relight`. Off until a client asks.
     pub fn track_light_changes(&mut self) {
         // Read here, while loading, instead of at the first block that is broken or placed.
         LightTable::get();
         self.light_tracking = true;
-    }
-
-    pub(crate) fn note_light_change(&mut self, at: [i32; 3], old: BlockState, new: BlockState) {
-        if self.light_tracking && old != new {
-            let table = LightTable::get();
-            if table.profile(old) != table.profile(new) {
-                self.light_changes.push(at);
-            }
-        }
     }
 
     /// Works out sky and block light round every block changed since the last call, and adds the
