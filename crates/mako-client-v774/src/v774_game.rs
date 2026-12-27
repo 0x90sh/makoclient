@@ -5728,12 +5728,7 @@ impl Game {
             let eye_light = {
                 let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
-                let lost = if self.dimension_light.day_cycle {
-                    sky_darkening(self.day.time(), self.weather.state().view_combined())
-                } else {
-                    0
-                };
-                sky.saturating_sub(lost)
+                sky.saturating_sub(self.sky_lost())
                     .max(self.world.block_light(x, y, z).unwrap_or(0))
             };
             // The picture harness shoots seconds after joining, when the vignette of the join would
@@ -5974,6 +5969,7 @@ impl Game {
             );
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
+            self.entities.set_sky_lost(self.sky_lost());
             self.entities.set_own_hand(Some(entities::OwnHand {
                 id: self.local.entity_id(),
                 feet: self.local.feet(),
@@ -8193,6 +8189,15 @@ impl Game {
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         self.local.crosshair_hit(&collider)
+    }
+
+    /// The levels of light the sky has lost to the night and the weather.
+    fn sky_lost(&self) -> u8 {
+        if self.dimension_light.day_cycle {
+            sky_darkening(self.day.time(), self.weather.state().view_combined())
+        } else {
+            0
+        }
     }
 
     /// What colours the dust under a falling block: its own colour for the blocks that have one,

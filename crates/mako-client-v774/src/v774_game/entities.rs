@@ -642,6 +642,34 @@ fn shadow_alpha(weight: f32, height: f32) -> f32 {
     ((weight - height / 2.0) * 0.5).clamp(0.0, 1.0)
 }
 
+/// The blocks shadows fall on and the light there.
+struct Ground<'a> {
+    blocks: Option<&'a mako_physics_v774::WorldCollider<'a>>,
+    world: &'a World,
+    /// The levels of light the sky has lost to the night and the weather.
+    lost: u8,
+}
+
+impl Ground<'_> {
+    /// How much of a shadow the light over the block at `pos` leaves.
+    fn light(&self, [x, y, z]: [i32; 3]) -> f32 {
+        let sky = self.world.sky_light(x, y, z).unwrap_or(15);
+        let block = self.world.block_light(x, y, z).unwrap_or(0);
+        shadow_light(sky.saturating_sub(self.lost).max(block))
+    }
+}
+
+/// The part of a shadow that light of `level` leaves: the brightness curve of the Minecraft Wiki
+/// ("Light"), and nothing below level 4. Measured under 14 lamps' distances and at five times of the
+/// day, 0.03 off (`1.21.11-shots-shadow-light`, oracle run 52183757237).
+fn shadow_light(level: u8) -> f32 {
+    if level < 4 {
+        return 0.0;
+    }
+    let share = f32::from(level.min(15)) / 15.0;
+    share / (4.0 - 3.0 * share)
+}
+
 /// Whether the block is a whole cube, the only kind a shadow lies on.
 fn full_block(
     blocks: &mako_physics_v774::WorldCollider<'_>,
@@ -661,7 +689,7 @@ fn full_block(
 fn push_shadow(
     shadow: Shadow,
     camera: &Camera,
-    blocks: Option<&mako_physics_v774::WorldCollider<'_>>,
+    ground: &Ground<'_>,
     boxes: &mut Vec<mako_physics_v774::Aabb>,
     mesh: &mut EntityMeshV774,
 ) {
@@ -678,8 +706,8 @@ fn push_shadow(
     let origin = camera.render_origin().as_dvec3();
     let [x0, z0] = [feet.x - radius, feet.z - radius];
     let [x1, z1] = [feet.x + radius, feet.z + radius];
-    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64| {
-        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32);
+    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64, light: f32| {
+        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32) * light;
         if alpha <= 0.0 {
             return;
         }
@@ -709,8 +737,8 @@ fn push_shadow(
         };
         mesh.push_shadow(&[quad], shadow_slot(), [SHADOW_CELL; 2], alpha);
     };
-    let Some(blocks) = blocks else {
-        part([x0, x1], [z0, z1], feet.y);
+    let Some(blocks) = ground.blocks else {
+        part([x0, x1], [z0, z1], feet.y, 1.0);
         return;
     };
     let depth = ((2.0 * weight).ceil() as i32).min(MAX_SHADOW_DEPTH);
@@ -725,6 +753,7 @@ fn push_shadow(
                     [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
                     [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
                     f64::from(under + 1),
+                    ground.light([bx, under + 1, bz]),
                 );
             }
         }
@@ -1495,6 +1524,7 @@ pub struct EntitiesV774Client {
     shadows_off: bool,
     draw_range: DrawRange,
     lighting: LightingState,
+    sky_lost: u8,
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
     shadow_boxes: Vec<mako_physics_v774::Aabb>,
@@ -1673,7 +1703,11 @@ impl EntitiesV774Client {
             push_shadow(
                 shadow,
                 camera,
-                scene.water.as_ref(),
+                &Ground {
+                    blocks: scene.water.as_ref(),
+                    world: scene.world,
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -2402,6 +2436,11 @@ impl EntitiesV774Client {
         self.draw_range.of(name, mean * scale)
     }
 
+    /// The levels of light the sky has lost to the night and the weather.
+    pub fn set_sky_lost(&mut self, levels: u8) {
+        self.sky_lost = levels;
+    }
+
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
     pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
         self.lighting = LightingState(lighting);
@@ -2799,7 +2838,11 @@ impl EntitiesV774Client {
         push_shadow(
             shadow,
             camera,
-            scene.water.as_ref(),
+            &Ground {
+                blocks: scene.water.as_ref(),
+                world: scene.world,
+                lost: self.sky_lost,
+            },
             &mut self.shadow_boxes,
             mesh,
         );
@@ -2845,7 +2888,11 @@ impl EntitiesV774Client {
         push_shadow(
             shadow,
             camera,
-            scene.water.as_ref(),
+            &Ground {
+                blocks: scene.water.as_ref(),
+                world: scene.world,
+                lost: self.sky_lost,
+            },
             &mut self.shadow_boxes,
             mesh,
         );
@@ -3075,7 +3122,11 @@ impl EntitiesV774Client {
                 push_shadow(
                     shadow,
                     camera,
-                    scene.water.as_ref(),
+                    &Ground {
+                        blocks: scene.water.as_ref(),
+                        world: scene.world,
+                        lost: self.sky_lost,
+                    },
                     &mut self.shadow_boxes,
                     mesh,
                 );
@@ -3719,7 +3770,11 @@ impl EntitiesV774Client {
             push_shadow(
                 shadow,
                 camera,
-                scene.water.as_ref(),
+                &Ground {
+                    blocks: scene.water.as_ref(),
+                    world: scene.world,
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -3825,6 +3880,36 @@ mod tests {
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
     }
 
+    /// The share of a shadow left at the light levels of a room with one lamp, and in the open at noon
+    /// and at night (`1.21.11-shots-shadow-light`, oracle run 52183757237).
+    #[test]
+    fn a_shadow_fades_with_the_light() {
+        for (level, left) in [
+            (15, 0.985),
+            (14, 0.75),
+            (13, 0.604),
+            (12, 0.485),
+            (10, 0.31),
+            (8, 0.21),
+            (6, 0.13),
+            (4, 0.073),
+            (3, 0.0),
+            (0, 0.0),
+        ] {
+            let ours = shadow_light(level);
+            assert!((ours - left).abs() < 0.03, "{level}: {ours}");
+        }
+        // At night the sky is worth 4 levels, a lamp keeps its own.
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let ground = |lost| Ground {
+            blocks: None,
+            world: &world,
+            lost,
+        };
+        assert_eq!(ground(0).light([0, 64, 0]), 1.0);
+        assert_eq!(ground(11).light([0, 64, 0]), shadow_light(4));
+    }
+
     #[test]
     fn a_shadow_darkens_with_strength_and_fades_with_height_and_distance() {
         let alpha = |strength, height| shadow_alpha(shadow_weight(strength, 40.0), height);
@@ -3863,7 +3948,12 @@ mod tests {
                     radius: 0.5,
                     strength: 1.0,
                 };
-                push_shadow(shadow, &camera, Some(&blocks), &mut boxes, &mut mesh);
+                let ground = Ground {
+                    blocks: Some(&blocks),
+                    world: &world,
+                    lost: 0,
+                };
+                push_shadow(shadow, &camera, &ground, &mut boxes, &mut mesh);
             }
         }
         println!("200 shadows: {:?} a frame", start.elapsed() / 1000);
