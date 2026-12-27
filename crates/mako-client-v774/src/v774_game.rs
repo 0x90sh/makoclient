@@ -3004,8 +3004,9 @@ impl Game {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
                     fill_static_registries(&mut self.world.registries);
+                    let own_server = self.hosted.is_some() || self.in_harness();
                     let registries = &mut self.world.registries;
-                    if self.hosted.is_some() && registries.item_tag("planks").is_none() {
+                    if own_server && registries.item_tag("planks").is_none() {
                         for (tag, ids) in crate::v774_host::item_tags(&self.assets.items) {
                             registries.set_tag("minecraft:item", &tag, &ids);
                         }
@@ -6023,7 +6024,7 @@ impl Game {
                     items: &self.assets.items,
                     language: self.chat.lang(),
                 };
-                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.advance_to(self.local.screen_time());
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
                 self.containers.set_book_open(self.recipe_book.is_open());
             }
@@ -6138,7 +6139,7 @@ impl Game {
                 } else {
                     Screen::Inventory
                 };
-                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.advance_to(self.local.screen_time());
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
             let held = held_stack(&self.world.inventory, &self.local);

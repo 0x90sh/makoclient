@@ -375,6 +375,7 @@ pub struct RecipeBookUi {
     /// Collections shown for the tab, search and filter, in order.
     view: Vec<u32>,
     time: f32,
+    clock: Option<f32>,
     outbox: Vec<BookPacket>,
     open: bool,
     filtering: bool,
@@ -616,6 +617,7 @@ impl RecipeBookUi {
             grid: GRID_PLAYER,
             view: Vec::new(),
             time: 0.0,
+            clock: None,
             outbox: Vec::new(),
             open: false,
             filtering: false,
@@ -1066,6 +1068,12 @@ impl RecipeBookUi {
         if self.dirty {
             self.rebuild_view(ctx.lookups, ctx.items, ctx.language);
         }
+    }
+
+    /// The book as of `now`, in the player's ticks.
+    pub fn advance_to(&mut self, now: f32) {
+        let before = self.clock.replace(now).unwrap_or(now);
+        self.advance((now - before).max(0.0));
     }
 
     /// Time passes while the book is on screen (`ticks` of 1/20 s).
