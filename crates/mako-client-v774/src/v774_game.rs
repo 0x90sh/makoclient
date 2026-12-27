@@ -8545,6 +8545,7 @@ impl Game {
              }| {
                 renderer.ui_mut().set_mc_font(None);
                 renderer.world_mut().forget_tile_table();
+                renderer.world_mut().reset_fades();
                 renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();
