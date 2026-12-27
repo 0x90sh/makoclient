@@ -142,6 +142,10 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.FixedBiomeSource;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorPreset;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorPresets;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
@@ -180,6 +184,9 @@ public final class Oracle {
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
+	private int frames;
+	private long runStart;
+	private long tickStart;
 	private final List<Entity> targets = new ArrayList<>();
 	private Entity mounted;
 	private GameType modeNow = GameType.SURVIVAL;
@@ -333,6 +340,8 @@ public final class Oracle {
 				FakePlayer.tick(mc.getSingleplayerServer());
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
+				tickStart = System.nanoTime();
+				stall();
 				break;
 			default:
 				releaseKeys(mc);
@@ -424,6 +433,7 @@ public final class Oracle {
 					lastHeld = mc.player.getInventory().getSelectedItem();
 					tick = 0;
 					packets = new ArrayList<>();
+					runStart = System.nanoTime();
 					capturing = true;
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
@@ -447,6 +457,11 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				if (scenario.frameTimes) {
+					state.put("frame", frames);
+					state.put("millis", (tickStart - runStart) / 1_000_000L);
+					putFrameView(mc, state);
+				}
 				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 				}
@@ -775,6 +790,7 @@ public final class Oracle {
 
 	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
 	public void afterFrame(Minecraft mc) {
+		frames++;
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
 		}
@@ -782,6 +798,18 @@ public final class Oracle {
 			takeShot(mc, name);
 		}
 		lateShots.clear();
+	}
+
+	private void stall() {
+		for (Scenario.Event event : scenario.events) {
+			if (event.tick == tick && event.stallMs > 0) {
+				try {
+					Thread.sleep(event.stallMs);
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		}
 	}
 
 	private void putFrameView(Minecraft mc, Map<String, Object> state) {
@@ -1097,6 +1125,15 @@ public final class Oracle {
 					types.getOrThrow(BuiltinDimensionTypes.OVERWORLD);
 			Map<ResourceKey<LevelStem>, LevelStem> stems = new HashMap<>();
 			stems.put(LevelStem.OVERWORLD, new LevelStem(overworld, new FlatLevelSource(settings)));
+			// Scenario folders with "normalworld" in their name get a generator that is not flat, so the
+			// client is told the world is not flat (that moves the sky's horizon).
+			if (System.getProperty("mako.oracle.scenarios", "").contains("normalworld")) {
+				// The End's generator under the overworld's sky: nothing but air a few hundred
+				// blocks out from the middle, so the whole sky shows down past the horizon.
+				stems.put(LevelStem.OVERWORLD, new LevelStem(overworld, new NoiseBasedChunkGenerator(
+						new FixedBiomeSource(provider.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS)),
+						provider.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.END))));
+			}
 			// Scenario folders with "dimension" in their name change dimension, so the Nether and
 			// the End exist too, with the game's own generators (a flat generator in them crashed
 			// the server on the first chunk, which left the client waiting forever).
@@ -3671,6 +3708,26 @@ public final class Oracle {
 		}
 	}
 
+	/** Keys of the display's keyboard: the window system then reports them as held, unlike after keys(). */
+	private static void displayKeys(String action, List<String> names) {
+		if (names.isEmpty()) {
+			return;
+		}
+		List<String> command = new ArrayList<>(List.of("xdotool", action));
+		command.addAll(names);
+		try {
+			int exit = new ProcessBuilder(command).inheritIO().start().waitFor();
+			if (exit != 0) {
+				throw new IllegalStateException(command + " ended with " + exit);
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("cannot run xdotool", e);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("interrupted while pressing keys", e);
+		}
+	}
+
 	/** Keys through the real keyboard handler: take its GLFW key callback, call it, put it back. */
 	private void keys(Minecraft mc, List<Integer> press, List<Integer> lift) {
 		try {
@@ -3772,6 +3829,11 @@ public final class Oracle {
 		if (action.window != null) {
 			org.lwjgl.glfw.GLFW.glfwSetWindowSize(org.lwjgl.glfw.GLFW.glfwGetCurrentContext(), action.window[0],
 					action.window[1]);
+			return;
+		}
+		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty()) {
+			displayKeys("keydown", action.holdKeys);
+			displayKeys("keyup", action.releaseKeys);
 			return;
 		}
 		if ("inventory".equals(action.open)) {
@@ -3879,7 +3941,8 @@ public final class Oracle {
 		if (action.centered && current != null && action.mouse != null) {
 			double x = mc.getWindow().getGuiScaledWidth() / 2.0 + (action.x == null ? 0.0 : action.x);
 			double y = action.y == null ? 0.0 : action.y;
-			MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, 0));
+			int modifiers = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+			MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, modifiers));
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);

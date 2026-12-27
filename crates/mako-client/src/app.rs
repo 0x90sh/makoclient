@@ -35,11 +35,12 @@ use mako_render::shadows::{
     SHADOW_RADIUS, XP_ORB_SHADOW, distance_strength, mob_radius, object_shadow,
 };
 use mako_render::{
-    Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EarlyGpu, EntityMesh,
-    FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard,
-    MapCardIcon, MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance,
-    PlayerPose, Renderer, Shadows, SkyState, StandInstance, TerrainSettings, WeatherState,
-    checker_atlas, mesh_sections_with, name_tag_anchor, rgb, rgba,
+    ARMOUR_SLOTS, Boxes, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, DayClock,
+    Dimension, EarlyGpu, EntityMesh, FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE,
+    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance,
+    MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState,
+    StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with,
+    name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
@@ -84,7 +85,7 @@ use crate::hand::{self, Carried, HandState};
 use crate::heads;
 use crate::health_tag;
 use crate::hud::{Hud, HudInfo, MenuAction, Screen, scale_for};
-use crate::hud_mods::{self, HudFrame, SprintState};
+use crate::hud_mods::{self, DollSpot, HudFrame, SprintState};
 use crate::importer::Importer;
 use crate::input::Input;
 use crate::items::ItemIcons;
@@ -103,6 +104,7 @@ use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, pa
 use crate::options_menu::OptionsMenu;
 use crate::pack_browser::{BrowserAction, PackBrowser};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
+use crate::pack_sky::{PackSky, shows_pack};
 use crate::packs;
 use crate::particles::{ParticleEvent, Particles};
 pub(crate) use crate::picking::{
@@ -177,7 +179,6 @@ const META_STUCK_ARROWS: usize = 9;
 pub(crate) const POPPY: u16 = 38;
 const JEB_TICKS: f32 = 25.0;
 pub(crate) const RED_MUSHROOM: u16 = 40;
-const DOLL_TURN: f32 = 30.0;
 const EFFECT_BLINDNESS: u8 = 15;
 const EFFECT_NIGHT_VISION: u8 = 16;
 const ENCHANTMENT_RESPIRATION: i16 = 5;
@@ -378,6 +379,8 @@ pub struct App {
     entity_buckets: EntityBuckets,
     custom_labels: CustomLabelCache,
     label_scratch: LabelLayout,
+    mob_crowd: MobCrowd,
+    pack_sky: PackSky,
     own_death: f32,
     animator: Animator,
     projectiles: Projectiles,
@@ -566,7 +569,7 @@ fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]
     Some([x, y + f64::from(height), z])
 }
 
-fn version(packs: Vec<ResourcePack>) -> mako_assets::Result<VersionJar> {
+pub(crate) fn version(packs: Vec<ResourcePack>) -> mako_assets::Result<VersionJar> {
     Ok(MinecraftDir::locate()?.version("1.8.9")?.with_packs(packs))
 }
 
@@ -814,7 +817,7 @@ struct ClientAssets {
     overlays: [Option<Image>; 4],
     particles: Option<(Image, Vec<mako_assets::TileAnimation>)>,
     footprint: Option<Image>,
-    pack_sky: Vec<mako_render::custom_sky::PackLayer>,
+    packs: Vec<ResourcePack>,
     mobs: Vec<Option<Image>>,
     glint: Option<Image>,
     map_art: Option<[Image; 3]>,
@@ -825,7 +828,7 @@ struct ClientAssets {
 impl ClientAssets {
     fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
         let mut jar = version(packs.clone())?;
-        let unicode = crate::unicode_font::UnicodeFont::open(packs);
+        let unicode = crate::unicode_font::UnicodeFont::open(packs.clone());
         crate::startup::mark("assets: jar and fonts opened");
         let (decoded_blocks, atlas, colormaps) = if checker {
             (None, checker_atlas(), None)
@@ -859,7 +862,6 @@ impl ClientAssets {
         let skins = jar.default_skins()?;
         heads::paste(&mut gui, &skins.0, &skins.1);
         let sky = jar.sky_textures()?;
-        let pack_sky = mako_render::custom_sky::load_pack_layers(|path| jar.read(path).ok());
         let armour = jar.armour_textures();
         crate::startup::mark("assets: skins, sky and armour read");
         let lang = localized(&mut jar, code)?;
@@ -934,7 +936,7 @@ impl ClientAssets {
             overlays,
             particles,
             footprint,
-            pack_sky,
+            packs,
             mobs,
             glint,
             map_art,
@@ -958,7 +960,7 @@ impl ClientAssets {
         renderer.set_gui_atlas(&self.gui);
         let skins = renderer.set_player_skins(&self.skins.0, &self.skins.1);
         renderer.set_sky_textures(&self.sky.0, &self.sky.1);
-        renderer.set_pack_sky(&self.pack_sky);
+        renderer.set_pack_sky(&[]);
         renderer.set_armour_textures(&self.armour);
         if let Some((rain, snow)) = &self.weather {
             renderer.set_weather_textures(rain, snow);
@@ -1425,6 +1427,54 @@ pub fn load_atlas(checker: bool) -> BlockAtlas {
     }
 }
 
+/// The pictures the title screen and the menus want behind them.
+struct MenuPictureWants<'a> {
+    look: crate::launcher_look::Want<'a>,
+    /// The built-in wallpaper, for when no theme brings a picture.
+    wallpaper: Option<crate::wallpaper::Wanted>,
+}
+
+impl<'a> MenuPictureWants<'a> {
+    fn read(
+        mods: &'a Mods,
+        theme_file_path: &'a mut Option<(String, Option<std::path::PathBuf>)>,
+        system_dark: &mut Option<bool>,
+        window: &Window,
+        size: (u32, u32),
+        blurred: bool,
+    ) -> Self {
+        // The applied theme file's path, worked out only when its name changes (no allocation a frame).
+        let name = mods.config.theme_file();
+        if theme_file_path.as_ref().map(|(known, _)| known.as_str()) != name {
+            *theme_file_path = name.map(|name| {
+                (
+                    name.to_owned(),
+                    crate::mod_menu::themes_dir(mods).map(|dir| dir.join(name)),
+                )
+            });
+        }
+        let file = theme_file_path
+            .as_ref()
+            .and_then(|(_, path)| path.as_deref());
+        let dark =
+            *system_dark.get_or_insert_with(|| window.theme() != Some(winit::window::Theme::Light));
+        Self {
+            look: crate::launcher_look::Want {
+                enabled: mods.config.launcher_theme || file.is_some(),
+                file,
+                size,
+                blurred,
+                dark,
+            },
+            wallpaper: mods
+                .config
+                .wallpaper
+                .picture(mods.config.menu_theme)
+                .map(|key| crate::wallpaper::Wanted { key, blurred }),
+        }
+    }
+}
+
 struct LoadedAssets {
     local_packs: Vec<ResourcePack>,
     assets: mako_assets::Result<ClientAssets>,
@@ -1636,6 +1686,8 @@ impl App {
             entity_buckets: EntityBuckets::default(),
             custom_labels: CustomLabelCache::default(),
             label_scratch: LabelLayout::default(),
+            mob_crowd: MobCrowd::default(),
+            pack_sky: PackSky::new(Vec::new()),
             own_death: 0.0,
             animator: Animator::default(),
             projectiles: Projectiles::default(),
@@ -1794,6 +1846,25 @@ impl App {
         Ok(())
     }
 
+    /// Has the picture behind the title screen decoded on worker threads while the game starts, so the first
+    /// frame can already show it. The frame loop takes it over with `poll`.
+    fn ask_for_menu_picture(&mut self, window: &Window) {
+        let size = window.inner_size();
+        let wants = MenuPictureWants::read(
+            &self.mods,
+            &mut self.theme_file_path,
+            &mut self.system_dark,
+            window,
+            (size.width, size.height),
+            self.in_game,
+        );
+        let themed = wants.look.enabled
+            && (wants.look.file.is_some() || crate::launcher_look::chosen_file().is_some());
+        let wallpaper = wants.wallpaper.filter(|_| !themed);
+        self.launcher_look.ask(wants.look);
+        self.wallpaper.ask(wallpaper);
+    }
+
     fn create_gfx(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
         crate::startup::mark("graphics setup begins");
         let window = Arc::new(
@@ -1815,6 +1886,8 @@ impl App {
                 .context("cannot create window")?,
         );
         crate::startup::mark("window created");
+        crate::telemetry::reached(crate::telemetry::Phase::Window);
+        self.ask_for_menu_picture(&window);
         let display = display_server(&window);
         if !display.is_empty() {
             crate::telemetry::set_display_server(display);
@@ -1894,6 +1967,8 @@ impl App {
             (None, None) => bail!("no graphics backend is available"),
         };
         crate::startup::mark("graphics device opened");
+        crate::telemetry::set_gpu(gpu.adapter_info());
+        crate::telemetry::reached(crate::telemetry::Phase::Device);
         crate::gpu_recovery::using(gpu.adapter_info().backend);
         let LoadedAssets {
             local_packs,
@@ -1902,6 +1977,7 @@ impl App {
             hd_capes,
         } = self.loaded_assets();
         crate::startup::mark("client assets ready");
+        crate::telemetry::reached(crate::telemetry::Phase::Assets);
         self.local_packs = local_packs;
         let atlas = match (&assets, &fallback) {
             (Ok(assets), _) => &assets.atlas,
@@ -1915,6 +1991,7 @@ impl App {
             .set_tiles(mako_render::BlockTiles::new(atlas));
         let mut renderer = Renderer::from_opened(gpu, atlas)?;
         crate::startup::mark("renderer ready");
+        crate::telemetry::reached(crate::telemetry::Phase::Renderer);
         crate::cosmetics::install_hd(&mut renderer, hd_capes);
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -1926,7 +2003,6 @@ impl App {
             renderer.track_presents();
         }
         let info = renderer.adapter_info();
-        crate::telemetry::set_gpu(info);
         log::info!(
             "graphics adapter: {} ({:?}, {:?}, driver {} {})",
             info.name,
@@ -1999,7 +2075,8 @@ impl App {
         }
     }
 
-    fn apply_assets(&mut self, assets: ClientAssets, renderer: &mut Renderer) {
+    fn apply_assets(&mut self, mut assets: ClientAssets, renderer: &mut Renderer) {
+        self.pack_sky = PackSky::new(std::mem::take(&mut assets.packs));
         (
             self.font,
             self.item_icons,
@@ -2105,6 +2182,7 @@ impl App {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
             self.apply_options();
+            self.reupload_icons();
         }
         // Drop what the texture reload left behind as well.
         mako_sysmem::release_freed_memory();
@@ -2131,6 +2209,16 @@ impl App {
                     reason,
                 };
             }
+        }
+    }
+
+    /// The hosted game draws its item icons into the same cells as the menus' pictures.
+    fn reupload_icons(&mut self) {
+        self.menu.reupload_icons();
+        self.mod_menu.reupload_icons();
+        self.pack_icons_dirty = true;
+        if let Some(browser) = &mut self.pack_browser {
+            browser.mark_icons_dirty();
         }
     }
 
@@ -4468,7 +4556,7 @@ impl App {
     }
 
     fn hud_doll(&self) -> bool {
-        if !self.mods.active(mako_mods::PAPER_DOLL) || !self.sim.is_active() {
+        if !self.mods.active(mako_mods::PAPER_DOLL) || !self.in_game || !self.sim.is_active() {
             return false;
         }
         let player = &self.sim.player;
@@ -4487,21 +4575,81 @@ impl App {
             .hud_layout
             .iter()
             .find(|(id, ..)| *id == mako_mods::PAPER_DOLL)?;
-        let (x, y) = hud_mods::DOLL_FEET;
-        let left = self.mods.config.choice(mako_mods::PAPER_DOLL, "side") == 1;
-        let pitch = self.sim.player.pitch.clamp(-75.0, 75.0).to_radians();
-        let side = rect.w - hud_mods::DOLL_SIZE.0 * scale;
-        Some(PlayerPreview {
-            anchor: (
-                rect.x + side / 2.0 + x * scale,
-                rect.y + side / 2.0 + y * scale,
-            ),
-            mouse: (
-                if left { DOLL_TURN } else { -DOLL_TURN },
-                -pitch.tan() * 40.0,
-            ),
-            scale: INVENTORY_MODEL_SCALE * scale,
-        })
+        let spot = DollSpot {
+            rect: *rect,
+            scale: *scale,
+        };
+        Some(self.doll_place(spot, self.sim.player.pitch))
+    }
+
+    fn doll_place(&self, spot: DollSpot, pitch: f32) -> PlayerPreview {
+        let pitch = pitch.clamp(-75.0, 75.0).to_radians();
+        PlayerPreview {
+            anchor: spot.feet(),
+            mouse: (hud_mods::doll_turn(&self.mods.config), -pitch.tan() * 40.0),
+            scale: INVENTORY_MODEL_SCALE * spot.scale,
+        }
+    }
+
+    fn menu_dolls(&self, hud_sampled: bool) -> Vec<DollSpot> {
+        let mut dolls = self.mod_menu.dolls().to_vec();
+        if hud_sampled
+            && self.mod_menu.shows_hud()
+            && self.mods.active(mako_mods::PAPER_DOLL)
+            && let Some(&(_, rect, scale)) = self
+                .hud_layout
+                .iter()
+                .find(|(id, ..)| *id == mako_mods::PAPER_DOLL)
+            && !self.mod_menu.covers(rect)
+        {
+            dolls.insert(0, DollSpot { rect, scale });
+        }
+        dolls
+    }
+
+    fn push_menu_dolls(&self, mesh: &mut EntityMesh, dolls: &[DollSpot]) {
+        let in_world = self.in_game && self.sim.is_active();
+        let pitch = if in_world { self.sim.player.pitch } else { 0.0 };
+        for &spot in dolls {
+            let preview = self.doll_place(spot, pitch);
+            match self.self_model.sample_at(1.0).filter(|_| in_world) {
+                Some(sample) => self.push_own_doll(mesh, &sample, preview),
+                None => {
+                    self.wear_own_hat(mesh);
+                    mesh.inventory_player(
+                        &self.still_own_instance(),
+                        preview.anchor,
+                        preview.mouse,
+                        preview.scale,
+                    );
+                }
+            }
+        }
+    }
+
+    fn still_own_instance(&self) -> PlayerInstance {
+        let look = self.own_look();
+        let layers = self.game_options.skin_parts_byte();
+        PlayerInstance {
+            position: Vec3::ZERO,
+            body_yaw: 0.0,
+            pose: PlayerPose::default(),
+            model: look.model,
+            textured: self.skins_loaded,
+            hurt: false,
+            death: 0.0,
+            skin: look.skin,
+            cape: look
+                .cape
+                .filter(|_| layers & SKIN_PART_CAPE != 0)
+                .map(|slot| Cape {
+                    slot,
+                    shape: [CapeSwing::REST; CAPE_SEGMENTS],
+                }),
+            layers,
+            local: true,
+            armour: [None; ARMOUR_SLOTS],
+        }
     }
 
     fn hud_saturation(&self) -> Option<f32> {
@@ -6724,6 +6872,7 @@ impl App {
             .map(|blocks| blocks * blocks)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_mobs(
         &self,
         mesh: &mut EntityMesh,
@@ -6732,6 +6881,7 @@ impl App {
         ids: &[i32],
         custom_labels: &mut CustomLabelCache,
         label_scratch: &mut LabelLayout,
+        crowd: &mut MobCrowd,
     ) {
         if !self.mobs_loaded {
             return;
@@ -6742,6 +6892,9 @@ impl App {
         let health = (self.mods.active(mako_mods::HEALTH_INDICATOR)
             && self.mods.config.flag(mako_mods::HEALTH_INDICATOR, "mobs"))
         .then(|| health_tag::Style::read(&self.mods.config));
+        // The bodies are built after the loop, on several threads in a large crowd; labels go into
+        // their own layers, so drawing them here keeps every layer in order.
+        let mut draws = crowd.list();
         for &id in ids {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -6820,43 +6973,31 @@ impl App {
             }
             instance.shake = sample.shake;
             instance.light = light;
-            if !entity.is_invisible() {
-                mesh.mob(&instance);
+            let mut draw = MobDraw::new(instance);
+            draw.body = !entity.is_invisible();
+            draw.held = entity.equipment[SLOT_HELD]
+                .as_ref()
+                .and_then(|worn| self.item_icons.held(worn));
+            if instance.rose > 0.0 {
+                draw.rose = self.item_icons.held(&Worn::plain(POPPY));
             }
-            if let Some(worn) = entity.equipment[SLOT_HELD].as_ref()
-                && let Some(held) = self.item_icons.held(worn)
-            {
-                mesh.mob_held(&instance, &held);
-            }
-            if instance.rose > 0.0
-                && let Some(held) = self.item_icons.held(&Worn::plain(POPPY))
-            {
-                mesh.mob_rose(&instance, &held);
-            }
-            if kind == MobKind::Mooshroom
-                && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
-            {
-                mesh.mob_mushrooms(&instance, &held);
+            if kind == MobKind::Mooshroom {
+                draw.mushrooms = self.item_icons.held(&Worn::plain(RED_MUSHROOM));
             }
             if holds_items(kind) {
                 let armour = gear::armour_from(&entity.equipment);
                 if armour.iter().any(Option::is_some) {
-                    mesh.mob_armour(&instance, &armour);
+                    draw.armour = Some(armour);
                 }
             }
             if wears_head_items(kind) {
-                let pumpkin;
-                let crown = if kind == MobKind::Snowman {
-                    pumpkin = Worn::plain(PUMPKIN);
+                draw.crown = if kind == MobKind::Snowman {
                     self.item_icons
-                        .held(&pumpkin)
+                        .held(&Worn::plain(PUMPKIN))
                         .map(|held| HeadItem { held, skull: false })
                 } else {
                     gear::head_item(&self.item_icons, &entity.equipment)
                 };
-                if let Some(crown) = crown {
-                    mesh.mob_crown(&instance, &crown);
-                }
             }
             self.push_mob_label(
                 mesh,
@@ -6872,22 +7013,22 @@ impl App {
                 && let Some(&ticks) = self.use_draw.get(&id)
                 && let Some((target, target_height)) = self.beam_target(entity, t)
             {
-                let eye = at + Vec3::Y * (height * 0.5);
-                mesh.guardian_beam(
-                    eye,
-                    view.rel(target) + Vec3::Y * target_height,
-                    ticks / GUARDIAN_BEAM_TICKS,
-                    sample.age,
-                );
+                draw.beam = Some(MobBeam {
+                    from: at + Vec3::Y * (height * 0.5),
+                    to: view.rel(target) + Vec3::Y * target_height,
+                    progress: ticks / GUARDIAN_BEAM_TICKS,
+                    time: sample.age,
+                });
             }
             if kind == MobKind::Enderman && instance.look.carried != 0 {
                 let mut worn = Worn::plain(instance.look.carried);
                 worn.damage = i16::from(instance.look.carried_meta);
-                if let Some(block) = self.item_icons.held(&worn) {
-                    mesh.mob_carried(&instance, &block);
-                }
+                draw.carried = self.item_icons.held(&worn);
             }
+            draws.push(draw);
         }
+        crowd.draw(mesh, &draws);
+        crowd.recycle(draws);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -7811,23 +7952,20 @@ impl App {
         ))
     }
 
+    /// The real client darkens shadows by the stored light alone: at night and in a storm they are
+    /// as dark as at noon.
     fn shadow_light(&self) -> ShadowLight {
-        use mako_render::daylight::{celestial_angle, skylight_subtracted};
         match self.dimension {
-            Dimension::Overworld => {
-                let look = crate::environment::Look::read(&self.mods);
-                let angle = celestial_angle(look.time(self.day.time()));
-                ShadowLight {
-                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view_combined())),
-                    ambient: 0.0,
-                }
-            }
+            Dimension::Overworld => ShadowLight {
+                sky: true,
+                ambient: 0.0,
+            },
             Dimension::Nether => ShadowLight {
-                sky_dim: 15,
+                sky: false,
                 ambient: 0.1,
             },
             Dimension::End => ShadowLight {
-                sky_dim: 15,
+                sky: false,
                 ambient: 0.0,
             },
         }
@@ -7902,10 +8040,10 @@ impl App {
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
-            let player = &self.sim.player;
-            let at = DVec3::new(player.x, player.y, player.z);
-            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
-            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
+            let (x, y, z) = self.sim.player.interpolated_position(self.sim.alpha());
+            let at = DVec3::new(x, y, z);
+            // The real client does not fade the player's own shadow with the camera's distance.
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, 1.0);
         }
     }
 
@@ -8166,21 +8304,25 @@ impl App {
             return;
         }
         if let Some(sample) = self.self_model.sample_at(1.0) {
-            let equipment = gear::own_equipment(&self.world.inventory);
-            let held = equipment[SLOT_HELD]
-                .as_ref()
-                .and_then(|worn| self.item_icons.held(worn));
-            let crown = gear::head_item(&self.item_icons, &equipment);
-            self.wear_own_hat(mesh);
-            mesh.inventory_player_items(
-                &self.own_instance(&sample, &equipment, IVec3::ZERO),
-                preview.anchor,
-                preview.mouse,
-                preview.scale,
-                held.as_ref(),
-                crown.as_ref(),
-            );
+            self.push_own_doll(mesh, &sample, preview);
         }
+    }
+
+    fn push_own_doll(&self, mesh: &mut EntityMesh, sample: &Sample, preview: PlayerPreview) {
+        let equipment = gear::own_equipment(&self.world.inventory);
+        let held = equipment[SLOT_HELD]
+            .as_ref()
+            .and_then(|worn| self.item_icons.held(worn));
+        let crown = gear::head_item(&self.item_icons, &equipment);
+        self.wear_own_hat(mesh);
+        mesh.inventory_player_items(
+            &self.own_instance(sample, &equipment, IVec3::ZERO),
+            preview.anchor,
+            preview.mouse,
+            preview.scale,
+            held.as_ref(),
+            crown.as_ref(),
+        );
     }
 
     fn select_slot(&mut self, slot: u8) {
@@ -8668,6 +8810,49 @@ impl App {
             )
     }
 
+    fn begin_hosted_frame(&mut self) {
+        let now = Instant::now();
+        self.sync_perf(now);
+        if let Some(perf) = &mut self.perf {
+            perf.begin(now);
+        }
+    }
+
+    fn end_hosted_frame(&mut self) {
+        let (Some(perf), Some(game)) = (self.perf.as_mut(), self.hosted.as_mut()) else {
+            return;
+        };
+        let view = game.perf_view();
+        let unfocused = self.window_activity.state().unfocused;
+        let options = &self.game_options;
+        let Some(renderer) = game.renderer_mut() else {
+            return;
+        };
+        let context = crate::perfrec::Context {
+            in_game: view.in_world,
+            unfocused,
+            gui_open: view.gui_open,
+            vsync: options.vsync,
+            fullscreen: match (options.fullscreen, options.fullscreen_mode) {
+                (false, _) => 0,
+                (true, crate::game_options::FullscreenMode::Borderless) => 1,
+                (true, crate::game_options::FullscreenMode::Exclusive) => 2,
+            },
+            render_distance: view.render_distance,
+            fps_limit: options.fps_limit().unwrap_or(0),
+            entities: view.entities,
+            players: 0,
+            chunks_loaded: 0,
+            mesh_pending: 0,
+            post: renderer.post_parts(),
+        };
+        renderer.drain_gpu_frames(|frame| perf.gpu(frame));
+        perf.set_gpu_frame(renderer.gpu_frame());
+        if perf.end(Instant::now(), context, 0, None) {
+            perf.set_slow(0, renderer.world().stats().draw_calls);
+        }
+    }
+
     fn sync_perf(&mut self, now: Instant) {
         let wanted = (self.game_options.perf_record || self.perf_env)
             && self.frame_stats.is_none()
@@ -8681,9 +8866,11 @@ impl App {
             self.perf_failed = false;
         } else if self.perf.is_none()
             && !self.perf_failed
-            && let Some(gfx) = &self.gfx
+            && let Some(renderer) = match &mut self.gfx {
+                Some(gfx) => Some(&mut gfx.renderer),
+                None => self.hosted.as_mut().and_then(|game| game.renderer_mut()),
+            }
         {
-            let renderer = &gfx.renderer;
             let gpu = crate::perfrec::GpuInfo::new(
                 renderer.adapter_info(),
                 renderer.present_mode(),
@@ -8695,10 +8882,13 @@ impl App {
             self.perf_failed = self.perf.is_none();
         }
         if self.perf.is_some()
-            && let Some(gfx) = &mut self.gfx
+            && let Some(renderer) = match &mut self.gfx {
+                Some(gfx) => Some(&mut gfx.renderer),
+                None => self.hosted.as_mut().and_then(|game| game.renderer_mut()),
+            }
         {
-            gfx.renderer.set_gpu_timing(true);
-            gfx.renderer.set_gpu_sample_every(1);
+            renderer.set_gpu_timing(true);
+            renderer.set_gpu_sample_every(1);
         }
         let on = self.perf.is_some();
         if let Some(net) = &mut self.net {
@@ -8927,54 +9117,40 @@ impl App {
             let mut clouds = cloud_settings(&self.game_options);
             clouds.enabled &= !crate::environment::Look::read(&self.mods).hide_clouds;
             gfx.renderer.set_cloud_settings(clouds);
-            gfx.renderer.set_custom_sky(self.mods.visual.custom_sky);
-            let blurred = self.in_game;
-            // The applied theme file's path, worked out only when its name changes (no allocation a frame).
-            let name = self.mods.config.theme_file();
-            if self
-                .theme_file_path
-                .as_ref()
-                .map(|(known, _)| known.as_str())
-                != name
+            let sky = self.mods.visual.custom_sky;
+            let preview = self.mod_menu.sky_preview().map(|preview| preview.look);
+            if let Some(layers) = self
+                .pack_sky
+                .poll(shows_pack(sky.as_ref()) || shows_pack(preview.as_ref()))
             {
-                self.theme_file_path = name.map(|name| {
-                    (
-                        name.to_owned(),
-                        crate::mod_menu::themes_dir(&self.mods).map(|dir| dir.join(name)),
-                    )
-                });
+                gfx.renderer.set_pack_sky(&layers);
             }
-            let file = self
-                .theme_file_path
-                .as_ref()
-                .and_then(|(_, path)| path.as_deref());
-            let dark = *self
-                .system_dark
-                .get_or_insert_with(|| gfx.window.theme() != Some(winit::window::Theme::Light));
-            let look_change = self.launcher_look.poll(crate::launcher_look::Want {
-                enabled: self.mods.config.launcher_theme || file.is_some(),
-                file,
-                size: gfx.renderer.size(),
-                blurred,
-                dark,
-            });
-            let themed = self.launcher_look.shown().is_some();
-            let wanted = self
-                .mods
-                .config
-                .wallpaper
-                .picture(self.mods.config.menu_theme)
-                .filter(|_| !themed)
-                .map(|key| crate::wallpaper::Wanted { key, blurred });
+            gfx.renderer.set_custom_sky(sky);
+            let wants = MenuPictureWants::read(
+                &self.mods,
+                &mut self.theme_file_path,
+                &mut self.system_dark,
+                &gfx.window,
+                gfx.renderer.size(),
+                self.in_game,
+            );
+            let shown_before = self.launcher_look.shown().cloned();
+            let look_change = self.launcher_look.poll(wants.look);
+            // While the first theme is decoded, the built-in wallpaper is not started just to be replaced.
+            let themed = self.launcher_look.shown().is_some()
+                || (self.launcher_look.waiting() && !self.wallpaper.asked());
+            let wanted = wants.wallpaper.filter(|_| !themed);
+            let first_frame = self.frames == 0;
             match self.wallpaper.poll(wanted) {
                 Some(crate::wallpaper::Change::Show(picture)) => {
                     let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
                     let aspect = picture.size.0 as f32 / picture.size.1 as f32;
-                    self.wallpaper.set_visible(shown.then_some(aspect), now);
+                    self.wallpaper
+                        .set_visible(shown.then_some(aspect), now, first_frame);
                 }
                 Some(crate::wallpaper::Change::Clear) if !themed => {
                     gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
-                    self.wallpaper.set_visible(None, now);
+                    self.wallpaper.set_visible(None, now, false);
                 }
                 _ => {}
             }
@@ -8982,12 +9158,17 @@ impl App {
                 Some(crate::launcher_look::Change::Show(picture)) => {
                     let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
                     // The fade of the built-in wallpaper is reused; its aspect is not, the parts carry their own.
-                    self.wallpaper.set_visible(shown.then_some(1.0), now);
+                    // The same theme read again, for example when the window gets the focus back, does not fade.
+                    let again = shown_before
+                        .zip(self.launcher_look.shown())
+                        .is_some_and(|(before, shown)| before.name == shown.name);
+                    self.wallpaper
+                        .set_visible(shown.then_some(1.0), now, first_frame || again);
                 }
                 Some(crate::launcher_look::Change::Clear) => {
                     // The built-in wallpaper loads again and shows when it is decoded.
                     gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
-                    self.wallpaper.set_visible(None, now);
+                    self.wallpaper.set_visible(None, now, false);
                 }
                 None => {}
             }
@@ -9160,6 +9341,7 @@ impl App {
         let mut buckets = std::mem::take(&mut self.entity_buckets);
         let mut custom_labels = std::mem::take(&mut self.custom_labels);
         let mut label_scratch = std::mem::take(&mut self.label_scratch);
+        let mut mob_crowd = std::mem::take(&mut self.mob_crowd);
         let frame_maps = self.frame_maps(&mut buckets.frame_maps);
         self.push_players(&mut figures, view, lighting, &buckets);
         self.push_mobs(
@@ -9169,6 +9351,7 @@ impl App {
             &buckets.mobs,
             &mut custom_labels,
             &mut label_scratch,
+            &mut mob_crowd,
         );
         self.push_objects(
             &mut figures,
@@ -9186,6 +9369,7 @@ impl App {
         self.entity_buckets = buckets;
         self.custom_labels = custom_labels;
         self.label_scratch = label_scratch;
+        self.mob_crowd = mob_crowd;
         self.push_hand(&mut hand, lighting);
         self.push_shadows(&mut shadows, render_camera.position);
         let bobbing = self.view_bob_sample();
@@ -9347,6 +9531,7 @@ impl App {
         }
         let doll_shown = draw_hud && hud_doll && !self.hud.hidden;
         let mut preview = None;
+        let mut hud_sampled = false;
         let frame = HudFrame {
             font: &self.font,
             items: &self.item_icons,
@@ -9448,6 +9633,7 @@ impl App {
                         &shown,
                         &mut self.hud_layout,
                     );
+                    hud_sampled = true;
                 }
                 if !self.hud.hidden && !self.hud.debug {
                     self.peakstone
@@ -9570,6 +9756,12 @@ impl App {
                 .any(|id| self.mods.active(id) && self.mods.config.flag(id, "blur"));
         gfx.renderer.set_region_blur(glass);
         let mut gui_models = std::mem::take(gfx.renderer.gui_entities_mut());
+        let overlaid = self.pack_browser.is_some()
+            || self.pack_menu.is_some()
+            || self.pack_prompt.is_some()
+            || self.pack_download.is_some()
+            || self.waypoint_menu.is_some();
+        let dolls = self.menu_dolls(hud_sampled && !overlaid);
         if let Some(preview) = health_preview {
             gui_models.clear();
             preview.draw(
@@ -9601,6 +9793,7 @@ impl App {
                 gui_models.gui_book(anchor, ENCHANT_BOOK_SCALE, &pose);
             }
         }
+        self.push_menu_dolls(&mut gui_models, &dolls);
         if self.hud.account_switch {
             let look = self.own_skin_look();
             self.hud
@@ -9843,6 +10036,7 @@ impl App {
         self.frames += 1;
         if self.frames == 1 {
             crate::startup::mark("first frame drawn");
+            crate::telemetry::reached(crate::telemetry::Phase::FirstFrame);
         }
         self.fps_frames += 1;
         #[cfg(feature = "frame-log")]
@@ -9990,12 +10184,21 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        if let Some(game) = &mut self.hosted {
+        if self.hosted.is_some() {
             self.window_activity.event(&event);
             if let WindowEvent::CursorMoved { position, .. } = event {
                 self.hosted_cursor = Some((position.x, position.y));
             }
-            game.window_event(event_loop, window_id, event);
+            let redraw = matches!(event, WindowEvent::RedrawRequested);
+            if redraw {
+                self.begin_hosted_frame();
+            }
+            if let Some(game) = &mut self.hosted {
+                game.window_event(event_loop, window_id, event);
+            }
+            if redraw {
+                self.end_hosted_frame();
+            }
             self.after_hosted(event_loop);
             return;
         }
@@ -10618,7 +10821,7 @@ const SHADOW_MIN_LIGHT: u8 = 4;
 
 #[derive(Clone, Copy)]
 struct ShadowLight {
-    sky_dim: u8,
+    sky: bool,
     ambient: f32,
 }
 
@@ -10649,7 +10852,7 @@ fn push_shadow(
 }
 
 fn shadow_lighting((sky, block): (u8, u8), light: ShadowLight) -> Option<f32> {
-    let level = sky.saturating_sub(light.sky_dim).max(block);
+    let level = if light.sky { sky.max(block) } else { block };
     (level >= SHADOW_MIN_LIGHT)
         .then(|| mako_render::daylight::light_brightness(level, light.ambient))
 }
@@ -11622,28 +11825,22 @@ mod tests {
     }
 
     #[test]
-    fn shadows_scale_with_the_light_and_vanish_below_level_four() {
-        let day = ShadowLight {
-            sky_dim: 0,
+    fn shadows_scale_with_the_stored_light_and_vanish_below_level_four() {
+        let overworld = ShadowLight {
+            sky: true,
             ambient: 0.0,
         };
-        assert_eq!(shadow_lighting((15, 0), day), Some(1.0));
-        assert_eq!(shadow_lighting((3, 3), day), None);
-        let dim = shadow_lighting((8, 0), day).unwrap();
+        assert_eq!(shadow_lighting((15, 0), overworld), Some(1.0));
+        assert_eq!(shadow_lighting((3, 3), overworld), None);
+        let torch = shadow_lighting((0, 12), overworld).unwrap();
+        assert!((torch - 0.5).abs() < 1e-6, "{torch}");
+        let dim = shadow_lighting((8, 0), overworld).unwrap();
         assert!(dim > 0.0 && dim < 0.5, "{dim}");
-        let night = ShadowLight {
-            sky_dim: 11,
-            ambient: 0.0,
+        let nether = ShadowLight {
+            sky: false,
+            ambient: 0.1,
         };
-        assert_eq!(shadow_lighting((15, 0), night), Some(dim_at(4)));
-        assert_eq!(
-            shadow_lighting((15, 12), night).map(|v| v > dim_at(11)),
-            Some(true)
-        );
-    }
-
-    fn dim_at(level: u8) -> f32 {
-        mako_render::daylight::light_brightness(level, 0.0)
+        assert_eq!(shadow_lighting((15, 3), nether), None);
     }
 
     #[test]
@@ -11807,6 +12004,46 @@ mod tests {
         assert_eq!(app.render_camera(0.0).fov_y, normal * 0.2);
         assert!(app.playing_bind(c, false, false, false));
         assert_eq!(app.render_camera(0.0).fov_y, normal);
+    }
+
+    #[test]
+    fn the_paper_doll_follows_its_spot_and_side() {
+        let mut app = zoom_app();
+        app.mods.toggle(mako_mods::PAPER_DOLL);
+        let spot = DollSpot {
+            rect: crate::widgets::Rect::new(100.0, 50.0, 80.0, 132.0),
+            scale: 2.0,
+        };
+        let right = app.doll_place(spot, 0.0);
+        assert_eq!(right.anchor, (140.0, 174.0));
+        assert_eq!(right.scale, INVENTORY_MODEL_SCALE * 2.0);
+        assert!(right.mouse.0 < 0.0);
+        assert!(
+            app.mods
+                .config
+                .set_value(mako_mods::PAPER_DOLL, "side", SettingValue::Choice(1))
+        );
+        assert!(app.doll_place(spot, 0.0).mouse.0 > 0.0);
+        let mut mesh = EntityMesh::default();
+        app.push_menu_dolls(&mut mesh, &[spot]);
+        assert!(!mesh.is_empty());
+    }
+
+    #[test]
+    fn the_title_screen_has_no_paper_doll() {
+        let mut app = zoom_app();
+        app.mods.toggle(mako_mods::PAPER_DOLL);
+        app.in_game = false;
+        app.hud_layout = vec![(
+            mako_mods::PAPER_DOLL,
+            crate::widgets::Rect::new(10.0, 10.0, 40.0, 66.0),
+            1.0,
+        )];
+        assert!(!app.hud_doll());
+        assert!(app.menu_dolls(false).is_empty());
+        let mut mesh = EntityMesh::default();
+        app.push_menu_dolls(&mut mesh, &app.menu_dolls(false));
+        assert!(mesh.is_empty());
     }
 
     #[test]

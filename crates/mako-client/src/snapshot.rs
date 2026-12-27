@@ -1030,6 +1030,10 @@ fn store_creators_catalog() {
             creator("neo", "M00nNeo", Some(picture)),
             creator("straw", "strawbariz", None),
         ],
+        models: crate::model_cosmetics::items()
+            .iter()
+            .map(|item| (**item).clone())
+            .collect(),
         collections: vec![Collection {
             id: "sample".into(),
             title: "Sample collection".into(),
@@ -1047,6 +1051,11 @@ fn store_creators_catalog() {
 /// A signed-in player with some coins, so the Store shows its real states without a server.
 fn store_wallet(scene: &str) {
     if scene == "store-signed-out" {
+        return;
+    }
+    if scene.starts_with("store-offline") {
+        crate::coins::set_signed_in();
+        crate::coins::set_unreachable();
         return;
     }
     let daily = mako_auth::EarnRule {
@@ -1125,13 +1134,15 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "hud-editor-server-moved"
         | "inventory-hud-editor"
         | "hud-editor-sakura"
+        | "hud-editor-doll"
+        | "hud-editor-doll-large"
         | "hub-sakura" => Some(ModPage::HudEditor),
-        "store" | "store-coins" | "store-explore" | "store-signed-out" => {
+        "store" | "store-coins" | "store-explore" | "store-signed-out" | "store-offline" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
         "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search"
-        | "store-halo" => {
+        | "store-halo" | "store-nothing" | "store-offline-item" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
@@ -1218,6 +1229,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
                     | mako_mods::COMPASS
                     | mako_mods::PLAYTIME
             )
+        } else if name.starts_with("hud-editor-doll") {
+            info.id == mako_mods::PAPER_DOLL
         } else {
             info.hud.is_some()
                 && name != "hud-editor-empty"
@@ -1268,6 +1281,28 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     if name == "crosshair-editor" {
         config.set_enabled(mako_mods::CUSTOM_CROSSHAIR, true);
         config.set_crosshair_pixels(Some(mako_mods::CrosshairPixels::default()));
+    }
+    if name.starts_with("hud-editor-doll") {
+        config.set_value(
+            mako_mods::PAPER_DOLL,
+            "show",
+            mako_mods::SettingValue::Choice(1),
+        );
+    }
+    if name == "hud-editor-doll-large" {
+        config.set_placement(
+            mako_mods::PAPER_DOLL,
+            Some(mako_mods::Placement {
+                x: 0.2,
+                y: 0.3,
+                scale: 2.0,
+            }),
+        );
+        config.set_value(
+            mako_mods::PAPER_DOLL,
+            "side",
+            mako_mods::SettingValue::Choice(1),
+        );
     }
     if name == "hud-editor-resize" {
         config.set_placement(
@@ -2324,6 +2359,7 @@ fn snapshot_hats() -> Result<()> {
         let source = match meta["source"].as_str() {
             Some("coins") => crate::cosmetics::Source::Coins,
             Some("free") => crate::cosmetics::Source::Free,
+            Some("private") => crate::cosmetics::Source::Private,
             _ => crate::cosmetics::Source::Code,
         };
         let id = text("item");
@@ -4398,7 +4434,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some((_, Some(menu))) = &mut mod_scene {
         menu.pump_icons(&renderer);
     }
-    let scale = gui_scale(width, height);
+    let scale = std::env::var("MAKO_SNAPSHOT_GUI_SCALE")
+        .ok()
+        .and_then(|setting| setting.parse().ok())
+        .map_or_else(
+            || gui_scale(width, height),
+            |setting| crate::hud::scale_for(width, height, setting),
+        );
     let view = Viewport::new(width, height, scale);
     if let Some((mods, _)) = &mut mod_scene {
         mods.config.gui_height = mako_mods::GuiHeight((height as f32 / scale).ceil());
@@ -4544,7 +4586,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Some("store-creator") => menu.open_store_view(crate::mod_menu::StoreView::Creator(0)),
             Some("store-earn") => menu.open_store_view(crate::mod_menu::StoreView::Coins),
             Some("store-search") => menu.set_store_query("gold"),
+            Some("store-nothing") => menu.set_store_query("wings"),
             Some("store-item" | "store-short") => menu.open_store_hat("hat_shark_beanie", false),
+            Some("store-offline-item") => menu.open_store_hat("hat_shark_beanie", false),
             Some("store-confirm") => menu.open_store_hat("hat_shark_beanie", true),
             Some("store-halo") => menu.open_store_hat("hat_halo", false),
             Some("store-collections") => {
@@ -4709,6 +4753,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let mut sky_preview = None;
     let mut floating_hats = Vec::new();
     let mut preview_hat: Option<String> = None;
+    let mut dolls = Vec::new();
     if let Some((mods, menu)) = &mut mod_scene {
         let live = menu.as_ref().is_some_and(|menu| menu.shows_hud());
         if menu.is_none() || live {
@@ -4725,6 +4770,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             sky_preview = menu.sky_preview();
             floating_hats = menu.floating_hats().to_vec();
             preview_hat = menu.preview_hat().map(str::to_owned);
+            dolls = menu
+                .dolls()
+                .iter()
+                .map(|&spot| (spot.feet(), hud_mods::doll_turn(&mods.config), spot.scale))
+                .collect();
         }
     }
     if scene.name == Some("screenshot-panel") {
@@ -4935,6 +4985,18 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         renderer
             .gui_entities_mut()
             .gui_book(anchor, crate::app::ENCHANT_BOOK_SCALE, &pose);
+    }
+    for (anchor, turn, scale) in dolls {
+        let mut own = snapshot_player(Vec3::ZERO, 0.0, SkinModel::Classic, custom, textured);
+        own.pose = PlayerPose::default();
+        own.local = true;
+        own.armour = gear::armour_from(&gear::own_equipment(&inventory));
+        renderer.gui_entities_mut().inventory_player(
+            &own,
+            anchor,
+            (turn, 0.0),
+            mako_render::INVENTORY_MODEL_SCALE * scale,
+        );
     }
     if let Some(preview) = preview {
         let mut own = snapshot_player(Vec3::ZERO, 0.0, SkinModel::Classic, custom, textured);

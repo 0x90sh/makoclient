@@ -9,7 +9,7 @@ use mako_physics_v774::{Aabb, CollisionWorld, Falling, FallingState};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::Lighting;
 use mako_render::v774::{LoneBlockLight, ModelSetV774, SideLights, primed};
-use mako_world_v774::{BlockRegistry, Entity, TICK_SECONDS, World};
+use mako_world_v774::{BlockRegistry, BlockState, Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
 const TNT: &str = "minecraft:tnt";
@@ -56,6 +56,9 @@ struct Block {
     motion: Falling,
     /// Ticks left at the last tick and at this one, for TNT.
     fuse: Option<[i32; 2]>,
+    /// Its state and the cell its light comes from, for a falling block.
+    lit_from: Option<(BlockState, [i32; 3])>,
+    /// The light there, found when it is first in view in a tick.
     light: Option<SideLights>,
     /// The cell it was first seen in, which shifts the blocks that don't stand in the middle
     /// of their cell (dripstone).
@@ -116,13 +119,7 @@ fn between(fuse: [i32; 2], partial: f32) -> f32 {
 }
 
 impl Block {
-    fn settle(
-        &mut self,
-        entity: &Entity,
-        world: &World,
-        looks: BlockLooks<'_>,
-        around: &mut LoneBlockLight,
-    ) {
+    fn settle(&mut self, entity: &Entity, world: &World, looks: BlockLooks<'_>) {
         if self.fuse.is_some() {
             return;
         }
@@ -134,14 +131,8 @@ impl Block {
         let cell = |y: f64| [x.floor() as i32, y.floor() as i32, z.floor() as i32];
         let [cx, cy, cz] = cell(y);
         self.hidden = world.block(cx, cy, cz) == Some(state);
-        self.light = Some(around.look(
-            world,
-            looks.registry,
-            looks.models,
-            state,
-            cell(y + LIGHT_HEIGHT),
-            looks.smooth,
-        ));
+        self.lit_from = Some((state, cell(y + LIGHT_HEIGHT)));
+        self.light = None;
     }
 }
 
@@ -150,6 +141,11 @@ impl FallingBlocks {
         self.blocks.clear();
         self.carts.clear();
         self.accumulator = 0.0;
+    }
+
+    /// Whether no TNT and no falling block is there.
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
     }
 
     /// An entity event: a TNT cart is lit.
@@ -180,12 +176,13 @@ impl FallingBlocks {
                 uuid: entity.uuid,
                 motion: Falling::new(server_state(entity)),
                 fuse,
+                lit_from: None,
                 light: None,
                 start: entity.position.map(|v| v.floor() as i32),
                 shift: [0.0; 3],
                 hidden: false,
             };
-            block.settle(entity, world, looks, &mut self.around);
+            block.settle(entity, world, looks);
             self.blocks.insert(entity.id, block);
         }
     }
@@ -220,7 +217,7 @@ impl FallingBlocks {
                 if let Some(fuse) = &mut block.fuse {
                     *fuse = [fuse[1], fuse_of(entity)];
                 }
-                block.settle(entity, world, looks, &mut self.around);
+                block.settle(entity, world, looks);
             }
         }
     }
@@ -242,6 +239,32 @@ impl FallingBlocks {
             _ => Look::Hidden,
         };
         Some((block.motion.sample(partial), look))
+    }
+
+    /// Finds the light on the falling blocks whose place `in_view` accepts, once a tick each.
+    pub fn light_in_view(
+        &mut self,
+        world: &World,
+        looks: BlockLooks<'_>,
+        in_view: impl Fn([f64; 3]) -> bool,
+    ) {
+        let partial = self.partial();
+        for block in self.blocks.values_mut() {
+            if let Some((state, cell)) = block.lit_from
+                && block.light.is_none()
+                && !block.hidden
+                && in_view(block.motion.sample(partial))
+            {
+                block.light = Some(self.around.look(
+                    world,
+                    looks.registry,
+                    looks.models,
+                    state,
+                    cell,
+                    looks.smooth,
+                ));
+            }
+        }
     }
 
     /// The light on a falling block's sides, and how far it sits from the middle.
@@ -410,7 +433,11 @@ mod tests {
             look(&falling, &world, 2),
             Some(Look::Block { state: 2 })
         ));
+        falling.light_in_view(&world, looks, |_| false);
+        assert!(falling.light(2).is_none(), "out of view");
+        falling.light_in_view(&world, looks, |at| at[1] < 10.0);
         assert!(falling.light(2).is_some() && falling.light(3).is_none());
+        assert!(falling.light(1).is_none(), "hidden");
         assert!(matches!(
             look(&falling, &world, 4),
             Some(Look::Primed { block: None, .. })

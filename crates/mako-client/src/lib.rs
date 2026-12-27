@@ -72,6 +72,7 @@ mod options_menu;
 mod os_info;
 mod pack_browser;
 mod pack_menu;
+mod pack_sky;
 mod packs;
 mod particles;
 mod peakstone_mods;
@@ -166,6 +167,13 @@ fn run_client() -> Result<()> {
             .and_then(|i| args.get(i + 1))
             .map(String::as_str)
     };
+    telemetry::set_started_by(if has("--quick-setup") {
+        telemetry::StartedBy::QuickSetup
+    } else if session_from_stdin {
+        telemetry::StartedBy::Launcher
+    } else {
+        telemetry::StartedBy::Other
+    });
     telemetry::start(telemetry::Consent {
         analytics: has("--analytics"),
         crash_reports: !has("--no-crash-reports"),

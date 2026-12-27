@@ -163,7 +163,8 @@ pub fn mip_chain(base: &Image, levels: u8) -> Vec<Image> {
     chain
 }
 
-fn downsample(src: &Image) -> Image {
+/// The picture at half its size.
+pub(crate) fn downsample(src: &Image) -> Image {
     let width = (src.width / 2).max(1);
     let height = (src.height / 2).max(1);
     let mut rgba = vec![0u8; (width * height * 4) as usize];
