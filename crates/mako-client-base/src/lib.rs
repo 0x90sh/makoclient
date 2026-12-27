@@ -5,6 +5,7 @@
 #![allow(clippy::new_without_default, clippy::len_without_is_empty)]
 
 pub mod achievements;
+pub mod auto_quality;
 pub mod banner_tex;
 pub mod block_properties;
 pub mod book;
