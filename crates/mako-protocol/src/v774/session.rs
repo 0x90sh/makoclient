@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::io::{self, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::PROTOCOL;
 use super::chat_sign::{ChatKeys, ChatSigner, LastSeenTracker, SignatureCache};
 use super::chunk::{ChunkBiomes, ChunkData, UnloadChunk};
+use super::chunk_rate::ChunkRate;
 use super::command_sign::signable_arguments;
 use super::configuration::clientbound::{self, ConfigPacket};
 use super::configuration::serverbound::{self, ClientInformation};
@@ -58,47 +60,8 @@ const MAX_CONFIGURATION_PACKETS: usize = 1 << 16;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
-const CHUNKS_PER_TICK_START: f32 = 10.0;
-const CHUNKS_PER_TICK_MAX: f32 = 64.0;
-const CHUNK_BUDGET_NANOS: f64 = 10_000_000.0;
-const CHUNK_RATE_WEIGHT: f64 = 0.3;
-
-#[derive(Debug, Default)]
-struct ChunkRate {
-    average_nanos: Option<f64>,
-    batch_nanos: u64,
-}
-
-impl ChunkRate {
-    fn start_batch(&mut self) {
-        self.batch_nanos = 0;
-    }
-
-    fn add_chunk_time(&mut self, elapsed: Duration) {
-        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-        self.batch_nanos = self.batch_nanos.saturating_add(nanos);
-    }
-
-    fn finish_batch(&mut self, chunks: i32) -> f32 {
-        if chunks > 0 {
-            let sample = self.batch_nanos as f64 / f64::from(chunks);
-            self.average_nanos = Some(match self.average_nanos {
-                Some(average) => average + (sample - average) * CHUNK_RATE_WEIGHT,
-                None => sample,
-            });
-        }
-        self.batch_nanos = 0;
-        self.chunks_per_tick()
-    }
-
-    fn chunks_per_tick(&self) -> f32 {
-        match self.average_nanos {
-            Some(average) => (CHUNK_BUDGET_NANOS / average.max(1.0))
-                .clamp(1.0, f64::from(CHUNKS_PER_TICK_MAX)) as f32,
-            None => CHUNKS_PER_TICK_START,
-        }
-    }
-}
+/// The most packets one bundle may hold (protocol wiki, Bundle Delimiter).
+const MAX_BUNDLE: usize = 4096;
 
 /// What a server asks of the player, or tells the screens, in configuration state.
 #[derive(Debug, Clone, PartialEq)]
@@ -582,7 +545,9 @@ impl ConfiguredSession {
             positioned: false,
             caller_replies: false,
             loaded: false,
-            chunk_rate: ChunkRate::default(),
+            chunk_rate: ChunkRate::new(Instant::now()),
+            bundle_open: false,
+            bundled: VecDeque::new(),
             links_due: None,
             chat: SharedChat::new(ChatState {
                 signer,
@@ -783,6 +748,9 @@ pub struct PlaySession {
     positioned: bool,
     loaded: bool,
     chunk_rate: ChunkRate,
+    /// Between two Bundle Delimiters: the events wait until the bundle is closed.
+    bundle_open: bool,
+    bundled: VecDeque<PlayEvent>,
     /// Configuration-state links, handed to the game right after the Joined event.
     links_due: Option<screens_cb::ServerLinks>,
     /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
@@ -888,7 +856,33 @@ impl PlaySession {
         write_command_signed(&mut io.writer, &io.codec, &mut chat, command, signed_args)
     }
 
+    /// The next thing the server says. The packets of a bundle come once all of them are there:
+    /// the real client answers a ping in an open bundle only when it is closed (`bundles` in
+    /// `scenarios/1.21.11-network`).
     pub fn next_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
+        loop {
+            if !self.bundle_open
+                && let Some(event) = self.bundled.pop_front()
+            {
+                return Ok(event);
+            }
+            let event = self.read_event(options)?;
+            if matches!(event, PlayEvent::Other(play_cb::BundleDelimiter::ID)) {
+                self.bundle_open = !self.bundle_open;
+            } else if !self.bundle_open {
+                return Ok(event);
+            } else if self.bundled.len() >= MAX_BUNDLE {
+                return Err(Error::TooManyEntries {
+                    len: self.bundled.len() + 1,
+                    max: MAX_BUNDLE,
+                });
+            } else {
+                self.bundled.push_back(event);
+            }
+        }
+    }
+
+    fn read_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
         if let Some(links) = self.links_due.take() {
             return Ok(PlayEvent::ServerLinks(Box::new(links)));
         }
@@ -910,11 +904,7 @@ impl PlaySession {
         if let Some(sink) = tap {
             record::incoming(sink, &payload);
         }
-        let decode_started = Instant::now();
         let packet = play_cb::decode(&payload)?;
-        if matches!(packet, PlayPacket::ChunkData(_)) {
-            self.chunk_rate.add_chunk_time(decode_started.elapsed());
-        }
         Ok(match packet {
             PlayPacket::Login(login) => {
                 self.links_due = self.session.server_links.take();
@@ -968,7 +958,7 @@ impl PlaySession {
                 action_bar: chat.action_bar,
             },
             PlayPacket::ChunkBatchFinished(batch) => {
-                let chunks_per_tick = self.chunk_rate.finish_batch(batch.size);
+                let chunks_per_tick = self.chunk_rate.finish_batch(batch.size, Instant::now());
                 send_tapped(
                     tap,
                     &mut io.writer,
@@ -1140,7 +1130,7 @@ impl PlaySession {
             PlayPacket::TrackedWaypoint(w) => PlayEvent::TrackedWaypoint(w),
             PlayPacket::MapItemData(m) => PlayEvent::MapItemData(m),
             PlayPacket::ChunkBatchStart => {
-                self.chunk_rate.start_batch();
+                self.chunk_rate.start_batch(Instant::now());
                 PlayEvent::Other(play_cb::ChunkBatchStart::ID)
             }
             PlayPacket::BundleDelimiter => PlayEvent::Other(play_cb::BundleDelimiter::ID),
@@ -1465,53 +1455,6 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(5);
 
-    #[test]
-    fn chunk_rate_starts_at_ten() {
-        assert_eq!(ChunkRate::default().chunks_per_tick(), 10.0);
-    }
-
-    #[test]
-    fn chunk_rate_fast_chunks_reach_the_cap() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        rate.add_chunk_time(Duration::from_micros(100));
-        assert_eq!(rate.finish_batch(10), 64.0);
-    }
-
-    #[test]
-    fn chunk_rate_slow_chunks_stay_above_one() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        rate.add_chunk_time(Duration::from_millis(50));
-        let slow = rate.finish_batch(5);
-        assert!((1.0..10.0).contains(&slow));
-        for _ in 0..50 {
-            rate.start_batch();
-            rate.add_chunk_time(Duration::from_secs(5));
-            rate.finish_batch(1);
-        }
-        assert_eq!(rate.chunks_per_tick(), 1.0);
-    }
-
-    #[test]
-    fn chunk_rate_empty_batch_keeps_the_value() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        assert_eq!(rate.finish_batch(0), 10.0);
-        rate.add_chunk_time(Duration::from_millis(1));
-        assert_eq!(rate.finish_batch(-3), 10.0);
-    }
-
-    #[test]
-    fn chunk_rate_smooths_between_batches() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        rate.add_chunk_time(Duration::from_millis(1));
-        assert_eq!(rate.finish_batch(1), 10.0);
-        rate.add_chunk_time(Duration::from_millis(2));
-        let next = rate.finish_batch(1);
-        assert!(next < 10.0 && next > 5.0);
-    }
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
     struct ServerSide {
@@ -1612,6 +1555,40 @@ mod tests {
                 ])),
             }],
         }
+    }
+
+    /// `bundles` in `scenarios/1.21.11-network`.
+    #[test]
+    fn the_packets_of_a_bundle_come_when_it_is_closed() {
+        use super::super::play::clientbound as pcb;
+        let (more, wait) = std::sync::mpsc::channel::<()>();
+        let (port, server) = after_login(move |s| {
+            s.finish();
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::Ping { id: 1 });
+            s.send(&pcb::Ping { id: 2 });
+            wait.recv().unwrap();
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::Ping { id: 3 });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        play.reply_from_caller();
+        let (events, arrived) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            while let Ok(event) = play.next_event(&options) {
+                events.send(event).unwrap();
+            }
+        });
+        assert!(arrived.recv_timeout(Duration::from_millis(200)).is_err());
+        more.send(()).unwrap();
+        for id in 1..=3 {
+            assert_eq!(arrived.recv_timeout(WAIT).unwrap(), PlayEvent::Ping(id));
+        }
+        reader.join().unwrap();
+        server.join().unwrap();
     }
 
     #[test]
