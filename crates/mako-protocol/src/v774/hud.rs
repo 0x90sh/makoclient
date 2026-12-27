@@ -2093,6 +2093,45 @@ pub mod serverbound {
         pub payload: i64,
     }
 
+    /// The number of the server tick times in [`DebugSubscriptionRequest`] (recorded from the real
+    /// client, oracle run 52142511949).
+    pub const DEBUG_TICK_TIMES: i32 = 0;
+    const MAX_DEBUG_SUBSCRIPTIONS: usize = 64;
+
+    /// The debug samples the client wants from now on; an empty list ends them.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct DebugSubscriptionRequest {
+        pub samples: Vec<i32>,
+    }
+
+    impl Packet for DebugSubscriptionRequest {
+        const ID: i32 = 0x16;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.samples.len() as i32);
+            for sample in &self.samples {
+                write_var_int(out, *sample);
+            }
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                let count = usize::try_from(read_var_int(s)?).unwrap_or(usize::MAX);
+                if count > MAX_DEBUG_SUBSCRIPTIONS {
+                    return Err(Error::LengthOutOfRange {
+                        len: count as i64,
+                        max: MAX_DEBUG_SUBSCRIPTIONS,
+                    });
+                }
+                let samples = (0..count)
+                    .map(|_| read_var_int(s))
+                    .collect::<Result<_>>()?;
+                Ok(Self { samples })
+            })
+        }
+    }
+
     impl Packet for PingRequest {
         const ID: i32 = 0x25;
 
@@ -2587,6 +2626,16 @@ mod tests {
 
         round_trip(sb::ClientInformation(Default::default()));
         round_trip(sb::PingRequest { payload: -77 });
+        let charts = sb::DebugSubscriptionRequest {
+            samples: vec![sb::DEBUG_TICK_TIMES],
+        };
+        let mut body = Vec::new();
+        charts.encode_body(&mut body).unwrap();
+        assert_eq!(body, [1, 0]);
+        round_trip(charts);
+        round_trip(sb::DebugSubscriptionRequest {
+            samples: Vec::new(),
+        });
     }
 
     #[test]

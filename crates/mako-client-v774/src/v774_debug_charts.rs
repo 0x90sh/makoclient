@@ -1,4 +1,4 @@
-//! The charts of F3+2: how long the last frames and server ticks took. Sizes, places and colours
+//! The charts of F3+2 and F3+3: how long the last frames, server ticks and pings took. Sizes, places and colours
 //! are read from the real client's pictures (oracle run 52139258582, scenario `charts`).
 
 use mako_render::{Ui, Weight, rgb, rgba};
@@ -54,6 +54,8 @@ pub enum Chart {
         limit: Option<u32>,
     },
     Ticks,
+    /// The way to the server and back, in the right corner.
+    Pings,
 }
 
 /// From green at 0 ms over yellow at 28 ms to red at 56 ms (fitted to the columns of four charts,
@@ -70,6 +72,7 @@ impl Chart {
         match self {
             Self::Frames { .. } => 1000.0 / 30.0,
             Self::Ticks => TICK,
+            Self::Pings => 500.0,
         }
     }
 
@@ -78,7 +81,7 @@ impl Chart {
         let half = (w / 2.0).floor();
         let (x, width) = match self {
             Self::Frames { .. } => (0.0, half),
-            Self::Ticks => (w - half, half),
+            Self::Ticks | Self::Pings => (w - half, half),
         };
         let top = h - HEIGHT;
         ui.rect(
@@ -97,6 +100,12 @@ impl Chart {
             match self {
                 Self::Frames { .. } => {
                     let color = rgb(frame_colour(millis));
+                    ui.rect(at, h - tall, 1.0, tall, color, 0.0);
+                }
+                // Only pings of a millisecond were recorded: the colours of longer ones are the
+                // frame chart's, stretched over the chart.
+                Self::Pings => {
+                    let color = rgb(frame_colour(millis / 500.0 * 56.0));
                     ui.rect(at, h - tall, 1.0, tall, color, 0.0);
                 }
                 Self::Ticks => {
@@ -131,6 +140,7 @@ impl Chart {
                 scale_label(ui, (x, top + HEIGHT / 2.0), "60 FPS");
             }
             Self::Ticks => scale_label(ui, (x, top), "20.0 TPS"),
+            Self::Pings => scale_label(ui, (x, top), "500 ms"),
         }
         if count == 0 {
             return;

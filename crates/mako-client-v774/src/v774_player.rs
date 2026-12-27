@@ -29,6 +29,9 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
+use mako_protocol::v774::hud::serverbound::{
+    DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
+};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
     PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
@@ -152,12 +155,22 @@ impl TickClock {
     }
 }
 
+/// Milliseconds on a clock of this process, which a ping carries there and back.
+pub fn clock_millis() -> i64 {
+    static START: std::sync::LazyLock<std::time::Instant> =
+        std::sync::LazyLock::new(std::time::Instant::now);
+    i64::try_from(START.elapsed().as_millis()).unwrap_or(i64::MAX)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outgoing {
     Input(PlayerInput),
     Move(MovePacket),
     Abilities(PlayerAbilities),
     TickEnd(ClientTickEnd),
+    /// The debug charts: whether the server's tick times are wanted.
+    TickTimes(bool),
+    PingRequest(PingRequest),
     Interact(InteractionPacket),
     Command(ClientCommand),
     PlayerCommand(PlayerCommand),
@@ -179,6 +192,10 @@ impl Outgoing {
             Self::Move(MovePacket::StatusOnly(packet)) => sender.send(packet),
             Self::Abilities(packet) => sender.send(packet),
             Self::TickEnd(packet) => sender.send(packet),
+            Self::TickTimes(on) => sender.send(&DebugSubscriptionRequest {
+                samples: if *on { vec![DEBUG_TICK_TIMES] } else { Vec::new() },
+            }),
+            Self::PingRequest(packet) => sender.send(packet),
             Self::Interact(InteractionPacket::Attack(packet)) => sender.send(packet),
             Self::Interact(InteractionPacket::Swing(packet)) => sender.send(packet),
             Self::Interact(InteractionPacket::Action(packet)) => sender.send(packet),
@@ -549,6 +566,8 @@ fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
 }
 
 pub struct LocalPlayer {
+    charts: (bool, bool),
+    tick_times_asked: bool,
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
     nausea: [f32; 2],
@@ -1554,6 +1573,8 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            charts: (false, false),
+            tick_times_asked: false,
             portal: [0.0; 2],
             nausea: [0.0; 2],
             sight: SightState::default(),
@@ -3736,6 +3757,26 @@ impl LocalPlayer {
         self.play_tick(input, world, moving, out);
     }
 
+    /// The debug charts on screen: the server's tick times (F3+2) and the ping (F3+3).
+    pub fn set_charts(&mut self, tick_times: bool, ping: bool) {
+        self.charts = (tick_times, ping);
+    }
+
+    /// The real client asks for the tick times once, on the first tick with the chart, and says when
+    /// it is gone. With the ping chart it sends a ping every tick, before it moves (oracle run
+    /// 52142511949, scenarios `ping` and `f3_ping`).
+    fn tick_charts(&mut self, out: &mut Vec<Outgoing>) {
+        let (tick_times, ping) = self.charts;
+        if std::mem::replace(&mut self.tick_times_asked, tick_times) != tick_times {
+            out.push(Outgoing::TickTimes(tick_times));
+        }
+        if ping {
+            out.push(Outgoing::PingRequest(PingRequest {
+                payload: clock_millis(),
+            }));
+        }
+    }
+
     fn play_tick(
         &mut self,
         input: Input,
@@ -3744,6 +3785,7 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.sleep_tick();
+        self.tick_charts(out);
         // A change made by a key or by the server goes out here, at the start of the tick
         // (`1.21.11-held-key`, `1.21.11-held-slot`).
         if std::mem::replace(&mut self.sent_slot, self.due_slot) != self.due_slot {
@@ -5654,6 +5696,32 @@ mod tests {
     /// Strength and turn of the view, fitted to real frames whose effect age and partial tick were
     /// recorded (oracle run 52139258582, `s05_nausea_full`, Distortion Effects at 100 %). Turns
     /// repeat every 180 degrees.
+    #[test]
+    fn the_charts_send_what_the_real_client_sends() {
+        let mut local = settled();
+        let mut tick = |tick_times, ping| {
+            let mut out = Vec::new();
+            local.set_charts(tick_times, ping);
+            local.tick(Input::default(), &world(), &world(), &mut out);
+            out.iter()
+                .filter_map(|packet| match packet {
+                    Outgoing::TickTimes(on) => Some(if *on { "ask" } else { "end" }),
+                    Outgoing::PingRequest(_) => Some("ping"),
+                    Outgoing::Move(_) => Some("move"),
+                    Outgoing::TickEnd(_) => Some("tick"),
+                    _ => None,
+                })
+                .filter(|kind| *kind != "move")
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tick(false, false), ["tick"]);
+        assert_eq!(tick(true, false), ["ask", "tick"]);
+        assert_eq!(tick(true, false), ["tick"]);
+        assert_eq!(tick(false, true), ["end", "ping", "tick"]);
+        assert_eq!(tick(false, true), ["ping", "tick"]);
+        assert_eq!(tick(false, false), ["tick"]);
+    }
+
     #[test]
     fn nausea_grows_and_turns_like_the_real_client() {
         let mut local = hud_state();

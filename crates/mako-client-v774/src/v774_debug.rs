@@ -439,6 +439,9 @@ pub struct DebugScreen {
     pub frames: FpsCounter,
     /// The frame and server tick charts of F3+2.
     charts: bool,
+    /// The ping chart of F3+3, which takes the place of the other two.
+    ping_chart: bool,
+    pub pings: Samples,
     pub entries: Entries,
 }
 
@@ -459,10 +462,12 @@ pub enum DebugAction {
     Switcher,
     Options,
     FpsCharts,
+    PingChart,
 }
 
 /// Each action with the bind that starts it.
-const ACTIONS: [(ModernBind, DebugAction); 14] = [
+const ACTIONS: [(ModernBind, DebugAction); 15] = [
+    (ModernBind::DebugNetworkCharts, DebugAction::PingChart),
     (ModernBind::DebugOptions, DebugAction::Options),
     (ModernBind::DebugFpsCharts, DebugAction::FpsCharts),
     (ModernBind::DebugGameMode, DebugAction::Switcher),
@@ -530,7 +535,20 @@ impl DebugScreen {
     /// F3+2: the charts come with the screen, which it opens when it was closed.
     pub fn toggle_charts(&mut self) {
         self.charts = !(self.charts && self.shown);
+        self.ping_chart &= !self.charts;
         self.shown = true;
+    }
+
+    /// F3+3, the same way.
+    pub fn toggle_ping_chart(&mut self) {
+        self.ping_chart = !(self.ping_chart && self.shown);
+        self.charts &= !self.ping_chart;
+        self.shown = true;
+    }
+
+    /// Whether the tick chart and the ping chart are on screen.
+    pub fn charts_shown(&self) -> (bool, bool) {
+        (self.shown && self.charts, self.shown && self.ping_chart)
     }
 
     pub fn on(&self, entry: Entry, reduced: bool) -> bool {
@@ -625,9 +643,11 @@ impl DebugScreen {
             draw_axes(ui, snapshot);
         }
         let charts = self.shown.then(|| {
-            let state = if self.charts { "visible" } else { "hidden" };
+            let state = |on| if on { "visible" } else { "hidden" };
             format!(
-                "Debug charts: [F3+1] Profiler hidden; [F3+2] FPS + TPS {state}; [F3+3] Ping hidden"
+                "Debug charts: [F3+1] Profiler hidden; [F3+2] FPS + TPS {}; [F3+3] Ping {}",
+                state(self.charts),
+                state(self.ping_chart)
             )
         });
         let lines = build(snapshot, &on, charts);
@@ -644,6 +664,9 @@ impl DebugScreen {
             if let Some(ticks) = ticks {
                 Chart::Ticks.draw(ui, ticks);
             }
+        }
+        if self.shown && self.ping_chart {
+            Chart::Pings.draw(ui, &self.pings);
         }
     }
 }
@@ -924,8 +947,13 @@ mod tests {
         assert!(screen.shown() && !screen.charts);
         screen.toggle_charts();
         screen.toggle();
+        assert_eq!(screen.charts_shown(), (false, false));
         screen.toggle_charts();
-        assert!(screen.shown() && screen.charts);
+        assert_eq!(screen.charts_shown(), (true, false));
+        screen.toggle_ping_chart();
+        assert_eq!(screen.charts_shown(), (false, true));
+        screen.toggle_charts();
+        assert_eq!(screen.charts_shown(), (true, false));
     }
 
     #[test]
