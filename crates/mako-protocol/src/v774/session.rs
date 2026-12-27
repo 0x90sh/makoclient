@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::PROTOCOL;
 use super::chat_sign::{ChatKeys, ChatSigner, LastSeenTracker, SignatureCache};
 use super::chunk::{ChunkBiomes, ChunkData, UnloadChunk};
-use super::command_sign::signable_arguments;
+use super::command_sign::SignTree;
 use super::configuration::clientbound::{self, ConfigPacket};
 use super::configuration::serverbound::{self, ClientInformation};
 use super::configuration::{
@@ -286,11 +286,7 @@ fn write_command(
     chat: &mut ChatState,
     command: &str,
 ) -> Result<()> {
-    let signed: Vec<(String, String)> = chat
-        .commands
-        .as_deref()
-        .map(|tree| signable_arguments(tree, command))
-        .unwrap_or_default();
+    let signed = chat.commands.signable(command);
     let borrowed: Vec<(&str, &str)> = signed
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
@@ -465,7 +461,7 @@ impl ConfiguredSession {
                 signer,
                 last_seen: LastSeenTracker::new(),
                 signatures: SignatureCache::new(),
-                commands: None,
+                commands: SignTree::default(),
             }),
         })
     }
@@ -614,7 +610,7 @@ struct ChatState {
     signer: Option<ChatSigner>,
     last_seen: LastSeenTracker,
     signatures: SignatureCache,
-    commands: Option<Arc<play_cb::Commands>>,
+    commands: SignTree,
 }
 
 #[derive(Clone)]
@@ -973,7 +969,8 @@ impl PlaySession {
             PlayPacket::SetEquipment(e) => PlayEvent::SetEquipment(e),
             PlayPacket::SetPlayerInventory(i) => PlayEvent::SetPlayerInventory(i),
             PlayPacket::Commands(c) => {
-                self.chat.lock().commands = Some(Arc::new((*c).clone()));
+                let tree = SignTree::new(&c);
+                self.chat.lock().commands = tree;
                 PlayEvent::Commands(c)
             }
             PlayPacket::ChunkBiomes(b) => PlayEvent::ChunkBiomes(b),
@@ -1613,7 +1610,7 @@ mod tests {
             signer: None,
             last_seen: LastSeenTracker::new(),
             signatures: SignatureCache::new(),
-            commands: None,
+            commands: SignTree::default(),
         };
         let old_a = [0xa1; SIGNATURE_LEN];
         let old_b = [0xb2; SIGNATURE_LEN];
