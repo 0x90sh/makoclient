@@ -2,10 +2,11 @@
 """Turns what the real client answered for every placed block (`block-place-probe.json`, written by the
 1.21.11 oracle for the `1.21.11-block-place-probe` scenario) into the record
 `placement_support_1211.rs` checks the client's rules against, and the client's table of the block
-states that count as solid (a sign stands on them, 1) and that have a top at all (a sea pickle
-stands on them, 2).
+states that count as solid (a sign stands on them, 1), that have a top at all (a sea pickle stands
+on them, 2) and that are opaque cubes (a mushroom stands on them in the dark, 4). The second file is
+the record of `1.21.11-block-place-probe-dark`.
 
-    python3 -I tools/gen-support-table.py <block-place-probe.json>
+    python3 -I tools/gen-support-table.py <block-place-probe.json> <dark block-place-probe.json>
 """
 import itertools
 import json
@@ -66,18 +67,28 @@ def blocks(probe):
     return lines
 
 
+def placed(probe, item, setup):
+    """The states next to which the item is placed."""
+    line = probe["all_states"][item][setup]
+    codes = probe["codes"]
+    return [i for i, code in enumerate(answers(line, len(probe["states"]))) if codes[code].split(" ")[0] == "S"]
+
+
 def main():
-    probe = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    probe, dark = (json.loads(Path(path).read_text(encoding="utf-8")) for path in sys.argv[1:3])
     count = len(probe["states"])
+    if dark["states"] != probe["states"]:
+        raise SystemExit("the two records are not of the same game")
     accepted = [code.split(" ")[0] == "S" for code in probe["codes"]]
     sets = {}
-    for item, setups in probe["all_states"].items():
-        for setup, line in setups.items():
-            if setup.startswith("inside"):
-                continue
-            ids = [i for i, code in enumerate(answers(line, count)) if accepted[code]]
-            if ids and len(ids) < count:
-                sets.setdefault(ranges(ids), []).append(f"{setup}:{item}")
+    for record, suffix in ((probe, ""), (dark, "_dark")):
+        for item, setups in record["all_states"].items():
+            for setup in setups:
+                if setup.startswith("inside"):
+                    continue
+                ids = placed(record, item, setup)
+                if ids and len(ids) < count:
+                    sets.setdefault(ranges(ids), []).append(f"{setup}{suffix}:{item}")
     lines = [f"{' '.join(where)}|{ids}" for ids, where in sets.items()]
     # Every item next to every block's default state. Items that answer alike share a number.
     rows = {}
@@ -103,9 +114,9 @@ def main():
     (OUT / "defaults.txt").write_text(
         "\n".join(f"{' '.join(where)}|{ids}" for ids, where in found.items()) + "\n", newline="\n")
     ground = [0] * count
-    for bit, item in ((1, "oak_sign"), (2, "sea_pickle")):
-        for i, code in enumerate(answers(probe["all_states"][item]["below"], count)):
-            ground[i] |= bit * accepted[code]
+    for bit, record, item in ((1, probe, "oak_sign"), (2, probe, "sea_pickle"), (4, dark, "brown_mushroom")):
+        for i in placed(record, item, "below"):
+            ground[i] |= bit
     per_block = {}
     for i, state in enumerate(probe["states"]):
         name, _, props = state.partition("[")

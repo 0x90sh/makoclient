@@ -116,7 +116,9 @@ def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
             {"ticks": 1, "keys": keys + "V", "yaw": yaw, "pitch": pitch},
             {"ticks": 5, "keys": keys, "yaw": yaw, "pitch": pitch},
         ]
-        probe += [list(target), [target[0], target[1] + 1, target[2]], list(at)]
+        # Frosted ice melts by itself.
+        watched = target if support.startswith("frosted_ice") else at
+        probe += [list(target), [target[0], target[1] + 1, target[2]], list(watched)]
     if len(items) > 9:
         raise SystemExit(f"{name}: too many items")
     base = [{"from": [-7, 2, -7], "to": [7, 3, 7], "state": "minecraft:stone"}, *blocks]
@@ -161,13 +163,14 @@ def lit(item, support, level):
 
 
 LEAVES = "oak_leaves[persistent=true]"
+FARMLAND = "farmland[moisture=7]"
 # These need their own ground two below the target.
 AZALEA = {(0, -2, 0): "dirt"}
 CACTUS = {(0, -2, 0): "sand"}
 
 SCENES = [
     scene("support_soil_a", "floor", [
-        ("oak_sapling", "grass_block"), ("oak_sapling", "stone"), ("poppy", "farmland"), ("short_grass", "sand"),
+        ("oak_sapling", "grass_block"), ("oak_sapling", "stone"), ("poppy", FARMLAND), ("short_grass", "sand"),
         ("azalea", "clay"), ("azalea", "stone"), ("dead_bush", "terracotta"), ("dead_bush", "clay"),
         ("wither_rose", "netherrack"), ("crimson_fungus", "crimson_nylium"), ("sweet_berries", "stone"),
         ("sweet_berries", "grass_block")]),
@@ -177,9 +180,9 @@ SCENES = [
         ("warped_roots", "soul_soil"), ("nether_sprouts", "netherrack"), ("tall_dry_grass", "red_sand"),
         ("tall_dry_grass", "stone"), ("mangrove_propagule", "sand")]),
     scene("support_crops", "floor", [
-        ("melon_seeds", "farmland"), ("melon_seeds", "dirt"), ("carrot", "farmland"), ("carrot", "dirt"),
-        ("pitcher_pod", "farmland"), ("nether_wart", "soul_sand"), ("nether_wart", "soul_soil"), ("bamboo", "gravel"),
-        ("bamboo", "stone"), ("big_dripleaf", "clay"), ("big_dripleaf", "sand"), ("torchflower_seeds", "farmland")]),
+        ("melon_seeds", FARMLAND), ("melon_seeds", "dirt"), ("carrot", FARMLAND), ("carrot", "dirt"),
+        ("pitcher_pod", FARMLAND), ("nether_wart", "soul_sand"), ("nether_wart", "soul_soil"), ("bamboo", "gravel"),
+        ("bamboo", "stone"), ("big_dripleaf", "clay"), ("big_dripleaf", "sand"), ("torchflower_seeds", FARMLAND)]),
     scene("support_water", "floor", [
         ("sugar_cane", "sand", {(0, -1, 1): "water"}), ("sugar_cane", "sand"), ("cactus", "sand"),
         ("cactus", "sand", {S: "stone"}), ("cactus", "stone"), ("small_dripleaf", "clay"), ("small_dripleaf", "dirt"),
@@ -247,22 +250,22 @@ SCENES = [
         lit("red_mushroom", "glass", 13), lit("brown_mushroom", LEAVES, 13), lit("brown_mushroom", "oak_fence", 13)],
         blocks=ROOM),
     scene("support_light_crops", "floor", [
-        lit("wheat_seeds", "farmland", 8), lit("wheat_seeds", "farmland", 9), lit("wheat_seeds", "farmland", 10),
-        lit("carrot", "farmland", 8), lit("carrot", "farmland", 9), lit("potato", "farmland", 8),
-        lit("potato", "farmland", 9), lit("beetroot_seeds", "farmland", 8), lit("beetroot_seeds", "farmland", 9)],
+        lit("wheat_seeds", FARMLAND, 8), lit("wheat_seeds", FARMLAND, 9), lit("wheat_seeds", FARMLAND, 10),
+        lit("carrot", FARMLAND, 8), lit("carrot", FARMLAND, 9), lit("potato", FARMLAND, 8),
+        lit("potato", FARMLAND, 9), lit("beetroot_seeds", FARMLAND, 8), lit("beetroot_seeds", FARMLAND, 9)],
         blocks=ROOM),
     scene("support_light_dark", "floor", [
-        lit("pitcher_pod", "farmland", 0), lit("torchflower_seeds", "farmland", 0), lit("melon_seeds", "farmland", 0),
-        lit("pumpkin_seeds", "farmland", 0), lit("oak_sapling", "grass_block", 0), lit("poppy", "grass_block", 0),
+        lit("pitcher_pod", FARMLAND, 0), lit("torchflower_seeds", FARMLAND, 0), lit("melon_seeds", FARMLAND, 0),
+        lit("pumpkin_seeds", FARMLAND, 0), lit("oak_sapling", "grass_block", 0), lit("poppy", "grass_block", 0),
         lit("sweet_berries", "grass_block", 0), lit("nether_wart", "soul_sand", 0),
         lit("brown_mushroom", "stone", 0)], blocks=ROOM),
     scene("support_light_edge", "floor", [
-        lit("pitcher_pod", "farmland", 8), lit("pitcher_pod", "farmland", 9), lit("torchflower_seeds", "farmland", 8),
-        lit("torchflower_seeds", "farmland", 9), lit("sugar_cane", "sand", 0), lit("bamboo", "sand", 0),
+        lit("pitcher_pod", FARMLAND, 8), lit("pitcher_pod", FARMLAND, 9), lit("torchflower_seeds", FARMLAND, 8),
+        lit("torchflower_seeds", FARMLAND, 9), lit("sugar_cane", "sand", 0), lit("bamboo", "sand", 0),
         lit("cactus", "sand", 0), lit("big_dripleaf", "clay", 0)], blocks=ROOM),
     scene("support_light_night", "floor", [
-        ("brown_mushroom", "stone"), ("wheat_seeds", "farmland"), ("carrot", "farmland"),
-        ("red_mushroom", "podzol"), ("pitcher_pod", "farmland"), ("torchflower_seeds", "farmland")],
+        ("brown_mushroom", "stone"), ("wheat_seeds", FARMLAND), ("carrot", FARMLAND),
+        ("red_mushroom", "podzol"), ("pitcher_pod", FARMLAND), ("torchflower_seeds", FARMLAND)],
         commands=["time set midnight"]),
     scene("support_lily", "floor", [
         ("lily_pad", "stone"), ("frogspawn", "stone"), ("lily_pad", "ice"), ("lily_pad", "packed_ice"),

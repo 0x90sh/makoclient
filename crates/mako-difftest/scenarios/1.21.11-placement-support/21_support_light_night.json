@@ -52,7 +52,7 @@
     3,
     3
    ],
-   "state": "minecraft:farmland"
+   "state": "minecraft:farmland[moisture=7]"
   },
   {
    "from": [
@@ -65,7 +65,7 @@
     3,
     3
    ],
-   "state": "minecraft:farmland"
+   "state": "minecraft:farmland[moisture=7]"
   },
   {
    "from": [
@@ -91,7 +91,7 @@
     3,
     0
    ],
-   "state": "minecraft:farmland"
+   "state": "minecraft:farmland[moisture=7]"
   },
   {
    "from": [
@@ -104,7 +104,7 @@
     3,
     -3
    ],
-   "state": "minecraft:farmland"
+   "state": "minecraft:farmland[moisture=7]"
   }
  ],
  "hotbar": [
