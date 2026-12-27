@@ -1,6 +1,6 @@
 {
  "name": "effects",
- "recipes": true,
+ "harness_recipes": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
