@@ -8,6 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, Vec3};
 use mako_assets::{
     AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
+    read_with_trims,
 };
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, WorldCollider,
@@ -99,7 +100,6 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
-use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{
@@ -2050,8 +2050,8 @@ fn load_parts<'scope>(
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let glint_sprites = Arc::new(crate::v774_glint_sprites::load(&mut jar));
-    let icons =
-        ItemIcons::new(move |path| jar.read(path).ok()).with_glint(Arc::clone(&glint_sprites));
+    let icons = ItemIcons::new(move |path| read_with_trims(&mut |path| jar.read(path).ok(), path))
+        .with_glint(Arc::clone(&glint_sprites));
     mark("1.21.11 assets: sky, weather and overlays read");
     let (registry, physics, models) = joined(blocks)?;
     let items = joined(items)?;
@@ -5931,13 +5931,11 @@ impl Game {
                         return Some(dial.into());
                     }
                     let name = self.world.item_name(slot.item_id)?;
-                    let loaded = v774_item_use::loaded_crossbow_model(name, slot, |id| {
-                        self.world.item_name(id)
-                    });
-                    Some(match loaded {
-                        Some(loaded) => loaded.into(),
-                        None => crate::v774_hand::coloured(name, slot, &self.world.registries),
-                    })
+                    Some(crate::v774_hand::coloured(
+                        name,
+                        slot,
+                        &self.world.registries,
+                    ))
                 };
                 let (main_name, off_name) = (name(frame.visible), name(off.visible));
                 let [main, off_hand] = self.entities.rod_models(
@@ -6627,15 +6625,14 @@ impl Game {
                             )
                         })
                     }
+                    Some((_, look)) if look.starts_with("tint:") || look.starts_with("trim:") => {
+                        icon_cache.slot_with(name, &mut upload, |read| {
+                            let (item, colour) = v774_hand::split_colour(name);
+                            crate::v774_icons::build_icon_tinted(read, item, colour)
+                        })
+                    }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        match layers.strip_prefix("tint:") {
-                            Some(hex) => crate::v774_icons::build_icon_tinted(
-                                read,
-                                item,
-                                u32::from_str_radix(hex, 16).ok(),
-                            ),
-                            None => banner_item_icon(banner_cache, item, layers, read),
-                        }
+                        banner_item_icon(banner_cache, item, layers, read)
                     }),
                     None => icon_cache.slot(name, &mut upload),
                 }
@@ -6671,6 +6668,20 @@ impl Game {
                 });
                 self.advancements
                     .resolve_backgrounds(&mut |key| resolve.icon(key));
+            }
+            if self.entities.has_cast(self.local.entity_id()) {
+                let selected = usize::from(self.local.selected_slot().unsigned_abs());
+                let rod = [MENU_HOTBAR_FIRST + selected, OFF_HAND_MENU_INDEX]
+                    .into_iter()
+                    .find(|&menu| {
+                        let stack = self.world.inventory.player_slots.get(menu);
+                        stack.is_some_and(|stack| {
+                            self.world.item_name(stack.item_id) == Some("minecraft:fishing_rod")
+                        })
+                    });
+                if let Some(icon) = rod.and_then(|menu| icons.get_mut(menu)) {
+                    icon.slot = resolve.icon(entities::CAST_ROD).or(icon.slot);
+                }
             }
             input
                 .hotbar

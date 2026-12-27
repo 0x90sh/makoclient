@@ -43,7 +43,7 @@ use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
-use mako_render::v774::use_arms::ArmUse;
+use mako_render::v774::use_arms::{ArmUse, settled};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
@@ -65,7 +65,7 @@ use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of
 use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
-pub use fishing::{Angler, rod_on_left};
+pub use fishing::{Angler, CAST_ROD, rod_on_left};
 pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
@@ -2077,6 +2077,13 @@ impl EntitiesV774Client {
                 item.as_ref()
                     .is_some_and(|(name, _)| is_spear(hand_model(name)))
             }),
+            uses: settled(
+                items.each_ref().map(|item| match item {
+                    Some((name, _)) if crate::v774_hand::is_loaded(name) => ArmUse::Loaded,
+                    _ => ArmUse::None,
+                }),
+                usize::from(hands.left_handed),
+            ),
             accessories: match (wings, cape) {
                 (true, _) => 2,
                 (false, Some(_)) => 1,
@@ -3358,8 +3365,8 @@ impl EntitiesV774Client {
             }
             _ => [false; 2],
         };
-        let crossbow_piglin =
-            name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
+        let crossbow_piglin = name == "minecraft:piglin"
+            && hands[0].is_some_and(|item| item.starts_with("minecraft:crossbow"));
         let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging(name, entity);
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
@@ -3416,7 +3423,10 @@ impl EntitiesV774Client {
                 let [main, off] = hands.map(|item| item.is_some_and(is_spear));
                 if left_main { [off, main] } else { [main, off] }
             },
-            uses: if left_main { [uses[1], uses[0]] } else { uses },
+            uses: settled(
+                if left_main { [uses[1], uses[0]] } else { uses },
+                usize::from(left_main),
+            ),
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125

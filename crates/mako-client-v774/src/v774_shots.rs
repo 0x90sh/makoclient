@@ -44,7 +44,7 @@ use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
-    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
+    Slot, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
@@ -123,20 +123,23 @@ fn is_worn(stack: &Value) -> bool {
         || stack["custom_name"].is_string()
 }
 
-/// The trim component of a vanilla pattern and material.
-fn trim_component(pattern: &str, material: &str) -> DataComponent {
-    DataComponent::Trim(Box::new(ArmorTrim {
-        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
-            asset_base: material.to_string(),
-            override_armor_assets: Vec::new(),
-            description: text(""),
-        })),
-        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
-            asset_id: format!("minecraft:{pattern}"),
-            description: text(""),
-            decal: false,
-        })),
-    }))
+/// The trim component of a vanilla pattern and material: their places in the real server's registries,
+/// as it sends them.
+fn trim_component(pattern: &str, material: &str) -> Option<DataComponent> {
+    let registries: HashMap<String, Vec<String>> = serde_json::from_slice(include_bytes!(
+        "../../mako-difftest/traces/1.21.11-tooltips/registry-names.json"
+    ))
+    .ok()?;
+    let id = |registry: &str, name: &str| {
+        let mut names = registries.get(registry)?.iter();
+        let at =
+            names.position(|known| known.strip_prefix("minecraft:").unwrap_or(known) == name)?;
+        i32::try_from(at).ok()
+    };
+    Some(DataComponent::Trim(Box::new(ArmorTrim {
+        material: RegistryHolder::Registry(id("minecraft:trim_material", material)?),
+        pattern: RegistryHolder::Registry(id("minecraft:trim_pattern", pattern)?),
+    })))
 }
 
 /// Splits the item name of a scenario stack from the JSON of its worn components.
@@ -979,6 +982,28 @@ fn profile_component(components: &str) -> Option<DataComponent> {
             },
         },
     )))
+}
+
+/// What a stack is loaded with, how far it is worn down and its trim, from `item[..]` or `{components:{..}}`.
+fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
+    let loaded = components
+        .split_once("charged_projectiles")
+        .and_then(|(_, rest)| rest.split_once("id:\""))
+        .and_then(|(_, rest)| Shots::item_slot(items, rest.split('"').next()?, 1))
+        .map(|stack| DataComponent::ChargedProjectiles(vec![stack]));
+    let worn = components.split_once("damage").and_then(|(_, rest)| {
+        let digits = rest.trim_start_matches(['"', ':', '=']);
+        let digits = digits.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok().map(DataComponent::Damage)
+    });
+    let named = |key: &str| {
+        let (_, rest) = components.split_once(key)?;
+        rest.split('"').next()?.strip_prefix("minecraft:")
+    };
+    let trim = named("pattern:\"")
+        .zip(named("material:\""))
+        .and_then(|(pattern, material)| trim_component(pattern, material));
+    loaded.into_iter().chain(worn).chain(trim).collect()
 }
 
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
@@ -3499,7 +3524,7 @@ impl Shots {
                     stack.added.push(DataComponent::DyedColor(colour));
                 }
                 if let Some((pattern, material)) = trim {
-                    stack.added.push(trim_component(pattern, material));
+                    stack.added.extend(trim_component(pattern, material));
                 }
                 *cell = stack;
             }
@@ -4462,8 +4487,12 @@ impl Shots {
                         .strip_prefix("hotbar.")
                         .and_then(|n| n.parse::<i16>().ok())
                         .filter(|n| (0..9).contains(n))
-                    {
-                        Some(n) => MENU_HOTBAR + n,
+                        .map(|n| MENU_HOTBAR + n)
+                        .or_else(|| {
+                            let main = other.strip_prefix("inventory.")?.parse::<i16>().ok()?;
+                            (0..27).contains(&main).then_some(9 + main)
+                        }) {
+                        Some(menu) => menu,
                         None => bail!("item replace slot {other} is not replayed"),
                     },
                 };
@@ -4478,6 +4507,7 @@ impl Shots {
                         .context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
+                stack.added.extend(state_components(items, components));
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));
@@ -4996,7 +5026,7 @@ impl Shots {
                             if let (Some(pattern), Some(material)) =
                                 (field("pattern"), field("material"))
                             {
-                                slot.added.push(trim_component(pattern, material));
+                                slot.added.extend(trim_component(pattern, material));
                             }
                         }
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
@@ -5139,6 +5169,7 @@ impl Shots {
                         .unwrap_or(1);
                     if let Some(mut slot) = Self::item_slot(items, name, count) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(state_components(items, line));
                         slot.added
                             .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {
@@ -5211,6 +5242,9 @@ impl Shots {
                                 .unwrap_or(0);
                             slot.added.push(DataComponent::MapId(id));
                         }
+                        slot.added.extend(state_components(items, line));
+                        slot.added
+                            .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {
                             index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),

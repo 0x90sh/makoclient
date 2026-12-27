@@ -110,11 +110,16 @@ fn is_left_handed(entity: &Entity) -> bool {
 }
 
 impl EntitiesV774Client {
+    /// Whether the fishing line of `id` is out.
+    pub fn has_cast(&self, id: i32) -> bool {
+        let mut bobbers = self.bobbers.tracked.values();
+        bobbers.any(|(_, bobber)| bobber.owner() == id)
+    }
+
     /// The models in the main and the off hand of the player `id`: a rod whose line is out has lost
     /// its bobber.
     pub fn rod_models<'a>(&self, id: i32, hands: [Option<&'a str>; 2]) -> [Option<&'a str>; 2] {
-        let mut bobbers = self.bobbers.tracked.values();
-        if !bobbers.any(|(_, bobber)| bobber.owner() == id) {
+        if !self.has_cast(id) {
             return hands;
         }
         match hands {
