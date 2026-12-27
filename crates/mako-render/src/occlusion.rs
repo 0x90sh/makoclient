@@ -66,54 +66,53 @@ impl Connectivity {
 
     pub fn from_open_rows(rows: &[u16; ROWS], stack: &mut Vec<u16>) -> Self {
         let mut open = *rows;
+        let mut seeds = [0u16; ROWS];
         let mut conn = Self::CLOSED;
-        for row in 0..ROWS {
-            while open[row] != 0 {
-                let x = open[row].trailing_zeros() as u16;
-                open[row] &= !(1 << x);
+        for first in 0..ROWS {
+            while open[first] != 0 {
+                seeds[first] = open[first] & open[first].wrapping_neg();
                 stack.clear();
-                stack.push(row as u16 * 16 + x);
+                stack.push(first as u16);
                 let mut faces = 0u8;
-                while let Some(cell) = stack.pop() {
-                    let (x, r) = (cell & 15, cell >> 4);
-                    let (y, z) = (r >> 4, r & 15);
-                    if x == 0 {
-                        faces |= 1 << 5;
-                    } else if open[r as usize] >> (x - 1) & 1 != 0 {
-                        open[r as usize] &= !(1 << (x - 1));
-                        stack.push(cell - 1);
+                while let Some(row) = stack.pop() {
+                    let row = usize::from(row);
+                    let reached = fill_runs(open[row], std::mem::take(&mut seeds[row]));
+                    open[row] &= !reached;
+                    if reached & 1 != 0 {
+                        faces |= 1 << WEST;
                     }
-                    if x == 15 {
-                        faces |= 1 << 4;
-                    } else if open[r as usize] >> (x + 1) & 1 != 0 {
-                        open[r as usize] &= !(1 << (x + 1));
-                        stack.push(cell + 1);
+                    if reached >> 15 != 0 {
+                        faces |= 1 << EAST;
                     }
-                    let mut visit = |rr: u16, c: u16| {
-                        if open[rr as usize] >> x & 1 != 0 {
-                            open[rr as usize] &= !(1 << x);
-                            stack.push(c);
+                    let mut visit = |next: usize| {
+                        let enter = reached & open[next];
+                        if enter != 0 {
+                            if seeds[next] == 0 {
+                                stack.push(next as u16);
+                            }
+                            seeds[next] |= enter;
                         }
                     };
+                    let (y, z) = (row >> 4, row & 15);
                     if z == 0 {
-                        faces |= 1 << 2;
+                        faces |= 1 << NORTH;
                     } else {
-                        visit(r - 1, cell - 16);
+                        visit(row - 1);
                     }
                     if z == 15 {
-                        faces |= 1 << 3;
+                        faces |= 1 << SOUTH;
                     } else {
-                        visit(r + 1, cell + 16);
+                        visit(row + 1);
                     }
                     if y == 0 {
-                        faces |= 1 << 1;
+                        faces |= 1 << DOWN;
                     } else {
-                        visit(r - 16, cell - 256);
+                        visit(row - 16);
                     }
                     if y == 15 {
-                        faces |= 1 << 0;
+                        faces |= 1 << UP;
                     } else {
-                        visit(r + 16, cell + 256);
+                        visit(row + 16);
                     }
                 }
                 conn.link(faces);
@@ -124,6 +123,19 @@ impl Connectivity {
         }
         conn
     }
+}
+
+/// The runs of `open` that hold at least one bit of `seeds`, which lie in `open`.
+fn fill_runs(open: u16, seeds: u16) -> u16 {
+    let (mut up, mut down) = (seeds, seeds);
+    let (mut pass_up, mut pass_down) = (open, open);
+    for shift in [1, 2, 4, 8] {
+        up |= pass_up & (up << shift);
+        pass_up &= pass_up << shift;
+        down |= pass_down & (down >> shift);
+        pass_down &= pass_down >> shift;
+    }
+    up | down
 }
 
 const UP: usize = 0;
@@ -505,7 +517,7 @@ impl Occlusion {
 mod tests {
     use super::*;
 
-    fn rows_with(solid: impl Fn(usize, usize, usize) -> bool) -> [u16; ROWS] {
+    fn rows_with(mut solid: impl FnMut(usize, usize, usize) -> bool) -> [u16; ROWS] {
         let mut rows = [0u16; ROWS];
         for y in 0..16 {
             for z in 0..16 {
@@ -561,6 +573,69 @@ mod tests {
         assert!(c.connects(3, 5));
         assert!(!c.connects(5, 4));
         assert!(!c.connects(5, 0));
+    }
+
+    #[test]
+    fn runs_are_filled_from_any_cell_inside_them() {
+        assert_eq!(
+            fill_runs(0b0111_0110_1111_0001, 0b0010_0000_0100_0000),
+            0b0111_0000_1111_0000
+        );
+        assert_eq!(fill_runs(u16::MAX, 1), u16::MAX);
+        assert_eq!(fill_runs(u16::MAX, 1 << 15), u16::MAX);
+        assert_eq!(fill_runs(0b1010, 0b0010), 0b0010);
+        assert_eq!(fill_runs(u16::MAX, 0), 0);
+    }
+
+    fn connect_by_cells(rows: &[u16; ROWS]) -> Connectivity {
+        let mut open = *rows;
+        let mut conn = Connectivity::CLOSED;
+        for cell in 0..4096usize {
+            let mut stack = vec![[cell & 15, cell >> 8, cell >> 4 & 15]];
+            let mut faces = 0u8;
+            while let Some([x, y, z]) = stack.pop() {
+                if open[y * 16 + z] >> x & 1 == 0 {
+                    continue;
+                }
+                open[y * 16 + z] &= !(1 << x);
+                for (at, low, high, axis) in [(x, 5, 4, 0), (y, 1, 0, 1), (z, 2, 3, 2)] {
+                    let mut next = [x, y, z];
+                    if at == 0 {
+                        faces |= 1 << low;
+                    } else {
+                        next[axis] = at - 1;
+                        stack.push(next);
+                    }
+                    if at == 15 {
+                        faces |= 1 << high;
+                    } else {
+                        next[axis] = at + 1;
+                        stack.push(next);
+                    }
+                }
+            }
+            conn.link(faces);
+        }
+        conn
+    }
+
+    #[test]
+    fn rows_connect_the_same_faces_as_single_cells() {
+        let mut state = 0x2545_F491_u32;
+        for round in 0..200u32 {
+            let solid = [30, 50, 65, 75, 85][round as usize % 5];
+            let rows = rows_with(|_, _, _| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                state % 100 < solid
+            });
+            assert_eq!(
+                Connectivity::from_open_rows(&rows, &mut Vec::new()),
+                connect_by_cells(&rows),
+                "round {round}"
+            );
+        }
     }
 
     fn pos(x: i32, y: i32, z: i32) -> SectionPos {
