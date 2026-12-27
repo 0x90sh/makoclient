@@ -32,7 +32,9 @@ use mako_protocol::v774::hud::{
     ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
 };
 use mako_protocol::v774::hud::{CustomSound, SoundHolder};
-use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
+use mako_protocol::v774::metadata::{
+    EntityDataEntry, EntityDataValue, Particle, ParticleData, clientbound as meta_cb,
+};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -3440,6 +3442,25 @@ impl Shots {
                     reason: 10,
                     value: 0.0,
                 }));
+            }
+            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`.
+            ("particle", kind) if kind.starts_with("minecraft:falling_dust{") => {
+                let block = kind.split('"').nth(1).unwrap_or_default();
+                let state = Self::state_id(blocks, block)
+                    .with_context(|| format!("dust needs a known block: {kind}"))?;
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                out.push(PlayEvent::LevelParticles(Box::new(play_cb::LevelParticles {
+                    long_distance: true,
+                    always_show: true,
+                    position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                    offset: [number(5), number(6), number(7)].map(|v| v as f32),
+                    speed: number(8) as f32,
+                    count: number(9) as i32,
+                    particle: Particle {
+                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        data: ParticleData::BlockState(state as i32),
+                    },
+                })));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = self.names.effects.values().copied().collect();
