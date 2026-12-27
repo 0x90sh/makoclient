@@ -3921,6 +3921,7 @@ mod tests {
                     invisible: false,
                     glowing: false,
                     left_handed: false,
+                    spinning: false,
                     using: None,
                     skin_parts: 0x7e,
                     equipment: [&empty; 6],
