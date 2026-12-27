@@ -1,12 +1,13 @@
 //! Text in the 1.21.x font: glyphs come from an [`McFont`] read out of the
 //! player's game files. Each glyph is packed into the shared glyph atlas the
 //! first time it is used (the bitmap providers all at install), so drawing
-//! a line is one lookup and four vertices per glyph.
+//! a line is one lookup and one quad per glyph.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{Color, Ui, UiVertex};
+use super::quad::{self, PackedColor, Quad, pack_color};
+use super::{Color, Ui};
 use crate::mc_font::{GlyphInfo, McFont};
 
 const UNDERLINE_Y: f32 = 8.0;
@@ -195,6 +196,7 @@ impl Ui {
         style: TextStyle,
     ) -> f32 {
         let extra = if style.bold { 1.0 } else { 0.0 };
+        let ink_color = pack_color(color);
         let mut pen = x;
         for c in text.chars() {
             let mut glyph = self.mc_glyph(c);
@@ -203,9 +205,9 @@ impl Ui {
                 glyph = self.mc_glyph(other);
             }
             if let Some(ink) = glyph.ink {
-                self.mc_quad(pen, y, &ink, f, style.italic, color);
+                self.mc_quad(pen, y, &ink, f, style.italic, ink_color);
                 if style.bold {
-                    self.mc_quad(pen + f, y, &ink, f, style.italic, color);
+                    self.mc_quad(pen + f, y, &ink, f, style.italic, ink_color);
                 }
             }
             pen += (glyph.advance + extra) * f;
@@ -219,28 +221,18 @@ impl Ui {
         pen - x
     }
 
-    fn mc_quad(&mut self, x: f32, y: f32, ink: &McInk, f: f32, italic: bool, color: Color) {
+    fn mc_quad(&mut self, x: f32, y: f32, ink: &McInk, f: f32, italic: bool, color: PackedColor) {
         let (w, h) = (ink.w * f, ink.h * f);
         let top = y + ink.top * f;
-        let slant = if italic { f } else { 0.0 };
         let s = self.scale;
-        let [u0, v0, u1, v1] = ink.uv;
-        for ([px, py], u, v) in [
-            ([x + slant, top], u0, v0),
-            ([x + w + slant, top], u1, v0),
-            ([x + w - slant, top + h], u1, v1),
-            ([x - slant, top + h], u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px * s, py * s],
-                uv: [u, v],
-                color,
-                local: [0.0, 0.0],
-                half: [0.0, 0.0],
-                shape: [0.0, 1.0],
-                clip: self.clip,
-            });
-        }
+        let quad = if italic {
+            let upper = [(x + f) * s, top * s, (x + w + f) * s, top * s];
+            Quad::new(quad::TEXT, upper, color, self.cut).free([(x - f) * s, (top + h) * s])
+        } else {
+            let rect = [x * s, top * s, (x + w) * s, (top + h) * s];
+            Quad::new(quad::TEXT, rect, color, self.cut)
+        };
+        self.quads.push(quad.picture(ink.uv));
     }
 }
 
@@ -310,8 +302,8 @@ mod tests {
         let width = ui.mc_text(0.0, 0.0, "ab", 8.0, WHITE, style);
         assert_eq!(ui.quad_count(), 4);
         assert_eq!(width, 8.0);
-        let first = ui.vertices[0].pos[0];
-        let redraw = ui.vertices[4].pos[0];
+        let first = ui.quads[0].corner(0)[0];
+        let redraw = ui.quads[1].corner(0)[0];
         assert_eq!(
             redraw - first,
             2.0,
@@ -327,9 +319,13 @@ mod tests {
             ..TextStyle::default()
         };
         ui.mc_text(10.0, 0.0, "a", 8.0, WHITE, style);
-        let v = &ui.vertices;
-        assert_eq!(v[0].pos[0], 22.0, "top left moves right by one pixel");
-        assert_eq!(v[3].pos[0], 18.0, "bottom left moves left by one pixel");
+        let quad = &ui.quads[0];
+        assert_eq!(quad.corner(0)[0], 22.0, "top left moves right by one pixel");
+        assert_eq!(
+            quad.corner(3)[0],
+            18.0,
+            "bottom left moves left by one pixel"
+        );
     }
 
     #[test]
@@ -355,9 +351,10 @@ mod tests {
         let width = ui.mc_text(0.0, 0.0, "a", 8.0, color, style);
         assert_eq!(width, 3.0, "the shadow does not widen the text");
         assert_eq!(ui.quad_count(), 2);
-        assert_eq!(ui.vertices[0].color, [0.25, 0.125, 0.0, 1.0]);
-        assert_eq!(ui.vertices[4].color, color);
-        assert_eq!(ui.vertices[0].pos[0] - ui.vertices[4].pos[0], 2.0);
+        let packed = |color| quad::unpack_color(pack_color(color));
+        assert_eq!(ui.quads[0].color(), packed([0.25, 0.125, 0.0, 1.0]));
+        assert_eq!(ui.quads[1].color(), packed(color));
+        assert_eq!(ui.quads[0].corner(0)[0] - ui.quads[1].corner(0)[0], 2.0);
     }
 
     #[test]
