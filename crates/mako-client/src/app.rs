@@ -280,6 +280,8 @@ fn window_size_override() -> Option<(u32, u32)> {
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
 const DRAW_IN_ABOUT_TO_WAIT: bool = cfg!(windows);
 const LIMITER_SPIN: Duration = Duration::from_micros(1500);
+const LOCAL_LOGIC_HZ: u32 = 60;
+const PAUSED_LOGIC_HZ: u32 = 10;
 const PLAYER_LIGHT_HEIGHT: f32 = 1.62;
 const PLAYER_EYE_HEIGHT: f32 = 1.62;
 const SLEEPING_EYE_HEIGHT: f32 = 0.2;
@@ -1080,6 +1082,16 @@ fn dimension_id(dimension: Dimension) -> i32 {
         Dimension::Overworld => 0,
         Dimension::Nether => -1,
         Dimension::End => 1,
+    }
+}
+
+/// How often the game steps while the window is not drawn. A server gets the packet timing of a
+/// focused game; a world of our own only has to keep up with its 20 ticks a second.
+fn background_rate(logic: u32, local: bool, paused: bool) -> u32 {
+    match (local, paused) {
+        (false, _) => logic,
+        (true, false) => logic.min(LOCAL_LOGIC_HZ),
+        (true, true) => logic.min(PAUSED_LOGIC_HZ),
     }
 }
 
@@ -9076,6 +9088,8 @@ impl App {
                 Some(now + Duration::from_secs(1))
             }
         };
+        let local = self.in_game && self.net.is_none();
+        let logic = background_rate(logic, local, self.world_paused());
         let logic_wait = self.logic_limiter.wait_until(now, Some(logic));
         if frame_wait.is_none() {
             self.skip_logic = logic_wait.is_some();
@@ -11617,6 +11631,17 @@ mod tests {
         assert!(mako_import::list_backups(dir.path()).unwrap().is_empty());
         app.poll_launcher();
         assert_eq!(app.options.session, Some(session));
+    }
+
+    #[test]
+    fn only_a_local_world_steps_less_often_in_the_background() {
+        for paused in [false, true] {
+            assert_eq!(background_rate(1000, false, paused), 1000);
+            assert_eq!(background_rate(30, false, paused), 30);
+        }
+        assert_eq!(background_rate(1000, true, false), LOCAL_LOGIC_HZ);
+        assert_eq!(background_rate(30, true, false), 30);
+        assert_eq!(background_rate(120, true, true), PAUSED_LOGIC_HZ);
     }
 
     #[test]
