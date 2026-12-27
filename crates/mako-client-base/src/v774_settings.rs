@@ -876,7 +876,7 @@ pub fn render_distance(options: &GameOptions) -> u8 {
 }
 
 /// The largest GUI scale of a window: 320 by 240 have to fit. The GUI Scale button offers up to it
-/// and "Auto" is it (`1.21.11-gui-scale`, ten window sizes, run 52170106213).
+/// and "Auto" is it (`1.21.11-gui-scale`, nine window sizes, run 52170106213).
 pub fn max_gui_scale(width: u32, height: u32) -> u8 {
     (width / 320).min(height / 240).clamp(1, 255) as u8
 }
