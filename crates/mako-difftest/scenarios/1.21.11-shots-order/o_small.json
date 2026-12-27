@@ -18,20 +18,20 @@
  "events": [
   {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "fillbiome -32 0 -32 31 15 -1 minecraft:plains", "fillbiome -32 0 0 31 15 31 minecraft:plains"]},
   {"tick": 2, "ui": {"open": "hide_gui"}},
-  {"tick": 60, "commands": ["tp @p -1.100 4.000 8.500"]},
-  {"tick": 70, "commands": ["tp @p -0.900 4.000 8.500"]},
-  {"tick": 80, "commands": ["tp @p -0.700 4.000 8.500"]},
-  {"tick": 90, "commands": ["tp @p -0.500 4.000 8.500"]},
-  {"tick": 100, "commands": ["tp @p -0.300 4.000 8.500"]},
-  {"tick": 110, "commands": ["tp @p -0.100 4.000 8.500"]}
+  {"tick": 60, "commands": ["tp @p -1.100 4.000 8.500 180 5"]},
+  {"tick": 70, "commands": ["tp @p -0.900 4.000 8.500 180 5"]},
+  {"tick": 80, "commands": ["tp @p -0.700 4.000 8.500 180 5"]},
+  {"tick": 90, "commands": ["tp @p -0.500 4.000 8.500 180 5"]},
+  {"tick": 100, "commands": ["tp @p -0.300 4.000 8.500 180 5"]},
+  {"tick": 110, "commands": ["tp @p -0.100 4.000 8.500 180 5"]}
  ],
  "steps": [
   {"ticks": 60, "keys": "", "screenshot": "a", "yaw": 180, "pitch": 5},
-  {"ticks": 10, "keys": "", "screenshot": "b0", "yaw": 180, "pitch": 5},
-  {"ticks": 10, "keys": "", "screenshot": "b1", "yaw": 180, "pitch": 5},
-  {"ticks": 10, "keys": "", "screenshot": "b2", "yaw": 180, "pitch": 5},
-  {"ticks": 10, "keys": "", "screenshot": "b3", "yaw": 180, "pitch": 5},
-  {"ticks": 10, "keys": "", "screenshot": "b4", "yaw": 180, "pitch": 5},
-  {"ticks": 10, "keys": "", "screenshot": "b5", "yaw": 180, "pitch": 5}
+  {"ticks": 10, "keys": "", "screenshot": "b0"},
+  {"ticks": 10, "keys": "", "screenshot": "b1"},
+  {"ticks": 10, "keys": "", "screenshot": "b2"},
+  {"ticks": 10, "keys": "", "screenshot": "b3"},
+  {"ticks": 10, "keys": "", "screenshot": "b4"},
+  {"ticks": 10, "keys": "", "screenshot": "b5"}
  ]
 }
