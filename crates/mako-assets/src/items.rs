@@ -1093,7 +1093,7 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if let Some(sprite) = bake_special_head(read, &definition) {
         return Some(sprite);
     }
-    let dyed = definition.pointer("/model/on_true").filter(|_| dyed_wolf);
+    let dyed = crate::dyed_case(&definition).filter(|_| dyed_wolf);
     let trimmed = trim.and_then(|trim| crate::trimmed_case(&definition, trim));
     let picked = dyed.or(trimmed).unwrap_or(&definition);
     let (node, model) = definition_model(picked, 0)?;

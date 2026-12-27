@@ -2,12 +2,16 @@
 //! a material's palette, as the game's atlas files describe (`paletted_permutations`). A resource
 //! pack may name palettes of its own there.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use crate::{Image, decode_png, encode_png};
 
 type Read<'a> = &'a mut dyn FnMut(&str) -> Option<Vec<u8>>;
 
+/// The game's key palette has 8 colours. More than this many texels of a pack's are not looked at.
+const MAX_COLOURS: usize = 256;
 const PALETTES: &str = "trims/color_palettes";
 const KEY: &str = "trims/color_palettes/trim_palette";
 
@@ -39,15 +43,16 @@ fn palettes(read: Read<'_>, atlas: &str, name: &str) -> Option<[Image; 2]> {
 /// takes the colour at the same place of the material's.
 pub fn paint_trim(pattern: &mut Image, read: Read<'_>, atlas: &str, material: &str) -> Option<()> {
     let [key, palette] = palettes(read, atlas, material)?;
+    let mut colours = HashMap::new();
+    let pairs = key.rgba.as_chunks::<4>().0.iter();
+    for ([r, g, b, _], to) in pairs.zip(palette.rgba.as_chunks::<4>().0).take(MAX_COLOURS) {
+        colours.entry([*r, *g, *b]).or_insert(*to);
+    }
     for texel in pattern.rgba.as_chunks_mut::<4>().0 {
         if texel[3] == 0 {
             continue;
         }
-        let colours = key.rgba.as_chunks::<4>().0.iter();
-        let found = colours
-            .zip(palette.rgba.as_chunks::<4>().0)
-            .find(|(from, _)| from[..3] == texel[..3]);
-        if let Some((_, to)) = found {
+        if let Some(to) = colours.get(&texel[..3]) {
             texel[..3].copy_from_slice(&to[..3]);
             texel[3] = ((u16::from(texel[3]) * u16::from(to[3])) / 255) as u8;
         }
@@ -68,6 +73,17 @@ pub fn read_with_trims(read: Read<'_>, path: &str) -> Option<Vec<u8>> {
     let mut image = decode_png(&read(&format!("{pattern}_trim.png"))?).ok()?;
     paint_trim(&mut image, &mut *read, "items", material)?;
     encode_png(&image).ok()
+}
+
+/// The part of an item definition for a dyed stack, if it asks for the dye.
+pub fn dyed_case(definition: &Value) -> Option<&Value> {
+    let node = definition.get("model")?;
+    let is = |key: &str, name: &str| {
+        let value = node.get(key).and_then(Value::as_str);
+        value.is_some_and(|value| value.strip_prefix("minecraft:").unwrap_or(value) == name)
+    };
+    let asks = is("property", "has_component") && is("component", "dyed_color");
+    node.get("on_true").filter(|_| asks)
 }
 
 /// The part of an item definition for a stack trimmed with `material` (its registry name).
@@ -94,8 +110,6 @@ pub fn trimmed_case<'a>(definition: &'a Value, material: &str) -> Option<&'a Val
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use super::*;
 
     fn dots(colours: &[[u8; 4]]) -> Vec<u8> {
@@ -165,6 +179,23 @@ mod tests {
         };
         paint_trim(&mut pattern, &mut read, "items", "huge").unwrap();
         assert_eq!(pattern.rgba, [[255, 0, 0, 255], colour(2047)].concat());
+    }
+
+    #[test]
+    fn only_a_definition_that_asks_for_the_dye_has_a_dyed_case() {
+        let asking = |property: &str, component: &str| {
+            let definition = serde_json::json!({"model": {
+                "type": "minecraft:condition",
+                "property": property,
+                "component": component,
+                "on_true": "dyed",
+                "on_false": "plain"
+            }});
+            dyed_case(&definition).is_some()
+        };
+        assert!(asking("minecraft:has_component", "minecraft:dyed_color"));
+        assert!(!asking("minecraft:has_component", "minecraft:trim"));
+        assert!(!asking("minecraft:broken", "minecraft:dyed_color"));
     }
 
     #[test]

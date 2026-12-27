@@ -1130,8 +1130,11 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
         None => (item, None),
     };
     let definition = if item == "minecraft:wolf_armor_dyed" {
-        read_json(read, &asset_path("minecraft:wolf_armor", "items", "json"))
-            .and_then(|json| Some(serde_json::json!({"model": json.pointer("/model/on_true")?})))
+        read_json(read, &asset_path("minecraft:wolf_armor", "items", "json")).map(|json| {
+            let dyed = mako_assets::dyed_case(&json);
+            dyed.map(|case| serde_json::json!({"model": case}))
+                .unwrap_or(json)
+        })
     } else {
         read_json(read, &asset_path(item, "items", "json"))
     };

@@ -42,7 +42,7 @@ pub use font_glyphs::{
     glyph_widths, sheet_code,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
-pub use trim_textures::{paint_trim, read_with_trims, trimmed_case};
+pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 
 pub use items::{
     ContextDisplays, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, ICON,

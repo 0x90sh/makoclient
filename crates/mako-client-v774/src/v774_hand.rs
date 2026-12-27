@@ -141,7 +141,8 @@ pub fn state_model<'a>(
 /// `max_damage` of the item, from the game's items report.
 const ELYTRA_DAMAGE: i32 = 432;
 
-/// What sets the picture of a stack apart from others of its model: the material of its trim and a
+/// What sets the picture of a stack apart from others of its model: the material of its trim, which
+/// only armour shows (the item definitions of the game), and a
 /// colour of its own. Written behind the model, `minecraft:leather_boots|trim:minecraft:gold|tint:RRGGBB`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StackLook<'a> {
@@ -155,8 +156,11 @@ impl<'a> StackLook<'a> {
         stack: &Slot,
         lookups: &'a mako_world_v774::RegistryLookups,
     ) -> StackLook<'a> {
+        let armour = ["_helmet", "_chestplate", "_leggings", "_boots"]
+            .iter()
+            .any(|piece| name.ends_with(piece));
         let trim = stack.added.iter().find_map(|component| match component {
-            DataComponent::Trim(trim) => match trim.material {
+            DataComponent::Trim(trim) if armour => match trim.material {
                 RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
                 RegistryHolder::Direct(_) => None,
             },

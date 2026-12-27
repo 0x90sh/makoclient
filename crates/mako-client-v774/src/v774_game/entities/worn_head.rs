@@ -112,8 +112,10 @@ impl HeadKind {
 }
 
 /// Whether an item in the head slot is drawn as a flat or block item: not a skull and not a
-/// helmet (those wear armour textures).
-pub fn is_item_head(name: &str) -> bool {
+/// helmet (those wear armour textures). `look` is the item's name with or without what
+/// [`crate::v774_hand::coloured`] puts behind it.
+pub fn is_item_head(look: &str) -> bool {
+    let name = look.split('|').next().unwrap_or(look);
     HeadKind::of_item(name).is_none() && !name.ends_with("_helmet")
 }
 
