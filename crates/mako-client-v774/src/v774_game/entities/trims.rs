@@ -278,4 +278,43 @@ mod tests {
         recolour(&mut trim, &key, &palette);
         assert_eq!(trim.rgba, [200, 0, 0, 255, 0, 200, 0, 255, 20, 20, 20, 0]);
     }
+
+    /// A pack may draw its trims finer; they are drawn at the size the armour's texture places are for.
+    #[test]
+    fn a_trim_of_a_finer_pack_is_brought_to_the_size_of_armour() {
+        let picture = |width: u32, height: u32, colour: fn(u32, u32) -> [u8; 4]| {
+            let texels = (0..height).flat_map(|y| (0..width).flat_map(move |x| colour(x, y)));
+            let rgba = texels.collect();
+            let image = Image {
+                width,
+                height,
+                rgba,
+            };
+            mako_assets::encode_png(&image).unwrap()
+        };
+        // The right half of the pattern has the second key colour.
+        let pattern = |x: u32, _: u32| [if x < 64 { 10 } else { 20 }, 0, 0, 255];
+        let mut read = |path: &str| {
+            Some(if path.ends_with("/wild.png") {
+                picture(128, 64, pattern)
+            } else if path.ends_with("/trim_palette.png") {
+                picture(2, 1, |x, _| [10 + 10 * x as u8, 0, 0, 255])
+            } else {
+                picture(2, 1, |x, _| [0, 100 + 100 * x as u8, 0, 255])
+            })
+        };
+        let look = TrimLook {
+            pattern: "minecraft:wild",
+            palette: "quartz",
+            darker: false,
+            leggings: false,
+        };
+        let baked = bake(look, &mut read).unwrap();
+        assert_eq!([baked.width, baked.height], [64, 32]);
+        let green = |x: usize| baked.rgba[x * 4 + 1];
+        assert_eq!(
+            [green(0), green(31), green(32), green(63)],
+            [100, 100, 200, 200]
+        );
+    }
 }
