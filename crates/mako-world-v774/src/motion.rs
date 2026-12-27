@@ -266,6 +266,8 @@ pub struct MotionRules {
     pub flight: bool,
     /// It counts how far it has crept, hopped, flapped or lain down ([`crate::moods`]).
     pub mood: Option<MoodKind>,
+    /// It is where the server says at once and does not walk there ([`crate::sizes::jumps`]).
+    pub jumps: bool,
 }
 
 impl MotionRules {
@@ -283,6 +285,7 @@ impl MotionRules {
         exact: false,
         flight: false,
         mood: None,
+        jumps: false,
     };
 }
 
@@ -809,6 +812,7 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         exact: false,
         flight: name == "minecraft:ender_dragon",
         mood: MoodKind::of(name),
+        jumps: crate::sizes::jumps(name),
     }
 }
 
@@ -949,6 +953,7 @@ pub struct Motion {
     /// The section it is in, and when it came there: the tick and its place among the arrivals.
     section: i64,
     entered: (u64, u64),
+    jumps: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -1023,6 +1028,7 @@ impl Motion {
             flight: false,
             section: section_number(entity.position),
             entered: (0, 0),
+            jumps: false,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1046,6 +1052,7 @@ impl Motion {
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
+        self.jumps = rules.jumps;
         self.flight = rules.flight;
     }
 
@@ -1123,6 +1130,15 @@ impl Motion {
     /// Where the entity is after the last tick.
     pub fn position(&self) -> [f64; 3] {
         self.pos
+    }
+
+    /// Where the entity is for the crosshair and for pushing.
+    pub fn place(&self, entity: &Entity) -> [f64; 3] {
+        if self.jumps {
+            entity.position
+        } else {
+            self.pos
+        }
     }
 
     /// Its place in the order in which the real client goes through its entities: section by

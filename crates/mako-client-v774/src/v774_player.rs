@@ -3297,12 +3297,13 @@ impl LocalPlayer {
         }
     }
 
-    /// Where the client has an entity: it walks toward the place the server gave it in three
-    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
+    /// Where the client has an entity: a mob walks toward the place the server gave it in three
+    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`). Objects jump there
+    /// (`1.21.11-every-type`).
     fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
         self.others
             .get(entity.id)
-            .map_or(entity.position, |motion| motion.position())
+            .map_or(entity.position, |motion| motion.place(entity))
     }
 
     /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
@@ -3331,8 +3332,7 @@ impl LocalPlayer {
                 return None;
             }
             let place = self.place_of(entity);
-            let off = |at: [f64; 3]| (at[0] - eye[0]).abs().max((at[2] - eye[2]).abs());
-            let away = off(place).min(off(entity.position)) - reach;
+            let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
             if away > WIDEST_HALF {
                 return None;
             }
@@ -3343,13 +3343,6 @@ impl LocalPlayer {
             if name == "minecraft:player" && is_spectating(world, entity) {
                 return None;
             }
-            // Objects are where the server says at once, they do not walk there
-            // (`1.21.11-every-type`).
-            let place = if sizes::jumps(name) {
-                entity.position
-            } else {
-                place
-            };
             let target = PickTarget::from_entity(name, entity, place, scale_attribute)?;
             let order = self.others.get(entity.id).map(|motion| motion.order());
             Some(PickTarget {
