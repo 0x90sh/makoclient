@@ -1,15 +1,68 @@
 use std::ops::{Deref, Range};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::upload_ring::{self, UploadRing};
 
-pub const SPIN: Duration = Duration::from_micros(300);
+const SPIN: Duration = Duration::from_micros(300);
+/// How much later than asked a sleeping thread may wake up.
+const WAKE: Duration = Duration::from_micros(100);
+const MISSES: u32 = 4;
+
+static SPIN_HERE: LazyLock<Duration> =
+    LazyLock::new(|| spin_on(std::thread::available_parallelism().map_or(1, usize::from)));
+
+/// With few logical processors a spinning thread holds up the one it waits for.
+fn spin_on(processors: usize) -> Duration {
+    match processors {
+        0..=2 => Duration::ZERO,
+        3..=4 => SPIN / 4,
+        _ => SPIN,
+    }
+}
+
+/// How long a frame thread spins before it sleeps. Spinning only pays when the wait is about as
+/// short as a wake-up, at more than a thousand frames per second. After a few longer waits in a row
+/// the thread sleeps at once, until a wait is short again.
+#[derive(Default)]
+pub struct SpinWait {
+    misses: AtomicU32,
+}
+
+impl SpinWait {
+    pub fn limit(&self) -> Duration {
+        self.limit_of(*SPIN_HERE)
+    }
+
+    fn limit_of(&self, spin: Duration) -> Duration {
+        if self.misses.load(Ordering::Relaxed) < MISSES {
+            spin
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    pub fn waited(&self, time: Duration) {
+        self.waited_with(*SPIN_HERE, time);
+    }
+
+    fn waited_with(&self, spin: Duration, time: Duration) {
+        let misses = self.misses.load(Ordering::Relaxed);
+        let caught = if misses < MISSES { spin } else { spin + WAKE };
+        let misses = if time <= caught {
+            0
+        } else {
+            (misses + 1).min(MISSES)
+        };
+        self.misses.store(misses, Ordering::Relaxed);
+    }
+}
 
 #[derive(Default)]
 pub struct Gate {
     pending: AtomicU32,
+    spin: SpinWait,
     lock: Mutex<()>,
     idle: Condvar,
     blocked_ns: AtomicU64,
@@ -39,10 +92,10 @@ impl Gate {
             return false;
         }
         let start = Instant::now();
-        while start.elapsed() < SPIN {
+        let spin = self.spin.limit();
+        while start.elapsed() < spin {
             if self.pending.load(Ordering::Acquire) < limit {
-                self.blocked_ns
-                    .fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                self.passed(start.elapsed());
                 return false;
             }
             std::hint::spin_loop();
@@ -55,9 +108,14 @@ impl Gate {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         drop(guard);
-        self.blocked_ns
-            .fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        self.passed(start.elapsed());
         true
+    }
+
+    fn passed(&self, waited: Duration) {
+        self.spin.waited(waited);
+        self.blocked_ns
+            .fetch_add(waited.as_nanos() as u64, Ordering::Relaxed);
     }
 
     pub fn take_blocked(&self) -> Duration {
@@ -580,6 +638,41 @@ mod tests {
         gate.finish();
         gate.wait_idle();
         assert!(!gate.busy());
+    }
+
+    #[test]
+    fn few_processors_spin_little_or_not_at_all() {
+        assert_eq!(spin_on(1), Duration::ZERO);
+        assert_eq!(spin_on(2), Duration::ZERO);
+        assert_eq!(spin_on(4), SPIN / 4);
+        assert_eq!(spin_on(6), SPIN);
+        assert_eq!(spin_on(32), SPIN);
+    }
+
+    #[test]
+    fn long_waits_stop_the_spinning_until_a_short_one() {
+        let spin = SpinWait::default();
+        let (long, short) = (SPIN * 5, SPIN / 2);
+        for _ in 0..MISSES {
+            assert_eq!(spin.limit_of(SPIN), SPIN);
+            spin.waited_with(SPIN, long);
+        }
+        assert_eq!(spin.limit_of(SPIN), Duration::ZERO);
+        spin.waited_with(SPIN, long);
+        assert_eq!(spin.limit_of(SPIN), Duration::ZERO);
+        // A sleep that would have been caught, measured with the time to wake up.
+        spin.waited_with(SPIN, short + WAKE);
+        assert_eq!(spin.limit_of(SPIN), SPIN);
+    }
+
+    #[test]
+    fn one_long_wait_between_short_ones_keeps_the_spinning() {
+        let spin = SpinWait::default();
+        for _ in 0..3 * MISSES {
+            spin.waited_with(SPIN, SPIN * 5);
+            spin.waited_with(SPIN, SPIN / 3);
+            assert_eq!(spin.limit_of(SPIN), SPIN);
+        }
     }
 
     #[test]

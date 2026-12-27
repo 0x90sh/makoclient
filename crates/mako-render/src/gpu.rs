@@ -33,7 +33,7 @@ use crate::outline::{OutlineRenderer, OutlineStyle};
 use crate::pacing::{InFlight, PresentPacer, frames_in_flight};
 use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
-use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
+use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
 use crate::render_scale::{self, ScaledScene};
 
 pub const POST_MOTION_BLUR: u8 = 1;
@@ -392,22 +392,28 @@ impl Drop for Worker {
     }
 }
 
-fn next<T>(receiver: &mpsc::Receiver<T>, thread: FrameThread) -> Option<T> {
+fn next<T>(receiver: &mpsc::Receiver<T>, spin: &SpinWait, thread: FrameThread) -> Option<T> {
     threads::sample(thread);
-    let waiting = Instant::now();
-    loop {
-        match receiver.try_recv() {
-            Ok(item) => return Some(item),
-            Err(mpsc::TryRecvError::Disconnected) => return None,
-            Err(mpsc::TryRecvError::Empty) if waiting.elapsed() < SPIN => {
-                std::hint::spin_loop();
-            }
-            Err(mpsc::TryRecvError::Empty) => {
-                threads::slept(thread);
-                return receiver.recv().ok();
-            }
-        }
+    match receiver.try_recv() {
+        Ok(item) => return Some(item),
+        Err(mpsc::TryRecvError::Disconnected) => return None,
+        Err(mpsc::TryRecvError::Empty) => {}
     }
+    let waiting = Instant::now();
+    let limit = spin.limit();
+    let item = loop {
+        if waiting.elapsed() >= limit {
+            threads::slept(thread);
+            break receiver.recv().ok();
+        }
+        match receiver.try_recv() {
+            Ok(item) => break Some(item),
+            Err(mpsc::TryRecvError::Disconnected) => break None,
+            Err(mpsc::TryRecvError::Empty) => std::hint::spin_loop(),
+        }
+    };
+    spin.waited(waiting.elapsed());
+    item
 }
 
 fn run_encoder(
@@ -415,7 +421,8 @@ fn run_encoder(
     receiver: &mpsc::Receiver<Job>,
     encoded: &mpsc::Sender<Encoded>,
 ) {
-    while let Some(job) = next(receiver, FrameThread::Encode) {
+    let spin = SpinWait::default();
+    while let Some(job) = next(receiver, &spin, FrameThread::Encode) {
         let started = Instant::now();
         let commands = job.encoder.finish();
         stats
@@ -464,7 +471,8 @@ fn run_worker(
     let mut limit = frames_in_flight(low_latency.load(Ordering::Relaxed));
     let mut in_flight = InFlight::new(limit);
     let mut limited = false;
-    while let Some(mut job) = next(receiver, FrameThread::Render) {
+    let spin = SpinWait::default();
+    while let Some(mut job) = next(receiver, &spin, FrameThread::Render) {
         let wanted = frames_in_flight(low_latency.load(Ordering::Relaxed));
         if wanted != limit {
             limit = wanted;
