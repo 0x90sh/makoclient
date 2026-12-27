@@ -1235,6 +1235,12 @@ impl RegistryLookups {
         Some(tag.as_ref())
     }
 
+    /// Every tag of a registry with the ids it holds.
+    pub fn tags(&self, registry: &str) -> impl Iterator<Item = (&str, &[i32])> {
+        let sets = self.tags.get(registry).into_iter().flatten();
+        sets.map(|(name, ids)| (name.as_str(), ids.as_ref()))
+    }
+
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {
         self.tag(REGISTRY_ITEM, name)
     }

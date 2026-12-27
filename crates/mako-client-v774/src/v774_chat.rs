@@ -20,7 +20,7 @@ use mako_protocol::v774::hud::{
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandNode;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
-use mako_world_v774::RegistryLookups;
+use mako_world_v774::{BlockRegistry, RegistryLookups};
 use winit::keyboard::KeyCode;
 
 use crate::chat::Span;
@@ -32,7 +32,8 @@ use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
-use crate::v774_suggest::{CommandTree, Next, SuggestList};
+use crate::v774_offers::{Names, Offers, block_properties};
+use crate::v774_suggest::{CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -779,9 +780,11 @@ struct InputState {
     edit: TextEdit,
     opened_at: Instant,
     list: Option<SuggestList>,
+    /// Suggestions that are not shown until Tab asks for them.
+    closed: Option<SuggestList>,
     /// The suggestions for a line out of the history. Only the first one's rest is shown.
     recalled: Option<SuggestList>,
-    pending: Option<(i32, String)>,
+    pending: Option<Pending>,
     /// What the command was last read for, with the cursor in characters and `offered`.
     command: Option<(String, usize, bool, CommandLine)>,
     /// There were suggestions for the line, also when Escape closed their list.
@@ -790,7 +793,34 @@ struct InputState {
     scroll: usize,
 }
 
+/// A question the server has not answered yet.
+struct Pending {
+    id: i32,
+    line: String,
+    /// What the client offers itself.
+    offers: Offers,
+    place: Place,
+}
+
+/// Where the suggestions for a line go.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Open,
+    Closed,
+    Recalled,
+}
+
 impl InputState {
+    fn offer(&mut self, line: &str, offers: Offers, place: Place) {
+        let list = word_choices(line, self.edit.text(), offers);
+        self.offered = list.is_some();
+        match place {
+            Place::Open => self.list = list,
+            Place::Closed => self.closed = list,
+            Place::Recalled => self.recalled = list,
+        }
+    }
+
     /// Reads the line again when it or the cursor changed.
     fn read_command(
         &mut self,
@@ -834,14 +864,14 @@ fn command_colours(command: &CommandLine, length: usize) -> Vec<(Range<usize>, u
     parts
 }
 
-/// The list of the words that fit at the end of `before`, the line's text up to the cursor.
-fn word_choices(before: &str, text: String, next: Next) -> Option<SuggestList> {
-    if next.literals.is_empty() {
+/// The list of what fits at the end of `before`, the line's text up to the cursor.
+fn word_choices(before: &str, text: String, offers: Offers) -> Option<SuggestList> {
+    if offers.items.is_empty() {
         return None;
     }
-    let start = units_of(&before[..next.start]);
-    let length = units_of(&before[next.start..]);
-    Some(SuggestList::new(text, start, length, next.literals)).filter(SuggestList::offers)
+    let start = units_of(&before[..offers.start]);
+    let length = units_of(&before[offers.start..]);
+    Some(SuggestList::new(text, start, length, offers.items)).filter(SuggestList::offers)
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -1015,8 +1045,8 @@ pub struct ChatOverlay {
     next_completion_id: i32,
     tree: Option<CommandTree>,
     known: KnownNames,
-    players: Vec<String>,
-    request: Option<Send>,
+    names: Names,
+    requests: VecDeque<Send>,
     /// The suggestion list's rows on screen, and where the cursor was last drawn.
     list_rect: Option<[f32; 4]>,
     cursor: (f32, f32),
@@ -1053,8 +1083,8 @@ impl ChatOverlay {
             next_completion_id: 0,
             tree: None,
             known: KnownNames::default(),
-            players: Vec::new(),
-            request: None,
+            names: Names::default(),
+            requests: VecDeque::new(),
             list_rect: None,
             cursor: (0.0, 0.0),
             suggestions: Vec::new(),
@@ -1370,12 +1400,13 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        let Some((id, original)) = input.pending.take() else {
+        let Some(pending) = input.pending.take() else {
             return;
         };
-        if id != packet.transaction_id || input.edit.before_cursor() != original {
+        if pending.id != packet.transaction_id || input.edit.before_cursor() != pending.line {
             return;
         }
+        let (original, mut offers) = (pending.line, pending.offers);
         if packet.start < 0 || packet.length < 0 {
             return;
         }
@@ -1384,21 +1415,30 @@ impl ChatOverlay {
         if start > total || length > total - start {
             return;
         }
-        if char_index_at_units(&original, start).is_none()
-            || char_index_at_units(&original, start + length).is_none()
-        {
+        let (Some(from), Some(to)) = (
+            char_index_at_units(&original, start),
+            char_index_at_units(&original, start + length),
+        ) else {
             return;
-        }
-        let matches: Vec<String> = packet.matches.iter().map(|m| m.text.clone()).collect();
-        if !matches.is_empty() {
-            input.list = Some(SuggestList::new(input.edit.text(), start, length, matches))
-                .filter(SuggestList::offers);
-            input.offered = input.list.is_some();
-        }
+        };
+        let after = &original[byte_at(&original, to)..];
+        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
+        offers.add(&original, byte_at(&original, from), matches);
+        input.offer(&original, offers.finish(&original), pending.place);
     }
 
-    pub fn set_commands(&mut self, nodes: Vec<CommandNode>, root: i32, lookups: &RegistryLookups) {
+    pub fn set_commands(
+        &mut self,
+        nodes: Vec<CommandNode>,
+        root: i32,
+        lookups: &RegistryLookups,
+        blocks: &BlockRegistry,
+    ) {
         self.known = KnownNames::new(&nodes, lookups);
+        self.names.read(&nodes, lookups);
+        if self.names.properties.is_empty() {
+            self.names.properties = Arc::new(block_properties(blocks));
+        }
         if let Some(input) = &mut self.input {
             input.command = None;
         }
@@ -1406,18 +1446,33 @@ impl ChatOverlay {
     }
 
     pub fn set_players(&mut self, names: Vec<String>) {
-        self.players = names;
+        self.names.players = names;
+    }
+
+    pub fn set_teams(&mut self, names: Vec<String>) {
+        self.names.teams = names;
+    }
+
+    /// The dimensions of the server, from the join packet.
+    pub fn set_levels(&mut self, names: Vec<String>) {
+        self.names.levels = names;
+    }
+
+    /// The entries offered for the typed line and what they replace, in UTF-16 units.
+    pub fn offered(&self) -> Option<(usize, usize, &[String])> {
+        let list = self.input.as_ref()?.list.as_ref()?;
+        Some((list.start, list.length, &list.items))
     }
 
     /// The suggestion request the last edit asks for.
     pub fn take_request(&mut self) -> Option<Send> {
-        self.request.take()
+        self.requests.pop_front()
     }
 
     /// The shot harness's server does not answer the request, so nothing waits for it.
     #[cfg(feature = "dev")]
     pub fn drop_request(&mut self) {
-        self.request = None;
+        self.requests.clear();
         if let Some(input) = &mut self.input {
             input.pending = None;
         }
@@ -1430,54 +1485,73 @@ impl ChatOverlay {
             return;
         };
         input.list = None;
+        input.closed = None;
         input.recalled = None;
         input.pending = None;
         input.offered = false;
         let before = input.edit.before_cursor();
         if !before.starts_with('/') {
             if tab && !before.is_empty() {
-                input.list = word_list(&self.players, &self.suggestions, input);
+                input.list = word_list(&self.names.players, &self.suggestions, input);
             }
             return;
         }
-        if !(tab || self.look.suggest) {
-            return;
-        }
-        let next = self.tree.as_ref().map(|tree| tree.next(&before));
-        match next {
-            Some(next) if !next.ask => {
-                input.list = word_choices(&before, input.edit.text(), next);
-                input.offered = input.list.is_some();
-            }
-            None if !tab => {}
-            _ => {
-                let id = self.next_completion_id;
-                self.next_completion_id = id.wrapping_add(1);
-                input.pending = Some((id, before.clone()));
-                self.request = Some(Send::TabComplete { id, text: before });
-            }
+        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
+        let place = match tab || self.look.suggest {
+            true => Place::Open,
+            false => Place::Closed,
+        };
+        if self.tree.is_some() || tab {
+            self.complete(before, place);
         }
     }
 
+    fn complete(&mut self, line: String, place: Place) {
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        let offers = match &self.tree {
+            Some(tree) => tree.offers(&self.known, &self.names, &line),
+            None => Offers {
+                ask: true,
+                ..Offers::default()
+            },
+        };
+        if !offers.ask {
+            return input.offer(&line, offers, place);
+        }
+        let id = self.next_completion_id;
+        self.next_completion_id = id.wrapping_add(1);
+        self.requests.push_back(Send::TabComplete {
+            id,
+            text: line.clone(),
+        });
+        input.pending = Some(Pending {
+            id,
+            line,
+            offers,
+            place,
+        });
+    }
+
     /// A line out of the history opens no list, but the rest of its first suggestion stands after
-    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`). Only words
-    /// the client knows itself: whether the real one asks the server here was not recorded.
+    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`).
     fn recall(&mut self) {
         let Some(input) = &mut self.input else {
             return;
         };
+        input.recalled = None;
+        input.closed = None;
         input.pending = None;
+        input.offered = false;
         let before = input.edit.before_cursor();
-        let next = match &self.tree {
-            Some(tree) if self.look.suggest && before.starts_with('/') => tree.next(&before),
-            _ => Next::default(),
-        };
-        input.recalled = if next.ask {
-            None
-        } else {
-            word_choices(&before, input.edit.text(), next)
-        };
-        input.offered = input.recalled.is_some();
+        if before.starts_with('/') && self.tree.is_some() {
+            self.complete(before.clone(), Place::Recalled);
+            // The real client asks twice for such a line (`13_keys`).
+            if self.input.as_ref().is_some_and(|input| input.pending.is_some()) {
+                self.complete(before, Place::Recalled);
+            }
+        }
     }
 
     /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
@@ -1508,6 +1582,7 @@ impl ChatOverlay {
             edit,
             opened_at: now,
             list: None,
+            closed: None,
             recalled: None,
             pending: None,
             command: None,
@@ -1567,7 +1642,7 @@ impl ChatOverlay {
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
-                input.list = None;
+                input.closed = input.list.take();
                 recompute = false;
             }
             KeyCode::Escape if !repeat => {
@@ -1586,6 +1661,8 @@ impl ChatOverlay {
                         list.select(if shift { -1 } else { 1 });
                     }
                     apply_suggestion(list, &mut input.edit);
+                } else if input.closed.is_some() {
+                    input.list = input.closed.take();
                 } else {
                     reopen = true;
                 }
@@ -1642,11 +1719,12 @@ impl ChatOverlay {
             self.hover = None;
             self.scrolled = 0;
             self.unseen = false;
-            self.request = None;
+            self.requests.clear();
             self.list_rect = None;
         } else if recompute
             && let Some(input) = &mut self.input
-            && (input.edit.text(), input.edit.cursor()) != before
+            && ((input.edit.text(), input.edit.cursor()) != before
+                || (ctrl && code == KeyCode::KeyA))
         {
             self.suggest(false);
         }
@@ -2782,7 +2860,7 @@ mod tests {
             {"name": "gamemode", "children": [2]},
             {"name": "gamemode", "parser": 42, "run": true}
         ]));
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         for line in ["/gamemode c", "/gamemode creative"] {
             type_text(&mut overlay, line);
             press(&mut overlay, KeyCode::Enter);
@@ -2871,7 +2949,7 @@ mod tests {
             word("say", vec![]),
             word("seed", vec![]),
         ];
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         type_text(&mut overlay, "/s");
         let items = |overlay: &ChatOverlay| {
             let list = overlay.input.as_ref().unwrap().list.as_ref();
@@ -2899,7 +2977,7 @@ mod tests {
             {"name": "gamemode", "parser": 42, "run": true},
             {"name": "gamerule"}
         ]));
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         type_text(&mut overlay, "/gamemode ");
         let mut ui = Ui::new();
         let now = Instant::now();

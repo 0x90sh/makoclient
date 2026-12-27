@@ -10,6 +10,7 @@ use mako_protocol::v774::play::{
 };
 use mako_world_v774::RegistryLookups;
 
+use crate::v774_offers::{Names, Offers};
 use crate::v774_suggest::{CommandTree, GAMEMODES, MAX_DEPTH, MAX_VISITS, argument_length};
 
 /// The text before an error's `<--[HERE]` (real frames: `...eative @s <--[HERE]`).
@@ -121,18 +122,7 @@ impl CommandLine {
         if !line.starts_with('/') {
             return Self::default();
         }
-        let start = Parsed {
-            node: tree.root,
-            end: 1,
-            ..Parsed::default()
-        };
-        let parsed = Reader {
-            tree,
-            known,
-            line,
-            visits: 0,
-        }
-        .descend(start, 1, 0);
+        let parsed = tree.read(known, line);
         let mut arguments = Vec::new();
         for step in parsed.steps.iter().filter(|step| step.argument) {
             if step.jumps == parsed.jumps {
@@ -520,6 +510,55 @@ fn number_end(properties: &CommandProperties, line: &str, at: usize) -> Result<u
 }
 
 impl CommandTree {
+    /// Reads `line`, which starts with a slash.
+    fn read(&self, known: &KnownNames, line: &str) -> Parsed {
+        let start = Parsed {
+            node: self.root,
+            end: 1,
+            ..Parsed::default()
+        };
+        Reader {
+            tree: self,
+            known,
+            line,
+            visits: 0,
+        }
+        .descend(start, 1, 0)
+    }
+
+    /// What can stand at the end of `line`, the text before the cursor with its slash.
+    pub fn offers(&self, known: &KnownNames, names: &Names, line: &str) -> Offers {
+        let mut out = Offers::default();
+        if !line.starts_with('/') {
+            return out;
+        }
+        let parsed = self.read(known, line);
+        let step = parsed
+            .steps
+            .iter()
+            .find(|step| step.range.end == line.len());
+        let (parent, at) = match step {
+            Some(step) => (step.parent, step.range.start),
+            None if parsed.steps.is_empty() => (self.root, 1),
+            None if line[parsed.end..].starts_with(' ') => (parsed.node, parsed.end + 1),
+            None => return out,
+        };
+        let typed = line[at..].to_lowercase();
+        for child in self.children(parent) {
+            match child.kind {
+                COMMAND_NODE_LITERAL => {
+                    let word = child.name.as_deref().unwrap_or_default();
+                    if word.to_lowercase().starts_with(&typed) {
+                        out.add(line, at, [word.to_string()]);
+                    }
+                }
+                COMMAND_NODE_ARGUMENT => names.offer(child, line, at, &mut out),
+                _ => {}
+            }
+        }
+        out.finish(line)
+    }
+
     /// The node that stands in for a childless `node`.
     fn redirect(&self, node: usize) -> Option<usize> {
         let node = self.nodes.get(node)?;

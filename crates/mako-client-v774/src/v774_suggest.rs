@@ -1,17 +1,11 @@
-//! What can be typed next on a command line, from the server's command tree, and the list of
-//! suggestions above the chat input.
+//! The server's command tree and the list of suggestions above the chat input.
 
-use mako_protocol::v774::play::{
-    COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, CommandNode, CommandProperties,
-};
+use mako_protocol::v774::play::{CommandNode, CommandProperties};
 
 /// A hostile tree can branch and redirect without end.
 pub(crate) const MAX_VISITS: usize = 512;
 pub(crate) const MAX_DEPTH: usize = 64;
 const SHOWN: usize = 10;
-/// `minecraft:gamemode` in the parser ids of the wiki's Command Data page. The real client
-/// knows these words itself and asks the server nothing (recorded packets).
-const GAMEMODE_PARSER: i32 = 42;
 pub(crate) const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
 
 pub struct CommandTree {
@@ -19,98 +13,10 @@ pub struct CommandTree {
     pub(crate) root: usize,
 }
 
-/// What stands at the end of a command line.
-#[derive(Debug, Default, PartialEq)]
-pub struct Next {
-    /// Byte offset of the word being typed.
-    pub start: usize,
-    /// Command words that fit there.
-    pub literals: Vec<String>,
-    /// An argument stands there, so only the server knows what fits.
-    pub ask: bool,
-}
-
 impl CommandTree {
     pub fn new(nodes: Vec<CommandNode>, root: i32) -> Self {
         let root = usize::try_from(root).unwrap_or(usize::MAX);
         Self { nodes, root }
-    }
-
-    /// `line` is the text before the cursor, with its slash.
-    pub fn next(&self, line: &str) -> Next {
-        let mut next = Next::default();
-        if line.starts_with('/') {
-            let mut visits = 0;
-            self.walk(self.root, line, 1, 0, &mut visits, &mut next);
-        }
-        next.literals.sort_by_key(|word| word.to_lowercase());
-        next.literals.dedup();
-        next
-    }
-
-    fn walk(
-        &self,
-        node: usize,
-        line: &str,
-        at: usize,
-        depth: usize,
-        visits: &mut usize,
-        next: &mut Next,
-    ) {
-        *visits += 1;
-        if *visits > MAX_VISITS || depth > MAX_DEPTH {
-            return;
-        }
-        let Some(mut node) = self.nodes.get(node) else {
-            return;
-        };
-        if node.children.is_empty()
-            && let Some(target) = node.redirect.and_then(|i| usize::try_from(i).ok())
-            && let Some(target) = self.nodes.get(target)
-        {
-            node = target;
-        }
-        let rest = &line[at..];
-        for &child in &node.children {
-            let Ok(index) = usize::try_from(child) else {
-                continue;
-            };
-            let Some(child) = self.nodes.get(index) else {
-                continue;
-            };
-            match child.kind {
-                COMMAND_NODE_LITERAL => {
-                    let Some(name) = child.name.as_deref() else {
-                        continue;
-                    };
-                    if let Some(after) = rest.strip_prefix(name)
-                        && after.starts_with(' ')
-                    {
-                        self.walk(index, line, at + name.len() + 1, depth + 1, visits, next);
-                    } else if !rest.contains(' ') && name.starts_with(rest) {
-                        next.start = at;
-                        next.literals.push(name.to_string());
-                    }
-                }
-                COMMAND_NODE_ARGUMENT => match argument_length(child, rest) {
-                    Some(length) => {
-                        self.walk(index, line, at + length + 1, depth + 1, visits, next);
-                    }
-                    None if child.parser == Some(GAMEMODE_PARSER) && child.suggestion.is_none() => {
-                        let words = GAMEMODES.iter().filter(|word| word.starts_with(rest));
-                        for word in words {
-                            next.start = at;
-                            next.literals.push((*word).to_string());
-                        }
-                    }
-                    None => {
-                        next.start = at + rest.rfind(' ').map_or(0, |space| space + 1);
-                        next.ask = true;
-                    }
-                },
-                _ => {}
-            }
-        }
     }
 }
 
