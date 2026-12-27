@@ -33,11 +33,6 @@ fn bits(value: &Value) -> Result<f64> {
     Ok(f64::from_bits(u64::from_str_radix(hex, 16)?))
 }
 
-fn float(value: &Value) -> Result<f32> {
-    let hex = value.as_str().ok_or("expected hex")?;
-    Ok(f32::from_bits(u32::from_str_radix(hex, 16)?))
-}
-
 fn numbers<const N: usize>(value: &Value) -> Result<[f32; N]> {
     let mut out = [0.0; N];
     for (cell, value) in out.iter_mut().zip(value.as_array().ok_or("numbers")?) {
@@ -94,7 +89,6 @@ fn the_own_swimmer_moves_like_the_real_one() -> Result {
                     number("walkAnimationSpeed")?,
                     1e-3,
                 ),
-                ("pitch", ours.pitch, number("xRot")?, 1e-3),
             ] {
                 if (ours - real).abs() > slack {
                     problems.push(format!("tick {at}: {what} {ours}, real {real}"));
@@ -103,7 +97,8 @@ fn the_own_swimmer_moves_like_the_real_one() -> Result {
             let pose = MobPose {
                 limb_swing: ours.limb_swing,
                 limb_amount: ours.limb_amount,
-                head_pitch: ours.pitch,
+                // The own model nods with the mouse, not from tick to tick.
+                head_pitch: number("xRot")?,
                 body_yaw: ours.body_yaw,
                 head_yaw: ours.head_yaw,
                 // The recorder's player is older than its scene.
@@ -131,7 +126,7 @@ fn the_own_swimmer_moves_like_the_real_one() -> Result {
             // Where the camera is while the eye rises or sinks was not recorded: the parts are
             // compared with the body's place then.
             let look = number("xRot")?.to_radians();
-            let settled = ours.swim == 1.0 && pose.swimming && number("xRot")? == ours.pitch;
+            let settled = ours.swim == 1.0 && pose.swimming;
             let shift = if settled {
                 placed += 1;
                 Vec3::Y * number("eyeHeight")? + Vec3::new(0.0, look.sin(), -look.cos()) * CAMERA
@@ -154,7 +149,6 @@ fn the_own_swimmer_moves_like_the_real_one() -> Result {
         }
         let entity = store.get_mut(1).ok_or("entity")?;
         entity.position = position(tick)?;
-        entity.pitch = float(&tick["pitch"])?;
         let pose = match tick["pose"].as_str() {
             Some("SWIMMING") => Pose::Swimming,
             _ => Pose::Standing,

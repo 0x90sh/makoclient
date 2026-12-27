@@ -1401,6 +1401,22 @@ struct OwnPlayer {
     ride_yaw: Option<f32>,
 }
 
+impl OwnPlayer {
+    fn pose(&self) -> Option<mako_world_v774::EntityPose> {
+        let mut pose = self.motions.sample(self.id)?;
+        // The own model nods with the mouse, not from tick to tick
+        // (`1.21.11-model-own/02_own_swim`, oracle run 52144153204).
+        pose.pitch = self.store.get(self.id)?.pitch;
+        if let Some(yaw) = self.ride_yaw {
+            // The head keeps looking where the player looks, the body turns with the boat.
+            let look = pose.body_yaw + pose.head_yaw;
+            pose.body_yaw = yaw;
+            pose.head_yaw = (look - yaw + 180.0).rem_euclid(360.0) - 180.0;
+        }
+        Some(pose)
+    }
+}
+
 #[derive(Default)]
 pub struct EntitiesV774Client {
     own: OwnPlayer,
@@ -2627,15 +2643,8 @@ impl EntitiesV774Client {
         };
         own.motions.advance(own_dt, &own.store);
         if own.shown
-            && let (Some(entity), Some(mut pose)) =
-                (own.store.get(own.id), own.motions.sample(own.id))
+            && let (Some(entity), Some(pose)) = (own.store.get(own.id), own.pose())
         {
-            if let Some(yaw) = own.ride_yaw {
-                // The head keeps looking where the player looks, the body turns with the boat.
-                let look = pose.body_yaw + pose.head_yaw;
-                pose.body_yaw = yaw;
-                pose.head_yaw = (look - yaw + 180.0).rem_euclid(360.0) - 180.0;
-            }
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
             let position = (absolute - origin).as_vec3();
@@ -3420,7 +3429,7 @@ mod tests {
     }
 
     #[test]
-    fn the_own_swimmer_is_level_when_the_camera_leaves_the_head() {
+    fn the_own_swimmer_is_level_and_looks_down_when_the_camera_leaves_the_head() {
         let empty = Slot::default();
         let world = World::new(mako_world_v774::Dimension::OVERWORLD);
         let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
@@ -3434,7 +3443,7 @@ mod tests {
                     shown,
                     feet: [0.0, 0.0, 3.0],
                     yaw: 0.0,
-                    pitch: 0.0,
+                    pitch: if shown { 30.0 } else { 0.0 },
                     pose: mako_physics_v774::Pose::Swimming,
                     burning: false,
                     invisible: false,
@@ -3459,7 +3468,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(client.own.motions.sample(7).unwrap().swim, 1.0);
+        let pose = client.own.pose().unwrap();
+        assert_eq!((pose.swim, pose.pitch), (1.0, 30.0), "at once");
     }
 
     /// Two blocks on the same cells overwrite each other's texture: an item frame in view once
