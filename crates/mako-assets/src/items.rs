@@ -1529,13 +1529,22 @@ fn bake_state_v774(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     block: &str,
     properties: &[(&str, &str)],
+    choice: usize,
 ) -> Option<HeldSprite> {
     let block = without_namespace(block);
     if !safe_name(block) {
         return None;
     }
     let state = Blockstate::parse(&read(&blockstate_path(block))?)?;
-    let baked = bake_variants(read, &state.resolve(properties))?;
+    let mut variants = state.resolve(properties);
+    if choice > 0
+        && let Some(parts) = state.choices(properties)
+        && let Some(&(_, picked)) = parts.first().and_then(|part| part.get(choice))
+        && let Some(first) = variants.first_mut()
+    {
+        *first = picked;
+    }
+    let baked = bake_variants(read, &variants)?;
     let tint = default_block_tint(block, properties);
     let mut wanted: Vec<(&str, bool)> = Vec::new();
     for quad in &baked.quads {
@@ -1770,7 +1779,18 @@ impl VersionJar {
         block: &str,
         properties: &[(&str, &str)],
     ) -> Option<HeldSprite> {
-        bake_state_v774(&mut |path| self.read(path).ok(), block, properties)
+        bake_state_v774(&mut |path| self.read(path).ok(), block, properties, 0)
+    }
+
+    /// Like [`Self::held_state_v774`] with the `choice`th of the models a block's position picks
+    /// between.
+    pub fn held_choice_v774(
+        &mut self,
+        block: &str,
+        properties: &[(&str, &str)],
+        choice: usize,
+    ) -> Option<HeldSprite> {
+        bake_state_v774(&mut |path| self.read(path).ok(), block, properties, choice)
     }
 
     pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
@@ -1818,8 +1838,8 @@ mod tests {
             let quad = &sprite.model.quads[0];
             (quad.corners[0][1], quad.normal[1])
         };
-        let bottom = bake_state_v774(&mut read, "oak_slab", &[("type", "bottom")]).unwrap();
-        let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")]).unwrap();
+        let bottom = bake_state_v774(&mut read, "oak_slab", &[("type", "bottom")], 0).unwrap();
+        let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")], 0).unwrap();
         assert_eq!(face(bottom), (0.5, 1.0));
         assert_eq!(face(top), (0.5, -1.0));
     }

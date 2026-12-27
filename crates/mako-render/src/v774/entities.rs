@@ -273,6 +273,10 @@ impl EntityMeshV774 {
         self.nether = nether;
     }
 
+    pub fn nether(&self) -> bool {
+        self.nether
+    }
+
     /// The colour of the light the next quads are lit with, on top of their brightness (the warm
     /// tint of block light); `None` is white. Glowing layers ignore it.
     pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
@@ -694,20 +698,31 @@ impl EntityMeshV774 {
         );
     }
 
-    /// An end crystal's beam: unshaded triangles, each corner with its own brightness. Each is
-    /// sent as a quad with two corners in one place, whose second half covers nothing.
-    pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
+    /// An end crystal's beam: unshaded triangles, each corner with its own brightness, in the
+    /// light `brightness` and the light colour. Each is sent as a quad with two corners in one
+    /// place, whose second half covers nothing.
+    pub fn push_beam(
+        &mut self,
+        triangles: &[[BeamVertex; 3]],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+    ) {
         let cell = sheet_cell(slot, tex_size);
+        let light = self.light_tint.unwrap_or([1.0; 3]);
         self.without_outline(|mesh| {
             for triangle in triangles {
                 if !triangle.iter().all(|v| v.pos.is_finite()) {
                     continue;
                 }
-                let [a, b, c] = triangle.map(|v| EntityVertex {
-                    pos: v.pos.to_array(),
-                    uv: cell.uv(v.uv),
-                    color: [v.shade, v.shade, v.shade, 1.0],
-                    hurt: [0; 4],
+                let [a, b, c] = triangle.map(|v| {
+                    let [r, g, b] = light.map(|c| c * brightness * v.shade);
+                    EntityVertex {
+                        pos: v.pos.to_array(),
+                        uv: cell.uv(v.uv),
+                        color: [r, g, b, 1.0],
+                        hurt: [0; 4],
+                    }
                 });
                 mesh.opaque.loose().extend([a, c, c, b]);
             }
@@ -1766,6 +1781,7 @@ mod tests {
             &[[corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0)]],
             0,
             [64, 64],
+            1.0,
         );
         let vertices = mesh.vertices();
         let drawn = |corners: [usize; 3]| corners.map(|i| vertices[i].pos);

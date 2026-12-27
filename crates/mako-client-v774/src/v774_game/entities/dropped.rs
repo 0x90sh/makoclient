@@ -356,7 +356,8 @@ fn crop_atlas(sprite: &mut HeldSprite) {
 struct Models {
     baked: Vec<Baked>,
     keys: FxHashMap<Box<str>, usize>,
-    states: FxHashMap<i32, usize>,
+    /// By block state and which of the models its position picks between.
+    states: FxHashMap<(i32, usize), usize>,
 }
 
 impl Models {
@@ -364,8 +365,8 @@ impl Models {
         self.keys.get(key).map(|&id| &self.baked[id])
     }
 
-    fn of_state(&self, state: i32) -> Option<&Baked> {
-        self.states.get(&state).map(|&id| &self.baked[id])
+    fn of_state(&self, state: i32, choice: usize) -> Option<&Baked> {
+        self.states.get(&(state, choice)).map(|&id| &self.baked[id])
     }
 }
 
@@ -411,6 +412,7 @@ impl DroppedItems {
         world: &World,
         center: [f64; 3],
         range: f64,
+        variant: &dyn Fn(i32) -> usize,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.frame += 1;
@@ -453,7 +455,7 @@ impl DroppedItems {
                     name().and_then(|name| super::vehicles::content(name, entity))
             {
                 match content {
-                    Content::State(state) => self.ensure_state(state, bake),
+                    Content::State(state) => self.ensure_state(state, 0, bake),
                     Content::Model(model) => self.ensure(model, bake),
                 }
             }
@@ -476,21 +478,21 @@ impl DroppedItems {
                 }
                 Role::Falling(kind) => {
                     match super::falling::block_of(kind, entity) {
-                        Some(state) => self.ensure_state(state, bake),
+                        Some(state) => self.ensure_state(state, variant(entity.id), bake),
                         None => self.ensure(super::vehicles::TNT, bake),
                     }
                     None
                 }
                 Role::Display(display::Kind::Block) => {
                     if let Some(state) = display::block_state(entity) {
-                        self.ensure_state(state, bake);
+                        self.ensure_state(state, 0, bake);
                     }
                     None
                 }
                 Role::Mob(_) => {
                     let block = name().and_then(|name| super::carried_block(name, entity));
                     if let Some(state) = block {
-                        self.ensure_state(state, bake);
+                        self.ensure_state(state, 0, bake);
                     }
                     None
                 }
@@ -511,13 +513,22 @@ impl DroppedItems {
         }
     }
 
-    /// [`Self::ensure`] for the model of a block state.
-    fn ensure_state(&mut self, state: i32, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
-        let id = match self.models.states.get(&state) {
+    /// [`Self::ensure`] for the `choice`th model of a block state.
+    fn ensure_state(
+        &mut self,
+        state: i32,
+        choice: usize,
+        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+    ) {
+        let id = match self.models.states.get(&(state, choice)) {
             Some(&id) => id,
             None => {
-                let id = self.bake(&format!("{STATE_PREFIX}{state}"), bake);
-                self.models.states.insert(state, id);
+                let mut key = format!("{STATE_PREFIX}{state}");
+                if choice > 0 {
+                    key.push_str(&format!("@{choice}"));
+                }
+                let id = self.bake(&key, bake);
+                self.models.states.insert((state, choice), id);
                 id
             }
         };
@@ -533,7 +544,7 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
-        if let Some(baked) = self.models.of_state(state)
+        if let Some(baked) = self.models.of_state(state, 0)
             && let Some((sprite, slot)) = baked.drawable()
             && baked.in_view(&pose, self.viewer)
         {
@@ -567,7 +578,7 @@ impl DroppedItems {
     ) {
         self.quads.clear();
         let baked = match state {
-            Some(state) => self.models.of_state(state),
+            Some(state) => self.models.of_state(state, 0),
             None => self.models.named(super::vehicles::TNT),
         };
         if let Some(baked) = baked
@@ -584,6 +595,7 @@ impl DroppedItems {
     pub fn draw_falling(
         &mut self,
         state: i32,
+        choice: usize,
         corner: Vec3,
         eye: Vec3,
         sides: &mako_render::v774::SideLights,
@@ -591,7 +603,7 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
-        if let Some(baked) = self.models.of_state(state)
+        if let Some(baked) = self.models.of_state(state, choice)
             && let Some((sprite, slot)) = baked.drawable()
         {
             push_quads(baked, sprite, Mat4::IDENTITY, None, &mut self.quads);
@@ -604,6 +616,7 @@ impl DroppedItems {
                     quad.normal,
                     sides,
                     lighting,
+                    mesh.nether(),
                 );
                 quad.corners = quad.corners.map(|c| c + corner);
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
@@ -1262,7 +1275,7 @@ mod tests {
             Some(sprite(false))
         };
         items.frame = 1;
-        items.ensure_state(7, &mut bake);
+        items.ensure_state(7, 0, &mut bake);
         items.ensure("minecraft:apple", &mut bake);
         let slot = items.models.named("minecraft:apple").unwrap().slot;
         items.frame = 2;
@@ -1273,9 +1286,9 @@ mod tests {
         assert!(slot.is_some() && items.models.named("minecraft:apple").unwrap().slot == slot);
         assert!(items.models.named("minecraft:item_0").is_none());
         // The block state is found again by its key, not baked again.
-        items.ensure_state(7, &mut bake);
+        items.ensure_state(7, 0, &mut bake);
         assert_eq!(bakes, MAX_BAKED + 2);
-        assert!(items.models.of_state(7).unwrap().slot.is_some());
+        assert!(items.models.of_state(7, 0).unwrap().slot.is_some());
     }
 
     #[test]

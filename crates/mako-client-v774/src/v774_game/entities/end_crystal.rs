@@ -91,7 +91,7 @@ impl Crystals {
             let from = position + Vec3::Y * centre_height(age);
             let to = beam_end((block - origin).as_vec3());
             beam_triangles(from, to, age, &mut self.beam);
-            mesh.push_beam(&self.beam, beam_slot(), BEAM_CELL_SIZE);
+            mesh.push_beam(&self.beam, beam_slot(), BEAM_CELL_SIZE, brightness);
         }
     }
 }
@@ -150,7 +150,12 @@ impl EntitiesV774Client {
         let from = (at - origin).as_vec3() + Vec3::Y * centre_height(age);
         let to = (dragon - origin).as_vec3() + Vec3::Y * HEALED_AT;
         beam_triangles(from, to, dragon_age, &mut self.crystals.beam);
-        mesh.push_beam(&self.crystals.beam, beam_slot(), BEAM_CELL_SIZE);
+        // The healing beam is lit where the dragon is, not the crystal
+        // (`1.21.11-tnt-entities/22_night_dragon`).
+        let (brightness, tint) = self.light_at(world, dragon.as_vec3(), 1.0);
+        mesh.set_light_tint(Some(tint));
+        mesh.push_beam(&self.crystals.beam, beam_slot(), BEAM_CELL_SIZE, brightness);
+        mesh.set_light_tint(None);
     }
 }
 

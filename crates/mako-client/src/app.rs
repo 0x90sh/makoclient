@@ -7847,8 +7847,15 @@ impl App {
                         let content = if framed_map {
                             FrameContent::Map(card.as_ref())
                         } else {
-                            held.as_ref()
-                                .map_or(FrameContent::Empty, FrameContent::Item)
+                            let skull = entity.equipment[SLOT_HELD]
+                                .as_ref()
+                                .is_some_and(|worn| worn.item == mako_world::item_data::ITEM_SKULL);
+                            let content = if skull {
+                                FrameContent::Skull
+                            } else {
+                                FrameContent::Item
+                            };
+                            held.as_ref().map_or(FrameContent::Empty, content)
                         };
                         mesh.item_frame(block_at, (data & 3) as u8, content, rotation, lamp);
                     }
