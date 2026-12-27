@@ -128,9 +128,6 @@ const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
-/// How far a rider's body may turn from its mount, in degrees: swept 45 to 135 in steps of 15
-/// against the real rider frames (mean region diff 7.82, 7.83, 7.84, 7.66, 7.53, 7.60, 7.73).
-const RIDER_YAW_LIMIT: f32 = 105.0;
 
 const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
@@ -2467,24 +2464,8 @@ impl EntitiesV774Client {
             let Some(mut pose) = self.motions.sample(entity.id) else {
                 continue;
             };
-            // A rider of a horse, camel, llama, pig or strider sits at the drawn seat.
-            if let Some(mount) = self.passive.mount_of(entity.id)
-                && let Some(mount_pose) = self.motions.sample(mount)
-                && let Some((height, forward)) = world.entity_name(mount).and_then(passive::seat)
-            {
-                let yaw = f64::from(mount_pose.body_yaw).to_radians();
-                pose.position = [
-                    mount_pose.position[0] - yaw.sin() * forward,
-                    mount_pose.position[1] + height - passive::rider_drop(name),
-                    mount_pose.position[2] + yaw.cos() * forward,
-                ];
-                // A rider keeps its own body yaw but cannot turn further than `RIDER_YAW_LIMIT` from
-                // its mount: real 1.21.11 frames show a NoAI villager (yaw 0) on a mount facing the
-                // camera (yaw 180) seen from the side, and on a mount at 90 degrees still at yaw 0.
-                let mut turn =
-                    (pose.body_yaw - mount_pose.body_yaw + 180.0).rem_euclid(360.0) - 180.0;
-                turn = turn.clamp(-RIDER_YAW_LIMIT, RIDER_YAW_LIMIT);
-                pose.body_yaw = mount_pose.body_yaw + turn;
+            if let Some(mount) = self.mount_yaw(world, entity.id) {
+                pose.turn_on_mount(mount);
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
@@ -2515,6 +2496,16 @@ impl EntitiesV774Client {
             mesh.set_light_tint(None);
         }
         self.draw_leashes(scene, &frustum, max_distance, mesh);
+    }
+
+    /// Where the body of the animal or monster under `rider` faces; none on a boat or a cart.
+    fn mount_yaw(&self, world: &World, rider: i32) -> Option<f32> {
+        let mount = self.passive.mount_of(rider)?;
+        let name = world.entity_name(mount)?;
+        if mako_render::v774::vehicle_model(name).is_some() {
+            return None;
+        }
+        self.motions.sample(mount).map(|pose| pose.body_yaw)
     }
 
     /// Draws a primed TNT or a falling block with its feet at `at`.
@@ -2700,6 +2691,9 @@ impl EntitiesV774Client {
                 let look = pose.body_yaw + pose.head_yaw;
                 pose.body_yaw = yaw;
                 pose.head_yaw = (look - yaw + 180.0).rem_euclid(360.0) - 180.0;
+            }
+            if let Some(mount) = self.mount_yaw(scene.world, entity.id) {
+                pose.turn_on_mount(mount);
             }
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();

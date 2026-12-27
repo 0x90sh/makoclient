@@ -345,37 +345,6 @@ fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
     }
 }
 
-/// Where a rider sits on a mount, as the real client puts it (oracle run 50499818792, scenarios
-/// `1.21.11-shots-passive2/p2_rider*`, positions of rider and mount from the recorded entities):
-/// the seat height above the mount's feet for a rider with no vehicle offset (a villager) and
-/// how far it sits forward of the mount's centre (negative: behind).
-pub fn seat(vehicle: &str) -> Option<(f64, f64)> {
-    let short = vehicle.strip_prefix("minecraft:").unwrap_or(vehicle);
-    Some(match short {
-        "horse" => (1.44375, 0.0),
-        "donkey" => (1.1125, 0.0),
-        "mule" => (1.2125, 0.0),
-        "skeleton_horse" | "zombie_horse" => (1.31875, 0.0),
-        "camel" | "camel_husk" => (2.0, 0.5),
-        "llama" | "trader_llama" => (1.37, -0.3),
-        "pig" => (0.86875, 0.0),
-        "strider" => (1.7, 0.0),
-        _ => return None,
-    })
-}
-
-/// How far below the seat the feet of a rider hang: 0.7 for the undead humanoids and piglins
-/// (measured with zombie, skeleton and zombified piglin), nothing for a villager.
-pub fn rider_drop(rider: &str) -> f64 {
-    let short = rider.strip_prefix("minecraft:").unwrap_or(rider);
-    match short {
-        "zombie" | "husk" | "drowned" | "skeleton" | "stray" | "bogged" | "wither_skeleton"
-        | "zombified_piglin" | "piglin" | "piglin_brute" | "zombie_villager" | "parched" => 0.7,
-        "player" | "mannequin" => 0.6,
-        _ => 0.0,
-    }
-}
-
 /// The passive or vehicle model of the entity type `name`.
 pub fn model_of(name: &str) -> Option<&'static PModel> {
     mako_render::v774::passive_model(name)
