@@ -1109,13 +1109,14 @@ impl Hud {
                 rgb(WHITE),
             );
             if level > 0 {
-                let text = level.to_string();
-                let tx = (w / 2.0 - self.font.width(&text) / 2.0).floor();
+                let mut buffer = itoa::Buffer::new();
+                let text = buffer.format(level);
+                let tx = (w / 2.0 - self.font.width(text) / 2.0).floor();
                 let ty = h - 35.0;
                 for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                    self.font.draw_flat(ui, tx + dx, ty + dy, &text, rgb(0));
+                    self.font.draw_flat(ui, tx + dx, ty + dy, text, rgb(0));
                 }
-                self.font.draw_flat(ui, tx, ty, &text, rgb(XP_GREEN));
+                self.font.draw_flat(ui, tx, ty, text, rgb(XP_GREEN));
             }
         }
     }
