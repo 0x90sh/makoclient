@@ -1519,7 +1519,14 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let sender = play.sender();
     let uuid = play.configured().profile.uuid;
     let (tx, rx) = mpsc::channel();
-    spawn_network(play, options, signing, tx)?;
+    run_network(play, options, signing, move |mut message| {
+        // Reading the names from the game's report would hold up a frame.
+        if let NetMessage::Registries(lookups) = &mut message {
+            fill_entity_types(lookups);
+            fill_static_registries(lookups);
+        }
+        tx.send(message).is_ok()
+    })?;
     Ok(Net {
         packs,
         rx,
@@ -2293,10 +2300,22 @@ pub fn fill_entity_types(lookups: &mut RegistryLookups) {
 }
 
 pub fn spawn_network(
+    play: PlaySession,
+    options: ConnectOptions,
+    signing: Option<v774_join::ChatSigning>,
+    tx: Sender<NetMessage>,
+) -> Result<()> {
+    run_network(play, options, signing, move |message| {
+        tx.send(message).is_ok()
+    })
+}
+
+/// Reads the connection on a thread of its own until it ends or `send` returns false.
+fn run_network(
     mut play: PlaySession,
     options: ConnectOptions,
     mut signing: Option<v774_join::ChatSigning>,
-    tx: Sender<NetMessage>,
+    mut send: impl FnMut(NetMessage) -> bool + Send + 'static,
 ) -> Result<()> {
     // The game answers pings and teleports in packet order, like the vanilla main thread.
     play.reply_from_caller();
@@ -2336,9 +2355,9 @@ pub fn spawn_network(
                 if let Some(kind) = dimension_type {
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
                     let sky_light = play.configured().dimension_has_sky_light(kind);
-                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err()
-                        || tx.send(NetMessage::SkyLight(sky_light)).is_err()
-                        || tx.send(NetMessage::DimensionType(kind)).is_err()
+                    if !send(NetMessage::Ultrawarm(ultrawarm))
+                        || !send(NetMessage::SkyLight(sky_light))
+                        || !send(NetMessage::DimensionType(kind))
                     {
                         break "window closed".to_string();
                     }
@@ -2347,7 +2366,7 @@ pub fn spawn_network(
                         .dimension_info(kind)
                         .and_then(|(min_y, height)| Dimension::from_min_y_height(min_y, height));
                     if let Some(dimension) = dimension
-                        && tx.send(NetMessage::Dimension(dimension)).is_err()
+                        && !send(NetMessage::Dimension(dimension))
                     {
                         break "window closed".to_string();
                     }
@@ -2355,26 +2374,24 @@ pub fn spawn_network(
                 if matches!(&event, PlayEvent::Joined(_) | PlayEvent::Reconfigured) {
                     match RegistryLookups::from_session(play.configured()) {
                         Ok(lookups) => {
-                            if tx.send(NetMessage::Registries(Box::new(lookups))).is_err() {
+                            if !send(NetMessage::Registries(Box::new(lookups))) {
                                 break "window closed".to_string();
                             }
                         }
                         Err(error) => log::warn!("cannot read the registries: {error}"),
                     }
                     if let Some(registry) = play.configured().registry("minecraft:chat_type")
-                        && tx
-                            .send(NetMessage::ChatTypes(chat_formats(registry)))
-                            .is_err()
+                        && !send(NetMessage::ChatTypes(chat_formats(registry)))
                     {
                         break "window closed".to_string();
                     }
                 }
-                if tx.send(NetMessage::Event(Box::new(event))).is_err() {
+                if !send(NetMessage::Event(Box::new(event))) {
                     break "window closed".to_string();
                 }
             };
             play.close();
-            let _ = tx.send(NetMessage::Closed(reason));
+            send(NetMessage::Closed(reason));
         })
         .context("cannot start the network thread")?;
     Ok(())
@@ -3166,8 +3183,6 @@ impl Game {
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
-                    fill_entity_types(&mut self.world.registries);
-                    fill_static_registries(&mut self.world.registries);
                     #[cfg(feature = "dev")]
                     if let Some(shots) = &self.shots {
                         self.world
