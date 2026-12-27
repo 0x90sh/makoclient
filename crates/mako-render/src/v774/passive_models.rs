@@ -10,6 +10,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
 use glam::{Mat4, Vec3};
 
+use super::ghast_nautilus::NautilusPart;
 use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, push_cube};
 use crate::mob_parts::{Cube, MAX_PARTS, NO_PARENT, c};
 use crate::player_model::Joint;
@@ -50,14 +51,8 @@ pub enum PAnim {
         amp: f32,
         phase: f32,
     },
-    /// The head's pitch tips the part, up to `limit` degrees either way.
-    Pitch {
-        limit: f32,
-    },
-    /// A half of a nautilus's mouth, opening to the side of `side`.
-    Mouth {
-        side: f32,
-    },
+    /// A part of a nautilus that moves with its breath ([`super::ghast_nautilus`]).
+    Nautilus(NautilusPart),
     /// Like `Sine`, scaled by the walk amount (`limb_amount`) and driven by the stride.
     Stride {
         axis: u8,
@@ -429,6 +424,10 @@ impl PModel {
             mats[i] = group * joints[i].matrix();
             if part.scale != 1.0 {
                 mats[i] *= Mat4::from_scale(Vec3::splat(part.scale));
+            }
+            if let PAnim::Nautilus(part) = part.anim {
+                let stretch = part.stretch(pose.age, pose.limb_swing, pose.limb_amount);
+                mats[i] *= Mat4::from_scale(stretch);
             }
         }
     }
@@ -1254,11 +1253,8 @@ fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
                 let v = (pose.age * speed + phase).sin() * amp;
                 add_axis(a, axis, v);
             }
-            PAnim::Pitch { limit } => {
-                a.x = pose.head_pitch.clamp(-limit, limit).to_radians();
-            }
-            PAnim::Mouth { side } => {
-                a.x = side * mouth_angle(pose.age, pose.limb_swing, amount);
+            PAnim::Nautilus(part) => {
+                a.x = part.turn(pose.age, pose.limb_swing, amount, pose.head_pitch);
             }
             PAnim::Stride { axis, phase, gain } => {
                 let v = (stride + phase).sin() * gain * amount;
@@ -1266,21 +1262,6 @@ fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
             }
         }
     }
-}
-
-/// How far each half of a nautilus's mouth opens (radians): a cycle of 50 ticks, faster and
-/// wider while it swims (fitted to the parts recorded in `1.21.11-shots-newmobs/nautilus_*`, the
-/// largest error is 0.002).
-fn mouth_angle(age: f32, walked: f32, amount: f32) -> f32 {
-    const OPEN: f32 = std::f32::consts::PI / 10.0;
-    const WIDEST: f32 = 5.0 / 3.0;
-    let t = (age + 5.0 * walked).rem_euclid(50.0);
-    let cycle = if t < 25.0 {
-        t / 25.0
-    } else {
-        (1.0 - (t - 25.0) / 12.5).max(0.0)
-    };
-    cycle * OPEN * (5.0 * (amount + 0.2)).min(WIDEST)
 }
 
 fn add_axis(a: &mut Vec3, axis: u8, v: f32) {
@@ -2058,13 +2039,13 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         0.75,
     )
     .with_baby(Baby::Whole),
-    model("minecraft:llama", 1.0, &LLAMA_PARTS, llama_layers, 0.75).with_baby(Baby::Whole),
+    model("minecraft:llama", 1.0, &LLAMA_PARTS, llama_layers, 0.7).with_baby(Baby::Whole),
     model(
         "minecraft:trader_llama",
         1.0,
         &LLAMA_PARTS,
         trader_llama_layers,
-        0.75,
+        0.7,
     )
     .with_baby(Baby::Whole),
     model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 1.0).with_baby(Baby::Bear),
