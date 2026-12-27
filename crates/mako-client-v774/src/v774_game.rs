@@ -148,6 +148,7 @@ mod block_things;
 mod bundle;
 mod dirty;
 pub(crate) mod entities;
+mod files;
 mod lids;
 pub(crate) mod maps;
 mod mesh_pool;
@@ -158,6 +159,7 @@ mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
+use files::GameFiles;
 use mesh_pool::MeshPool;
 use mouse_look::MouseLook;
 use near::{Kinds, NearBlocks};
@@ -330,8 +332,8 @@ pub struct Assets {
     /// The nether portal's animation strip and the nausea glow, for the screen overlays.
     portal_strip: Option<mako_assets::Image>,
     nausea: Option<mako_assets::Image>,
-    /// The game's files, for pictures a server names later (camera overlays).
-    jar: mako_assets::VersionJar,
+    /// The game's files, for what is needed later: items, mobs, banners, camera overlays.
+    files: GameFiles,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -544,6 +546,7 @@ const OFF_HAND_MENU: usize = 45;
 fn refresh_player_preview(
     input: PreviewInput,
     world: &World,
+    files: &GameFiles,
     entities: &mut entities::EntitiesV774Client,
     last: &mut u64,
     renderer: &mut Renderer,
@@ -560,8 +563,7 @@ fn refresh_player_preview(
         .and_then(|stack| world.item_name(stack.item_id));
     if let Some(name) = held {
         entities.item_icon_origin(name, &mut |name| {
-            let dir = MinecraftDir::locate().ok()?;
-            dir.version(VERSION_ID).ok()?.held_item_v774(name)
+            files.plain(|jar| jar.held_item_v774(name))
         });
     }
     let Some(place) = input.place else {
@@ -619,6 +621,7 @@ fn refresh_player_preview(
 /// holds and is redrawn only when that item changes.
 fn refresh_smithing_stand(
     world: &World,
+    files: &GameFiles,
     textures: &ContainerTextures,
     shown: &mut i64,
     renderer: &Renderer,
@@ -677,15 +680,9 @@ fn refresh_smithing_stand(
         return;
     }
     *shown = key;
-    let Ok(dir) = MinecraftDir::locate() else {
-        return;
-    };
-    let Ok(mut jar) = dir.version(VERSION_ID) else {
-        return;
-    };
-    let mut load = |path: &str| {
-        jar.read(path)
-            .ok()
+    let load = |path: &str| {
+        files
+            .read(path)
             .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
     };
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
@@ -763,6 +760,7 @@ fn refresh_smithing_stand(
 /// the banner in the result slot, redrawn only when one of them changed.
 fn refresh_loom_flags(
     world: &World,
+    files: &GameFiles,
     containers: &ContainerScreen,
     banners: &mut banners::Banners,
     textures: &ContainerTextures,
@@ -797,10 +795,7 @@ fn refresh_loom_flags(
         return;
     }
     *shown = key;
-    let mut read = |path: &str| {
-        let dir = MinecraftDir::locate().ok()?;
-        dir.version(VERSION_ID).ok()?.read(path).ok()
-    };
+    let mut read = |path: &str| files.read(path);
     let cells = crate::v774_containers::LOOM_FLAG_CELLS;
     let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
     let mut strip = mako_assets::Image {
@@ -1697,7 +1692,6 @@ struct Blocks {
     atlas: BlockAtlas,
     animations: Vec<mako_assets::TileAnimation>,
     tiles: Vec<[f32; 4]>,
-    jar: VersionJar,
 }
 
 fn open_jar(dir: &MinecraftDir, packs: &[mako_assets::ResourcePack]) -> Result<VersionJar> {
@@ -1754,7 +1748,6 @@ fn load_blocks(
         atlas,
         animations,
         tiles,
-        jar,
     })
 }
 
@@ -1941,9 +1934,10 @@ fn load_pictures(
         atlas,
         animations,
         tiles,
-        jar: mut icon_jar,
     } = blocks.finish()?;
-    let icons = ItemIcons::new(move |path| icon_jar.read(path).ok());
+    let files = GameFiles::new(jar, packs.to_vec());
+    let icon_files = files.clone();
+    let icons = ItemIcons::new(move |path| icon_files.packed(|jar| jar.read(path).ok()));
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
         block_kinds: Kinds::new(&registry),
@@ -1974,7 +1968,7 @@ fn load_pictures(
         spyglass,
         portal_strip,
         nausea,
-        jar,
+        files,
         label_font,
         text_font,
         fire,
@@ -4197,18 +4191,18 @@ impl Game {
 
     /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
     fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
-        let registry = &self.assets.registry;
+        let (registry, files) = (&self.assets.registry, &self.assets.files);
         let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
-            let dir = MinecraftDir::locate().ok()?;
-            let mut jar = dir.version(VERSION_ID).ok()?;
-            if let Some(model) = name.strip_prefix("model:") {
-                jar.held_model_v774(model)
-            } else if let Some(state) = name.strip_prefix("state:") {
-                let short = registry.short_name(state.parse().ok()?)?;
-                jar.held_model_v774(&format!("block/{short}"))
-            } else {
-                jar.held_item_v774(name)
-            }
+            files.plain(|jar| {
+                if let Some(model) = name.strip_prefix("model:") {
+                    jar.held_model_v774(model)
+                } else if let Some(state) = name.strip_prefix("state:") {
+                    let short = registry.short_name(state.parse().ok()?)?;
+                    jar.held_model_v774(&format!("block/{short}"))
+                } else {
+                    jar.held_item_v774(name)
+                }
+            })
         })?;
         let (w, h) = (
             mako_render::entities::SHEET_WIDTH as f32,
@@ -5456,13 +5450,10 @@ impl Game {
                 .zip(&self.camera_overlays)
                 .any(|(now, drawn)| *now != drawn.as_deref())
             {
-                let jar = &mut self.assets.jar;
-                let images: Vec<_> = worn
-                    .iter()
-                    .flatten()
-                    .filter_map(|id| overlay_image(jar, id))
-                    .collect();
-                let image = stack_overlays(images);
+                let image = self.assets.files.packed(|jar| {
+                    let images = worn.iter().flatten();
+                    stack_overlays(images.filter_map(|id| overlay_image(jar, id)).collect())
+                });
                 gfx.renderer
                     .set_camera_overlay_texture(image.as_ref().map(|(image, blur)| (image, *blur)));
                 self.camera_overlays = worn.map(|id| id.map(Into::into));
@@ -5556,13 +5547,8 @@ impl Game {
                         })
                     })
                     .flatten();
-                let bake = |name: &str| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID)
-                        .ok()?
-                        .with_packs(v774_packs::current_stack())
-                        .held_item_v774(name)
-                };
+                let files = &self.assets.files;
+                let bake = |name: &str| files.packed(|jar| jar.held_item_v774(name));
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
@@ -5580,10 +5566,7 @@ impl Game {
                             brightness: brightness * maps::HELD_LIGHT,
                         },
                         gfx.renderer.hand_v774_mut(),
-                        &mut |path| {
-                            let dir = MinecraftDir::locate().ok()?;
-                            dir.version(VERSION_ID).ok()?.read(path).ok()
-                        },
+                        &mut |path| files.read(path),
                     );
                     [None, off_upload]
                 } else {
@@ -5678,67 +5661,55 @@ impl Game {
                 water: Some(blocks),
             };
             let eye = self.camera.eye();
+            let files = &self.assets.files;
             self.entities.prepare_items(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |name| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    let mut jar = dir.version(VERSION_ID).ok()?;
-                    // `model:block/hopper` is a block model an entity carries, not an item.
-                    if let Some(model) = name.strip_prefix("model:") {
-                        jar.held_model_v774(model)
-                    } else if let Some(state) = name.strip_prefix("state:") {
-                        // A cart's or a block display's block, by state id.
-                        let registry = &self.assets.registry;
-                        let id = state.parse().ok()?;
-                        let short = registry.short_name(id)?;
-                        let properties: Vec<(&str, &str)> = registry
-                            .state(id)?
-                            .properties
-                            .iter()
-                            .map(|(key, value)| (key.as_ref(), value.as_ref()))
-                            .collect();
-                        registry
-                            .state(id)
-                            .and_then(|info| block_entity_sprite(&mut jar, short, &info.properties))
-                            .or_else(|| jar.held_state_v774(short, &properties))
-                            .or_else(|| jar.held_model_v774(&format!("block/{short}")))
-                    } else {
-                        jar.held_item_v774(name)
-                    }
+                    files.plain(|jar| {
+                        // `model:block/hopper` is a block model an entity carries, not an item.
+                        if let Some(model) = name.strip_prefix("model:") {
+                            jar.held_model_v774(model)
+                        } else if let Some(state) = name.strip_prefix("state:") {
+                            // A cart's or a block display's block, by state id.
+                            let registry = &self.assets.registry;
+                            let id = state.parse().ok()?;
+                            let short = registry.short_name(id)?;
+                            let properties: Vec<(&str, &str)> = registry
+                                .state(id)?
+                                .properties
+                                .iter()
+                                .map(|(key, value)| (key.as_ref(), value.as_ref()))
+                                .collect();
+                            registry
+                                .state(id)
+                                .and_then(|info| block_entity_sprite(jar, short, &info.properties))
+                                .or_else(|| jar.held_state_v774(short, &properties))
+                                .or_else(|| jar.held_model_v774(&format!("block/{short}")))
+                        } else {
+                            jar.held_item_v774(name)
+                        }
+                    })
                 },
             );
             self.entities.prepare_hanging(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
-            // Opened once, and only when a trim has to be baked.
-            let mut trim_jar = None;
             self.entities.prepare_trims(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| {
-                    if trim_jar.is_none() {
-                        trim_jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
-                    }
-                    trim_jar.as_mut()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -5777,10 +5748,7 @@ impl Game {
                         brightness: frame_map.brightness,
                     },
                     gfx.renderer.entities_v774_mut(),
-                    &mut |path| {
-                        let dir = MinecraftDir::locate().ok()?;
-                        dir.version(VERSION_ID).ok()?.read(path).ok()
-                    },
+                    &mut |path| files.read(path),
                 );
             }
             self.near
@@ -5791,10 +5759,7 @@ impl Game {
                 &self.near,
                 game_ticks,
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.skulls.fill(
                 &self.world,
@@ -5804,8 +5769,6 @@ impl Game {
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
-            // Opened once for all the textures a frame may load.
-            let mut jar = None;
             self.block_things.fill(
                 &self.world,
                 &self.assets.registry,
@@ -5815,22 +5778,14 @@ impl Game {
                 game_ticks,
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| {
-                    if jar.is_none() {
-                        jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
-                    }
-                    jar.as_mut()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             for (slot, image) in self.map_draw.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -6055,6 +6010,7 @@ impl Game {
                 refresh_player_preview(
                     preview_input,
                     &self.world,
+                    &self.assets.files,
                     &mut self.entities,
                     &mut self.preview_shown,
                     &mut gfx.renderer,
@@ -6295,6 +6251,7 @@ impl Game {
                 if self.containers.is_smithing() {
                     refresh_smithing_stand(
                         &self.world,
+                        &self.assets.files,
                         &self.assets.containers,
                         &mut self.stand_shown,
                         &gfx.renderer,
@@ -6307,6 +6264,7 @@ impl Game {
                     }
                     refresh_loom_flags(
                         &self.world,
+                        &self.assets.files,
                         &self.containers,
                         &mut self.banners,
                         &self.assets.containers,
@@ -7131,6 +7089,7 @@ impl Game {
                         ..preview_input
                     },
                     &self.world,
+                    &self.assets.files,
                     &mut self.entities,
                     &mut self.preview_shown,
                     &mut gfx.renderer,
