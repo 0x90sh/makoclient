@@ -159,14 +159,27 @@ pub fn apply_refresh(play: &mut PlaySession, signing: Option<&mut ChatSigning>) 
     }
 }
 
+/// Joins and waits until the server has configured the client.
 pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
+    let mut play = log_in(target, options)?;
+    play.next_event(options)
+        .with_context(|| ConnectionEnded(failed_configuration(target)))?;
+    Ok(play)
+}
+
+pub fn failed_configuration(target: &Target) -> String {
+    format!("cannot configure {}:{}", target.host, target.port)
+}
+
+/// Logs in. The configuration runs with the session's first event.
+pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
     let address = address::find(&target.host, target.explicit_port.then_some(target.port));
     let endpoint = address.endpoint;
     let options = &ConnectOptions {
         announced: Some(address.announced),
         ..options.clone()
     };
-    let configured = match &target.session {
+    let session = match &target.session {
         Some(session) => {
             let auth = Auth::new(Endpoints::default())?;
             let join = |server_hash: &str| {
@@ -174,7 +187,7 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
                     .map_err(|error| error.to_string())
             };
             let uuid = parse_uuid(&session.uuid).context("the session has an invalid UUID")?;
-            v774::connect(
+            v774::log_in(
                 &endpoint.host,
                 endpoint.port,
                 &session.name,
@@ -183,7 +196,7 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
                 options,
             )
         }
-        None => v774::connect(
+        None => v774::log_in(
             &endpoint.host,
             endpoint.port,
             &target.name,
@@ -192,11 +205,9 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
             options,
         ),
     }
-    .with_context(|| {
-        ConnectionEnded(format!("cannot configure {}:{}", target.host, target.port))
-    })?;
-    let mut play = configured
-        .play()
+    .with_context(|| ConnectionEnded(failed_configuration(target)))?;
+    let mut play = session
+        .play_from_login()
         .context(ConnectionEnded("cannot enter the play state".into()))?;
     if target.record_packets {
         start_recording(&mut play, target);

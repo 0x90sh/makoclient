@@ -440,6 +440,18 @@ pub struct UiState {
 }
 
 impl UiState {
+    /// Forgets what the server showed. The counters go on, so that whoever compares them sees the
+    /// change.
+    pub fn clear(&mut self) {
+        let scoreboard = self.scoreboard.generation.wrapping_add(1);
+        *self = Self {
+            boss_generation: self.boss_generation.wrapping_add(1),
+            tab_generation: self.tab_generation.wrapping_add(1),
+            ..Self::default()
+        };
+        self.scoreboard.generation = scoreboard;
+    }
+
     pub fn apply_boss_event(&mut self, p: &BossEvent) {
         self.boss_generation = self.boss_generation.wrapping_add(1);
         match &p.action {
@@ -861,6 +873,28 @@ mod tests {
         assert_eq!(sb.sidebar_for("Steve").unwrap().name, "reds");
         assert_eq!(sb.sidebar_for("Alex").unwrap().name, "all");
         assert_eq!(sb.sidebar_for("Nobody").unwrap().name, "all");
+    }
+
+    #[test]
+    fn a_cleared_state_is_new_but_for_its_counters() {
+        let mut ui = UiState {
+            tab_header: Some(Nbt::String("Header".into())),
+            boss_generation: 7,
+            tab_generation: 8,
+            ..UiState::default()
+        };
+        ui.scoreboard.generation = 9;
+        ui.clear();
+        assert_eq!(ui.tab_header, None);
+        assert_eq!(ui.border, WorldBorder::default());
+        assert_eq!(
+            (
+                ui.boss_generation,
+                ui.tab_generation,
+                ui.scoreboard.generation()
+            ),
+            (8, 9, 10)
+        );
     }
 
     #[test]
