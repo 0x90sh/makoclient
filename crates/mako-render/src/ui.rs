@@ -92,12 +92,14 @@ const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
 mod glyph_table;
 mod glyph_uploads;
+mod kept;
 mod lazy_texture;
 mod mc_text;
 mod quad;
 mod retained;
 use glyph_table::GlyphTable;
 use glyph_uploads::GlyphUploads;
+pub use kept::Kept;
 use lazy_texture::LazyTexture;
 pub use mc_text::{TextStyle, mc_factor};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
@@ -161,6 +163,8 @@ pub struct Ui {
     /// The face the last glyph came from; a line of text stays in one.
     face: usize,
     uploads: GlyphUploads,
+    /// Goes up when glyphs may have moved in their textures, so kept quads are drawn again.
+    generation: u32,
     shelf_x: u32,
     shelf_y: u32,
     shelf_h: u32,
@@ -183,6 +187,8 @@ pub struct Ui {
     cells_full: bool,
     cell_uploads: Vec<GlyphCell>,
     blurs: bool,
+    /// A glyph was left out: its page is missing or there was no free cell.
+    unfinished: bool,
     mc: Option<mc_text::McState>,
     /// The game font while it is set aside, see `swap_mc_font`.
     parked_mc: Option<mc_text::McState>,
@@ -206,6 +212,7 @@ impl Ui {
             faces: Vec::new(),
             face: 0,
             uploads: GlyphUploads::default(),
+            generation: 0,
             shelf_x: GLYPH_PADDING,
             shelf_y: GLYPH_PADDING,
             shelf_h: 0,
@@ -226,6 +233,7 @@ impl Ui {
             cells_full: false,
             cell_uploads: Vec::new(),
             blurs: false,
+            unfinished: false,
             mc: None,
             parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
@@ -261,6 +269,7 @@ impl Ui {
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
+            self.generation = self.generation.wrapping_add(1);
         }
         self.scale = if scale.is_finite() && scale > 0.0 {
             scale
@@ -695,9 +704,13 @@ impl Ui {
                 let slot = self.cells.len() as u32;
                 if slot >= GLYPH_SLOTS {
                     self.cells_full = true;
+                    self.unfinished = true;
                     return None;
                 }
-                let pixels = pixels()?;
+                let Some(pixels) = pixels() else {
+                    self.unfinished = true;
+                    return None;
+                };
                 self.cells.insert(key, slot);
                 self.cell_uploads.push((slot, Box::new(pixels)));
                 slot
@@ -1150,6 +1163,7 @@ impl Ui {
             mc.forget_glyphs();
         }
         self.uploads.restart();
+        self.generation = self.generation.wrapping_add(1);
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;
         self.shelf_h = 0;

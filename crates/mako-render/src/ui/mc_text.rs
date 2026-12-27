@@ -68,6 +68,7 @@ impl Ui {
     /// weight) until it is called with `None`. The bitmap glyphs are packed
     /// into the atlas now, so the first frame does not stall on them.
     pub fn set_mc_font(&mut self, font: Option<Arc<McFont>>) {
+        self.generation = self.generation.wrapping_add(1);
         self.mc = font.map(|font| McState {
             font,
             glyphs: GlyphTable::new(),
