@@ -1,3 +1,7 @@
+/// The most blocks one search through a box looks at. A server chooses the player's speed, and a
+/// box swept by a speed no server means would keep the client busy for minutes.
+const MAX_SEARCH_BLOCKS: f64 = 4_194_304.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Aabb {
     pub min_x: f64,
@@ -18,6 +22,21 @@ impl Aabb {
             max_y: y1.max(y2),
             max_z: z1.max(z2),
         }
+    }
+
+    /// Whether the box is near and small enough to look at every block in it.
+    pub fn is_searchable(&self) -> bool {
+        const FARTHEST: f64 = 1.0e9;
+        let near = [
+            self.min_x, self.min_y, self.min_z, self.max_x, self.max_y, self.max_z,
+        ]
+        .iter()
+        .all(|v| v.abs() <= FARTHEST);
+        let span = |low: f64, high: f64| high - low + 4.0;
+        near && span(self.min_x, self.max_x)
+            * span(self.min_y, self.max_y)
+            * span(self.min_z, self.max_z)
+            <= MAX_SEARCH_BLOCKS
     }
 
     pub fn add_coord(&self, x: f64, y: f64, z: f64) -> Self {
