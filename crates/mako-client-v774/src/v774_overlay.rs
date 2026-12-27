@@ -166,6 +166,8 @@ pub fn crack(
 const MAX_BREAKERS: usize = 256;
 /// Ticks a stage is kept without news of its digger.
 const BREAKER_TICKS: f32 = 400.0;
+/// The real client looks for old ones this often (`1.21.11-shots-crack-others`, `02_rules`).
+const BREAKER_SWEEP: f32 = 20.0;
 /// How far from the camera a crack is drawn, to the block's centre.
 const CRACK_DISTANCE: f32 = 32.0;
 
@@ -221,8 +223,9 @@ impl Cracks {
         models: &ModelSetV774,
         registry: &BlockRegistry,
     ) -> Option<(&[Crack], &[FaceCrack])> {
+        let swept = (now / BREAKER_SWEEP).floor() * BREAKER_SWEEP;
         self.others
-            .retain(|other| now - other.seen <= BREAKER_TICKS);
+            .retain(|other| swept - other.seen <= BREAKER_TICKS);
         self.wanted.clear();
         let own = own.and_then(|(block, progress)| Some((block, crack_stage(progress)?)));
         let others = self.others.iter().map(|other| (other.block, other.stage));
@@ -479,7 +482,8 @@ mod tests {
         assert_eq!(stages(&mut cracks, None, 3.0), Some(vec![(near, 3)]));
         let own = Some((near, 0.95));
         assert_eq!(stages(&mut cracks, own, 4.0), Some(vec![(near, 9)]));
-        assert_eq!(stages(&mut cracks, None, 401.0), Some(Vec::new()));
+        assert_eq!(stages(&mut cracks, None, 419.0), None);
+        assert_eq!(stages(&mut cracks, None, 420.0), Some(Vec::new()));
         for entity in 0..1000 {
             cracks.report(entity, near, 1, 500.0);
         }
