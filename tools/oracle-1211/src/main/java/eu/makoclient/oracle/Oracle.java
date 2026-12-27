@@ -754,6 +754,9 @@ public final class Oracle {
 			mc.player.closeContainer();
 			mc.setScreen(null);
 		}
+		if (scenario.entityRange) {
+			writeExtra("entity-range-" + scenario.name + ".json", EntityRangeProbe.run(mc));
+		}
 		restoreOptions(mc);
 		if (scenario.entityUseProbe) {
 			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
@@ -980,6 +983,10 @@ public final class Oracle {
 			if (e instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
 				state.put("crystal_time", crystal.time);
 			}
+		}
+		if (scenario.optionsFile) {
+			mc.options.save();
+			state.put("options", optionLines(mc));
 		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
@@ -3464,6 +3471,14 @@ public final class Oracle {
 		writeItems();
 	}
 
+	private static List<String> optionLines(Minecraft mc) {
+		try {
+			return Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot read options.txt", e);
+		}
+	}
+
 	/** The devices the Device button offers, and the line options.txt gets for each. */
 	private static List<Map<String, Object>> soundDevices() {
 		Minecraft mc = Minecraft.getInstance();
@@ -3476,15 +3491,10 @@ public final class Oracle {
 			mc.options.save();
 			Map<String, Object> entry = new LinkedHashMap<>();
 			entry.put("device", device);
-			try {
-				for (String line : Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(),
-						StandardCharsets.UTF_8)) {
-					if (line.startsWith("soundDevice")) {
-						entry.put("line", line);
-					}
+			for (String line : optionLines(mc)) {
+				if (line.startsWith("soundDevice")) {
+					entry.put("line", line);
 				}
-			} catch (IOException e) {
-				throw new IllegalStateException("cannot read options.txt", e);
 			}
 			out.add(entry);
 		}
