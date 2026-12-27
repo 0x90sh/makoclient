@@ -228,6 +228,11 @@ impl Hand {
         self.swings[usize::from(off_hand)].trigger();
     }
 
+    /// How far the swing of one hand is, 0 to 1.
+    pub fn swing_progress(&self, off_hand: bool) -> f32 {
+        self.swings[usize::from(off_hand)].progress()
+    }
+
     pub fn advance(&mut self, dt: f32) {
         for swing in &mut self.swings {
             swing.advance(dt);

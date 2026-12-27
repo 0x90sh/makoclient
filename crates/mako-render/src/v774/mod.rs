@@ -4,6 +4,7 @@ pub mod block_things;
 pub mod dev_pose;
 pub mod end_crystal;
 pub mod entities;
+pub mod fishing;
 pub mod flames;
 pub mod glide;
 pub mod hand;

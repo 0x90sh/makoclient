@@ -5450,6 +5450,16 @@ impl Game {
             self.entities
                 .set_scale_attribute(self.local.scale_attribute_id());
             self.entities.light_falling(&scene, looks);
+            let main = self
+                .world
+                .item_name(held_stack(&self.world.inventory, &self.local).item_id);
+            let left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            let left = entities::rod_on_left(main, left_handed);
+            self.entities.set_angler(entities::Angler {
+                size: [view_width as f32, view_height as f32],
+                left,
+                swing: self.hand.swing_progress(left != left_handed),
+            });
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)

@@ -14,6 +14,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use mako_physics_v774::bobber::{Bobber, hooked};
 use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Shot, ShotKind,
 };
@@ -342,5 +343,60 @@ fn water_slows_what_pushes_itself() -> Result {
 fn a_wall_stops_a_rocket_and_not_an_eye() -> Result {
     replay("1.21.11-shots-thrown-edge", "b_wall")?;
     replay("1.21.11-shots-thrown-long", "d_hits")?;
+    Ok(())
+}
+
+/// How far our bobber is from the real one on each tick: through the air, and once it met water or a
+/// block.
+fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-shots-thrown")
+        .join(format!("{name}.json"));
+    let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let arena = Arena::load(dir, name)?;
+    let mut store = EntityStore::new();
+    let mut bobbers: HashMap<i64, (Bobber, bool)> = HashMap::new();
+    let mut scratch = Vec::new();
+    let mut gaps = [Vec::new(), Vec::new()];
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for packet in tick["packets"].as_array().into_iter().flatten() {
+            receive(&mut store, packet, &HashMap::new())?;
+        }
+        for seen in tick["remote"].as_array().into_iter().flatten() {
+            if seen["type"] != "minecraft:fishing_bobber" {
+                continue;
+            }
+            let id = seen["id"].as_i64().ok_or("id")?;
+            let known = store.get(i32::try_from(id)?).ok_or("no spawn packet")?;
+            if hooked(known).is_some() {
+                continue;
+            }
+            let (bobber, landed) = bobbers
+                .entry(id)
+                .or_insert_with(|| (Bobber::new(known), false));
+            bobber.tick(known, &arena, &mut scratch);
+            let mut off = 0.0f64;
+            for (ours, key) in bobber.position().into_iter().zip(["x", "y", "z"]) {
+                off = off.max((ours - double(&seen[key])?).abs());
+            }
+            let [x, y, z] = bobber.position();
+            let cell = |y: f64| [x, y, z].map(|v| v.floor() as i32);
+            *landed |= arena.at(cell(y)).is_some() || y < 4.3 || z > 8.8;
+            gaps[usize::from(*landed)].push(off);
+        }
+    }
+    Ok(gaps)
+}
+
+/// The real bobber gets a random push each tick in water, so there ours only stays near it.
+#[test]
+fn a_bobber_flies_like_the_real_one_and_floats_near_it() -> Result {
+    for name in ["b_floor", "c_wall", "d_water"] {
+        let [air, landed] = bobber_gaps("1.21.11-shots-thrown-bobber", name)?;
+        assert!(air.len() >= 4, "{name}: {}", air.len());
+        assert!(air.iter().all(|gap| *gap < PLACE), "{name}: {air:?}");
+        let near = landed.iter().filter(|gap| **gap < 0.06).count();
+        assert!(near * 10 >= landed.len() * 8, "{name}: {landed:?}");
+    }
     Ok(())
 }

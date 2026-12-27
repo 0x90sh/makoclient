@@ -756,6 +756,8 @@ pub struct Shots {
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
     death_score: i32,
+    /// The fishing bobber of a `harness_bobber` event.
+    bobber: Option<i32>,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
     /// The team each named member joined, for `team leave`.
@@ -1037,6 +1039,12 @@ impl Shots {
                         commands.push(format!("{internal} {hex}"));
                     }
                 }
+            }
+            // `harness_bobber`: where the real server's fishing bobber was at the next shot, of this
+            // player or of the second one named `harness_angler`.
+            if let Some([x, y, z]) = event["harness_bobber"].as_array().map(Vec::as_slice) {
+                let angler = event["harness_angler"].as_str().unwrap_or("@p");
+                commands.push(format!("bobber {angler} {x} {y} {z}"));
             }
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
@@ -1716,6 +1724,7 @@ impl Shots {
             player_name: String::new(),
             death_message: json["harness_death"].get("message").map(json_nbt),
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
+            bobber: None,
             fakes: Vec::new(),
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
@@ -3523,6 +3532,34 @@ impl Shots {
                         }));
                     }
                 }
+            }
+            ("bobber", angler) => {
+                let number = |i: usize| word(i).parse::<f64>().context("bobber needs a place");
+                let position = [number(2)?, number(3)? + f64::from(Y_SHIFT), number(4)?];
+                let owner = self
+                    .fakes
+                    .iter()
+                    .find(|f| f.name == angler)
+                    .map_or(Some(entity_id), |f| f.entity)
+                    .context("the angler is not there")?;
+                if let Some(old) = self.bobber.replace(self.next_entity_id) {
+                    out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                        entity_ids: vec![old],
+                    }));
+                }
+                let kind = self.names.entity_types.get("minecraft:fishing_bobber");
+                out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                    entity_id: self.next_entity_id,
+                    uuid: 0x5a17_0000_0000_0000_0000_0000_0000_0000 + self.next_entity_id as u128,
+                    kind: *kind.context("no fishing bobber")?,
+                    position,
+                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: owner,
+                })));
+                self.next_entity_id += 1;
             }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };

@@ -9,7 +9,7 @@ use glam::{DVec3, Mat4, Vec3};
 use mako_physics_v774::{Aabb, CollisionWorld, Shot, ShotKind};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::shot_objects::{self as models, WIND_CELL_SIZE};
-use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad};
+use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SOLID_ALPHA, fishing};
 use mako_render::{Camera, Frustum};
 use mako_world_v774::sizes::{entity_size, eye_fraction};
 use mako_world_v774::{Entity, TICK_SECONDS, World};
@@ -49,6 +49,7 @@ const BULLET: Place = place(0, [0, 96], models::SMALL_TEX_SIZE);
 const SPIT: Place = place(0, [64, 96], models::SMALL_TEX_SIZE);
 const FANGS: Place = place(1, [0, 0], models::SMALL_TEX_SIZE);
 const DRAGON_FIREBALL: Place = place(1, [64, 0], models::DRAGON_FIREBALL_TEX_SIZE);
+const BOBBER: Place = place(1, [80, 0], fishing::BOBBER_TEX_SIZE);
 const CELLS: u16 = 2;
 
 const fn place(cell: u16, at: [u32; 2], size: [u32; 2]) -> Place {
@@ -88,6 +89,7 @@ pub fn shot_object_cells(
         (models::SPIT_TEXTURE, SPIT),
         (models::FANGS_TEXTURE, FANGS),
         (models::DRAGON_FIREBALL_TEXTURE, DRAGON_FIREBALL),
+        (fishing::BOBBER_TEXTURE, BOBBER),
     ] {
         put(path, place, place.size);
     }
@@ -152,7 +154,7 @@ pub fn hidden(position: Vec3, eye: Vec3, age: f32) -> bool {
 }
 
 /// The turn of something that lies parallel to the picture.
-fn parallel(camera: &Camera) -> Mat4 {
+pub fn parallel(camera: &Camera) -> Mat4 {
     let (sin, cos) = camera.yaw.sin_cos();
     models::facing(Vec3::new(cos, 0.0, -sin), camera.forward())
 }
@@ -160,6 +162,40 @@ fn parallel(camera: &Camera) -> Mat4 {
 /// The pose of a thrown item, for its [`GROUND`] display.
 pub fn thrown_pose(position: Vec3, camera: &Camera, scale: f32, angled: bool) -> Mat4 {
     models::shot_item_pose(position, parallel(camera), scale, angled)
+}
+
+/// Puts the quads' texture places into `place` and draws them from its cell.
+fn push(
+    quads: &mut [MobQuad],
+    place: Place,
+    brightness: f32,
+    alpha: f32,
+    mesh: &mut EntityMeshV774,
+) {
+    let side = CELL_SIZE as f32;
+    for corner in quads.iter_mut().flat_map(|quad| &mut quad.uvs) {
+        *corner = [0, 1].map(|i| (place.at[i] as f32 + corner[i] * place.size[i] as f32) / side);
+    }
+    mesh.push_alpha(
+        quads,
+        false,
+        first_cell() + place.cell,
+        [CELL_SIZE; 2],
+        brightness,
+        false,
+        [1.0; 3],
+        alpha,
+    );
+}
+
+pub fn push_bobber(quads: &mut [MobQuad], brightness: f32, mesh: &mut EntityMeshV774) {
+    push(quads, BOBBER, brightness, 1.0, mesh);
+}
+
+/// A fishing line is plain black in any light.
+pub fn push_line(quads: &[MobQuad], mesh: &mut EntityMeshV774) {
+    let black = [0.0, 0.0, 0.0, SOLID_ALPHA];
+    mesh.push_flat(quads, first_cell(), [CELL_SIZE; 2], black);
 }
 
 impl ShotObjects {
@@ -244,30 +280,8 @@ impl ShotObjects {
         Some((tracked.object, tracked.ticks as f32 + self.partial()))
     }
 
-    /// Puts the quads' texture places into `place` and returns the cell.
-    fn lay(&mut self, place: Place) -> u16 {
-        let side = CELL_SIZE as f32;
-        for quad in &mut self.quads {
-            for corner in &mut quad.uvs {
-                *corner =
-                    [0, 1].map(|i| (place.at[i] as f32 + corner[i] * place.size[i] as f32) / side);
-            }
-        }
-        first_cell() + place.cell
-    }
-
     fn push(&mut self, place: Place, brightness: f32, alpha: f32, mesh: &mut EntityMeshV774) {
-        let cell = self.lay(place);
-        mesh.push_alpha(
-            &self.quads,
-            false,
-            cell,
-            [CELL_SIZE; 2],
-            brightness,
-            false,
-            [1.0; 3],
-            alpha,
-        );
+        push(&mut self.quads, place, brightness, alpha, mesh);
     }
 }
 
@@ -445,6 +459,7 @@ mod tests {
             SPIT,
             FANGS,
             DRAGON_FIREBALL,
+            BOBBER,
         ];
         assert!(places.into_iter().all(texels));
         let area: u32 = places.iter().map(|p| p.size[0] * p.size[1]).sum();
