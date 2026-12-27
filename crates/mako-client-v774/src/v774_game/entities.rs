@@ -15,6 +15,7 @@ pub(crate) mod projectiles;
 mod shadow_size;
 mod shot_objects;
 mod trims;
+mod using;
 pub(super) mod vehicles;
 pub mod visibility;
 mod worn_head;
@@ -39,6 +40,7 @@ use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
+use mako_render::v774::use_arms::ArmUse;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
@@ -1411,6 +1413,8 @@ pub struct OwnView<'a> {
     pub using: Option<bool>,
     /// The arrows and the bee stings in the body.
     pub stuck: [i32; 2],
+    /// The spin of a riptide launch.
+    pub spinning: bool,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1536,6 +1540,7 @@ fn carried_block(name: &str, entity: &mako_world_v774::Entity) -> Option<i32> {
 }
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
+const LIVING_FLAG_SPIN: u8 = 4;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;
 const BREEZE: &str = "minecraft:breeze";
@@ -1816,7 +1821,8 @@ impl EntitiesV774Client {
             META_PLAYER_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
-        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1));
+        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1))
+            | (u8::from(view.spinning) * LIVING_FLAG_SPIN);
         entity
             .metadata
             .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
@@ -1871,7 +1877,25 @@ impl EntitiesV774Client {
         range: f64,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
+        let shield = world.registries.id("minecraft:item", "minecraft:shield");
+        let shield = shield.map(|id| id as i32);
+        self.motions.set_shield(shield);
+        self.own.motions.set_shield(shield);
         self.dropped.prepare(world, center, range, bake);
+        // The model an item shows while it is used has a texture of its own.
+        for entity in world.entities.iter() {
+            let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
+            let ready =
+                using::active_hand(entity).is_some() || using::holds_crossbow(world, entity);
+            if ready && near(0) && near(1) && near(2) {
+                let using = self.motions.sample(entity.id).and_then(|pose| pose.using);
+                for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
+                    if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
+                        self.dropped.ensure(model, bake);
+                    }
+                }
+            }
+        }
         // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
         for stack in world.inventory.player_slots.iter().skip(36).take(10) {
             if !stack.is_empty()
@@ -1884,7 +1908,15 @@ impl EntitiesV774Client {
         if self.own.shown
             && let Some(entity) = self.own.store.iter().next()
         {
+            let using = self
+                .own
+                .motions
+                .sample(self.own.id)
+                .and_then(|pose| pose.using);
             for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
+                if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
+                    self.dropped.ensure(model, bake);
+                }
                 if let Some(name) = entity
                     .equipment
                     .get(&hand)
@@ -3133,12 +3165,23 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| item_look(world, stack))
         };
+        let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let held = [held(MAIN_HAND), held(OFF_HAND)];
-        let hands = self.rod_models(
+        let mut hands = self.rod_models(
             entity.id,
             held.each_ref().map(|name| name.as_deref().map(hand_model)),
         );
-        let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
+        let mut uses = [ArmUse::None; 2];
+        // The models of a used item, `None` where it is the one it always has.
+        let mut used = [None; 2];
+        if humanoid {
+            for (i, hand) in [MAIN_HAND, OFF_HAND].into_iter().enumerate() {
+                if let Some((arm, model)) = using::hand_use(world, entity, hand, pose.using) {
+                    uses[i] = arm;
+                    used[i] = model;
+                }
+            }
+        }
         let model = match mob_model("minecraft:player_slim") {
             Some(slim_model) if slim && humanoid => slim_model,
             _ => model,
@@ -3297,6 +3340,7 @@ impl EntitiesV774Client {
                 let [main, off] = hands.map(|item| item.is_some_and(is_spear));
                 if left_main { [off, main] } else { [main, off] }
             },
+            uses: if left_main { [uses[1], uses[0]] } else { uses },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
@@ -3339,6 +3383,11 @@ impl EntitiesV774Client {
             glide_lean: pose
                 .gliding
                 .map_or(0.0, |ticks| (ticks * ticks / 100.0).clamp(0.0, 1.0)),
+            spinning: matches!(
+                entity.metadata.get(&LIVING_FLAGS),
+                Some(EntityDataValue::Byte(flags))
+                    if humanoid && *flags as u8 & LIVING_FLAG_SPIN != 0
+            ),
             glide_roll: if gliding {
                 glide::roll(pose.body_yaw + pose.head_yaw, pose.velocity)
             } else {
@@ -3682,6 +3731,15 @@ impl EntitiesV774Client {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
             self.dropped.draw_state(state, matrix, brightness, mesh);
         }
+        for (item, used) in hands.iter_mut().zip(used) {
+            // Its texture may still be on the way.
+            if let Some(used) = used.filter(|used| self.dropped.has(used)) {
+                *item = Some(used);
+            }
+        }
+        // On a slim arm an item sits half a pixel further in (`1.21.11-mob-items/15_players`, oracle
+        // run 52146212719).
+        let inward = if slim && humanoid { 0.5 / 16.0 } else { 0.0 };
         for (item, hand, left) in [
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
@@ -3705,6 +3763,7 @@ impl EntitiesV774Client {
                     let inward = if left { -1.0 } else { 1.0 };
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
                 }
+                matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
@@ -3826,6 +3885,7 @@ mod tests {
             invisible: false,
             glowing: false,
             left_handed: false,
+            spinning: false,
             using: None,
             stuck: [0; 2],
             skin_parts: 0x7e,

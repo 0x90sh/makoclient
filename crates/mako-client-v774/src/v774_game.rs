@@ -7775,6 +7775,7 @@ impl Game {
             skin_parts,
             using: local.use_hand(),
             stuck: local.stuck(),
+            spinning: local.physics().spin_attack,
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),

@@ -5,6 +5,7 @@ use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
 use super::swim_stroke;
+use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
 use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
@@ -1330,6 +1331,8 @@ pub struct MobPose {
     pub spear: [bool; 2],
     /// An enderman holds a block before it, its arms still ([`carried_block`]).
     pub carries_block: bool,
+    /// What a player uses the items in the right and the left arm for.
+    pub uses: [ArmUse; 2],
     /// A player's arm that holds a spyglass to the eye: right, left.
     pub spyglass: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
@@ -1365,6 +1368,8 @@ pub struct MobPose {
     pub accessories: u8,
     /// How far the cape swings back and to the side beyond its rest, in radians.
     pub cape: [f32; 2],
+    /// The spin of a riptide launch: the body lies along the look and turns about itself.
+    pub spinning: bool,
     /// Flying with an elytra: the body lies along the look direction.
     pub gliding: bool,
     /// How far a glider has leant over, 0 to 1.
@@ -1417,6 +1422,7 @@ impl Default for MobPose {
             holding: [false; 2],
             spear: [false; 2],
             carries_block: false,
+            uses: [ArmUse::None; 2],
             spyglass: [false; 2],
             sneaking: false,
             riding: false,
@@ -1431,6 +1437,7 @@ impl Default for MobPose {
             upside_down: 0.0,
             accessories: 0,
             cape: [0.0; 2],
+            spinning: false,
             gliding: false,
             glide_lean: 0.0,
             glide_roll: 0.0,
@@ -1622,7 +1629,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     _ => None,
                 };
                 // A piglin's held item does not lift its arm.
-                if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
+                let look = [pose.head_pitch, pose.head_yaw].map(f32::to_radians);
+                let busy = side
+                    .filter(|_| player)
+                    .and_then(|side| used_arm(pose.uses, side, a.x, look));
+                if let Some([pitch, yaw]) = busy {
+                    (a.x, a.y) = (pitch, yaw);
+                } else if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
                     let raise = if player && pose.spear[side] {
                         SPEAR_ARM
                     } else {
@@ -1997,6 +2010,10 @@ fn swim_lean(pose: &MobPose) -> Mat4 {
         return Mat4::from_rotation_x((pose.glide_lean * full).to_radians())
             * Mat4::from_rotation_y(pose.glide_roll);
     }
+    if pose.spinning {
+        return Mat4::from_rotation_x((SWIM_LEAN_DEGREES - pose.head_pitch).to_radians())
+            * Mat4::from_rotation_y((pose.age * -SPIN_TURN).to_radians());
+    }
     if pose.swim <= 0.0 {
         return Mat4::IDENTITY;
     }
@@ -2016,6 +2033,9 @@ fn swim_lean(pose: &MobPose) -> Mat4 {
 /// The angle (degrees) of a fully leaning body, and the shift (up, forward in blocks) of a body
 /// in the swimming pose; from real-client frames (see the checklist row).
 const SWIM_LEAN_DEGREES: f32 = -90.0;
+/// Degrees a tick that a riptide launch turns the body (`1.21.11-model-use/14_spin`, oracle run
+/// 52146212719, and the own body in `11_riptide`, run 52152132563).
+const SPIN_TURN: f32 = 75.0;
 const SWIM_SHIFT: [f32; 2] = [-1.0, 0.3];
 
 fn cube_box(cube: &Cube) -> SkinBox {
@@ -3858,6 +3878,47 @@ mod tests {
                     "{own} {ticks} column {i}: ours {ours:?}, real {real:?}"
                 );
             }
+            compared += 1;
+        }
+        assert!(compared > 100, "{compared}");
+    }
+
+    /// The matrix each spinning mannequin was drawn at in the real client.
+    #[test]
+    fn a_riptide_launch_spins_the_body_like_the_recorded_one() {
+        let model = mob_model("minecraft:player").unwrap();
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-use/spin.json"
+        ))
+        .unwrap();
+        let number = |value: &serde_json::Value| value.as_f64().unwrap() as f32;
+        let ticks = trace["ticks"].as_array().unwrap().iter();
+        let mut compared = 0;
+        for record in ticks.flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let state = &record["state"];
+            if state["isAutoSpinAttack"] != true {
+                continue;
+            }
+            let pose = MobPose {
+                position: Vec3::new(
+                    number(&state["x"]),
+                    number(&state["y"]),
+                    number(&state["z"]),
+                ) - Vec3::new(0.5, 5.62, 0.5),
+                body_yaw: number(&state["bodyRot"]),
+                head_pitch: number(&state["xRot"]),
+                age: number(&state["ageInTicks"]),
+                spinning: true,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let body = model.part_index("body").unwrap();
+            let ours = mats[body] * swim_joints(&pose)[body].matrix().inverse();
+            let values: [f32; 16] = std::array::from_fn(|i| number(&record["matrix"][i]));
+            let real = Mat4::from_cols_array(&values);
+            assert!(ours.abs_diff_eq(real, 2e-3), "ours {ours:?}, real {real:?}");
             compared += 1;
         }
         assert!(compared > 100, "{compared}");
