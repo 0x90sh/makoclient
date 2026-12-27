@@ -25,12 +25,14 @@ impl ConfigHandler for Player {
     }
 }
 
-/// Everything but the Login Start (the recorder's name), the client information (its options)
-/// and Known Packs (`network_packs_1211`).
-fn compared(sent: Vec<Sent>) -> Vec<Sent> {
+/// The keep alives, then everything else but the Login Start (the recorder's name), the client
+/// information (its options) and Known Packs (`network_packs_1211`). The real client answers a
+/// keep alive on its network thread, ahead of what waits for the next frame, so its place among
+/// the others is chance.
+fn compared(sent: Vec<Sent>) -> (Vec<Sent>, Vec<Sent>) {
     sent.into_iter()
         .filter(|p| !(p.id == 0 || p.state == "config" && p.id == 0x07))
-        .collect()
+        .partition(|p| p.state == "config" && p.id == 0x04)
 }
 
 /// Plays the scene's server to our client; `act` answers for the player.

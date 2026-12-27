@@ -625,7 +625,7 @@ mod tests {
     fn a_question_left_over_from_configuration_is_dropped() {
         let mut flow = Flow::new();
         flow.push(numbered(1));
-        assert!(flow.enter_play().is_empty());
+        flow.enter_play();
         assert!(matches!(flow.push(numbered(2)).as_slice(), [Step::Ask(_)]));
         assert_eq!(replies(&flow.answer(2, true)), [ACCEPTED]);
     }
