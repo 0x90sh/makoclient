@@ -5,7 +5,7 @@ use mako_assets::{HeldModel, HeldQuad, TINT_NONE};
 use mako_render::player_model::PlayerPose;
 use mako_render::{
     ARMOUR_SLOTS, Armour, EntityMesh, HeldItem, MobCrowd, MobDraw, MobInstance, MobKind, MobLook,
-    PlayerInstance,
+    PlayerDraw, PlayerInstance,
 };
 use mako_world::{SKIN_PARTS_ALL, SkinModel};
 
@@ -121,6 +121,41 @@ fn enchanted_players_one_thread(bencher: Bencher, count: usize) {
         for p in black_box(&crowd) {
             mesh.player_held(p, Some(&sword));
         }
+        black_box(mesh.quad_count())
+    });
+}
+
+/// As the game builds them: 24 or more players go to the mob threads.
+#[divan::bench(args = [16, 50, 200])]
+fn armed_players_as_in_game(bencher: Bencher, count: usize) {
+    let model = sword();
+    players_as_in_game(
+        bencher,
+        held(&model, false),
+        (0..count).map(player).collect(),
+    );
+}
+
+#[divan::bench(args = [16, 50, 200])]
+fn enchanted_players_as_in_game(bencher: Bencher, count: usize) {
+    let model = sword();
+    let crowd = (0..count).map(|i| enchanted(player(i))).collect();
+    players_as_in_game(bencher, held(&model, true), crowd);
+}
+
+fn players_as_in_game(bencher: Bencher, sword: HeldItem<'_>, players: Vec<PlayerInstance>) {
+    let draws: Vec<PlayerDraw> = players
+        .into_iter()
+        .map(|p| PlayerDraw {
+            held: Some(sword),
+            ..PlayerDraw::new(p)
+        })
+        .collect();
+    let mut mesh = EntityMesh::with_box_instances();
+    let mut crowd = MobCrowd::default();
+    bencher.bench_local(|| {
+        mesh.clear();
+        crowd.draw_players(&mut mesh, black_box(&draws));
         black_box(mesh.quad_count())
     });
 }
