@@ -108,16 +108,6 @@ impl MotionPipeline {
 impl MotionBlur {
     /// `source` is a smaller render-scale image to read directly (the linear sampler does the
     /// upscale), so the frame needs no separate upscale pass and no full-size scene texture.
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        size: (u32, u32),
-        source: Option<&wgpu::TextureView>,
-    ) -> Self {
-        Self::with_pipeline(device, &MotionPipeline::new(device, format), size, source)
-    }
-
-    /// [`Self::new`] with a pipeline from before, which only makes the textures.
     pub fn with_pipeline(
         device: &wgpu::Device,
         pipeline: &MotionPipeline,

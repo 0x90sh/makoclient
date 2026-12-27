@@ -322,14 +322,7 @@ impl BackgroundBlur {
         &self.blurred
     }
 
-    pub fn draw(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        output: &wgpu::TextureView,
-        full: bool,
-        // The callers' switch for a second full-size picture that is no longer needed.
-        _keep_backdrop: bool,
-    ) {
+    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView, full: bool) {
         self.blur(encoder);
         self.show(&mut begin_pass(encoder, output), full);
     }

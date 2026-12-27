@@ -1,6 +1,8 @@
 //! With VSync the frame waits for the screen after it has read the mouse, so the picture shows a
 //! turn that is up to one screen refresh old. This starts the frame later by the time it would
-//! have waited, less a reserve, so the wait comes before the input and not after it.
+//! have waited, less a reserve, so the wait comes before the input and not after it. On Metal the
+//! renderer does this itself by asking for the drawable early, and this holds nothing unless
+//! `MAKO_EARLY_DRAWABLE=0` turns that off.
 
 use std::time::{Duration, Instant};
 
@@ -54,7 +56,8 @@ impl LateInput {
             .map_or(Duration::ZERO, |free| now.saturating_duration_since(free));
     }
 
-    /// The frame that began last waited `waited` for the screen; zero when there is no VSync.
+    /// The frame that began last waited `waited` for the screen; zero when there is no VSync or
+    /// the renderer moves that wait itself.
     pub fn drawn(&mut self, waited: Duration) {
         let spare = if self.enabled && waited >= LEAST_WAIT {
             (self.held + waited).min(LONGEST)

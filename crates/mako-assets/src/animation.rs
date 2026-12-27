@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use crate::{BlockAtlas, Image};
@@ -12,7 +14,8 @@ pub struct TileAnimation {
     pub x: u32,
     pub y: u32,
     pub size: u32,
-    pub frames: Vec<Vec<u8>>,
+    /// Shared, so a copy of the animation costs no second set of pictures.
+    pub frames: Arc<[Vec<u8>]>,
     pub sequence: Vec<(u32, u32)>,
     pub interpolate: bool,
 }
@@ -324,6 +327,13 @@ mod tests {
                 Some(10)
             ]
         );
+    }
+
+    #[test]
+    fn copies_share_their_frames() {
+        let animation = build(&atlas(), "t", &strip(3), br#"{"animation":{}}"#).unwrap();
+        assert_eq!(animation.frames.len(), 3);
+        assert!(Arc::ptr_eq(&animation.frames, &animation.clone().frames));
     }
 
     #[test]

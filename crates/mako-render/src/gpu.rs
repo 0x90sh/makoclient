@@ -29,13 +29,13 @@ use crate::lod::{LodRenderer, LodStats};
 use crate::lod_layout::{FarDetail, LodConfig, lod_cull_projection, lod_projection};
 use crate::lod_mesh::{LodPalette, SurfaceSource};
 use crate::metal;
-use crate::motion_blur::MotionBlur;
+use crate::motion_blur::{MotionBlur, MotionPipeline};
 use crate::outline::{OutlineRenderer, OutlineStyle};
 use crate::pacing::{InFlight, PresentPacer, frames_in_flight};
 use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
-use crate::render_scale::{self, ScaledScene};
+use crate::render_scale::{self, ScaledScene, UpscalePipeline};
 
 pub const POST_MOTION_BLUR: u8 = 1;
 pub const POST_PANORAMA: u8 = 2;
@@ -166,6 +166,7 @@ pub struct Renderer {
     blur_used: Instant,
     motion_weight: Option<f32>,
     motion_blur: Option<MotionBlur>,
+    motion_pipeline: Deferred<MotionPipeline>,
     /// The history holds the frame before this one, not one from before a menu.
     motion_running: bool,
     boxes: Boxes,
@@ -223,6 +224,7 @@ pub struct Renderer {
     tile_depth: bool,
     render_scale: u8,
     scaled: Option<ScaledScene>,
+    upscale_pipeline: Deferred<UpscalePipeline>,
     upscaler: Option<Upscaler>,
     cull_readback: Option<Readback>,
     suspended: bool,
@@ -1129,6 +1131,14 @@ impl Renderer {
             let device = device.clone();
             Deferred::after_first_frame(move || BlurPipelines::new(&device, format, false))
         };
+        let motion_pipeline = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || MotionPipeline::new(&device, format))
+        };
+        let upscale_pipeline = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || UpscalePipeline::new(&device, format))
+        };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
         let tile_depth = depth_stays_in_tiles(
@@ -1159,6 +1169,7 @@ impl Renderer {
             blur_used: Instant::now(),
             motion_weight: None,
             motion_blur: None,
+            motion_pipeline,
             motion_running: false,
             boxes: Boxes::default(),
             box_renderer,
@@ -1211,6 +1222,7 @@ impl Renderer {
             tile_depth,
             render_scale: render_scale::FULL_PERCENT,
             scaled: None,
+            upscale_pipeline,
             upscaler: None,
             cull_readback: None,
             suspended: size.0 == 0 || size.1 == 0,
@@ -1245,6 +1257,18 @@ impl Renderer {
 
     pub fn vsync(&self) -> bool {
         self.vsync
+    }
+
+    /// The time the last frame waited for the screen after the input was read, for a caller that
+    /// wants to wait before it instead. Zero without VSync, and on Metal: there the renderer moves
+    /// the wait itself (see `metal::DrawableAhead`), and two of them would each count the time the
+    /// other one saved.
+    pub fn wait_behind_input(&self) -> Duration {
+        if self.vsync && !self.drawable_ahead.allowed() {
+            self.last_timings.acquire
+        } else {
+            Duration::ZERO
+        }
     }
 
     pub fn set_vsync(&mut self, vsync: bool) {
@@ -1693,6 +1717,9 @@ impl Renderer {
         self.panorama_active = active;
         self.panorama_plain = false;
         self.panorama_time = seconds;
+        if !active {
+            self.panorama.release_targets();
+        }
     }
 
     /// The 1.21.11 panorama for this frame, or none.
@@ -1700,6 +1727,9 @@ impl Renderer {
         self.panorama_active = seconds.is_some();
         self.panorama_plain = true;
         self.panorama_time = seconds.unwrap_or_default();
+        if seconds.is_none() {
+            self.panorama.release_targets();
+        }
     }
 
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
@@ -2085,7 +2115,8 @@ impl Renderer {
         if self.render_scale < render_scale::FULL_PERCENT {
             let size = render_scale::scaled_size(self.size(), self.render_scale);
             let depth = create_depth_view(&self.device, size.0, size.1, self.tile_depth);
-            let scaled = ScaledScene::new(&self.device, self.config.format, size, depth);
+            let scaled =
+                ScaledScene::with_pipeline(&self.device, &self.upscale_pipeline, size, depth);
             self.upscaler
                 .get_or_insert_with(|| {
                     Upscaler::new(&self.device, self.config.format, DEPTH_FORMAT)
@@ -2175,9 +2206,9 @@ impl Renderer {
                 if self.motion_blur.as_ref().is_none_or(|motion| {
                     motion.size() != size || motion.reads_source() != source.is_some()
                 }) {
-                    self.motion_blur = Some(MotionBlur::new(
+                    self.motion_blur = Some(MotionBlur::with_pipeline(
                         &self.device,
-                        self.config.format,
+                        &self.motion_pipeline,
                         size,
                         source,
                     ));
@@ -2651,13 +2682,13 @@ impl Renderer {
                 &self.queue,
             );
         }
-        if let Some(blur) = blur {
-            blur.draw(
-                &mut encoder,
-                view,
-                full_blur,
-                self.blur_regions && self.ui.has_blur(),
-            );
+        // Without models the interface pass starts with the blurred picture itself. A pass of its own
+        // would store the full-size picture and load it again right after.
+        let blur_in_ui = blur.filter(|_| !gui_layer);
+        if let Some(blur) = blur_in_ui {
+            blur.blur(&mut encoder);
+        } else if let Some(blur) = blur {
+            blur.draw(&mut encoder, view, full_blur);
         }
         let timer = &self.gpu_timer;
         if post {
@@ -2671,7 +2702,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: if upscaler.is_some() {
+                        load: if upscaler.is_some() || blur_in_ui.is_some() {
                             wgpu::LoadOp::Clear(wgpu::Color::BLACK)
                         } else {
                             wgpu::LoadOp::Load
@@ -2694,6 +2725,9 @@ impl Renderer {
             });
             if let Some(upscaler) = upscaler {
                 upscaler.draw(&mut pass, gui_layer);
+            }
+            if let Some(blur) = blur_in_ui {
+                blur.show(&mut pass, full_blur);
             }
             if gui_layer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);

@@ -50,6 +50,10 @@ impl DrawableAhead {
         }
     }
 
+    pub(crate) fn allowed(&self) -> bool {
+        self.allowed
+    }
+
     pub(crate) fn ahead(&self) -> bool {
         self.ahead
     }
@@ -124,7 +128,7 @@ mod tests {
     #[test]
     fn the_drawable_is_fetched_ahead_only_with_time_to_spare() {
         let mut drawable = DrawableAhead::new(Backend::Metal, None);
-        assert!(!drawable.ahead());
+        assert!(drawable.allowed() && !drawable.ahead());
         wait_for(&mut drawable, 100, 5 * MS, 5 * MS);
         assert!(!drawable.ahead());
         wait_for(&mut drawable, AGREEING_FRAMES - 1, 12 * MS, 2 * MS);
@@ -160,6 +164,7 @@ mod tests {
             (Backend::Metal, Some(OsString::from("0"))),
         ] {
             let mut drawable = DrawableAhead::new(backend, switch);
+            assert!(!drawable.allowed());
             wait_for(&mut drawable, 100, 12 * MS, MS);
             assert!(!drawable.ahead());
         }
