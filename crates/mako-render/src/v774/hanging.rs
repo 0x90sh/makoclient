@@ -275,12 +275,18 @@ const FRAME_MAP_LIFT: f32 = FRAME_ITEM_LIFT + 1.0 / 256.0;
 
 /// The matrix that takes a map's own space (128 x 128 pixels, x right, y up, z toward the viewer)
 /// to a frame: one block big, centred on the box, turned about the facing axis by `rotation`
-/// quarter turns (a map turns by `rotation % 4`, not in eighths).
-pub fn frame_map_matrix(center: Vec3, direction: i32, rotation: i32) -> Mat4 {
+/// quarter turns (a map turns by `rotation % 4`, not in eighths). Without the frame it is as much
+/// further back as an item is.
+pub fn frame_map_matrix(center: Vec3, direction: i32, rotation: i32, framed: bool) -> Mat4 {
+    let back = if framed {
+        0.0
+    } else {
+        FRAME_ITEM_LIFT + HALF_DEPTH
+    };
     let turn = Mat4::from_rotation_z((rotation.rem_euclid(4) as f32) * std::f32::consts::FRAC_PI_2);
     Mat4::from_translation(center)
         * facing_rotation(direction)
-        * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_MAP_LIFT))
+        * Mat4::from_translation(Vec3::new(0.0, 0.0, back - FRAME_MAP_LIFT))
         * turn
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::splat(1.0 / 128.0))

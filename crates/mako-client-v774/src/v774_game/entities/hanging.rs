@@ -137,7 +137,12 @@ pub fn map_id_of(stack: &Slot) -> Option<i32> {
 
 /// The matrix of a map in this frame, from the map's pixel space.
 pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
-    frame_map_matrix(position, direction_of(entity), frame_rotation(entity))
+    frame_map_matrix(
+        position,
+        direction_of(entity),
+        frame_rotation(entity),
+        !entity.is_invisible(),
+    )
 }
 
 /// A painting's picture and size in blocks.
