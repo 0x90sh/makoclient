@@ -207,12 +207,19 @@ pub struct Player<R: Ruleset = V189> {
     server_sneak: bool,
     boxes: Vec<Aabb>,
     scratch: Vec<Aabb>,
+    boats: Vec<Aabb>,
     pub move_entry_motion: [f64; 3],
     pub move_step_motion: [f64; 3],
     rules: PhantomData<R>,
 }
 
-fn collect<R: Ruleset>(world: &World, bb: &Aabb, walls: Option<[f64; 4]>, out: &mut Vec<Aabb>) {
+fn collect<R: Ruleset>(
+    world: &World,
+    bb: &Aabb,
+    walls: Option<[f64; 4]>,
+    boats: &[Aabb],
+    out: &mut Vec<Aabb>,
+) {
     out.clear();
     let i = floor_double(bb.min_x);
     let j = floor_double(bb.max_x + 1.0);
@@ -243,12 +250,14 @@ fn collect<R: Ruleset>(world: &World, bb: &Aabb, walls: Option<[f64; 4]>, out: &
             }
         }
     }
-    boat_boxes(world, bb, out);
+    out.extend(boats.iter().filter(|boat| boat.intersects(bb)));
 }
 
 /// Boats are solid for a walking player: their boxes block like blocks, so a player walking into a boat on
 /// the ground steps up onto it. Minecarts are left out until a trace shows how they collide.
-fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
+/// Fills `out` with all of them, once for the several `collect` calls of a move.
+fn gather_boats(world: &World, out: &mut Vec<Aabb>) {
+    out.clear();
     for (_, entity) in world.entities.iter() {
         let EntityKind::Object { kind, .. } = entity.kind else {
             continue;
@@ -261,17 +270,14 @@ fn boat_boxes(world: &World, bb: &Aabb, out: &mut Vec<Aabb>) {
         };
         let (x, y, z) = entity.smoothed_position();
         let half = f64::from(size.width / 2.0);
-        let solid = Aabb::new(
+        out.push(Aabb::new(
             x - half,
             y,
             z - half,
             x + half,
             y + f64::from(size.height),
             z + half,
-        );
-        if solid.intersects(bb) {
-            out.push(solid);
-        }
+        ));
     }
 }
 
@@ -288,9 +294,10 @@ fn blocked<R: Ruleset>(
     world: &World,
     bb: &Aabb,
     walls: Option<[f64; 4]>,
+    boats: &[Aabb],
     scratch: &mut Vec<Aabb>,
 ) -> bool {
-    collect::<R>(world, bb, walls, scratch);
+    collect::<R>(world, bb, walls, boats, scratch);
     !scratch.is_empty()
 }
 
@@ -358,6 +365,7 @@ impl<R: Ruleset> Player<R> {
             server_sneak: false,
             boxes: Vec::new(),
             scratch: Vec::new(),
+            boats: Vec::new(),
             move_entry_motion: [0.0; 3],
             move_step_motion: [0.0; 3],
             rules: PhantomData,
@@ -957,7 +965,8 @@ impl<R: Ruleset> Player<R> {
             self.motion_y + LIQUID_HOP_LIFT - self.y + start_y,
             self.motion_z,
         );
-        if !blocked::<R>(world, &probe, walls, &mut self.scratch)
+        gather_boats(world, &mut self.boats);
+        if !blocked::<R>(world, &probe, walls, &self.boats, &mut self.scratch)
             && !liquid::liquid_in(world, &probe)
         {
             self.motion_y = LIQUID_HOP;
@@ -1001,6 +1010,8 @@ impl<R: Ruleset> Player<R> {
         let walls = self.border_walls(world);
         let mut list = std::mem::take(&mut self.boxes);
         let mut other = std::mem::take(&mut self.scratch);
+        let mut boats = std::mem::take(&mut self.boats);
+        gather_boats(world, &mut boats);
 
         if self.in_web {
             self.in_web = false;
@@ -1019,20 +1030,38 @@ impl<R: Ruleset> Player<R> {
         if edge_protect {
             let step = 0.05;
             while vx != 0.0
-                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, 0.0), walls, &mut other)
+                && !blocked::<R>(
+                    world,
+                    &self.bb.offset(vx, -1.0, 0.0),
+                    walls,
+                    &boats,
+                    &mut other,
+                )
             {
                 edge_step(&mut vx, step);
                 d6 = vx;
             }
             while vz != 0.0
-                && !blocked::<R>(world, &self.bb.offset(0.0, -1.0, vz), walls, &mut other)
+                && !blocked::<R>(
+                    world,
+                    &self.bb.offset(0.0, -1.0, vz),
+                    walls,
+                    &boats,
+                    &mut other,
+                )
             {
                 edge_step(&mut vz, step);
                 d8 = vz;
             }
             while vx != 0.0
                 && vz != 0.0
-                && !blocked::<R>(world, &self.bb.offset(vx, -1.0, vz), walls, &mut other)
+                && !blocked::<R>(
+                    world,
+                    &self.bb.offset(vx, -1.0, vz),
+                    walls,
+                    &boats,
+                    &mut other,
+                )
             {
                 edge_step(&mut vx, step);
                 d6 = vx;
@@ -1041,7 +1070,13 @@ impl<R: Ruleset> Player<R> {
             }
         }
 
-        collect::<R>(world, &self.bb.add_coord(vx, vy, vz), walls, &mut list);
+        collect::<R>(
+            world,
+            &self.bb.add_coord(vx, vy, vz),
+            walls,
+            &boats,
+            &mut list,
+        );
         let original = self.bb;
         let mut bb = self.bb;
         for b in &list {
@@ -1063,7 +1098,7 @@ impl<R: Ruleset> Player<R> {
             let moved = bb;
             bb = original;
             vy = f64::from(R::STEP_HEIGHT);
-            collect::<R>(world, &bb.add_coord(d6, vy, d8), walls, &mut other);
+            collect::<R>(world, &bb.add_coord(d6, vy, d8), walls, &boats, &mut other);
             let mut a4 = bb;
             let a5 = a4.add_coord(d6, 0.0, d8);
             let mut d14 = vy;
@@ -1177,6 +1212,7 @@ impl<R: Ruleset> Player<R> {
 
         self.boxes = list;
         self.scratch = other;
+        self.boats = boats;
     }
 
     fn block_effect(&mut self, effect: BlockEffect) {
