@@ -1,0 +1,45 @@
+name: Mouse rate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/mako-rawinput/**'
+      - '.github/workflows/mouse-rate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mouse-rate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mako-rawinput
+      - run: cargo build --release -p mako-rawinput --example mouse_rate
+      - name: Measure
+        shell: bash
+        run: |
+          set -euo pipefail
+          table() {
+            echo "Mouse reports sent with SendInput; a frame is 500 us of busy work."
+            echo
+            echo '| loop | rate asked | sent/s | reports read/s | CursorMoved/s | frames/s | us of event handling per frame |'
+            echo '| --- | --- | --- | --- | --- | --- | --- |'
+            for round in 1 2 3; do
+              for rate in 0 1000 8000; do
+                for mode in winit batched; do
+                  ./target/release/examples/mouse_rate.exe "$mode" "$rate"
+                done
+              done
+            done
+          }
+          table | tee table.md
+          cat table.md >> "$GITHUB_STEP_SUMMARY"

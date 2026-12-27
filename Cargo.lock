@@ -4938,6 +4938,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mako-rawinput"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winit",
+]
+
+[[package]]
 name = "mako-render"
 version = "0.1.0"
 dependencies = [
