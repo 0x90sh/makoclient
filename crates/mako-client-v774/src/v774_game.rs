@@ -7644,7 +7644,8 @@ impl Game {
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
             let (own, entities) = (&self.local, &self.world.entities);
-            self.effects.aim_signals(|entity| own.feet_of(entity, entities));
+            self.effects
+                .aim_signals(|entity| own.feet_of(entity, entities));
             self.effects.tick(light);
             self.level_events.tick(&self.sounds);
             if let Some(hit) = digging {

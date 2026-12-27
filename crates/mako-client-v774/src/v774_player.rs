@@ -1826,7 +1826,11 @@ impl LocalPlayer {
     }
 
     /// Where the entity `id` stands, the player included; `None` for one the client does not know.
-    pub fn feet_of(&self, id: i32, entities: &mako_world_v774::entities::EntityStore) -> Option<[f64; 3]> {
+    pub fn feet_of(
+        &self,
+        id: i32,
+        entities: &mako_world_v774::entities::EntityStore,
+    ) -> Option<[f64; 3]> {
         if id == self.entity_id() {
             let eye = self.eye();
             return Some([eye.x, eye.y - 1.62, eye.z]);
@@ -5491,9 +5495,14 @@ mod tests {
         local.player.position = [0.5, 4.0, 0.5];
         local.previous = local.player.position;
         local.player.pose = mako_physics_v774::pose::Pose::Crouching;
-        let feet = local.feet_of(local.entity_id(), &Default::default()).unwrap();
+        let feet = local
+            .feet_of(local.entity_id(), &Default::default())
+            .unwrap();
         assert!((feet[1] - 4.0).abs() < 1e-6, "{feet:?}");
-        assert_eq!(local.feet_of(local.entity_id() + 1, &Default::default()), None);
+        assert_eq!(
+            local.feet_of(local.entity_id() + 1, &Default::default()),
+            None
+        );
     }
 
     fn dig_until_stop(local: &mut LocalPlayer) -> u32 {
