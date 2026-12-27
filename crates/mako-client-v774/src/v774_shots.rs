@@ -3472,21 +3472,23 @@ impl Shots {
                     _ => bail!("vibration needs a block or an entity: {kind}"),
                 };
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
-                out.push(PlayEvent::LevelParticles(Box::new(play_cb::LevelParticles {
-                    long_distance: true,
-                    always_show: true,
-                    position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
-                    offset: [0.0; 3],
-                    speed: 0.0,
-                    count: 1,
-                    particle: Particle {
-                        id: crate::v774_more_particles::ID_VIBRATION,
-                        data: ParticleData::Vibration {
-                            source,
-                            ticks: after("arrival_in_ticks:").unwrap_or(20.0) as i32,
+                out.push(PlayEvent::LevelParticles(Box::new(
+                    play_cb::LevelParticles {
+                        long_distance: true,
+                        always_show: true,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        offset: [0.0; 3],
+                        speed: 0.0,
+                        count: 1,
+                        particle: Particle {
+                            id: crate::v774_more_particles::ID_VIBRATION,
+                            data: ParticleData::Vibration {
+                                source,
+                                ticks: after("arrival_in_ticks:").unwrap_or(20.0) as i32,
+                            },
                         },
                     },
-                })));
+                )));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = self.names.effects.values().copied().collect();
