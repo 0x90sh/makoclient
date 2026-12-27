@@ -164,4 +164,67 @@ mod tests {
             assert!(!drawable.ahead());
         }
     }
+
+    /// All shaders but the two of GPU culling, which needs the draw counts Metal does not have.
+    const SHADERS: [(&str, &str); 21] = [
+        ("blur", include_str!("blur.wgsl")),
+        ("boxes", include_str!("boxes.wgsl")),
+        ("clouds", include_str!("clouds.wgsl")),
+        ("crack", include_str!("crack.wgsl")),
+        ("depth_reset", include_str!("depth_reset.wgsl")),
+        (
+            "entities",
+            concat!(
+                include_str!("entities.wgsl"),
+                include_str!("entity_boxes.wgsl")
+            ),
+        ),
+        ("lod", include_str!("lod.wgsl")),
+        ("motion_blur", include_str!("motion_blur.wgsl")),
+        ("outline", include_str!("outline.wgsl")),
+        ("panorama", include_str!("panorama.wgsl")),
+        ("particles", include_str!("particles.wgsl")),
+        ("render_scale", include_str!("render_scale.wgsl")),
+        ("screen_overlay", include_str!("screen_overlay.wgsl")),
+        ("shader", include_str!("shader.wgsl")),
+        ("shadows", include_str!("shadows.wgsl")),
+        ("sky", include_str!("sky.wgsl")),
+        ("tiles", include_str!("tiles.wgsl")),
+        ("ui", include_str!("ui.wgsl")),
+        ("v774/entities", include_str!("v774/entities.wgsl")),
+        ("water_overlay", include_str!("water_overlay.wgsl")),
+        ("weather", include_str!("weather.wgsl")),
+    ];
+
+    #[test]
+    fn every_shader_translates_to_metal() {
+        use naga::back::msl;
+        use naga::proc::{BoundsCheckPolicies, BoundsCheckPolicy};
+        use naga::valid::{ValidationFlags, Validator};
+
+        // Metal 2.3 comes with macOS 11, the first one on Apple Silicon. The rest is what wgpu asks.
+        let options = msl::Options {
+            lang_version: (2, 3),
+            bounds_check_policies: BoundsCheckPolicies {
+                index: BoundsCheckPolicy::Restrict,
+                buffer: BoundsCheckPolicy::Restrict,
+                image_load: BoundsCheckPolicy::Restrict,
+                binding_array: BoundsCheckPolicy::Unchecked,
+            },
+            ..Default::default()
+        };
+        for (name, source) in SHADERS {
+            let module = naga::front::wgsl::parse_str(source)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let info = Validator::new(ValidationFlags::all(), msl::supported_capabilities())
+                .validate(&module)
+                .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+            let (_, written) = msl::write_string(&module, &info, &options, &Default::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(written.entry_point_names.len(), module.entry_points.len());
+            for entry_point in written.entry_point_names {
+                assert!(entry_point.is_ok(), "{name}: {entry_point:?}");
+            }
+        }
+    }
 }
