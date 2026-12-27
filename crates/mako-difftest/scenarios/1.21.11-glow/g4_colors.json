@@ -1,0 +1,314 @@
+{
+ "name": "g4_colors",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "team remove t_black",
+  "team remove t_dark_blue",
+  "team remove t_dark_green",
+  "team remove t_dark_aqua",
+  "team remove t_dark_red",
+  "team remove t_dark_purple",
+  "team remove t_gold",
+  "team remove t_gray",
+  "team remove t_dark_gray",
+  "team remove t_blue",
+  "team remove t_green",
+  "team remove t_aqua",
+  "team remove t_red",
+  "team remove t_light_purple",
+  "team remove t_yellow",
+  "team remove t_white"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "team add t_black",
+    "team modify t_black color black",
+    "team add t_dark_blue",
+    "team modify t_dark_blue color dark_blue",
+    "team add t_dark_green",
+    "team modify t_dark_green color dark_green",
+    "team add t_dark_aqua",
+    "team modify t_dark_aqua color dark_aqua",
+    "team add t_dark_red",
+    "team modify t_dark_red color dark_red",
+    "team add t_dark_purple",
+    "team modify t_dark_purple color dark_purple",
+    "team add t_gold",
+    "team modify t_gold color gold",
+    "team add t_gray",
+    "team modify t_gray color gray",
+    "team add t_dark_gray",
+    "team modify t_dark_gray color dark_gray",
+    "team add t_blue",
+    "team modify t_blue color blue",
+    "team add t_green",
+    "team modify t_green color green",
+    "team add t_aqua",
+    "team modify t_aqua color aqua",
+    "team add t_red",
+    "team modify t_red color red",
+    "team add t_light_purple",
+    "team modify t_light_purple color light_purple",
+    "team add t_yellow",
+    "team modify t_yellow color yellow",
+    "team add t_white",
+    "team modify t_white color white",
+    "summon minecraft:armor_stand -7.5 4 8.5 {Tags:[\"v\",\"black\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_black @e[tag=black]",
+    "summon minecraft:armor_stand -6.5 4 8.5 {Tags:[\"v\",\"dark_blue\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_dark_blue @e[tag=dark_blue]",
+    "summon minecraft:armor_stand -5.5 4 8.5 {Tags:[\"v\",\"dark_green\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_dark_green @e[tag=dark_green]",
+    "summon minecraft:armor_stand -4.5 4 8.5 {Tags:[\"v\",\"dark_aqua\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_dark_aqua @e[tag=dark_aqua]",
+    "summon minecraft:armor_stand -3.5 4 8.5 {Tags:[\"v\",\"dark_red\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_dark_red @e[tag=dark_red]",
+    "summon minecraft:armor_stand -2.5 4 8.5 {Tags:[\"v\",\"dark_purple\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_dark_purple @e[tag=dark_purple]",
+    "summon minecraft:armor_stand -1.5 4 8.5 {Tags:[\"v\",\"gold\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_gold @e[tag=gold]",
+    "summon minecraft:armor_stand -0.5 4 8.5 {Tags:[\"v\",\"gray\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_gray @e[tag=gray]",
+    "summon minecraft:armor_stand 0.5 4 8.5 {Tags:[\"v\",\"dark_gray\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_dark_gray @e[tag=dark_gray]",
+    "summon minecraft:armor_stand 1.5 4 8.5 {Tags:[\"v\",\"blue\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_blue @e[tag=blue]",
+    "summon minecraft:armor_stand 2.5 4 8.5 {Tags:[\"v\",\"green\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_green @e[tag=green]",
+    "summon minecraft:armor_stand 3.5 4 8.5 {Tags:[\"v\",\"aqua\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_aqua @e[tag=aqua]",
+    "summon minecraft:armor_stand 4.5 4 8.5 {Tags:[\"v\",\"red\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_red @e[tag=red]",
+    "summon minecraft:armor_stand 5.5 4 8.5 {Tags:[\"v\",\"light_purple\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_light_purple @e[tag=light_purple]",
+    "summon minecraft:armor_stand 6.5 4 8.5 {Tags:[\"v\",\"yellow\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_yellow @e[tag=yellow]",
+    "summon minecraft:armor_stand 7.5 4 8.5 {Tags:[\"v\",\"white\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_white @e[tag=white]"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand -4 4 7 {Tags:[\"v\",\"red\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand -3.7 4 8 {Tags:[\"v\",\"blue\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand -1 4 8 {Tags:[\"v\",\"red\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand -0.7 4 7 {Tags:[\"v\",\"blue\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand 2 4 7 {Tags:[\"v\",\"red\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand 2.3 4 8 {Tags:[\"v\",\"red\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand 5 4 7 {Tags:[\"v\",\"green\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "summon minecraft:armor_stand 5.4 4 7 {Tags:[\"v\",\"yellow\"],Rotation:[180f,0f],NoBasePlate:1b}",
+    "team join t_red @e[tag=red]",
+    "team join t_blue @e[tag=blue]",
+    "team join t_green @e[tag=green]",
+    "team join t_yellow @e[tag=yellow]"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:block_display -5 5 7 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},glow_color_override:16711680}",
+    "summon minecraft:block_display -3 5 7 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},glow_color_override:65280}",
+    "summon minecraft:block_display -1 5 7 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},glow_color_override:1193046}",
+    "summon minecraft:block_display 1 5 7 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},glow_color_override:-1}",
+    "summon minecraft:block_display 3 5 7 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},glow_color_override:0}",
+    "summon minecraft:block_display 5 5 7 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},glow_color_override:2130771712}"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "teams_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "teams_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "over_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "over_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "override_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "override_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  }
+ ]
+}

@@ -1,0 +1,578 @@
+{
+ "name": "g1_width",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand 0.5 4 2.5 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b}"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand 0.5 4 3.5 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b}"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand 0.5 4 6 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b}"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand 0.5 4 10 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b}"
+   ]
+  },
+  {
+   "tick": 191,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 197,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand 0.5 4 20 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b}"
+   ]
+  },
+  {
+   "tick": 216,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 225,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand 0.5 4 40 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b}"
+   ]
+  },
+  {
+   "tick": 241,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 247,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 250,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:block_display 0 5 6 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}"
+   ]
+  },
+  {
+   "tick": 266,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 272,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 275,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:block_display 0.03 5 20 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"}}"
+   ]
+  },
+  {
+   "tick": 291,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 297,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {block_state:{Name:\"minecraft:cobweb\"}}"
+   ]
+  },
+  {
+   "tick": 316,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 322,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 325,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {block_state:{Name:\"minecraft:glass\"}}"
+   ]
+  },
+  {
+   "tick": 341,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 347,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {block_state:{Name:\"minecraft:red_stained_glass\"}}"
+   ]
+  },
+  {
+   "tick": 366,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 372,
+   "commands": [
+    "execute as @e[tag=v] run data merge entity @s {Glowing:0b}"
+   ]
+  },
+  {
+   "tick": 375,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d025_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d025_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d035_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d035_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d060_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d060_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d100_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "d100_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "d200_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "d200_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "d400_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "d400_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "cube_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "cube_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "cubefar_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "cubefar_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "web_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "web_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "glass_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "glass_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "stained_off"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "stained_on"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
