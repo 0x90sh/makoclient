@@ -2,6 +2,8 @@ use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use crate::unicode_font::trim_page;
+
 use crate::{
     GLYPH_CELL_BYTES, GLYPH_SIZES_PATH, GlyphSizes, Image, MinecraftDir, ResourcePack, VersionJar,
     decode_png, glyph_cell, glyph_location, glyph_page_path, page_alpha,
@@ -118,11 +120,8 @@ impl UnicodeFont {
         let slot = &mut pages[usize::from(page)];
         if matches!(slot, Page::Unread) {
             *slot = match loader(page).and_then(|image| {
-                let alpha = page_alpha(&image)?;
-                Some(Page::Ready {
-                    size: image.width,
-                    alpha,
-                })
+                let (size, alpha) = trim_page(page_alpha(&image)?, image.width);
+                Some(Page::Ready { size, alpha })
             }) {
                 Some(ready) => ready,
                 None => Page::Missing,

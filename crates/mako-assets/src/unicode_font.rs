@@ -72,6 +72,28 @@ pub fn page_alpha(page: &Image) -> Option<Vec<u8>> {
     })
 }
 
+/// The side of the largest page that is kept: 16 glyphs of `GLYPH_CELL` pixels.
+pub(crate) const KEPT_PAGE_SIZE: u32 = GLYPH_CELL * 16;
+
+/// A larger page cut down to the pixels `glyph_cell` samples from it, so the glyphs stay the
+/// same. Smaller pages are kept as they are.
+pub(crate) fn trim_page(alpha: Vec<u8>, page_size: u32) -> (u32, Vec<u8>) {
+    if page_size <= KEPT_PAGE_SIZE
+        || !page_size.is_multiple_of(16)
+        || alpha.len() != page_size as usize * page_size as usize
+    {
+        return (page_size, alpha);
+    }
+    let source = page_size / 16;
+    let at = |to: u32| to / GLYPH_CELL * source + to % GLYPH_CELL * source / GLYPH_CELL;
+    let mut kept = Vec::with_capacity((KEPT_PAGE_SIZE * KEPT_PAGE_SIZE) as usize);
+    for y in 0..KEPT_PAGE_SIZE {
+        let row = at(y) as usize * page_size as usize;
+        kept.extend((0..KEPT_PAGE_SIZE).map(|x| alpha[row + at(x) as usize]));
+    }
+    (KEPT_PAGE_SIZE, kept)
+}
+
 pub fn glyph_cell(alpha: &[u8], page_size: u32, point: u16) -> Option<[u8; GLYPH_CELL_BYTES]> {
     if page_size < GLYPH_CELL
         || !page_size.is_multiple_of(16)
@@ -184,6 +206,16 @@ mod tests {
         }
         let cell = glyph_cell(&alpha, 512, 0x0001).unwrap();
         assert!(cell.iter().skip(3).step_by(4).all(|a| *a == 255));
+    }
+
+    #[test]
+    fn a_trimmed_page_gives_the_same_cells() {
+        let alpha: Vec<u8> = (0..512u32 * 512).map(|i| (i % 251) as u8).collect();
+        let (size, kept) = trim_page(alpha.clone(), 512);
+        assert_eq!((size, kept.len()), (256, 256 * 256));
+        for point in [0, 0x41, 0xff] {
+            assert_eq!(glyph_cell(&kept, size, point), glyph_cell(&alpha, 512, point));
+        }
     }
 
     #[test]
