@@ -50,6 +50,18 @@ pub(super) struct Aim {
     pub entity: Option<EntityHit>,
 }
 
+/// The keys do nothing while a screen is open. A dig waits until it closes and ends then, a meal
+/// goes on, and a use click that came just before the screen acts after it, but an attack click
+/// is lost (`close_after_dig`, `eat_chest`, `use_chest_close_3`, `click_chest_close_3`). A key opens its screen inside the tick, so the rest of that tick
+/// still finds the held keys up (`dig_inventory`, `eat_open_0`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Screen {
+    #[default]
+    None,
+    OpenedByKey,
+    Open,
+}
+
 impl LocalPlayer {
     /// Counts a press for the next tick.
     pub fn press(&mut self, key: Key) {
@@ -118,6 +130,15 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        match self.screen {
+            Screen::None => {}
+            Screen::OpenedByKey => self.screen = Screen::Open,
+            Screen::Open => {
+                self.miss_delay = u8::MAX;
+                self.refresh_hands(world);
+                return;
+            }
+        }
         let mut clicks = std::mem::take(&mut self.clicks);
         for (slot, count) in (0..).zip(&mut clicks.hotbar) {
             if *count > 0 {
@@ -208,6 +229,36 @@ impl LocalPlayer {
         out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
     }
 
+    /// Whether a screen takes the keys, and whether a key of the player opened it.
+    pub fn set_screen(&mut self, open: bool, by_key: bool) {
+        self.screen = match (open, self.screen) {
+            (false, _) => Screen::None,
+            (true, Screen::None) if by_key => Screen::OpenedByKey,
+            (true, Screen::None) => Screen::Open,
+            (true, screen) => screen,
+        };
+        if open {
+            self.attack_held = false;
+            self.use_down = false;
+        }
+    }
+
+    /// Puts what a used up stack leaves into the empty hand.
+    pub(super) fn leave(&mut self, offhand: bool, left: Slot) {
+        let hand = if offhand {
+            &mut self.offhand
+        } else {
+            &mut self.held
+        };
+        if !hand.is_empty() || left.is_empty() {
+            return;
+        }
+        *hand = left.clone();
+        if let Some((_, stack)) = self.spent.last_mut() {
+            *stack = left;
+        }
+    }
+
     /// Takes one of the stack that was used, which creative mode does not.
     pub(super) fn spend(&mut self, offhand: bool) {
         if !self.player.abilities.instabuild {
@@ -279,9 +330,13 @@ impl LocalPlayer {
         if *current != self.held {
             self.held = current.clone();
             self.held_use = self.dig_data.held_use(&self.held, &view.world.registries);
+            self.remainders[0] = self.dig_data.remainder(&self.held, &view.world.registries);
         }
         if let Some(offhand) = offhand {
             self.offhand = offhand;
+            self.remainders[1] = self
+                .dig_data
+                .remainder(&self.offhand, &view.world.registries);
             self.offhand_use = self
                 .dig_data
                 .held_use(&self.offhand, &view.world.registries);
@@ -301,7 +356,7 @@ impl LocalPlayer {
     }
 
     /// Puts what drops and uses left into the inventory, before the server answers.
-    pub(super) fn commit_spent(&mut self, world: &mut World) {
+    pub fn commit_spent(&mut self, world: &mut World) {
         for (slot, left) in self.spent.drain(..) {
             if let Some(cell) = world.inventory.player_slots.get_mut(slot) {
                 *cell = left;

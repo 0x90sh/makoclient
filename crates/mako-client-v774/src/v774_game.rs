@@ -2483,8 +2483,6 @@ impl Game {
             self.controls.resume(&held, Instant::now());
         }
         if !grab {
-            // Vanilla lets go of every key when a screen opens: an item in use
-            // is released on the next tick.
             self.local.release_use();
             self.mod_hud.release();
         }
@@ -3187,6 +3185,8 @@ impl Game {
             && !self.loading.is_open())
         .then(|| self.before_correction());
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        // Before the next packet, which has the last word about the same slot.
+        self.local.commit_spent(&mut self.world);
         if let Some(before) = before {
             self.log_correction(before);
         }
@@ -4539,6 +4539,8 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
+        let by_key = self.inventory_open || self.chat.is_open() || self.advancements.is_open();
+        self.local.set_screen(self.screen_wants_mouse(), by_key);
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);

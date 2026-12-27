@@ -38,7 +38,13 @@ use serde_json::{Value, json};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SETS: &[&str] = &["1.21.11-pvp", "1.21.11-pvp-keys", "1.21.11-pvp-more"];
+const SETS: &[&str] = &[
+    "1.21.11-pvp",
+    "1.21.11-pvp-keys",
+    "1.21.11-pvp-more",
+    "1.21.11-pvp-answers",
+    "1.21.11-pvp-screens",
+];
 const TICK: f32 = 0.05;
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
@@ -71,6 +77,23 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         "minecraft:equippable": {"slot": "chest"},
         "minecraft:max_damage": 432
     });
+    let left = |id: &str| json!({"count": 1, "id": format!("minecraft:{id}")});
+    let stew = json!({
+        "minecraft:consumable": {},
+        "minecraft:food": {"nutrition": 6},
+        "minecraft:use_remainder": left("bowl")
+    });
+    let honey = json!({
+        "minecraft:consumable": {"consume_seconds": 2.0, "animation": "drink"},
+        "minecraft:food": {"nutrition": 6, "can_always_eat": true},
+        "minecraft:use_remainder": left("glass_bottle")
+    });
+    let drink = |id: &str| {
+        json!({
+            "minecraft:consumable": {"animation": "drink"},
+            "minecraft:use_remainder": left(id)
+        })
+    };
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     vec![
         (1, "minecraft:stone", block("stone")),
@@ -85,6 +108,8 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (936, "minecraft:diamond_sword", json!({})),
         (946, "minecraft:stick", json!({})),
         (986, "minecraft:golden_apple", apple),
+        (892, "minecraft:bowl", json!({})),
+        (1012, "minecraft:bucket", json!({})),
         (1016, "minecraft:snowball", json!({})),
         (1031, "minecraft:egg", json!({})),
         (1053, "minecraft:fishing_rod", json!({})),
@@ -95,6 +120,12 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
         (1303, "minecraft:totem_of_undying", json!({})),
+        (1120, "minecraft:glass_bottle", json!({})),
+        (1381, "minecraft:honey_bottle", honey),
+        // No packet of the scenes names these, so their numbers are free.
+        (1501, "minecraft:mushroom_stew", stew),
+        (1502, "minecraft:potion", drink("glass_bottle")),
+        (1503, "minecraft:milk_bucket", drink("bucket")),
     ]
 }
 
@@ -220,6 +251,11 @@ impl Game {
                     {"id": 86, "default": true, "properties": {"level": "0"}}
                 ]},
                 "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
+                "minecraft:chest": {"states": [{"id": 3787, "default": true, "properties": {
+                    "facing": "north", "type": "single", "waterlogged": "false"
+                }}]},
+                // No packet of the scenes names this state, so its number is free.
+                "minecraft:slime_block": {"states": [{"id": 4000, "default": true}]},
             })
             .to_string()
             .as_bytes(),
@@ -238,7 +274,9 @@ impl Game {
         let report = ItemRegistry::from_items_report(Value::Object(report).to_string().as_bytes())?;
 
         let mut world = World::new(Dimension::OVERWORLD);
-        let names = by_id(listing.iter().map(|(id, name, _)| (*id, *name)))?;
+        let mut names: Vec<_> = listing.iter().map(|(id, name, _)| (*id, *name)).collect();
+        names.sort_unstable();
+        let names = by_id(names)?;
         world.registries = RegistryLookups::from_registries(
             &[
                 registry("minecraft:item", names),
@@ -444,7 +482,9 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
-        if self.local.apply_event(&event, &mut self.out) {
+        let consumed = self.local.apply_event(&event, &mut self.out);
+        self.local.commit_spent(&mut self.world);
+        if consumed {
             return;
         }
         let entities = &mut self.world.entities;
@@ -801,6 +841,10 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     for (tick, want) in ticks[1..].iter().enumerate() {
         let (step, first) = script.next().ok_or("trace longer than the scenario")?;
         game.out.clear();
+        let early = first && step["click_early"] == true;
+        if early {
+            game.press(step, first)?;
+        }
         for packet in want["packets"].as_array().into_iter().flatten() {
             game.receive(packet)?;
         }
@@ -812,7 +856,13 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
             pitch,
             relative_pitch: false,
         });
-        game.press(step, first)?;
+        if !early {
+            game.press(step, first)?;
+        }
+        let screen = want["screen"].as_str().unwrap_or("");
+        // The recorder opens these two with their keys, inside the tick.
+        let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
+        game.local.set_screen(!screen.is_empty(), by_key);
         game.tick(input_of(step));
         let diffs = game.compare(want)?;
         if !diffs.is_empty() {
