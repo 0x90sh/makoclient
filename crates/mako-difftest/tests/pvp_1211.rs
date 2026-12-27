@@ -16,9 +16,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos, MoveEntityPosRot,
-    MoveEntityRot, OpenScreen, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion,
-    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes,
-    UpdateMobEffect,
+    MoveEntityRot, OpenScreen, PlayerInfoRemove, PlayerInfoUpdate, RemoveEntities, RemoveMobEffect,
+    RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
+    UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -47,6 +47,7 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-pushers",
     "1.21.11-pvp-heights",
     "1.21.11-pvp-interaction",
+    "1.21.11-targets",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
 ];
@@ -462,6 +463,12 @@ impl Game {
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
             ("recv_set_health", _) => PlayEvent::Health(body::<SetHealth>(packet)?),
             ("recv_cooldown", _) => PlayEvent::Cooldown(body::<Cooldown>(packet)?),
+            ("recv_player_info_update", _) => {
+                PlayEvent::PlayerInfoUpdate(body::<PlayerInfoUpdate>(packet)?)
+            }
+            ("recv_player_info_remove", _) => {
+                PlayEvent::PlayerInfoRemove(body::<PlayerInfoRemove>(packet)?)
+            }
             ("recv_open_screen", _) => PlayEvent::OpenScreen(body::<OpenScreen>(packet)?),
             ("recv_game_event", _) => PlayEvent::GameEvent(body::<GameEvent>(packet)?),
             ("recv_explode", _) => PlayEvent::Explosion(Box::new(body::<Explosion>(packet)?)),
@@ -542,6 +549,14 @@ impl Game {
             PlayEvent::AcknowledgeBlockChange(sequence) => {
                 self.local
                     .acknowledge_block_changes(&mut self.world, sequence);
+            }
+            PlayEvent::Passengers(p) => {
+                self.local.passengers_changed(p.entity_id, &p.passengers);
+                entities.set_passengers(&p);
+            }
+            PlayEvent::PlayerInfoUpdate(p) => self.world.players.apply_update(&p),
+            PlayEvent::PlayerInfoRemove(p) => {
+                self.world.players.apply_remove(&p);
             }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {

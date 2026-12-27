@@ -3139,7 +3139,15 @@ impl LocalPlayer {
         let reach = ranges
             .entity_interaction_range
             .max(ranges.block_interaction_range);
+        // Nor is the own mount a target, or whoever rides it too (`mount_horse_55`,
+        // `boat_passenger_180`).
+        let mount = self.vehicle_id();
+        let riders = mount.and_then(|id| world.entities.get(id));
+        let riders = riders.map_or(&[][..], |mount| &mount.passengers);
         world.entities.iter().filter_map(move |entity| {
+            if Some(entity.id) == mount || riders.contains(&entity.id) {
+                return None;
+            }
             let place = self.place_of(entity);
             let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
             if away > WIDEST_HALF {
