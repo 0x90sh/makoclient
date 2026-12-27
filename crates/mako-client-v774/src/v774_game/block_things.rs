@@ -382,9 +382,10 @@ impl BlockThings {
                 "conduit" => {
                     let (cell, uploads) = (start() + CONDUIT_CELL, &mut self.uploads);
                     let quads = &mut self.quads;
-                    if self.conduits.draw(
-                        pos, corner, view, cell, light, quads, mesh, uploads, read,
-                    ) {
+                    if self
+                        .conduits
+                        .draw(pos, corner, view, cell, light, quads, mesh, uploads, read)
+                    {
                         self.loaded[usize::from(CONDUIT_CELL)] = true;
                         continue;
                     }
@@ -426,7 +427,7 @@ impl BlockThings {
                 _ => {}
             }
         }
-        let (game_ticks, partial) = (view.game_ticks, view.partial);
+        let game_ticks = view.game_ticks;
         self.beams(world, registry, eye, game_ticks, mesh, read);
         self.gateways(world, registry, eye, game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
