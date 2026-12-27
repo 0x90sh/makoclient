@@ -1,13 +1,7 @@
 {
- "name": "cl_inside",
+ "name": "cl_high",
  "loose": true,
  "harness_gamma": 0.5,
- "cleanup": [
-  "tp @p 0.5 4 0.5",
-  "time set 6000",
-  "weather clear 1000000",
-  "gamemode survival @p"
- ],
  "spectator": true,
  "harness_view_distance": 16,
  "start": {
@@ -15,7 +9,7 @@
   "y": 4.0,
   "z": 0.5,
   "yaw": 0.0,
-  "pitch": 0.0
+  "pitch": 35.0
  },
  "blocks": [
   {
@@ -44,89 +38,115 @@
   {
    "tick": 5,
    "commands": [
+    "tp @p 0.5 205 0.5"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 390,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 430,
+   "commands": [
+    "time set 6000",
+    "weather thunder 1000000"
+   ]
+  },
+  {
+   "tick": 560,
+   "commands": [
+    "weather clear 1000000",
     "tp @p 0.5 192.7 0.5"
    ]
   },
   {
-   "tick": 300,
+   "tick": 690,
    "commands": [
     "tp @p 12.5 192.7 0.5"
    ]
   },
   {
-   "tick": 312,
+   "tick": 702,
    "commands": [
     "tp @p 24.5 192.7 0.5"
    ]
   },
   {
-   "tick": 324,
+   "tick": 714,
    "commands": [
     "tp @p 36.5 192.7 0.5"
    ]
   },
   {
-   "tick": 336,
+   "tick": 726,
    "commands": [
     "tp @p 48.5 192.7 0.5"
    ]
   },
   {
-   "tick": 348,
+   "tick": 738,
    "commands": [
     "tp @p 60.5 192.7 0.5"
    ]
   },
   {
-   "tick": 360,
+   "tick": 750,
    "commands": [
     "tp @p 72.5 192.7 0.5"
    ]
   },
   {
-   "tick": 372,
+   "tick": 762,
    "commands": [
     "tp @p 84.5 192.7 0.5"
    ]
   },
   {
-   "tick": 384,
+   "tick": 774,
    "commands": [
     "tp @p 24.5 189.6 0.5"
    ]
   },
   {
-   "tick": 404,
+   "tick": 794,
    "commands": [
     "tp @p 24.5 190.6 0.5"
    ]
   },
   {
-   "tick": 424,
+   "tick": 814,
    "commands": [
     "tp @p 24.5 190.8 0.5"
    ]
   },
   {
-   "tick": 444,
+   "tick": 834,
    "commands": [
     "tp @p 24.5 191.7 0.5"
    ]
   },
   {
-   "tick": 464,
+   "tick": 854,
    "commands": [
     "tp @p 24.5 194.6 0.5"
    ]
   },
   {
-   "tick": 484,
+   "tick": 874,
    "commands": [
     "tp @p 24.5 194.8 0.5"
    ]
   },
   {
-   "tick": 504,
+   "tick": 894,
    "commands": [
     "tp @p 24.5 195.6 0.5"
    ]
@@ -135,6 +155,69 @@
  "steps": [
   {
    "ticks": 300,
+   "keys": "",
+   "pitch": 35.0,
+   "screenshot": "down35",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 70.0,
+   "screenshot": "down70",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 35.0,
+   "screenshot": "east"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 35.0,
+   "screenshot": "west"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 35.0,
+   "screenshot": "north"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0,
+   "screenshot": "level"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "pitch": 35.0,
+   "screenshot": "t12500",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "pitch": 35.0,
+   "screenshot": "t18000",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 130,
+   "keys": "",
+   "pitch": 35.0,
+   "screenshot": "storm",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 130,
    "keys": "",
    "pitch": 0.0,
    "screenshot": "x000",
