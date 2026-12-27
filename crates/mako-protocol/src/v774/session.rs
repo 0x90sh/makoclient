@@ -167,6 +167,9 @@ pub struct ConnectOptions {
     pub chat_keys: Option<ChatKeys>,
     pub packs: PackHook,
     pub known_data: KnownDataHook,
+    /// The server's name in the handshake, when it is not the one to connect to
+    /// (`address::Address`).
+    pub announced: Option<String>,
 }
 
 impl Default for ConnectOptions {
@@ -179,6 +182,7 @@ impl Default for ConnectOptions {
             chat_keys: None,
             packs: PackHook::default(),
             known_data: KnownDataHook::default(),
+            announced: None,
         }
     }
 }
@@ -1058,7 +1062,7 @@ pub fn connect(
         &codec,
         &Handshake {
             protocol_version: PROTOCOL,
-            server_address: host.to_owned(),
+            server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
             server_port: port,
             next_state: NextState::Login,
         },

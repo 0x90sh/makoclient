@@ -682,6 +682,19 @@ impl SaveTarget {
         &self.dir
     }
 
+    /// Players without an account were saved under the id 0 before they sent the id of their name.
+    /// The owner of the world gets that file under its own id; a guest does not.
+    pub fn hand_over_nameless_player(&self, owner: u128) {
+        if player_path(&self.dir, owner).exists() {
+            return;
+        }
+        if let Some(data) = self.load_player(0)
+            && let Err(error) = self.write_player(owner, &data)
+        {
+            log::error!("cannot hand the old player file over: {error}");
+        }
+    }
+
     /// A damaged player file is moved aside as `<uuid>.json.damaged` before the
     /// player starts fresh, so the next save does not overwrite what is left.
     pub fn load_player(&self, uuid: u128) -> Option<PlayerDataV774> {
@@ -1634,6 +1647,19 @@ mod tests {
             )
             .expect("open");
         assert!(target.load_player(9).is_none());
+        let named = 0xe6fe_4328_f877_35aa_9a44_1529_4b77_b1e6;
+        target.hand_over_nameless_player(named);
+        assert!(target.load_player(named).is_none());
+        let mut old = PlayerDataV774::new();
+        old.selected = 3;
+        write_player(target.dir(), 0, &old).expect("write");
+        assert!(target.load_player(named).is_none(), "a guest");
+        target.hand_over_nameless_player(named);
+        assert_eq!(target.load_player(named), Some(old));
+        let newer = PlayerDataV774::new();
+        write_player(target.dir(), named, &newer).expect("write");
+        target.hand_over_nameless_player(named);
+        assert_eq!(target.load_player(named), Some(newer));
         assert!(!file.exists());
         assert_eq!(
             std::fs::read(file.with_extension("json.damaged")).expect("kept"),
