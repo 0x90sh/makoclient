@@ -133,6 +133,16 @@ impl FlatWorld {
         (offset < self.dimension.height).then_some((offset / 16) as usize)
     }
 
+    pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+        if !self.chunks.contains_key(&(cx, cz)) {
+            self.column_mut(cx, cz);
+        }
+        self.chunks
+            .get(&(cx, cz))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let index = self.section_index(y)?;
         let local_y = (y - self.dimension.min_y) as usize & 15;
@@ -713,6 +723,87 @@ impl ServerWorld {
             Self::Flat(world) => world.block(x, y, z),
             Self::Generated(world) => world.block(x, y, z),
         }
+    }
+
+    fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+        match self {
+            Self::Flat(world) => world.column(cx, cz),
+            Self::Generated(world) => world.column(cx, cz),
+        }
+    }
+
+    /// Whether a cell of column (x, z) from `from_y` to the top of the world `stops`; a section
+    /// of one state is asked once.
+    pub(super) fn any_from(
+        &mut self,
+        x: i32,
+        from_y: i32,
+        z: i32,
+        stops: &dyn Fn(BlockState) -> bool,
+    ) -> bool {
+        let dimension = self.dimension();
+        let height = dimension.height as usize;
+        let mut offset = from_y.saturating_sub(dimension.min_y).max(0) as usize;
+        if offset >= height {
+            return false;
+        }
+        let column = self.column(x >> 4, z >> 4);
+        while offset < height {
+            let Some(section) = column.get(offset / 16) else {
+                break;
+            };
+            let end = ((offset / 16 + 1) * 16).min(height);
+            let found = match section {
+                Section::Uniform(state) => stops(*state),
+                _ => (offset..end)
+                    .any(|y| stops(section.get((x & 15) as usize, y & 15, (z & 15) as usize))),
+            };
+            if found {
+                return true;
+            }
+            offset = end;
+        }
+        false
+    }
+
+    /// Whether a section within `reach` steps (summed over the three axes) of a cell holds a
+    /// state `wanted` accepts, judged by its palette: `false` means no such cell is in reach,
+    /// `true` that one may be.
+    pub(super) fn may_hold_near(
+        &mut self,
+        [x, y, z]: [i32; 3],
+        reach: i32,
+        wanted: &dyn Fn(BlockState) -> bool,
+    ) -> bool {
+        let dimension = self.dimension();
+        let low = dimension.min_y;
+        let high = low + dimension.height as i32 - 1;
+        let outside = |at: i32, from: i32, to: i32| (from - at).max(at - to).max(0);
+        for cx in (x - reach) >> 4..=(x + reach) >> 4 {
+            for cz in (z - reach) >> 4..=(z + reach) >> 4 {
+                let across =
+                    reach - outside(x, cx * 16, cx * 16 + 15) - outside(z, cz * 16, cz * 16 + 15);
+                let bottom = y.saturating_sub(across.max(0)).max(low);
+                let top = y.saturating_add(across.max(0)).min(high);
+                if across < 0 || bottom > top {
+                    continue;
+                }
+                let column = self.column(cx, cz);
+                let mut sections = (bottom - low) as usize / 16..=(top - low) as usize / 16;
+                let held = sections.any(|index| match column.get(index) {
+                    Some(Section::Uniform(state)) => wanted(*state),
+                    Some(Section::Palette { palette, .. }) => {
+                        palette.iter().any(|&state| wanted(state))
+                    }
+                    Some(Section::Direct(_)) => true,
+                    None => false,
+                });
+                if held {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {

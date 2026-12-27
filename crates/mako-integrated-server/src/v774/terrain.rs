@@ -732,6 +732,16 @@ impl TerrainWorld {
         (offset < self.dimension.height).then_some((offset / 16) as usize)
     }
 
+    pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+        if !self.chunks.contains_key(&(cx, cz)) {
+            self.column_mut(cx, cz);
+        }
+        self.chunks
+            .get(&(cx, cz))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let index = self.section_index(y)?;
         let local_y = (y - self.dimension.min_y) as usize & 15;
