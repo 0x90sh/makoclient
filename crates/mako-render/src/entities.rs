@@ -811,6 +811,7 @@ impl EntityMesh {
     #[cfg(test)]
     pub(crate) fn holds_boxes(&self) -> bool {
         self.batches.iter().any(|batch| !batch.boxes.is_empty())
+            || self.parts().iter().any(|part| part.holds_boxes())
     }
 
     #[cfg(test)]
