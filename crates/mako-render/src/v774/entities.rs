@@ -15,6 +15,7 @@ use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
 use super::mob_models::MobQuad;
+use crate::daylight::Lighting;
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
@@ -161,6 +162,7 @@ pub struct EntityMeshV774 {
     glint: Glint,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
+    lighting: Option<Lighting>,
 }
 
 impl EntityMeshV774 {
@@ -178,6 +180,25 @@ impl EntityMeshV774 {
     /// tint of block light); `None` is white. Glowing layers ignore it.
     pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
         self.light_tint = tint;
+    }
+
+    /// The light map that [`Self::push_in_cell`] lights with.
+    pub fn set_lighting(&mut self, lighting: Lighting) {
+        self.lighting = Some(lighting);
+    }
+
+    /// A part of a block entity in a cell with these sky and block light levels.
+    pub fn push_in_cell(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        [sky, block]: [u8; 2],
+    ) {
+        let (brightness, tint) = self
+            .lighting
+            .map_or((1.0, [1.0; 3]), |lighting| lighting.against_day(sky, block));
+        self.push_tinted(quads, false, slot, tex_size, brightness, false, tint);
     }
 
     pub fn clear(&mut self) {

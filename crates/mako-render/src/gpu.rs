@@ -1460,7 +1460,14 @@ impl Renderer {
 
     pub fn set_sky_state(&mut self, state: SkyState) {
         self.sky_state = state;
-        self.world.set_end_light(state.dimension == Dimension::End);
+        self.world.set_end_light(
+            state
+                .dimension_light
+                .map_or(state.dimension == Dimension::End, |light| light.end),
+        );
+        if let Some(light) = state.dimension_light {
+            self.world.set_ambient_light(light.ambient);
+        }
         self.world
             .set_nether_faces(state.sight.is_some() && state.dimension == Dimension::Nether);
         self.world.set_night_vision(state.night_vision);
@@ -1468,26 +1475,19 @@ impl Renderer {
             &mut self.world,
             celestial_angle(state.time),
             self.weather,
-            state.sight.is_some(),
+            &state,
         );
     }
 
-    /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
-    /// scales the sky light level per channel with the weather (`rain_light`).
-    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
-        if !modern {
-            world.set_sun_brightness(weathered_sun_brightness(angle, weather));
-            world.set_sky_scale(0.0, 0.0);
-            return;
-        }
-        let time_only = WeatherView {
-            rain: 0.0,
-            thunder: 0.0,
-            ..weather
-        };
-        world.set_sun_brightness(weathered_sun_brightness(angle, time_only));
-        let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
-        world.set_sky_scale(red_green, blue);
+    /// The sky light of the lightmap: the sun brightness in 1.8.9, the colour of the dimension's
+    /// sky light in 1.21.11.
+    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, state: &SkyState) {
+        world.set_sun_brightness(weathered_sun_brightness(angle, weather));
+        world.set_sky_light(
+            state
+                .dimension_light
+                .map(|light| light.sky(state.time, weather)),
+        );
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
@@ -2141,7 +2141,7 @@ impl Renderer {
             &mut self.world,
             environment.angle,
             environment.weather,
-            self.sky_state.sight.is_some(),
+            &self.sky_state,
         );
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
