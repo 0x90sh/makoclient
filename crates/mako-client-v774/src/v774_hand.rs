@@ -627,6 +627,24 @@ mod tests {
     }
 
     #[test]
+    fn a_held_item_that_changes_its_colour_every_tick_is_baked_and_uploaded_once() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let (mut bakes, mut uploads) = (0, 0);
+        for colour in 0..100 {
+            let name = format!("minecraft:potion|tint:{colour:06x}");
+            let bake = |_: &str| {
+                bakes += 1;
+                Some(sprite())
+            };
+            let [upload, _] = hand.fill(&scene(Some(&name)), [60, 61], bake, &mut mesh);
+            uploads += usize::from(upload.is_some());
+            assert_eq!(mesh.quad_count(), 1);
+        }
+        assert_eq!((bakes, uploads, hand.baked.len()), (1, 1, 1));
+    }
+
+    #[test]
     fn a_drawn_bow_and_a_loaded_crossbow_leave_the_other_hand_out() {
         let mut hands = scene(Some("minecraft:bow"));
         hands.off.name = Some("minecraft:torch");

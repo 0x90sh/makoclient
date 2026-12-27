@@ -723,6 +723,23 @@ mod tests {
     }
 
     #[test]
+    fn twenty_colours_of_one_item_share_its_cell_and_are_all_drawn() {
+        let mut items = DroppedItems::default();
+        let mut mesh = EntityMeshV774::default();
+        let looks: Vec<_> = (0..20)
+            .map(|n| format!("minecraft:potion|tint:{n:06x}"))
+            .collect();
+        for look in &looks {
+            items.ensure(look, &mut |_| Some(sprite(false)));
+        }
+        for look in &looks {
+            items.draw_sprite(look, Mat4::IDENTITY, 1.0, &mut mesh);
+        }
+        assert_eq!(mesh.quad_count(), looks.len());
+        assert_eq!(items.drain_uploads().count(), 1);
+    }
+
+    #[test]
     fn a_held_item_sits_in_the_hand_in_front_of_the_body() {
         // Body yaw 0 faces +Z; the right hand is on -X, the left on +X.
         let right = held_centre(false, [true, false]);
