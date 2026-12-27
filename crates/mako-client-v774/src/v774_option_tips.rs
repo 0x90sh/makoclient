@@ -13,7 +13,7 @@ use crate::widgets::Rect;
 /// Real tooltips keep a 170 wide line (runs 50960239749, 50995912492).
 const LINE_W: f32 = 170.0;
 /// From the box's place to the cursor that [`draw_tooltip`] wants for it.
-const TO_CURSOR: f32 = 16.0;
+const TO_CURSOR: f32 = 14.0;
 /// A box that would end below this distance from the bottom goes above the widget: one ending 37
 /// from the bottom stays below, one ending 24 from it does not.
 const KEEP_FREE: f32 = 30.0;
@@ -119,16 +119,32 @@ pub fn draw(ui: &mut Ui, text: &str, cursor: (f32, f32), widget: Rect) {
         marks: 0,
         events: None,
     };
-    let lines = wrap_spans(ui, &[span], LINE_W);
+    let mut lines = wrap_spans(ui, &[span], LINE_W);
+    let mut width = 0.0_f32;
+    for last in lines.iter_mut().filter_map(|line| line.last_mut()) {
+        last.text.truncate(last.text.trim_end().len());
+        width = width.max(ui.text_width(&last.text, TEXT_SIZE, Weight::Regular));
+    }
     let y = beside(widget, lines.len(), ui.size().1);
-    draw_tooltip(ui, &lines, (cursor.0, y));
+    let x = keep_inside(cursor.0.floor(), width, ui.size().0);
+    draw_tooltip(ui, &lines, (x, y));
+}
+
+/// The cursor for a text `width` wide: here the edge of the box counts, not only its text, when it
+/// goes to the other side of the mouse (`sounds`, end0r and end1r).
+fn keep_inside(cursor: f32, width: f32, screen: f32) -> f32 {
+    if cursor + 12.0 + width + 3.0 > screen {
+        cursor - 24.0 - width
+    } else {
+        cursor
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Top of the box against the row's top, both from the recorded frames; the drawn cursor is 18
+    /// Top of the box against the row's top, both from the recorded frames; the drawn cursor is 16
     /// under the top of what [`draw_tooltip`] fills.
     #[test]
     fn the_box_is_where_the_real_client_puts_it() {
@@ -146,8 +162,14 @@ mod tests {
             (157.0, 1, 175.0),
         ] {
             let at = beside(Rect::new(0.0, row, 150.0, 20.0), lines, 240.0);
-            assert_eq!(at - 18.0, top, "row {row}, {lines} lines");
+            assert_eq!(at - 16.0, top, "row {row}, {lines} lines");
         }
+    }
+
+    #[test]
+    fn a_box_at_the_right_edge_goes_to_the_left() {
+        assert_eq!(keep_inside(293.0, 122.0, 427.0), 147.0);
+        assert_eq!(keep_inside(293.0, 111.0, 427.0), 293.0);
     }
 
     #[test]
