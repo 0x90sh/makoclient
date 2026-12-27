@@ -102,6 +102,8 @@ const WORLD_TYPES: [(&str, &str, Option<WorldTypeV774>); 5] = [
 ];
 
 const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
+/// "Hardcore Mode" in the list (`w1_list`, run 52142243787).
+const HARDCORE: u32 = 0xff0000;
 const UNSUPPORTED: &str = "Not supported by this client yet";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -526,7 +528,7 @@ impl WorldScreen {
         } else {
             GameMode::Survival
         };
-        let difficulty = draft.difficulty;
+        let (difficulty, hardcore) = (draft.difficulty, draft.mode == Mode::Hardcore);
         let created = self.saves.create(
             draft.name.trim(),
             seed_of(&draft.seed),
@@ -535,7 +537,13 @@ impl WorldScreen {
             mako_integrated_server::now_ms(),
         );
         match created.and_then(|(folder, _)| {
-            self.saves.set_difficulty(&folder, difficulty)?;
+            let marked = if hardcore {
+                self.saves.set_hardcore(&folder)
+            } else {
+                self.saves.set_difficulty(&folder, difficulty)
+            };
+            // A world that is not what was asked for does not stay in the list.
+            marked.inspect_err(|_| drop(self.saves.delete(&folder)))?;
             Ok(folder)
         }) {
             Ok(folder) => WorldAction::Play(folder),
@@ -804,7 +812,6 @@ impl WorldScreen {
         let unavailable = !self.enabled(button) && button != Button::Difficulty;
         let text = match lang.get(&key) {
             _ if unavailable => UNSUPPORTED,
-            _ if button == Button::Mode && draft.mode == Mode::Hardcore => UNSUPPORTED,
             Some(text) => text,
             None => return,
         };
@@ -927,6 +934,7 @@ impl WorldScreen {
                 let played = fit(ui, &played, room);
                 draw_dated(ui, x, rect.y + 14.0, &played);
                 let mode = match meta.game_mode {
+                    _ if meta.hardcore => tr(lang, "gameMode.hardcore", "Hardcore Mode"),
                     GameMode::Survival => tr(lang, "gameMode.survival", "Survival Mode"),
                     GameMode::Creative => tr(lang, "gameMode.creative", "Creative Mode"),
                 };
@@ -936,7 +944,15 @@ impl WorldScreen {
                     GAME_VERSION,
                 );
                 let line = fit(ui, &line, room);
-                shadowed(ui, x, rect.y + 23.0, &line, GREY);
+                let red = if meta.hardcore && line.starts_with(mode) {
+                    mode.len()
+                } else {
+                    0
+                };
+                let (red, rest) = line.split_at(red);
+                shadowed(ui, x, rect.y + 23.0, red, HARDCORE);
+                let after = x + ui.text_width(red, TEXT_SIZE, Weight::Regular);
+                shadowed(ui, after, rect.y + 23.0, rest, GREY);
             }
             Err(error) => {
                 shadowed(ui, x, rect.y + 14.0, &entry.folder, GREY);
@@ -1022,6 +1038,7 @@ impl Draft {
     /// run 50995912492: same name, mode, type and seed).
     fn of(meta: &WorldMetaV774) -> Self {
         let mode = match meta.game_mode {
+            GameMode::Survival if meta.hardcore => Mode::Hardcore,
             GameMode::Survival => Mode::Survival,
             GameMode::Creative => Mode::Creative,
         };
@@ -1050,9 +1067,7 @@ impl Draft {
     }
 
     fn playable(&self) -> bool {
-        !self.name.trim().is_empty()
-            && self.mode != Mode::Hardcore
-            && WORLD_TYPES[self.world_type].2.is_some()
+        !self.name.trim().is_empty() && WORLD_TYPES[self.world_type].2.is_some()
     }
 
     /// The text field of the tab being shown, while it has the keyboard.
@@ -1439,6 +1454,22 @@ mod tests {
     }
 
     #[test]
+    fn a_hardcore_world_is_hard_and_re_created_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut screen = screen(dir.path());
+        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        assert!(matches!(
+            screen.key(KeyCode::Enter, None, SIZE.1),
+            WorldAction::Play(_)
+        ));
+        let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
+        let meta = worlds[0].meta.as_ref().unwrap();
+        assert_eq!((meta.hardcore, meta.difficulty), (true, 3));
+        assert_eq!(meta.game_mode, GameMode::Survival);
+        assert_eq!(Draft::of(meta).mode, Mode::Hardcore);
+    }
+
+    #[test]
     fn a_typed_seed_and_difficulty_are_saved() {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
@@ -1464,13 +1495,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         screen.press(centre_of(&screen, Button::Mode), SIZE);
-        assert!(!screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
-        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
-        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        assert!(screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
         screen.press(tab_centre(1), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         assert!(!screen.enabled(Button::Confirm));
+        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
     }
 
     #[test]

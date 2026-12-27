@@ -9782,6 +9782,11 @@ impl Game {
             let name: String = world.name.chars().take(32).collect();
             match saves.create(&name, 1, mode, WorldTypeV774::Flat, world.played) {
                 Ok((folder, _)) => {
+                    if world.hardcore
+                        && let Err(error) = saves.set_hardcore(&folder)
+                    {
+                        log::warn!("cannot make a fixture world hardcore: {error}");
+                    }
                     if let Err(error) = std::fs::rename(root.join(folder), root.join(&world.folder))
                     {
                         log::warn!("cannot name a fixture world: {error}");

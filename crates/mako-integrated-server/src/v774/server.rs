@@ -167,6 +167,7 @@ impl LocalServer {
         target: SaveTarget,
     ) -> Result<Self, ServerError> {
         config.game_mode = target.meta.game_mode;
+        config.hardcore = target.meta.hardcore;
         config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
@@ -280,10 +281,18 @@ struct Peer {
     last_attack: u64,
 }
 
+impl Peer {
+    /// The one life of a hardcore world is over.
+    fn lost(&self) -> bool {
+        self.session.vitals().dead || self.session.is_spectator()
+    }
+}
+
 fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     let mut data = PlayerDataV774::new();
     let vitals = session.vitals();
     data.dead = vitals.dead;
+    data.spectator = session.is_spectator();
     if game_mode == GameMode::Survival {
         data.vitals = Some(vitals.to_saved());
         data.score = session.score();
@@ -781,7 +790,10 @@ impl State {
         let Some(peer) = self.peers.get_mut(&id) else {
             return true;
         };
-        if peer.session.phase() != Phase::Play || peer.session.vitals().dead {
+        if peer.session.phase() != Phase::Play
+            || peer.session.vitals().dead
+            || peer.session.is_spectator()
+        {
             return true;
         }
         let held = peer.session.held_item_name();
@@ -822,6 +834,13 @@ impl State {
             return;
         };
         peer.session.set_online(online);
+        if self.config.one_player
+            && peer.session.phase() == Phase::Configuration
+            && let Some(target) = &mut self.save
+        {
+            let player = target.choose_player(peer.session.uuid());
+            peer.session.set_file(player);
+        }
         let entering = peer.session.phase() != Phase::Play;
         let mut out = Output::default();
         match peer
@@ -837,7 +856,9 @@ impl State {
                 if let Some(clicked) = out.bed.take() {
                     self.use_bed(id, clicked, &mut out);
                 }
-                if let Some(difficulty) = out.difficulty.take() {
+                if let Some(difficulty) = out.difficulty.take()
+                    && !self.config.hardcore
+                {
                     self.mobs.set_difficulty(difficulty);
                     if let Ok(payload) = (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
                         difficulty: i32::from(difficulty.index()),
@@ -903,7 +924,7 @@ impl State {
             return Ok(());
         }
         let data = player_data(self.config.game_mode, target, session);
-        write_player(target.dir(), session.uuid(), &data)
+        write_player(target.dir(), session.file(), &data)
     }
 
     fn save_world(&mut self) -> Result<(), SaveError> {
@@ -953,6 +974,7 @@ impl State {
         if let Err(error) = maps.save(target.dir()) {
             log::error!("cannot save the map ids: {error}");
         }
+        target.meta.over |= self.config.hardcore && self.peers.values().any(Peer::lost);
         target.meta.time_of_day = self.time_of_day;
         target.meta.weather = self.weather.saved;
         target.meta.difficulty = self.mobs.difficulty().index();
@@ -963,7 +985,7 @@ impl State {
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
                 let data = player_data(game_mode, target, &peer.session);
-                if let Err(error) = write_player(target.dir(), peer.session.uuid(), &data) {
+                if let Err(error) = write_player(target.dir(), peer.session.file(), &data) {
                     first_error.get_or_insert(error);
                 }
             }
@@ -975,6 +997,12 @@ impl State {
         let Some(mut peer) = self.peers.remove(&id) else {
             return;
         };
+        if self.config.hardcore
+            && peer.lost()
+            && let Some(target) = &mut self.save
+        {
+            target.meta.over = true;
+        }
         let mut out = Output::default();
         if peer.session.wake(&mut self.world, &mut out).is_ok() {
             self.broadcast(&out.broadcast);

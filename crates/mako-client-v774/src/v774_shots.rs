@@ -452,6 +452,7 @@ pub struct WorldFixture {
     pub name: String,
     pub played: i64,
     pub creative: bool,
+    pub hardcore: bool,
 }
 
 /// Copies the zips a pack screen scenario lists into the game's `resourcepacks` folder.
@@ -476,6 +477,7 @@ fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
             name: text(world, "name"),
             played: world["played"].as_i64().unwrap_or(0),
             creative: world["mode"].as_i64() == Some(1),
+            hardcore: world["hardcore"].as_bool() == Some(true),
         })
         .collect()
 }
