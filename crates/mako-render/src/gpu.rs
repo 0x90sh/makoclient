@@ -2630,20 +2630,22 @@ impl Renderer {
             self.outline.draw(&mut pass);
             timer.mark(&mut pass, Section::BlockEntities);
             self.entities_v774_renderer.draw_water_masks(&mut pass);
-            let beams_first = self.world.see_through_hides();
-            if beams_first {
-                self.tiles.draw_beams(&mut pass);
+            // Lightning is seen through stained glass, ice and water; rain is not.
+            let bolts_first = self.world.see_through_hides();
+            if bolts_first {
+                self.weather_renderer.draw_bolts(&mut pass);
             }
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
-            self.weather_renderer.draw(&mut pass);
+            self.weather_renderer.draw_rain(&mut pass);
+            if !bolts_first {
+                self.weather_renderer.draw_bolts(&mut pass);
+            }
             timer.mark(&mut pass, Section::Weather);
             self.clouds.draw(&mut pass);
             timer.mark(&mut pass, Section::Clouds);
             self.particles.draw(&mut pass);
-            if !beams_first {
-                self.tiles.draw_beams(&mut pass);
-            }
+            self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
             if merge_overlay {
                 if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
