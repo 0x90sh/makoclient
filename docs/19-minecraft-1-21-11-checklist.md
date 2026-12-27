@@ -20,7 +20,7 @@ First filled in on 2026-12-10 from main at #229.
 | 6. HUD | 85 % | 71 % |
 | 7. Screens and menus | 76 % | 80 % |
 | 8. Sound | 93 % | 88 % |
-| 9. Network and protocol | 88 % | 84 % |
+| 9. Network and protocol | 88 % | 81 % |
 | 10. Client basics | 86 % | 69 % |
 | **All** | **83 %** | **78 %** |
 
@@ -206,7 +206,7 @@ Update the score when a row changes.
 
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
-| Offline login, compression, keep-alive, configuration state; Known Packs answered like the real client (only `minecraft:core` 1.21.11 out of any offer), entries sent as names get their data from the player's jar | ✅ | trace `network_packs_1211` (run 52113178603), `net_1211::net_fixtures_match_vanilla_1_21_11`, `join_packet_order_and_wire_match_vanilla_1_21_11`; unit test `offline_login_and_configuration_in_order` (compression, keep-alive) | |
+| Offline login, compression, keep-alive, configuration state; Known Packs answered like the real client (only `minecraft:core` 1.21.11 out of any offer), entries sent as names get their data from the player's jar. Not yet: a server that sends names without data although no pack was confirmed, or no tags, or no registries: the real client leaves with "Network Protocol Error", we join | 🟡 | trace `network_packs_1211` (run 52113178603), `net_1211::net_fixtures_match_vanilla_1_21_11`, `join_packet_order_and_wire_match_vanilla_1_21_11`; unit test `offline_login_and_configuration_in_order` (compression, keep-alive) | |
 | Configuration state with the player: resource pack questions, codes of conduct ("Server Code of Conduct" with the text, the check box and both buttons), dialogs and their clicks, "Joining world..." and "Reconfiguring..." with their way out; a new configuration during play (proxies): the world is left, nothing of the play state goes out until the next join, no second introduction, registries the server does not repeat stay; the chat reset; many login plugin requests. Not yet: a long code of conduct scrolls, but the real scroll bar was not recorded; the check box remembers a server by its address in a file of ours; Esc on these screens | 🟡 | trace `network_configuration_1211` (run 52113178603), unit test `nothing_of_the_play_state_goes_out_while_the_server_configures`; frames of ours against the real ones: our runs 52121073013, real runs 52112135925 and 52114080323 | |
 | Transfer to another server (in play and configuration state, intent 3 in the handshake, a failed transfer says why) and cookies (stored and given back in login, configuration and play state, kept over a transfer, gone after an ordinary leave) | ✅ | trace `network_transfer_1211` (run 52113178603); end to end against a fixture server (shot runs 52121073013, 52124223995) | |
 | Chunk batches and bundles: the chunks per tick the client asks for after every batch (mean time per chunk, 5.25 after a fast first batch), a batch end without a start, an empty batch; the packets of a bundle are handled together when it is closed | ✅ | trace `network_chunks_1211` (runs 52113181929, 52113185383, 52114080323); unit test `the_packets_of_a_bundle_come_when_it_is_closed` | |

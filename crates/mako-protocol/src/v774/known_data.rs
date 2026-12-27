@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::configuration::{KnownPack, Registry};
@@ -5,6 +6,36 @@ use super::nbt::Nbt;
 
 /// The game's own data pack, as servers offer it in Known Packs.
 const CORE: [&str; 3] = ["minecraft", "core", "1.21.11"];
+
+/// The registries a 1.21.11 server syncs (recorded: `join.json` in `traces/1.21.11-network`). The
+/// data pack has many more files, some of them large.
+const SYNCED: [&str; 23] = [
+    "minecraft:banner_pattern",
+    "minecraft:cat_variant",
+    "minecraft:chat_type",
+    "minecraft:chicken_variant",
+    "minecraft:cow_variant",
+    "minecraft:damage_type",
+    "minecraft:dialog",
+    "minecraft:dimension_type",
+    "minecraft:enchantment",
+    "minecraft:frog_variant",
+    "minecraft:instrument",
+    "minecraft:jukebox_song",
+    "minecraft:painting_variant",
+    "minecraft:pig_variant",
+    "minecraft:test_environment",
+    "minecraft:test_instance",
+    "minecraft:timeline",
+    "minecraft:trim_material",
+    "minecraft:trim_pattern",
+    "minecraft:wolf_sound_variant",
+    "minecraft:wolf_variant",
+    "minecraft:worldgen/biome",
+    "minecraft:zombie_nautilus_variant",
+];
+/// The most entries one configuration reads. The game has 371 in these registries.
+const MAX_READS: usize = 4096;
 
 /// The registry entries of the game's own data pack, read from the player's install. A server
 /// whose Known Packs we confirm sends these entries as names only.
@@ -51,17 +82,86 @@ impl KnownDataHook {
             .collect()
     }
 
-    /// Adds the data of the entries the server sent as names only.
+    /// Adds the data of the entries the server sent as names only. A small packet can hold a name
+    /// many thousand times, so each is read once and only its first entry gets the data.
     pub(super) fn fill(&self, registries: &mut [Registry]) {
         let Some(data) = &self.0 else {
             return;
         };
-        for registry in registries {
-            for entry in &mut registry.entries {
-                if entry.data.is_none() {
-                    entry.data = data.entry(&registry.id, &entry.id);
+        let mut read = HashSet::new();
+        for Registry { id, entries } in registries {
+            let Some(registry) = SYNCED.iter().find(|synced| *synced == id) else {
+                continue;
+            };
+            for entry in entries.iter_mut().filter(|entry| entry.data.is_none()) {
+                if read.len() == MAX_READS {
+                    return;
+                }
+                if read.insert((*registry, entry.id.clone())) {
+                    entry.data = data.entry(registry, &entry.id);
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::super::configuration::RegistryEntry;
+    use super::*;
+
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+
+    impl KnownData for Counting {
+        fn entry(&self, _: &str, id: &str) -> Option<Nbt> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Some(Nbt::String(id.into()))
+        }
+    }
+
+    fn names(registry: &str, ids: impl Iterator<Item = String>) -> Registry {
+        Registry {
+            id: registry.into(),
+            entries: ids.map(|id| RegistryEntry { id, data: None }).collect(),
+        }
+    }
+
+    fn reads(registries: &mut [Registry]) -> usize {
+        let data = Arc::new(Counting::default());
+        KnownDataHook(Some(data.clone())).fill(registries);
+        data.0.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_name_sent_many_times_is_read_once() {
+        let many = |registry| names(registry, (0..65_536).map(|_| "minecraft:plains".to_owned()));
+        let mut registries = [
+            many("minecraft:worldgen/biome"),
+            many("minecraft:worldgen/biome"),
+        ];
+        assert_eq!(reads(&mut registries), 1);
+        let filled = registries.iter().flat_map(|r| &r.entries);
+        assert_eq!(filled.filter(|entry| entry.data.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn registries_a_server_never_syncs_are_not_read() {
+        let mut registries = [names(
+            "minecraft:worldgen/noise_settings",
+            ["minecraft:overworld".to_owned()].into_iter(),
+        )];
+        assert_eq!(reads(&mut registries), 0);
+    }
+
+    #[test]
+    fn the_number_of_entries_read_is_limited() {
+        let mut registries = [names(
+            "minecraft:enchantment",
+            (0..65_536).map(|n| format!("minecraft:e{n}")),
+        )];
+        assert_eq!(reads(&mut registries), MAX_READS);
     }
 }
