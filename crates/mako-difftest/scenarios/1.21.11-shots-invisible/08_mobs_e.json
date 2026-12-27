@@ -1,0 +1,73 @@
+{
+ "name": "08_mobs_e",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:witch -4.8 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:potion\",count:1}}}",
+    "summon minecraft:evoker -3.2 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}",
+    "summon minecraft:pillager -1.8 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:vindicator -0.2 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}",
+    "summon minecraft:piglin 1.2 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{head:{id:\"minecraft:golden_helmet\",count:1},chest:{id:\"minecraft:golden_chestplate\",count:1},legs:{id:\"minecraft:golden_leggings\",count:1},feet:{id:\"minecraft:golden_boots\",count:1},mainhand:{id:\"minecraft:golden_sword\",count:1}}}",
+    "summon minecraft:zombified_piglin 2.8 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:golden_sword\",count:1}}}",
+    "summon minecraft:wither_skeleton 4.2 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:stone_sword\",count:1}}}",
+    "summon minecraft:skeleton 5.8 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

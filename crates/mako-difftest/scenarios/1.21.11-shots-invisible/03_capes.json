@@ -1,0 +1,71 @@
+{
+ "name": "03_capes",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:mannequin -3.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,profile:{cape:\"minecraft:entity/equipment/wings/elytra\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:mannequin -1.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],hide_description:1b,profile:{cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -0.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,profile:{cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 1.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,profile:{cape:\"minecraft:entity/equipment/wings/elytra\"},equipment:{head:{id:\"minecraft:iron_helmet\",count:1},chest:{id:\"minecraft:iron_chestplate\",count:1},legs:{id:\"minecraft:iron_leggings\",count:1},feet:{id:\"minecraft:iron_boots\",count:1}}}",
+    "summon minecraft:mannequin 2.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,equipment:{chest:{id:\"minecraft:elytra\",count:1,components:{\"minecraft:enchantment_glint_override\":true}}}}",
+    "summon minecraft:mannequin 4.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,pose:\"crouching\",equipment:{head:{id:\"minecraft:golden_helmet\",count:1},chest:{id:\"minecraft:golden_chestplate\",count:1},legs:{id:\"minecraft:golden_leggings\",count:1},feet:{id:\"minecraft:golden_boots\",count:1},mainhand:{id:\"minecraft:stone\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,87 @@
+{
+ "name": "15_names_and_hurt",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:zombie -4.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"h\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b,equipment:{head:{id:\"minecraft:iron_helmet\",count:1},chest:{id:\"minecraft:iron_chestplate\",count:1},legs:{id:\"minecraft:iron_leggings\",count:1},feet:{id:\"minecraft:iron_boots\",count:1},mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:mannequin -3.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"h\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b,equipment:{head:{id:\"minecraft:iron_helmet\",count:1},chest:{id:\"minecraft:iron_chestplate\",count:1},legs:{id:\"minecraft:iron_leggings\",count:1},feet:{id:\"minecraft:iron_boots\",count:1}},hide_description:1b}",
+    "summon minecraft:pig -1.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"h\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:spider -0.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"h\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b}",
+    "summon minecraft:zombie 1.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"n\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b}",
+    "summon minecraft:zombie 2.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"n\"],CustomName:\"Tag\",CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 4.2 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"n\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b}",
+    "summon minecraft:mannequin 5.8 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"n\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],CustomName:\"Tag\",CustomNameVisible:1b}"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "damage @e[tag=h,type=minecraft:zombie,limit=1] 1",
+    "damage @e[tag=h,type=minecraft:mannequin,limit=1] 1",
+    "damage @e[tag=h,type=minecraft:pig,limit=1] 1",
+    "damage @e[tag=h,type=minecraft:spider,limit=1] 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
