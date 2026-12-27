@@ -19,7 +19,9 @@ mod passive_more;
 pub mod primed;
 pub mod projectiles;
 mod still_blocks;
+mod surroundings;
 mod swim_stroke;
+mod tinter;
 pub mod vehicles;
 
 pub use end_crystal::{
