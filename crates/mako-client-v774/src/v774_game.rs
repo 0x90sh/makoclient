@@ -4551,8 +4551,11 @@ impl Game {
         }
         self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
-        let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open();
-        self.local.set_screen(self.screen_wants_mouse(), by_key);
+        // Our own menu takes the keys like a screen the player opened.
+        let mods = self.mod_menu_open();
+        let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open() || mods;
+        self.local
+            .set_screen(self.screen_wants_mouse() || mods, by_key);
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
