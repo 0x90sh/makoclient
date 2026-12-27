@@ -55,6 +55,7 @@ mod stars;
 pub mod tile_mesh;
 pub mod tiles;
 pub mod ui;
+mod upload_ring;
 pub mod v774;
 pub mod vertex;
 pub mod visibility;

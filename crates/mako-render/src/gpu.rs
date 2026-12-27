@@ -47,6 +47,7 @@ use crate::sky::SkyRenderer;
 use crate::tile_mesh::TileVertex;
 use crate::tiles::TileRenderer;
 use crate::ui::{ICON_SIZE, Ui, UiRenderer};
+use crate::upload_ring::UploadRing;
 use crate::water_overlay::{WaterOverlay, WaterView};
 use crate::weather::{Bolt, RainColumn, WeatherRenderer};
 use crate::world_renderer::{RelativeView, WorldRenderer};
@@ -312,6 +313,7 @@ impl Worker {
         queue: wgpu::Queue,
         gate: Arc<Gate>,
         low_latency: Arc<AtomicBool>,
+        ring: Option<UploadRing>,
     ) -> Option<Self> {
         let (sender, receiver) = mpsc::channel::<Job>();
         let (encoded_sender, encoded) = mpsc::channel::<Encoded>();
@@ -332,6 +334,7 @@ impl Worker {
                 run_worker(
                     &device,
                     &queue,
+                    ring,
                     &WorkerSync {
                         gate,
                         presenting: render_presenting,
@@ -447,6 +450,7 @@ struct WorkerSync {
 fn run_worker(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    mut ring: Option<UploadRing>,
     sync: &WorkerSync,
     stats: &WorkerStats,
     receiver: &mpsc::Receiver<Encoded>,
@@ -467,9 +471,18 @@ fn run_worker(
             in_flight = InFlight::new(limit);
         }
         let started = Instant::now();
-        job.writes.apply(queue);
+        let uploads = match &mut ring {
+            Some(ring) => job.writes.upload(ring, queue),
+            None => {
+                job.writes.apply(queue);
+                None
+            }
+        };
         let _ = replies.spares.send(job.writes);
-        let submission = queue.submit(Some(job.commands));
+        let submission = queue.submit(uploads.into_iter().chain([job.commands]));
+        if let Some(ring) = &mut ring {
+            ring.recall();
+        }
         let submitted = Instant::now();
         if let Some(readback) = job.readback {
             readback.map();
@@ -915,6 +928,7 @@ impl Renderer {
             renderer.queue.raw().clone(),
             renderer.gate.clone(),
             renderer.latency.clone(),
+            UploadRing::new(&renderer.device, renderer.adapter_info.backend),
         );
         renderer.queue.set_deferred(renderer.worker.is_some());
         renderer.present_modes = present_modes;
