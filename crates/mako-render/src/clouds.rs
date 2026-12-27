@@ -36,6 +36,7 @@ pub struct CloudLayer {
     pub height: f64,
     /// How far from the eye clouds are drawn; they fade out towards it.
     pub reach: f32,
+    pub color: [f32; 3],
 }
 
 /// The 1.21.11 layer. The height (and the 0.8 alpha) are the overworld's `cloud_height` and
@@ -44,6 +45,7 @@ pub struct CloudLayer {
 pub const MODERN_LAYER: CloudLayer = CloudLayer {
     height: 192.33,
     reach: 1024.0,
+    color: [1.0; 3],
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,7 +486,9 @@ impl CloudRenderer {
         }
         self.fancy = settings.fancy;
         self.active = self.vertex_count > 0;
-        let color = cloud_color(env.angle, weather);
+        let color = self
+            .layer
+            .map_or_else(|| cloud_color(env.angle, weather), |layer| layer.color);
         let origin = Vec3::new(
             (key.center.0 as f64 * f64::from(cell) + drift - f64::from(eye.x)) as f32,
             (self
