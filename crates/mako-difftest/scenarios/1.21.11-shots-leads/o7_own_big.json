@@ -1,0 +1,95 @@
+{
+ "name": "o7_own_big",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "attribute @p minecraft:scale base set 1.0",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p",
+    "attribute @p minecraft:scale base set 1.6"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:pig 2.5 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"p\"],NoGravity:1b}",
+    "summon minecraft:oak_boat -3.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"q\"],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "data modify entity @e[tag=p,limit=1] leash.UUID set from entity @p UUID",
+    "data modify entity @e[tag=q,limit=1] leash.UUID set from entity @p UUID"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 40,
+   "pitch": 30
+  },
+  {
+   "ticks": 10,
+   "keys": "N",
+   "yaw": 0,
+   "pitch": 10,
+   "screenshot": "sneak"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 10,
+   "keys": "N",
+   "yaw": 60,
+   "pitch": 10,
+   "screenshot": "backsneak"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ]
+}

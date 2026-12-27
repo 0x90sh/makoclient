@@ -6,12 +6,12 @@ use mako_client_base::{
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
     mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
     screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
-    skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
-    unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    skins, smooth_scroll, startup, statistics, stats_data, text, text_field, titles, tooltip,
+    ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 #[allow(unused_imports)]
 use mako_client_cosmetics::{
-    cape_cloth, coin_pill, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
+    cape_cloth, coin_toast, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
 };
 use mako_client_survival::{block_ticks, mobs, survival};
 #[allow(unused_imports)]
@@ -90,7 +90,6 @@ mod sim;
 mod snapshot;
 mod software_renderer;
 mod sound;
-mod startup;
 mod tab_complete;
 mod teardown;
 mod telemetry;
@@ -427,11 +426,12 @@ fn run_client() -> Result<()> {
 
     startup::mark("arguments read");
     let (event_loop, motion) = mako_rawinput::event_loop()?;
-    event_loop.set_control_flow(ControlFlow::Poll);
-    startup::mark("event loop created");
     let mut app = App::new(options);
     app.motion = motion;
     startup::mark("app created");
+    event_loop.set_control_flow(ControlFlow::Poll);
+    startup::mark("event loop created");
+    app.open_graphics_early();
     event_loop.run_app(&mut app)?;
     app.finish()
 }

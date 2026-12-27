@@ -1,0 +1,163 @@
+{
+ "name": "s3_many",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 8,
+  "z": -3.5,
+  "yaw": 0,
+  "pitch": 10
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -10
+   ],
+   "to": [
+    16,
+    3,
+    40
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    5,
+    4
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    14
+   ],
+   "to": [
+    -6,
+    5,
+    14
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:cow 3.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;0,5,4]}",
+    "summon minecraft:sheep -3.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[-90f,0f],leash:[I;0,5,4]}",
+    "summon minecraft:wolf 2.0 4.0 2.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;0,5,4]}",
+    "summon minecraft:llama -2.5 4.0 2.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;0,5,4]}",
+    "summon minecraft:bee 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],leash:[I;0,5,4]}",
+    "summon minecraft:oak_boat -3.5 4.0 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[30f,0f],leash:[I;-6,5,14]}",
+    "summon minecraft:happy_ghast 4.5 8.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],UUID:[I;7,7,7,1]}",
+    "summon minecraft:oak_boat 1.5 4.0 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[20f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:horse 7.5 4.0 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:pig 4.5 4.0 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:camel 9.0 4.0 19.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:{UUID:[I;7,7,7,1]}}"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @p 0.5 5.38 -1.5 0.0 20.0"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tp @p 5.5 4.38 4.5 90.0 10.0"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp @p -4.5 4.88 11.0 0.0 25.0"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp @p 4.5 5.38 8.5 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p -3.5 5.38 18.5 -90.0 5.0"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp @p 4.5 3.38 16.5 0.0 -50.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 20,
+   "screenshot": "knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 10,
+   "screenshot": "knot_side"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 25,
+   "screenshot": "boat"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5,
+   "screenshot": "ghast"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90,
+   "pitch": 5,
+   "screenshot": "ghast_side"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -50,
+   "screenshot": "ghast_under"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,433 @@
+{
+ "name": "ol_3",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:rail"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    3
+   ],
+   "state": "minecraft:lever[face=floor,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    2
+   ],
+   "to": [
+    -3,
+    5,
+    2
+   ],
+   "state": "minecraft:stone_button[face=floor,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:poppy"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -1
+   ],
+   "to": [
+    -3,
+    4,
+    -1
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -1
+   ],
+   "to": [
+    -3,
+    5,
+    -1
+   ],
+   "state": "minecraft:bamboo[age=1]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -3
+   ],
+   "to": [
+    -1,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    -3
+   ],
+   "to": [
+    -1,
+    5,
+    -3
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=up]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -3
+   ],
+   "to": [
+    0,
+    4,
+    -3
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -3
+   ],
+   "to": [
+    0,
+    5,
+    -3
+   ],
+   "state": "minecraft:cactus"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    4,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    -3
+   ],
+   "to": [
+    2,
+    5,
+    -3
+   ],
+   "state": "minecraft:end_rod[facing=up]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    4,
+    -2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    -2
+   ],
+   "to": [
+    3,
+    5,
+    -2
+   ],
+   "state": "minecraft:conduit[waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    0
+   ],
+   "to": [
+    3,
+    5,
+    0
+   ],
+   "state": "minecraft:amethyst_cluster[facing=up]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    2
+   ],
+   "to": [
+    3,
+    5,
+    2
+   ],
+   "state": "minecraft:turtle_egg[eggs=3]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    3
+   ],
+   "state": "minecraft:composter"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 10.76,
+   "screenshot": "rail"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 18.43,
+   "pitch": 9.34,
+   "screenshot": "lever"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 56.31,
+   "pitch": 8.98,
+   "screenshot": "stone_button"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 6.09,
+   "screenshot": "poppy"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 108.43,
+   "pitch": 3.98,
+   "screenshot": "bamboo"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 161.57,
+   "pitch": 5.78,
+   "screenshot": "pointed_dripstone"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": 4.19,
+   "screenshot": "cactus"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -146.31,
+   "pitch": 3.49,
+   "screenshot": "end_rod"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -123.69,
+   "pitch": 3.49,
+   "screenshot": "conduit"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 7.97,
+   "screenshot": "amethyst_cluster"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -56.31,
+   "pitch": 6.64,
+   "screenshot": "turtle_egg"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": -33.69,
+   "pitch": 3.49,
+   "screenshot": "composter"
+  }
+ ]
+}

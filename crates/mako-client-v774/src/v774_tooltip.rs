@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
-    AttributeModifierEntry, DataComponent, ModifierDisplay, PotionContents, Slot, TooltipDisplay,
+    AttributeModifierEntry, BannerPatternLayer, DataComponent, ModifierDisplay, PotionContents,
+    RegistryHolder, Slot, TooltipDisplay,
 };
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
@@ -137,6 +138,10 @@ pub fn hover_stack(
                         custom_name: None,
                     })))
                 }
+                "enchantment_glint_override" => {
+                    whole(value).map(|on| DataComponent::EnchantmentGlintOverride(on != 0))
+                }
+                "banner_patterns" => Some(DataComponent::BannerPatterns(layers(value, lookups))),
                 "attribute_modifiers" => Some(DataComponent::AttributeModifiers(modifiers(
                     value.get("modifiers").unwrap_or(value),
                     lookups,
@@ -152,6 +157,26 @@ pub fn hover_stack(
         added,
         removed: Vec::new(),
     })
+}
+
+/// The layers of a banner, by their names. A pattern written out in the item is left out.
+fn layers(value: &Nbt, lookups: &RegistryLookups) -> Vec<BannerPatternLayer> {
+    let Nbt::List(list) = value else {
+        return Vec::new();
+    };
+    list.iter()
+        .take(MAX_HOVER_LORE)
+        .filter_map(|layer| {
+            let pattern = layer.get("pattern")?.as_str()?;
+            let pattern = registry_id(lookups, BANNER_PATTERN_REGISTRY, pattern)?;
+            let color = layer.get("color")?.as_str()?;
+            let color = DYES.iter().position(|dye| *dye == color)?;
+            Some(BannerPatternLayer {
+                pattern: RegistryHolder::Registry(pattern),
+                color: color as i32,
+            })
+        })
+        .collect()
 }
 
 /// A hover lists no more lore than the game lets an item carry.

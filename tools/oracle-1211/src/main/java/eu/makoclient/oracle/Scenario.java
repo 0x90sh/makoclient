@@ -39,6 +39,15 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** Leaves a chat screen open that something else than a step opened. */
+	@SerializedName("keep_chat")
+	boolean keepChat;
+	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
+	@SerializedName("entity_range")
+	boolean entityRange;
+	/** Saves the options at every screenshot and writes the lines of options.txt into its state. */
+	@SerializedName("options_file")
+	boolean optionsFile;
 	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
 	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
@@ -58,6 +67,12 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
+	/** Records what the open chat offers for the typed line and the lines above its box, when they change. */
+	@SerializedName("chat_line")
+	boolean chatLine;
+	/** How many of the offered texts chat_line writes. */
+	@SerializedName("chat_line_max")
+	int chatLineMax = 40;
 	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
 	boolean toasts;
 
@@ -134,6 +149,8 @@ final class Scenario {
 	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
 	@SerializedName("glint_speed")
 	Double glintSpeed;
+	/** The FOV option of a screenshot run, 70 unless the scenario says otherwise. */
+	Integer fov;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -192,6 +209,9 @@ final class Scenario {
 	/** Writes the model pose of every living entity drawn since the last tick. */
 	@SerializedName("record_model")
 	boolean recordModel;
+	/** Writes what the renderer was given for every entity that is not alive. */
+	@SerializedName("record_draws")
+	boolean recordDraws;
 	/** Writes the first-person item matrix of every frame drawn since the last tick. */
 	@SerializedName("record_hand")
 	boolean recordHand;
@@ -308,6 +328,13 @@ final class Scenario {
 		boolean always;
 	}
 
+	/** A synced data entry of every server entity carrying `tag`; an enum takes the constant's name. */
+	static final class EntityDataSpec {
+		String tag;
+		int index;
+		String value;
+	}
+
 	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
 	static final class EntityEventSpec {
 		String tag;
@@ -323,6 +350,8 @@ final class Scenario {
 		int stallMs;
 		@SerializedName("send_particles")
 		ParticleSpec sendParticles;
+		@SerializedName("entity_data")
+		List<EntityDataSpec> entityData = new ArrayList<>();
 		@SerializedName("entity_event")
 		EntityEventSpec entityEvent;
 		@SerializedName("level_event")
@@ -400,6 +429,15 @@ final class Scenario {
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
 		@SerializedName("client_waypoint")
 		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
+		@SerializedName("client_crack")
+		List<String> clientCrack = new ArrayList<>();
+		/**
+		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
+		 * the player and of the entity with that tag.
+		 */
+		@SerializedName("client_particles")
+		List<String> clientParticles = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
@@ -447,6 +485,8 @@ final class Scenario {
 		@SerializedName("list_order")
 		Integer listOrder;
 		Boolean sneak;
+		/** With `update`: use the item in this hand (`main` or `off`), as a right click would. */
+		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;
 		boolean slim;
