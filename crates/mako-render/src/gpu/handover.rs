@@ -45,6 +45,14 @@ impl Renderer {
             particle_batch,
             crack_list,
             face_crack_list,
+            outline_shape,
+            starfield_ticks,
+            starfield_backdrop,
+            end_sky,
+            flash_now,
+            glow_outline: _,
+            starfield: _,
+            end_flash: _,
             sky_state: _,
             weather: _,
             surface: _,
@@ -135,9 +143,15 @@ impl Renderer {
         particle_batch.clear();
         crack_list.clear();
         face_crack_list.clear();
+        outline_shape.clear();
+        *starfield_ticks = 0.0;
+        *starfield_backdrop = false;
+        *end_sky = false;
+        *flash_now = None;
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
         self.set_bolts(&[]);
+        self.set_modern_bolts(&[]);
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
     }

@@ -1409,6 +1409,13 @@ impl WorldRenderer {
             end_light,
             nether_faces,
             relative,
+            fade_seconds,
+            fade_clock,
+            fading,
+            fade_eye,
+            see_through: _,
+            pipelines_v774: _,
+            color_format: _,
             animator: _,
             device: _,
             queue: _,
@@ -1473,6 +1480,10 @@ impl WorldRenderer {
         *end_light = false;
         *nether_faces = false;
         *relative = None;
+        *fade_seconds = 0.0;
+        *fade_clock = 0.0;
+        fading.clear();
+        *fade_eye = Vec3::ZERO;
         self.set_animations(Animator::new(Vec::new()));
     }
 
