@@ -57,6 +57,7 @@ fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32
     Some(quads.iter().map(face).collect())
 }
 
+/// The statue's faces wound from outside, as the crack pass culls the other side.
 fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4]> {
     let property = |key| registry.property(state, key);
     let mut quads = Vec::new();
@@ -69,7 +70,7 @@ fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4
     );
     quads
         .iter()
-        .map(|quad| quad.corners.map(|corner| corner.to_array()))
+        .map(|quad| [0, 3, 2, 1].map(|corner| quad.corners[corner].to_array()))
         .collect()
 }
 
@@ -416,6 +417,16 @@ mod tests {
             ]),
             CUBE
         );
+    }
+
+    #[test]
+    fn a_statue_cracks_on_faces_that_look_outward() {
+        let mut quads = Vec::new();
+        golem_statue::quads("standing", "north", 0, Vec3::ZERO, &mut quads);
+        for quad in quads {
+            let [a, b, c, _] = [0, 3, 2, 1].map(|corner| quad.corners[corner]);
+            assert!((b - a).cross(c - a).dot(quad.normal) > 0.0);
+        }
     }
 
     #[test]
