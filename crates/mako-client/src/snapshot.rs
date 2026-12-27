@@ -3783,6 +3783,23 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
+    // A 1.21.11 game first, which fills its sheet and leaves.
+    renderer.use_modern_sheet(true);
+    for slot in 0..mako_render::v774::SHEET_SLOTS {
+        assert!(renderer.write_entity_v774_texture(slot, [128; 2], &[200; 128 * 128 * 4]));
+    }
+    let eye = Vec3::new(0.0, 80.0, 0.0);
+    let quad = mako_render::v774::MobQuad {
+        corners: [Vec3::new(-1.0, 81.0, 3.0), Vec3::new(1.0, 81.0, 3.0), Vec3::new(1.0, 79.0, 3.0), Vec3::new(-1.0, 79.0, 3.0)],
+        uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        normal: Vec3::NEG_Z,
+        part: "body",
+        overlay: false,
+        translucent: false,
+    };
+    renderer.entities_v774_mut().push(&[quad], false, 3, [64, 64], 1.0, false);
+    renderer.capture(&Camera::new(eye, std::f32::consts::FRAC_PI_2, 0.0))?;
+    renderer.leave_game();
     crate::cosmetics::install_hd(&mut renderer, crate::cosmetics::decode_hd());
     // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
     if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
