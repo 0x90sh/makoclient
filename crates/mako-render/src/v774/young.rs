@@ -116,3 +116,7 @@ pub static TURTLE: Young = Young::new(
     group(0.166_67, [0.0, 120.0, 0.0]),
 );
 pub static CAMEL: Young = Young::even(0.45);
+pub static ARMADILLO: Young = Young::even(0.6);
+/// Its head hangs from its body and grows there (`1.21.11-model-animals/06_walks`, oracle run
+/// 52182148409).
+pub static SNIFFER: Young = Young::new(0.5, group(1.2, [0.0, -1.9167, 4.08]), SAME);

@@ -5,9 +5,12 @@
 
 use std::f32::consts::PI;
 
+use glam::{Mat4, Vec3};
+
 use super::animal_poses::Rig;
 use super::mob_models::MobPose;
 use super::passive_models::Look;
+use super::young;
 
 /// A point of a motion: seconds, the value there, and whether the way to it is smooth or a line.
 #[derive(Debug, Clone, Copy)]
@@ -83,7 +86,14 @@ fn play(rig: &mut Rig<'_>, turns: &[Turn], seconds: f32, amount: f32) {
 /// 1.5 seconds over 15 units of walking, full at two fifths of a run.
 pub(super) fn camel(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     let seconds = (pose.limb_swing * 0.1).rem_euclid(1.5);
-    play(rig, &CAMEL, seconds, (pose.limb_amount * 2.5).min(1.0));
+    let amount = (pose.limb_amount * 2.5).min(1.0);
+    play(rig, &CAMEL, seconds, amount);
+    let roll = (value(&CAMEL_ROLL, seconds) * amount).to_radians();
+    let size = pose.scale * if pose.baby { young::CAMEL.whole } else { 1.0 };
+    let middle = Vec3::Y * ORIGIN * size;
+    rig.lean = Mat4::from_translation(middle)
+        * Mat4::from_rotation_z(roll)
+        * Mat4::from_translation(-middle);
     play(rig, &CAMEL_IDLE, look.idle, 1.0);
 }
 
@@ -98,6 +108,10 @@ pub(super) fn armadillo(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     let seconds = (pose.limb_swing * 0.825).rem_euclid(1.4583);
     play(rig, &ARMADILLO, seconds, (pose.limb_amount * 2.5).min(1.0));
 }
+
+/// The whole camel rolls about the origin of its model, which is so many blocks above its feet.
+const ORIGIN: f32 = 1.501;
+const CAMEL_ROLL: [Key; 3] = [smooth(0.0, 2.5), smooth(1.0, -2.5), smooth(1.5, 2.5)];
 
 const CAMEL: [Turn; 14] = [
     (

@@ -1046,7 +1046,7 @@ pub static MORE_MODELS: &[PModel] = &[
         armadillo_layers,
         0.35,
     )
-    .with_baby(Baby::Whole)
+    .with_young(&young::ARMADILLO)
     .acting(walks::armadillo),
     model("minecraft:goat", 1.0, &GOAT_PARTS, goat_layers, 0.7)
         .with_young(&young::GOAT)
@@ -1067,7 +1067,7 @@ pub static MORE_MODELS: &[PModel] = &[
         sniffer_layers,
         0.95,
     )
-    .with_baby(Baby::Whole)
+    .with_young(&young::SNIFFER)
     .acting(walks::sniffer),
     model(
         "minecraft:mooshroom",

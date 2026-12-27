@@ -444,7 +444,7 @@ impl PModel {
         let young = self.young.filter(|_| pose.baby);
         if let Some(young) = young {
             for (joint, part) in joints.iter_mut().zip(self.parts) {
-                if part.parent == NO_PARENT {
+                if part.parent == NO_PARENT || part.head {
                     joint.pivot = young.group(part.name, part.head).place(joint.pivot);
                 }
             }
@@ -491,7 +491,7 @@ impl PModel {
                 mats[usize::from(part.parent)]
             };
             mats[i] = group * joints[i].matrix();
-            if let Some(young) = young.filter(|_| part.parent == NO_PARENT) {
+            if let Some(young) = young.filter(|_| part.parent == NO_PARENT || part.head) {
                 let size = young.group(part.name, part.head).scale;
                 mats[i] *= Mat4::from_scale(Vec3::from(size));
             }

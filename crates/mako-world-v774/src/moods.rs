@@ -44,7 +44,8 @@ const TAIL_RESTS: f32 = 0.125;
 const TAIL_DRY: f32 = 2.0;
 
 const SWAY_TICKS: u32 = 80;
-/// A camel begins again up to so many ticks after a sway has ended.
+/// A camel begins again up to so many ticks after a sway has ended: 24 recorded pauses lie between 2
+/// and 38, 19 on average (`1.21.11-model-walks/camel_idle`, oracle run 52181544347).
 const SWAY_PAUSE: f32 = 40.0;
 
 /// `crouchAmount`, `headRollAngle` and so on: this tick's value and the last one's.
@@ -377,15 +378,14 @@ mod tests {
     #[test]
     fn a_camel_sways_again_and_again() {
         let mut moods = Moods::new(MoodKind::Camel, 7);
-        let camel = animal(Vec::new());
         assert_eq!(moods.sample(0.5).idle, 0.0);
-        moods.tick(&camel);
+        moods.tick_camel();
         assert_eq!(moods.sample(0.5).idle, 0.025);
         let mut since = 0;
         let mut pauses = Vec::new();
         for _ in 0..20_000 {
             let before = moods.sample(1.0).idle;
-            moods.tick(&camel);
+            moods.tick_camel();
             since += 1;
             if moods.sample(0.0).idle < before {
                 assert_eq!(before, 4.0);
