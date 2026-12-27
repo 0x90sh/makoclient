@@ -173,6 +173,7 @@ fn main() -> ExitCode {
                 | PlayEvent::ResourcePackPush(_)
                 | PlayEvent::ResourcePackPop(_)
                 | PlayEvent::Transfer(_)
+                | PlayEvent::StartConfiguration
                 | PlayEvent::PluginMessage(_)
                 | PlayEvent::LevelParticles(_)
                 | PlayEvent::Explosion(_)
