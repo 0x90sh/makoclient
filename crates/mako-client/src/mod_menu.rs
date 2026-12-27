@@ -707,7 +707,7 @@ fn section_rows(section: Section) -> &'static [Row] {
 /// What a limited menu shows of a section: the options 1.21.11's widgets, menu and editor read.
 fn limited_rows(section: Section) -> &'static [Row] {
     match section {
-        Section::General => &[Row::Accent, Row::PanelOpacity, Row::Blur],
+        Section::General => &[Row::Accent, Row::Blur],
         Section::Hud => &[Row::Guides, Row::Snap, Row::ResetLayout],
         _ => &[],
     }
