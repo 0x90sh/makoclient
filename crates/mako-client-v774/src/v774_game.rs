@@ -129,7 +129,7 @@ use crate::v774_sight::medium_at;
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
-use crate::v774_spectator_view::eye_height;
+use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
@@ -1010,7 +1010,7 @@ pub struct Game {
     server_reduces_debug: bool,
     chat_teams: u64,
     /// The entity a spectator looks through.
-    camera_entity: Option<i32>,
+    watched: Option<Watched>,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1357,7 +1357,7 @@ impl Game {
             chat_players: 0,
             server_reduces_debug: false,
             chat_teams: 0,
-            camera_entity: None,
+            watched: None,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -3449,7 +3449,7 @@ impl Game {
         self.cracks.clear();
         self.world.reset(dimension);
         self.entities.clear();
-        self.camera_entity = None;
+        self.watched = None;
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
@@ -3703,6 +3703,8 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
+                // Also into the same dimension (`respawn_*`, oracle run 52137609721).
+                self.watched = None;
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
@@ -3883,6 +3885,9 @@ impl Game {
                 self.world.entities.spawn(&spawn);
             }
             PlayEvent::RemoveEntities(remove) => {
+                if let Some(watched) = &mut self.watched {
+                    watched.removed(&remove.entity_ids);
+                }
                 self.local.entities_removed(&remove.entity_ids);
                 for id in &remove.entity_ids {
                     self.weather.lightning.remove(*id);
@@ -3977,7 +3982,8 @@ impl Game {
                 }
             }
             PlayEvent::Camera(id) => {
-                self.camera_entity = Some(id).filter(|&id| id != self.local.entity_id());
+                let own = self.local.entity_id();
+                self.watched = Watched::after(self.watched.take(), id, own, &self.world);
             }
             PlayEvent::EntityEvent(p)
                 if matches!(
@@ -4956,11 +4962,7 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
-        let watched = self.camera_entity.and_then(|id| {
-            let kind = self.world.entity_name(id)?;
-            Some(eye_height(kind, self.world.entities.get(id)?) as f32)
-        });
-        self.local.set_watched_eye(watched);
+        self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
         let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open();
         self.local.set_screen(self.screen_wants_mouse(), by_key);
@@ -5134,16 +5136,14 @@ impl Game {
                 .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
                 .to_radians();
         }
-        let watched = self
-            .camera_entity
-            .and_then(|id| Some((id, self.entities.motions.sample(id)?)));
-        self.entities.watched = watched.as_ref().map(|(id, _)| *id);
-        if let Some((_, pose)) = watched {
-            let [x, y, z] = pose.position;
+        self.entities.watched = self.watched.as_ref().and_then(Watched::entity);
+        if let Some(watched) = &mut self.watched {
+            watched.follow(&self.world, &self.entities.motions);
+            let [x, y, z] = watched.feet;
             let height = f64::from(self.local.camera_height());
             self.camera.set_eye(DVec3::new(x, y + height, z));
-            self.camera.yaw = (180.0 - pose.body_yaw - pose.head_yaw).to_radians();
-            self.camera.pitch = (-pose.pitch).to_radians();
+            self.camera.yaw = (180.0 - watched.yaw).to_radians();
+            self.camera.pitch = (-watched.pitch).to_radians();
         }
     }
 

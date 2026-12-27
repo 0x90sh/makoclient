@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use crate::v774_sight::SightState;
+use crate::v774_spectator_view::Watched;
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::{has_collision, push_block_boxes};
@@ -771,8 +772,8 @@ pub struct LocalPlayer {
     spawned: BTreeMap<i32, i64>,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
-    /// The eye height of the entity the camera sits in instead of the player.
-    watched_eye: Option<f32>,
+    /// The entity the camera sits in instead of the player.
+    view: Option<Watched>,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// What the own hand did to a block with a tool, until the game plays it.
@@ -1839,7 +1840,7 @@ impl LocalPlayer {
             world_ticks: 0,
             spawned: BTreeMap::new(),
             loading: false,
-            watched_eye: None,
+            view: None,
             placed: Cell::new(None),
             tool_use: None,
             placed_plan: RefCell::new(Vec::new()),
@@ -3140,12 +3141,7 @@ impl LocalPlayer {
         if !self.positioned {
             return None;
         }
-        let eye = [
-            self.player.position[0],
-            self.player.position[1] + f64::from(self.player.eye_height()),
-            self.player.position[2],
-        ];
-        let direction = view_vector(self.player.yaw, self.player.pitch);
+        let (eye, direction) = self.view_ray();
         raycast_pick_block_in(
             world,
             eye,
@@ -3358,12 +3354,20 @@ impl LocalPlayer {
             .is_some_and(|entity| is_living(entity.id))
     }
 
-    fn eye_array(&self) -> [f64; 3] {
-        [
-            self.player.position[0],
-            self.player.position[1] + f64::from(self.player.eye_height()),
-            self.player.position[2],
-        ]
+    /// Where a click aims from and to: the player's eyes and look, or those of the entity the
+    /// camera sits in (`aim_*` in `scenarios/1.21.11-network/camera_aim.json`).
+    fn view_ray(&self) -> ([f64; 3], [f64; 3]) {
+        let (feet, eye, yaw, pitch) = match &self.view {
+            Some(view) => (view.feet, view.eye, view.yaw, view.pitch),
+            None => (
+                self.player.position,
+                self.player.eye_height(),
+                self.player.yaw,
+                self.player.pitch,
+            ),
+        };
+        let [x, y, z] = feet;
+        ([x, y + f64::from(eye), z], view_vector(yaw, pitch))
     }
 
     /// Whether there is a crosshair to draw. A spectator only has one over something whose
@@ -3496,15 +3500,25 @@ impl LocalPlayer {
         block: Option<&BlockHit>,
         targets: impl IntoIterator<Item = PickTarget>,
     ) -> Option<EntityHit> {
-        let eye = self.eye_array();
+        let (eye, direction) = self.view_ray();
         let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
+        let through = self.view.as_ref().and_then(Watched::entity);
+        // Seen from outside the own body is a target like any other (`self_in_view_*` in
+        // `scenarios/1.21.11-network/camera_more.json`).
+        let body = self.view.as_ref().map(|_| PickTarget {
+            id: own,
+            bounds: self.player.aabb(),
+        });
         pick_entity(
             eye,
-            view_vector(self.player.yaw, self.player.pitch),
+            direction,
             self.player.attributes.entity_interaction_range,
             block_distance,
-            targets.into_iter().filter(|target| target.id != own),
+            targets
+                .into_iter()
+                .filter(|target| target.id != own && Some(target.id) != through)
+                .chain(body),
         )
     }
 
@@ -3527,7 +3541,7 @@ impl LocalPlayer {
     }
 
     fn block_distance(&self, hit: &BlockHit) -> f64 {
-        let eye = self.eye_array();
+        let (eye, _) = self.view_ray();
         let [dx, dy, dz] = std::array::from_fn(|axis| hit.hit[axis] - eye[axis]);
         (dx * dx + dy * dy + dz * dz).sqrt()
     }
@@ -4047,9 +4061,15 @@ impl LocalPlayer {
     fn entity_to_use(&self, world: &impl CollisionWorld, aim: Aim) -> Option<(i32, [f32; 3])> {
         let view = world.dig_world()?;
         let hit = aim.entity.filter(|_| !aim.too_far)?;
-        let entity = view.world.entities.get(hit.id)?;
-        let [x, y, z] = self.place_of(entity);
-        let eye = self.eye_array();
+        if self.view.is_some() && !self.reaches(&hit.bounds) {
+            return None;
+        }
+        let [x, y, z] = if hit.id == self.entity_id {
+            self.player.position
+        } else {
+            self.place_of(view.world.entities.get(hit.id)?)
+        };
+        let (eye, look) = self.view_ray();
         let length = aim.block.as_ref().map_or(
             self.player
                 .attributes
@@ -4057,7 +4077,6 @@ impl LocalPlayer {
                 .max(self.player.attributes.entity_interaction_range),
             |block| self.block_distance(block),
         );
-        let look = view_vector(self.player.yaw, self.player.pitch);
         let start = std::array::from_fn(|axis| eye[axis] + look[axis] * aim.from);
         let point = entity_hit_point(start, look, length - aim.from, &hit.bounds);
         let location = [
@@ -4066,6 +4085,16 @@ impl LocalPlayer {
             (point[2] - z) as f32,
         ];
         Some((hit.id, location))
+    }
+
+    /// The own eyes are near enough to use what stands there. An attack from another entity's eyes
+    /// has no such limit (`use_near_*`, `use_far_*` in `camera_more.json`).
+    fn reaches(&self, bounds: &Aabb) -> bool {
+        let [x, y, z] = self.player.position;
+        let eye = [x, y + f64::from(self.player.eye_height()), z];
+        let near = bounds.closest_point(eye[0], eye[1], eye[2]);
+        let square: f64 = (0..3).map(|axis| (eye[axis] - near[axis]).powi(2)).sum();
+        square <= self.player.attributes.entity_interaction_range.powi(2)
     }
 
     /// Vanilla `startUseItem` on an entity: each hand in turn interacts with it, then uses
@@ -4285,19 +4314,13 @@ impl LocalPlayer {
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
-        if let Some(eye) = self.watched_eye {
-            self.expire_effects();
-            self.previous = self.player.position;
-            out.extend(self.player.tick_watching(input, eye).map(Outgoing::Input));
-            out.push(Outgoing::TickEnd(ClientTickEnd));
-            return;
-        }
         self.play_tick(input, world, moving, out);
     }
 
-    /// The camera sits in an entity with this eye height; `None` puts it back into the player.
-    pub fn set_watched_eye(&mut self, eye: Option<f32>) {
-        self.watched_eye = eye;
+    /// The entity the camera sits in; `None` puts it back into the player.
+    pub fn set_watched(&mut self, view: Option<Watched>) {
+        self.player.watched_eye = view.as_ref().map(|view| view.eye);
+        self.view = view;
     }
 
     /// The eased height of the camera above the feet of what it sits in.

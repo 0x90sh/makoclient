@@ -6,8 +6,8 @@
 
 use mako_physics_v774::pose::remote_dimensions;
 use mako_protocol::v774::metadata::EntityDataValue;
-use mako_world_v774::Entity;
 use mako_world_v774::sizes::baby_metadata_index;
+use mako_world_v774::{Entity, Motions, World};
 
 use crate::v774_server_hud::entity_height;
 
@@ -129,6 +129,66 @@ pub fn eye_height(kind: &str, entity: &Entity) -> f64 {
     measured_eye(kind)
         .filter(|_| !baby)
         .map_or_else(|| entity_height(kind, entity) * EYE_SHARE, f64::from)
+}
+
+/// The entity the server put the camera into (Set Camera), in any game mode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Watched {
+    pub id: i32,
+    /// The entity left. The real client's camera stays where it was, also when another entity
+    /// comes with the same number (`gone_*`).
+    gone: bool,
+    pub eye: f32,
+    pub feet: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl Watched {
+    /// What the camera sits in after a Set Camera with `id`. An entity that is not there changes
+    /// nothing, also not when it comes later (`late_*`).
+    pub fn after(now: Option<Self>, id: i32, own: i32, world: &World) -> Option<Self> {
+        if id == own {
+            return None;
+        }
+        let Some(entity) = world.entities.get(id) else {
+            return now;
+        };
+        Some(Self {
+            id,
+            gone: false,
+            eye: world
+                .entity_name(id)
+                .map_or(0.0, |kind| eye_height(kind, entity) as f32),
+            feet: entity.position,
+            yaw: entity.head_yaw,
+            pitch: entity.pitch,
+        })
+    }
+
+    pub fn removed(&mut self, ids: &[i32]) {
+        self.gone |= ids.contains(&self.id);
+    }
+
+    /// The entity the camera follows, which is not drawn.
+    pub fn entity(&self) -> Option<i32> {
+        (!self.gone).then_some(self.id)
+    }
+
+    /// Goes along with the entity.
+    pub fn follow(&mut self, world: &World, motions: &Motions) {
+        let Some(id) = self.entity() else {
+            return;
+        };
+        if let (Some(kind), Some(entity)) = (world.entity_name(id), world.entities.get(id)) {
+            self.eye = eye_height(kind, entity) as f32;
+        }
+        if let Some(pose) = motions.sample(id) {
+            self.feet = pose.position;
+            self.yaw = pose.body_yaw + pose.head_yaw;
+            self.pitch = pose.pitch;
+        }
+    }
 }
 
 #[cfg(test)]

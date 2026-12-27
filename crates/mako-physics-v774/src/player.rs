@@ -300,6 +300,13 @@ pub struct Player {
     /// The `use_effects` of the item in use; read while `Input::using_item`.
     pub use_effects: UseEffects,
     pub sent: SentState,
+    /// The camera sits in another entity, whose eyes are this high. The body then goes on with
+    /// the last push of the keys, which fades, and the last state of the jump key. The keys still
+    /// start and end a sprint or a flight and are told to the server, but no movement is
+    /// reported (`scenarios/1.21.11-network/camera*.json`).
+    pub watched_eye: Option<f32>,
+    /// The jump key in the last tick that read the keys.
+    kept_jump: bool,
     jump_was_down: bool,
     sneak_was_down: bool,
     /// How far the last move went up or down, after collisions.
@@ -373,6 +380,8 @@ impl Player {
             abilities: Abilities::default(),
             use_effects: UseEffects::DEFAULT,
             sent: SentState::at(x, y, z, yaw, pitch),
+            watched_eye: None,
+            kept_jump: false,
             jump_was_down: false,
             sneak_was_down: false,
             move_dy: 0.0,
@@ -468,24 +477,14 @@ impl Player {
 
     /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
     pub fn ease_camera_eye(&mut self) {
-        let target = self
+        let own = self
             .pose
             .scaled_dimensions(self.camera_scale as f32)
             .eye_height;
-        self.ease_camera_eye_to(target);
-        self.camera_scale = self.attributes.scale;
-    }
-
-    fn ease_camera_eye_to(&mut self, target: f32) {
+        let target = self.watched_eye.unwrap_or(own);
         self.camera_eye_old = self.camera_eye;
         self.camera_eye += (target - self.camera_eye) * 0.5;
-    }
-
-    /// A tick with the camera in another entity, whose eye is `eye` above its feet: the player
-    /// does not move and reports no position, only its keys (`1.21.11-spectator-camera`).
-    pub fn tick_watching(&mut self, input: Input, eye: f32) -> Option<PlayerInput> {
-        self.ease_camera_eye_to(eye);
-        self.input_packet(input)
+        self.camera_scale = self.attributes.scale;
     }
 
     fn input_packet(&mut self, input: Input) -> Option<PlayerInput> {
@@ -684,11 +683,12 @@ impl Player {
     ) -> TickOutput {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
+        let input_packet = self.input_packet(input);
+        let watching = self.watched_eye.is_some();
         self.descending = input.shift;
         if !self.spectator {
             self.update_flight_toggle(input);
         }
-        let input_packet = self.input_packet(input);
 
         let prev_pose = self.pose;
         self.powder_last_tick = self.in_powder_snow;
@@ -750,7 +750,10 @@ impl Player {
         }
 
         let (mut forward, mut strafe) = impulses(input);
-        if forward != 0.0 || strafe != 0.0 {
+        if watching {
+            forward = self.move_input.1 * 0.98;
+            strafe = self.move_input.0 * 0.98;
+        } else if forward != 0.0 || strafe != 0.0 {
             let length = sqrt_float(strafe * strafe + forward * forward);
             forward /= length;
             strafe /= length;
@@ -786,7 +789,17 @@ impl Player {
             self.velocity[1] = 0.0;
         }
 
-        self.handle_jump(input, world);
+        if !watching {
+            self.kept_jump = input.jump;
+        }
+        let input = Input {
+            jump: self.kept_jump,
+            ..input
+        };
+        if watching && self.flight_toggled && self.abilities.flying && self.on_ground {
+            self.jump_off(world);
+        }
+        self.handle_jump(input.jump, world);
 
         // Slow falling while moving down resets the fall distance each tick
         // (`slow_falling_drop`), so only this tick's drop counts on landing.
@@ -855,7 +868,11 @@ impl Player {
             };
         }
 
-        let move_packet = self.build_move_packet();
+        let move_packet = if watching {
+            None
+        } else {
+            self.build_move_packet()
+        };
         TickOutput {
             input_packet,
             move_packet,
@@ -1204,8 +1221,8 @@ impl Player {
         height
     }
 
-    fn handle_jump(&mut self, input: Input, world: &impl CollisionWorld) {
-        if !input.jump || self.abilities.flying {
+    fn handle_jump(&mut self, jump: bool, world: &impl CollisionWorld) {
+        if !jump || self.abilities.flying {
             return;
         }
         // Standing on the bottom of shallow liquid still jumps; deeper liquid (or no ground)
@@ -1221,26 +1238,31 @@ impl Player {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
-            let boost = if self.effects.jump_boost > 0 {
-                0.1f32 * f32::from(self.effects.jump_boost)
-            } else {
-                0.0
-            };
-            let factor = self.movement_factor(world, |p| p.jump_factor);
-            let power = self.attributes.jump_strength as f32 * factor + boost;
-            // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
-            if power <= 1.0e-5 {
-                return;
-            }
-            self.velocity[1] = f64::from(power);
-            if self.sprinting {
-                let rad = self.yaw * DEG_TO_RAD;
-                self.velocity[0] -= f64::from(sin(rad)) * 0.2;
-                self.velocity[2] += f64::from(cos(rad)) * 0.2;
-            }
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 && self.jump_off(world) {
             self.jump_cooldown = 10;
         }
+    }
+
+    /// Whether the player has the power to leave the ground.
+    fn jump_off(&mut self, world: &impl CollisionWorld) -> bool {
+        let boost = if self.effects.jump_boost > 0 {
+            0.1f32 * f32::from(self.effects.jump_boost)
+        } else {
+            0.0
+        };
+        let factor = self.movement_factor(world, |p| p.jump_factor);
+        let power = self.attributes.jump_strength as f32 * factor + boost;
+        // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
+        if power <= 1.0e-5 {
+            return false;
+        }
+        self.velocity[1] = f64::from(power);
+        if self.sprinting {
+            let rad = self.yaw * DEG_TO_RAD;
+            self.velocity[0] -= f64::from(sin(rad)) * 0.2;
+            self.velocity[2] += f64::from(cos(rad)) * 0.2;
+        }
+        true
     }
 
     fn step_travel(
@@ -1264,10 +1286,11 @@ impl Player {
                 self.abilities.flying_speed
             };
             self.fall_distance = 0.0;
-            if input.jump {
+            let steered = self.watched_eye.is_none();
+            if input.jump && steered {
                 self.velocity[1] += f64::from(self.abilities.flying_speed * 3.0);
             }
-            if input.shift {
+            if input.shift && steered {
                 self.velocity[1] -= f64::from(self.abilities.flying_speed * 3.0);
             }
             let kept_y = self.velocity[1] * 0.6;
