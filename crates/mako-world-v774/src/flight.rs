@@ -17,8 +17,9 @@ const HOVERING: i32 = 10;
 const MOB_FLAGS_INDEX: u8 = 15;
 const NO_AI: i8 = 1;
 
+/// Where the wings of a dragon without AI stay. It keeps no flight either, so it faces yaw 0.
+const STILL_FLAP: f32 = 0.5;
 /// Wing beats a tick.
-const STILL_BEAT: f32 = 0.5;
 const SITTING_BEAT: f32 = 0.1;
 const FLYING_BEAT: f32 = 0.2;
 
@@ -70,6 +71,14 @@ impl Flight {
         if is_dead(entity) {
             return;
         }
+        let still = matches!(
+            entity.metadata.get(&MOB_FLAGS_INDEX),
+            Some(EntityDataValue::Byte(flags)) if flags & NO_AI != 0
+        );
+        if still {
+            self.flap = STILL_FLAP;
+            return;
+        }
         if self.started {
             self.last = (self.last + 1) % KEPT;
             self.kept[self.last] = (yaw, height);
@@ -77,13 +86,7 @@ impl Flight {
             self.kept = [(yaw, height); KEPT];
             self.started = true;
         }
-        let still = matches!(
-            entity.metadata.get(&MOB_FLAGS_INDEX),
-            Some(EntityDataValue::Byte(flags)) if flags & NO_AI != 0
-        );
-        self.flap += if still {
-            STILL_BEAT
-        } else if dragon_sits(entity) {
+        self.flap += if dragon_sits(entity) {
             SITTING_BEAT
         } else {
             let [x, y, z] = entity.velocity;

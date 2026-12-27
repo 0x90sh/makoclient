@@ -220,6 +220,7 @@ fn a_dragon_is_posed_like_the_real_clients() -> Result {
         "dragon_sit.json",
         "dragon_hurt.json",
         "dragon_die.json",
+        "dragon_takeoff.json",
     ] {
         let report = replay(file)?;
         eprintln!(
