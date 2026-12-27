@@ -442,6 +442,31 @@ impl ModelSetV774 {
         }))
     }
 
+    /// Which of its blockstate file's models a block of this state at `at` shows, counted from
+    /// the first; 0 for a state that looks the same everywhere.
+    pub fn choice_at(&self, state: BlockState, at: [i32; 3]) -> usize {
+        let placed = self
+            .state_to_placed
+            .get(state as usize)
+            .and_then(|&index| self.placed.get(index as usize));
+        let Some(placed) = placed else {
+            return 0;
+        };
+        let Some(upto) = placed.parts.first().map(|part| &part.upto) else {
+            return 0;
+        };
+        let Some(&(total, _)) = upto.last() else {
+            return 0;
+        };
+        let y = at[1].wrapping_add(PICK_Y_OFFSET.load(Ordering::Relaxed));
+        let mut seed = position_seed(at[0], y, at[2]);
+        if placed.reseed {
+            seed = JavaRandom::new(seed).next_long();
+        }
+        let pick = JavaRandom::new(seed).next_int(total);
+        upto.iter().position(|(upto, _)| pick < *upto).unwrap_or(0)
+    }
+
     /// How far a block of this state at `at` sits from the middle of its cell, in blocks.
     pub fn offset(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) -> [f32; 3] {
         if !self.shifted.get(state as usize).copied().unwrap_or(false) {
