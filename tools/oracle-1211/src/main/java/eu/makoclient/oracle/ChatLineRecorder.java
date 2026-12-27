@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
 /**
@@ -17,12 +19,10 @@ import net.minecraft.util.FormattedCharSequence;
  * their type, not by name.
  */
 final class ChatLineRecorder {
-	private static final int MAX_LISTED = 40;
-
 	private ChatLineRecorder() {
 	}
 
-	static Map<String, Object> take(Object screen) {
+	static Map<String, Object> take(Object screen, int most) {
 		Map<String, Object> out = new LinkedHashMap<>();
 		for (Object part : values(screen)) {
 			if (part == null || !part.getClass().getName().startsWith("net.minecraft.client.gui.components.")) {
@@ -33,7 +33,7 @@ final class ChatLineRecorder {
 						&& future.getNow(null) instanceof Suggestions suggestions) {
 					List<String> texts = new ArrayList<>();
 					for (Suggestion suggestion : suggestions.getList()) {
-						if (texts.size() < MAX_LISTED) {
+						if (texts.size() < most) {
 							texts.add(suggestion.getText());
 						}
 					}
@@ -57,6 +57,32 @@ final class ChatLineRecorder {
 			}
 		}
 		return out;
+	}
+
+	/** The names of the registries the arguments draw on, and the values of every block's properties. */
+	static Map<String, Object> names() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (String registry : List.of("block", "item", "entity_type", "sound_event", "particle_type", "mob_effect", "attribute",
+				"point_of_interest_type", "data_component_type", "custom_stat")) {
+			List<String> names = new ArrayList<>();
+			BuiltInRegistries.REGISTRY.getValue(Identifier.withDefaultNamespace(registry)).keySet()
+					.forEach(name -> names.add(String.valueOf(name)));
+			out.put(registry, names);
+		}
+		Map<String, Object> blocks = new LinkedHashMap<>();
+		BuiltInRegistries.BLOCK.forEach(block -> {
+			Map<String, Object> properties = new LinkedHashMap<>();
+			block.getStateDefinition().getProperties().forEach(property -> properties.put(property.getName(), valueNames(property)));
+			if (!properties.isEmpty()) {
+				blocks.put(String.valueOf(BuiltInRegistries.BLOCK.getKey(block)), properties);
+			}
+		});
+		out.put("block_properties", blocks);
+		return out;
+	}
+
+	private static <T extends Comparable<T>> List<String> valueNames(net.minecraft.world.level.block.state.properties.Property<T> property) {
+		return property.getPossibleValues().stream().map(property::getName).toList();
 	}
 
 	private static List<Object> values(Object owner) {
