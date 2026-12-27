@@ -23,10 +23,17 @@ pub struct SightState {
     darkness: [u8; 2],
     /// Ticks the eyes have been in the water, up to where it is as clear as it gets.
     water: u16,
+    /// Ticks since the player came into this dimension: Darkness pulses with them.
+    age: u32,
 }
+
+/// What Darkness takes from the light at the height of a pulse, and how long half a one lasts.
+const PULSE_DEPTH: f32 = 0.45;
+const PULSE_TICKS: u32 = 40;
 
 impl SightState {
     pub fn tick(&mut self, blindness: Left, darkness: Left, eyes_in_water: bool) {
+        self.age = self.age.wrapping_add(1);
         self.blindness = blindness.map_or(0.0, blindness_share);
         let before = self.darkness[1];
         self.darkness = match darkness {
@@ -56,6 +63,15 @@ impl SightState {
     pub fn darkness(&self, partial: f32) -> f32 {
         let [before, after] = self.darkness.map(f32::from);
         (before + (after - before) * partial) / f32::from(DARKNESS_TICKS)
+    }
+
+    /// What Darkness takes from the light and from the brightness option in this tick, with the
+    /// Darkness Pulsing option at `scale`.
+    pub fn dimming(&self, scale: f32) -> [f32; 2] {
+        let up = scale * f32::from(self.darkness[1]) / f32::from(DARKNESS_TICKS);
+        let turn = (self.age % (2 * PULSE_TICKS)) as f32 / PULSE_TICKS as f32;
+        let pulse = (turn * std::f32::consts::PI).cos().max(0.0);
+        [PULSE_DEPTH * scale * up * pulse, up]
     }
 
     pub fn water(&self) -> f32 {
@@ -115,6 +131,30 @@ mod tests {
         assert_eq!(state.darkness(0.0), 0.0);
         state.darken_at_once();
         assert_eq!(state.darkness(0.0), 1.0);
+    }
+
+    /// `g05_10`, `g10_05` and `g05_05` of run 52121557214: ticks from the height of the pulse and
+    /// what was missing of the light.
+    #[test]
+    fn the_pulse_is_as_deep_as_the_real_one() {
+        let mut state = after(80, Some(-1));
+        for (option, at, real) in [
+            (1.0, 11, 0.2918),
+            (1.0, 13, 0.2353),
+            (1.0, 15, 0.1741),
+            (1.0, 19, 0.0375),
+            (1.0, 21, 0.0),
+            (1.0, 40, 0.0),
+            (1.0, 65, 0.1741),
+            (0.5, 0, 0.1135),
+            (0.5, 10, 0.0811),
+        ] {
+            state.age = 800 + at;
+            let [light, brightness] = state.dimming(option);
+            assert!((light - real).abs() < 0.005, "{at}: {light} {real}");
+            assert_eq!(brightness, option);
+        }
+        assert_eq!(state.dimming(0.0), [0.0; 2]);
     }
 
     #[test]

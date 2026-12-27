@@ -307,6 +307,8 @@ pub struct WorldRenderer {
     /// How much of the 1.21.11 boss bar world darkening is applied, 0 to 1 (always 0 for 1.8.9).
     boss_darken: f32,
     gamma: f32,
+    /// What 1.21.11's Darkness takes from the light and from the brightness option.
+    darkness: [f32; 2],
     ambient_light: f32,
     torch_flicker: f32,
     night_vision: f32,
@@ -882,6 +884,7 @@ impl WorldRenderer {
             sky_light: None,
             boss_darken: 0.0,
             gamma: 0.0,
+            darkness: [0.0; 2],
             ambient_light: 0.0,
             torch_flicker: 0.0,
             night_vision: 0.0,
@@ -933,8 +936,12 @@ impl WorldRenderer {
                     // Two channels of 12 bits in one lane; red goes into `light_extra`.
                     (blue * 4095.0).round() * 4096.0 + (green * 4095.0).round()
                 }),
-            self.gamma,
-            self.ambient_light,
+            self.brightness_option(),
+            if self.dimming() > 0.0 {
+                -self.dimming()
+            } else {
+                self.ambient_light
+            },
             self.torch_flicker,
         ]
     }
@@ -1162,7 +1169,8 @@ impl WorldRenderer {
     pub fn lighting(&self) -> crate::daylight::Lighting {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
-            gamma: self.gamma,
+            gamma: self.brightness_option(),
+            dimming: self.dimming(),
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
@@ -1201,6 +1209,24 @@ impl WorldRenderer {
 
     pub fn set_gamma(&mut self, gamma: f32) {
         self.gamma = gamma.clamp(0.0, 1.0);
+    }
+
+    /// `light` comes off the light in a dimension without ambient light, `option` off the
+    /// brightness option.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.darkness = [light.max(0.0), option.max(0.0)];
+    }
+
+    fn dimming(&self) -> f32 {
+        if self.ambient_light > 0.0 {
+            0.0
+        } else {
+            self.darkness[0]
+        }
+    }
+
+    fn brightness_option(&self) -> f32 {
+        (self.gamma - self.darkness[1]).max(0.0)
     }
 
     pub fn set_ambient_light(&mut self, ambient: f32) {

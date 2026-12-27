@@ -5274,6 +5274,8 @@ impl Game {
         let in_end = self.world_on_screen() && self.dimension_name == "minecraft:the_end";
         let in_nether = self.world_on_screen() && self.dimension_name == "minecraft:the_nether";
         let sight = self.sight(eye.to_array(), in_nether);
+        let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
+        let darkness = self.local.sight().dimming(pulsing);
         // A replayed dimension change has no registry data of its own.
         #[cfg(feature = "dev")]
         if self.shots.is_some() {
@@ -5311,6 +5313,8 @@ impl Game {
                 (biome_sky, biome_fog)
             };
             gfx.renderer.set_boss_darken(darken);
+            let [dimming, brightness] = darkness;
+            gfx.renderer.set_darkness(dimming, brightness);
             let sky_lift = entities::SHOT_SKY_LIFT.load(std::sync::atomic::Ordering::Relaxed);
             let sky_eye_y = eye.y + f64::from(sky_lift);
             let flat = self.flat_world && sky_lift == 0;

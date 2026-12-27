@@ -1295,6 +1295,8 @@ pub struct Lighting {
     /// The sky light's colour in the 1.21.11 light map; `None` is the 1.8.9 light map, which folds
     /// the time and the weather into `sun`.
     pub sky_light: Option<[f32; 3]>,
+    /// What 1.21.11's Darkness takes from the light.
+    pub dimming: f32,
 }
 
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
@@ -1375,6 +1377,7 @@ impl Lighting {
         end: false,
         night_vision: 0.0,
         sky_light: None,
+        dimming: 0.0,
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1450,8 +1453,11 @@ impl Lighting {
             let light = light + (ambient[i] - light) * self.ambient;
             (light * 0.96 + 0.03).clamp(0.0, 1.0)
         });
-        let lit = night_vision_scale(lit, self.night_vision);
+        let lit = night_vision_scale(lit, self.night_vision).map(|c| (c - self.dimming).max(0.0));
         let peak = lit[0].max(lit[1]).max(lit[2]);
+        if peak <= 0.0 {
+            return [0.0; 3];
+        }
         let dark = 1.0 - peak;
         let lift = (1.0 - dark * dark * dark * dark) / peak;
         lit.map(|c| {
