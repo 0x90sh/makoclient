@@ -489,23 +489,15 @@ impl Painter<'_> {
             }));
     }
 
-    fn region(
-        &mut self,
-        matrix: &Mat4,
-        corners: [Vec3; 4],
-        rect: (f32, f32, f32, f32),
-        centre: Vec3,
-    ) {
-        let (u, v, w, h) = rect;
+    fn region(&mut self, corners: [Vec3; 4], (u, v, w, h): (f32, f32, f32, f32), centre: Vec3) {
         let uvs = [
             self.uv(u, v),
             self.uv(u + w, v),
             self.uv(u + w, v + h),
             self.uv(u, v + h),
         ];
-        let world = corners.map(|corner| matrix.transform_point3(corner / 16.0));
-        let shade = face_shade(&world, matrix.transform_point3(centre / 16.0));
-        self.face(world, uvs, shade);
+        let shade = face_shade(&corners, centre);
+        self.face(corners, uvs, shade);
     }
 
     fn cuboid(
@@ -518,54 +510,41 @@ impl Painter<'_> {
     ) {
         let (tu, tv) = offset;
         let [dx, dy, dz] = size;
-        let x0 = origin[0] - expand;
-        let y0 = origin[1] - expand;
-        let z0 = origin[2] - expand;
-        let x1 = origin[0] + dx + expand;
-        let y1 = origin[1] + dy + expand;
-        let z1 = origin[2] + dz + expand;
-        let p = Vec3::new;
-        let centre = Vec3::new(
-            origin[0] + dx / 2.0,
-            origin[1] + dy / 2.0,
-            origin[2] + dz / 2.0,
+        let low = origin.map(|axis| axis - expand);
+        let high = [
+            origin[0] + dx + expand,
+            origin[1] + dy + expand,
+            origin[2] + dz + expand,
+        ];
+        // Corner `i` takes the high side of x, y and z for bits 0, 1 and 2.
+        let corners: [Vec3; 8] = std::array::from_fn(|i| {
+            let side = |axis: usize| {
+                if (i >> axis) & 1 == 1 {
+                    high[axis]
+                } else {
+                    low[axis]
+                }
+            };
+            matrix.transform_point3(Vec3::new(side(0), side(1), side(2)) / 16.0)
+        });
+        let centre = matrix.transform_point3(
+            Vec3::new(
+                origin[0] + dx / 2.0,
+                origin[1] + dy / 2.0,
+                origin[2] + dz / 2.0,
+            ) / 16.0,
         );
-        self.region(
-            matrix,
-            [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
-            (tu, tv + dz, dz, dy),
-            centre,
-        );
-        self.region(
-            matrix,
-            [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
-            (tu + dz + dx, tv + dz, dz, dy),
-            centre,
-        );
-        self.region(
-            matrix,
-            [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
-            (tu + dz, tv + dz, dx, dy),
-            centre,
-        );
-        self.region(
-            matrix,
-            [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
-            (tu + dz + dx + dz, tv + dz, dx, dy),
-            centre,
-        );
-        self.region(
-            matrix,
-            [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
-            (tu + dz, tv, dx, dz),
-            centre,
-        );
-        self.region(
-            matrix,
-            [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
-            (tu + dz + dx, tv, dx, dz),
-            centre,
-        );
+        let faces = [
+            ([4, 0, 2, 6], (tu, tv + dz, dz, dy)),
+            ([1, 5, 7, 3], (tu + dz + dx, tv + dz, dz, dy)),
+            ([0, 1, 3, 2], (tu + dz, tv + dz, dx, dy)),
+            ([5, 4, 6, 7], (tu + dz + dx + dz, tv + dz, dx, dy)),
+            ([4, 5, 1, 0], (tu + dz, tv, dx, dz)),
+            ([2, 3, 7, 6], (tu + dz + dx, tv, dx, dz)),
+        ];
+        for (face, rect) in faces {
+            self.region(face.map(|i: usize| corners[i]), rect, centre);
+        }
     }
 }
 
@@ -2126,6 +2105,43 @@ mod tests {
             fresh(&builder, &world, IVec3::ZERO).opaque.len(),
             closed / 2
         );
+    }
+
+    #[test]
+    fn a_cuboid_has_its_six_faces_where_the_texture_layout_puts_them() {
+        let mut out = Vec::new();
+        let sheet = SheetRect {
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 64,
+        };
+        painter_on(&mut out, sheet, [0; 2], [1.0; 4]).cuboid(
+            &Mat4::IDENTITY,
+            [16.0, 32.0, 48.0],
+            [4.0, 8.0, 2.0],
+            (10.0, 20.0),
+            0.0,
+        );
+        assert_eq!(out.len(), 24);
+        // Axis and side of each face, and the texel of its first and third corner.
+        let faces = [
+            (0, 1.0, [10.0, 22.0], [12.0, 30.0]),
+            (0, 1.25, [16.0, 22.0], [18.0, 30.0]),
+            (2, 3.0, [12.0, 22.0], [16.0, 30.0]),
+            (2, 3.125, [18.0, 22.0], [22.0, 30.0]),
+            (1, 2.0, [12.0, 20.0], [16.0, 22.0]),
+            (1, 2.5, [16.0, 20.0], [20.0, 22.0]),
+        ];
+        for (quad, (axis, side, first, third)) in out.chunks(4).zip(faces) {
+            assert!(
+                quad.iter().all(|v| v.position[axis] == side),
+                "{axis} {side}"
+            );
+            let texel = |v: &TileVertex| [v.uv[0] * SHEET_W, v.uv[1] * SHEET_H].map(f32::round);
+            assert_eq!((texel(&quad[0]), texel(&quad[2])), (first, third));
+            assert_ne!(quad[0].position, quad[2].position);
+        }
     }
 
     #[test]
