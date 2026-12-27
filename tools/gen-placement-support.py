@@ -122,6 +122,8 @@ def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
         # Frosted ice melts by itself.
         watched = target if support.startswith("frosted_ice") else at
         probe += [list(target), [target[0], target[1] + 1, target[2]], list(watched)]
+        if name.startswith("join_"):
+            probe += [[a + b for a, b in zip(target, offset)] for offset in around]
     if len(items) > 9:
         raise SystemExit(f"{name}: too many items")
     base = [{"from": [-7, 2, -7], "to": [7, 3, 7], "state": "minecraft:stone"}, *blocks]
@@ -147,7 +149,7 @@ def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
     return out
 
 
-N, S, UP = (0, 0, -1), (0, 0, 1), (0, 1, 0)
+N, S, W, E, UP = (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0), (0, 1, 0)
 WATER = {(0, 0, 0): "water"}
 ROOM = [
     {"from": [-7, 4, -7], "to": [7, 9, 7], "state": "minecraft:stone"},
@@ -303,6 +305,25 @@ SCENES = [
 ]
 
 
+JOIN_SCENES = [
+    scene("join_fences", "floor", [
+        ("oak_fence", "stone", {W: "stone", E: "oak_fence"}), ("oak_fence", "stone", {E: "crimson_fence"}),
+        ("oak_fence", "stone", {W: "nether_brick_fence"}), ("nether_brick_fence", "stone", {S: "nether_brick_fence"}),
+        ("oak_fence", "stone", {S: "oak_fence_gate[facing=east]"}), ("oak_fence", "stone", {N: LEAVES}),
+        ("oak_fence", "stone", {E: "oak_fence_gate[facing=east]"}), ("oak_fence", "stone", {W: "glass_pane"})]),
+    scene("join_panes", "floor", [
+        ("glass_pane", "stone", {W: "glass", E: "iron_bars"}), ("glass_pane", "stone", {E: "oak_fence"}),
+        ("iron_bars", "stone", {W: "glass_pane"}), ("iron_bars", "stone", {S: "pumpkin"}),
+        ("glass_pane", "stone", {S: LEAVES}), ("glass_pane", "stone", {N: "oak_slab"}),
+        ("iron_bars", "stone", {E: "cobblestone_wall"}), ("glass_pane", "stone", {W: "shulker_box"})]),
+    scene("join_to_blocks", "floor", [
+        ("stone", "stone", {W: "oak_fence", E: "glass_pane"}), ("glass", "stone", {E: "oak_fence"}),
+        ("pumpkin", "stone", {W: "oak_fence"}), ("oak_slab", "stone", {S: "iron_bars"}),
+        ("furnace", "stone", {S: "nether_brick_fence"}), ("oak_stairs", "stone", {N: "oak_fence"}),
+        ("oak_fence_gate", "stone", {E: "oak_fence"}), ("piston", "stone", {W: "glass_pane"})]),
+]
+
+
 # A server may change the tags: `datapack/tags` puts other blocks into the ones the rules use.
 TAGS = {
     "dirt": "stone", "sand": "glass", "nylium": "oak_planks", "mushroom_grow_block": "bricks",
@@ -332,7 +353,6 @@ def behind(item, state, below="stone", height=0.5, also=None):
     return item, "stone", {(0, -1, 0): below, (0, 0, 0): state, "height": height, **(also or {})}
 
 
-W, E = (-1, 0, 0), (1, 0, 0)
 STATE_SCENES = [
     scene("state_faces", "behind", [
         behind("glow_lichen", "glow_lichen[down=true]"), behind("vine", "vine[up=true]", "air", also={UP: "stone"}),
@@ -363,7 +383,7 @@ STATE_SCENES = [
         ("torch", "stone", {W: "stone", E: "stone"}), ("torch", "stone", {S: "stone"}), ("torch", "stone", {S: "stone"}),
         ("lever", "stone", {N: "stone", S: "stone"}), ("skeleton_skull", "stone", {E: "stone"}),
         ("glow_lichen", "stone", {N: "stone", S: "stone"}), ("lantern", "stone", {UP: "stone"}),
-        ("pointed_dripstone", "stone", {UP: "stone"}), ("white_banner", "stone", {S: "stone"})]),
+        ("pointed_dripstone", "stone", {UP: "stone"}), ("white_banner", "stone", {W: "stone"})]),
     scene("state_turned_a", "floor", [
         ("furnace", "stone"), ("observer", "stone"), ("piston", "stone"), ("hopper", "stone"), ("anvil", "stone"),
         ("shulker_box", "stone"), ("oak_fence_gate", "stone"), ("crafter", "stone"), ("carved_pumpkin", "stone")]),
@@ -391,6 +411,7 @@ def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "crates/mako-difftest/scenarios/1.21.11-placement-support")
     write(out, SCENES)
     write(out.with_name("1.21.11-placement-states"), STATE_SCENES)
+    write(out.with_name("1.21.11-placement-joins"), JOIN_SCENES)
     tags = out.with_name(out.name + "-tags")
     write(tags, TAG_SCENES)
     pack = tags / "datapack/tags"
