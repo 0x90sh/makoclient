@@ -20,7 +20,7 @@ First filled in on 2026-12-10 from main at #229.
 | 6. HUD | 85 % | 71 % |
 | 7. Screens and menus | 76 % | 80 % |
 | 8. Sound | 93 % | 88 % |
-| 9. Network and protocol | 88 % | 85 % |
+| 9. Network and protocol | 88 % | 86 % |
 | 10. Client basics | 86 % | 69 % |
 | **All** | **83 %** | **77 %** |
 
@@ -206,6 +206,7 @@ Update the score when a row changes.
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
 | Offline login, compression, keep-alive, configuration state; Known Packs answered like the real client (only `minecraft:core` 1.21.11 out of any offer), entries sent as names get their data from the player's jar | ✅ | trace `network_packs_1211` (run 52113178603), `net_1211::net_fixtures_match_vanilla_1_21_11`, `join_packet_order_and_wire_match_vanilla_1_21_11`; unit test `offline_login_and_configuration_in_order` (compression, keep-alive) | |
+| Chunk batches and bundles: the chunks per tick the client asks for after every batch (mean time per chunk, 5.25 after a fast first batch), a batch end without a start, an empty batch; the packets of a bundle are handled together when it is closed | ✅ | trace `network_chunks_1211` (runs 52113181929, 52113185383, 52114080323); unit test `the_packets_of_a_bundle_come_when_it_is_closed` | |
 | Servers that hold the player in a small or empty world (antibot limbos) or send unusual but legal play packets: missing chunks are air to the player, only Client Tick End goes out while the loading screen is up, repeated teleports, speeds of 0, flying without the permission, Teleport Entity and Remove Entities for the player itself, seats on armor stands and dropped items (which fall under their rider), Join Game and Respawn without a position, a Respawn into the same dimension keeps its chunks and entities. Not yet: how a dropped item under a rider bounces at low speed and comes to rest, and where one is that fell before the ride; how high a player rises who respawns inside deep ground | 🟡 | trace `network_limbo_1211` (runs 52113181929, 52113185383, 52114080323, 52115459359); no anticheat run yet | |
 | Server address and server list ping: SRV record without a port and with `:25565`, the name and port in the handshake of a join (the SRV target with its trailing dot) and of a list ping (as typed), the login id of a player without an account, odd or missing fields of a status answer, any pong, and the 0xFE ping of clients before 1.7 when no usable status comes. Limits: for a typed IP address the real client sends the name reverse DNS gives, we send the address, as it does when there is no such name; which of several SRV records it takes is not recorded | ✅ | trace `network_address_1211` (runs 52112146328, 52112143183) | |
 | Online mode: Microsoft login, encryption, session join | 🟡 | unit tests against a fake server (`online_login_joins_the_session_and_encrypts_both_directions`, `failed_session_join_and_repeated_requests_stop_the_login`) | No recorded join of a real online-mode server. |
