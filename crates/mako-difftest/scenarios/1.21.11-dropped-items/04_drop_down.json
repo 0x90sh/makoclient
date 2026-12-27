@@ -16,7 +16,7 @@
   {
    "slot": 0,
    "item": "minecraft:diamond",
-   "count": 16
+   "count": 24
   }
  ],
  "blocks": [
@@ -35,6 +35,7 @@
   }
  ],
  "cleanup": [
+  "clear @a",
   "kill @e[type=!minecraft:player]"
  ],
  "steps": [
