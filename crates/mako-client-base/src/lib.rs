@@ -72,3 +72,4 @@ pub mod visual;
 pub mod vitals;
 pub mod wheel;
 pub mod widgets;
+pub mod window_icon;
