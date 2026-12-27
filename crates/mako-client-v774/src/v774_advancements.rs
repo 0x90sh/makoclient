@@ -109,6 +109,8 @@ struct Node {
     display: Option<Display>,
     requirements: Vec<Vec<String>>,
     obtained: Vec<String>,
+    /// [`Node::done`] as of the last update, for drawing.
+    is_done: bool,
 }
 
 impl Node {
@@ -225,6 +227,7 @@ impl Advancements {
                 .as_ref()
                 .and_then(|parent| self.index.get(parent))
                 .copied();
+            node.is_done = node.done();
         }
         self.rebuild_tabs();
     }
@@ -249,6 +252,7 @@ impl Advancements {
             display,
             requirements: a.requirements.clone(),
             obtained: Vec::new(),
+            is_done: false,
         };
         match self.index.get(&a.id) {
             Some(&at) => self.nodes[at] = node,
@@ -794,11 +798,11 @@ impl Advancements {
         }
         for (i, node) in self.nodes.iter().enumerate() {
             let Some(d) = &node.display else { continue };
-            if !self.in_tab(i, root) || (d.hidden && !node.done()) {
+            if !self.in_tab(i, root) || (d.hidden && !node.is_done) {
                 continue;
             }
             let (x, y) = at(d);
-            if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, node.done())) {
+            if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, node.is_done)) {
                 ui.sprite(x + FRAME_X, y, NODE, NODE, src, rgb(0xffffff));
             }
             if let Some(icon) = d.icon {
@@ -902,7 +906,7 @@ impl Advancements {
             done as f32 / all as f32
         };
         let mut split = (fraction * width).floor();
-        if n.done() {
+        if n.is_done {
             split = width;
         } else if split < 2.0 {
             split = 0.0;
@@ -916,7 +920,7 @@ impl Advancements {
             (x, top, width, bar),
             split,
         );
-        if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, n.done())) {
+        if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, n.is_done)) {
             ui.sprite(nx + FRAME_X, ny, NODE, NODE, src, rgb(0xffffff));
         }
         let text_x = if flip { x + 5.0 } else { nx + 32.0 };
