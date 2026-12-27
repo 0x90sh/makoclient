@@ -12,14 +12,34 @@ const EDGE_VERTICES: u32 = 12 * 6;
 const FACE_VERTICES: u32 = 6 * 6;
 pub const MAX_OUTLINE_BOXES: usize = 8;
 /// More lines than the most jagged block of the game has.
-const MAX_SEGMENTS: usize = 512;
+const MAX_SEGMENTS: usize = 1024;
 const SEGMENT_VERTICES: u32 = 6;
-const SEGMENT_SIZE: u64 = 24;
+const SEGMENT_SIZE: u64 = 32;
 const SEGMENT_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: SEGMENT_SIZE,
     step_mode: wgpu::VertexStepMode::Instance,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3,
+        1 => Float32,
+        2 => Float32x3,
+        3 => Unorm8x4,
+    ],
 };
+
+/// A line of the 1.21.11 outline, its width in pixels.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+struct Segment {
+    start: [f32; 3],
+    width: f32,
+    end: [f32; 3],
+    color: [u8; 4],
+}
+
+/// The passes of the 1.21.11 outline, one over the other: width and colour. Measured on the real
+/// frames of `1.21.11-shots-outline` (`04_contrast` and `05_contrast_off`, run 52141713357).
+const PLAIN: &[(f32, [u8; 4])] = &[(2.5, [0, 0, 0, 102])];
+const HIGH_CONTRAST: &[(f32, [u8; 4])] = &[(7.0, [0, 0, 0, 255]), (2.5, [87, 255, 225, 255])];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutlineStyle {
@@ -123,7 +143,7 @@ impl OutlineRenderer {
                     &device,
                     &pipeline_layout,
                     &shader,
-                    ("vs_segment", "fs_main"),
+                    ("vs_segment", "fs_segment"),
                     &[Some(SEGMENT_LAYOUT)],
                     color_format,
                     depth_format,
@@ -236,13 +256,14 @@ impl OutlineRenderer {
     }
 
     /// The lines to draw this frame, before [`Self::prepare`].
-    pub fn set_segments(&mut self, queue: &GatedQueue, place: Vec3, segments: &[[Vec3; 2]]) {
-        let near: Vec<[[f32; 3]; 2]> = segments
-            .iter()
-            .filter(|ends| ends.iter().all(|end| end.is_finite()))
-            .take(MAX_SEGMENTS)
-            .map(|ends| ends.map(|end| (end + place).to_array()))
-            .collect();
+    pub fn set_segments(
+        &mut self,
+        queue: &GatedQueue,
+        place: Vec3,
+        segments: &[[Vec3; 2]],
+        high_contrast: bool,
+    ) {
+        let near = drawn_segments(place, segments, high_contrast);
         self.segments = near.len() as u32;
         if !near.is_empty() {
             queue.write_buffer(&self.segment_buffer, 0, bytemuck::cast_slice(&near));
@@ -271,9 +292,40 @@ impl OutlineRenderer {
     }
 }
 
+fn drawn_segments(place: Vec3, segments: &[[Vec3; 2]], high_contrast: bool) -> Vec<Segment> {
+    let passes = if high_contrast { HIGH_CONTRAST } else { PLAIN };
+    passes
+        .iter()
+        .flat_map(|&(width, color)| {
+            segments
+                .iter()
+                .filter(|ends| ends.iter().all(|end| end.is_finite()))
+                .map(move |ends| Segment {
+                    start: (ends[0] + place).to_array(),
+                    width,
+                    end: (ends[1] + place).to_array(),
+                    color,
+                })
+        })
+        .take(MAX_SEGMENTS)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_contrast_puts_a_bright_line_over_a_wide_black_one() {
+        let line = [[Vec3::ZERO, Vec3::X], [Vec3::ZERO, Vec3::Y]];
+        let plain = drawn_segments(Vec3::ONE, &line, false);
+        assert_eq!(plain.len(), 2);
+        assert_eq!((plain[0].start, plain[0].end), ([1.0; 3], [2.0, 1.0, 1.0]));
+        let contrast = drawn_segments(Vec3::ZERO, &line, true);
+        assert_eq!(contrast.len(), 4);
+        assert!(contrast[..2].iter().all(|s| s.color == [0, 0, 0, 255]));
+        assert!(contrast[2..].iter().all(|s| s.width < contrast[0].width));
+    }
 
     #[test]
     fn shader_validates_and_the_uniform_fits_its_slot() -> Result<(), Box<dyn std::error::Error>> {

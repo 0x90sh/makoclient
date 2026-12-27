@@ -5581,7 +5581,11 @@ impl Game {
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
             let (outlined, shape) = &outline;
-            gfx.renderer.set_outline_shape(*outlined, shape);
+            gfx.renderer.set_outline_shape(
+                *outlined,
+                shape,
+                self.options.modern.on(Setting::HighContrastBlockOutline),
+            );
             let changed = self.cracks.update(
                 dig,
                 self.view_cam.eye().as_vec3(),
