@@ -11,6 +11,7 @@ use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::player_model::entity_shade;
+use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
@@ -25,6 +26,7 @@ pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
+const INITIAL_QUADS: u32 = 8_192;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -146,18 +148,14 @@ impl Default for Glint {
     }
 }
 
+/// Every list holds four vertices a quad, drawn with the index buffer all quads share.
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
     vertices: Vec<EntityVertex>,
-    indices: Vec<u32>,
     translucent_vertices: Vec<EntityVertex>,
-    translucent_indices: Vec<u32>,
     layer_vertices: Vec<EntityVertex>,
-    layer_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
-    glint_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
-    mask_indices: Vec<u32>,
     glint: Glint,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
@@ -182,23 +180,18 @@ impl EntityMeshV774 {
 
     pub fn clear(&mut self) {
         self.vertices.clear();
-        self.indices.clear();
         self.translucent_vertices.clear();
-        self.translucent_indices.clear();
         self.layer_vertices.clear();
-        self.layer_indices.clear();
         self.glint_vertices.clear();
-        self.glint_indices.clear();
         self.mask_vertices.clear();
-        self.mask_indices.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.indices.is_empty()
-            && self.translucent_indices.is_empty()
-            && self.layer_indices.is_empty()
-            && self.glint_indices.is_empty()
-            && self.mask_indices.is_empty()
+        self.vertices.is_empty()
+            && self.translucent_vertices.is_empty()
+            && self.layer_vertices.is_empty()
+            && self.glint_vertices.is_empty()
+            && self.mask_vertices.is_empty()
     }
 
     /// The moment and the options the next glint is drawn with; [`Self::clear`] keeps them.
@@ -258,7 +251,6 @@ impl EntityMeshV774 {
             if quad.overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let base = self.glint_vertices.len() as u32;
             for (corner, texel) in quad.corners.iter().zip(quad.uvs) {
                 self.glint_vertices.push(EntityVertex {
                     pos: corner.to_array(),
@@ -267,14 +259,6 @@ impl EntityMeshV774 {
                     hurt: [0; 4],
                 });
             }
-            self.glint_indices.extend_from_slice(&[
-                base,
-                base + 3,
-                base + 2,
-                base,
-                base + 2,
-                base + 1,
-            ]);
         }
     }
 
@@ -284,7 +268,6 @@ impl EntityMeshV774 {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        let base = self.mask_vertices.len() as u32;
         self.mask_vertices
             .extend(corners.map(|corner| EntityVertex {
                 pos: corner.to_array(),
@@ -292,12 +275,10 @@ impl EntityMeshV774 {
                 color: [0.0; 4],
                 hurt: [0; 4],
             }));
-        self.mask_indices
-            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
     pub fn quad_count(&self) -> usize {
-        (self.indices.len() + self.translucent_indices.len() + self.layer_indices.len()) / 6
+        (self.vertices.len() + self.translucent_vertices.len() + self.layer_vertices.len()) / 4
     }
 
     pub fn push(
@@ -353,15 +334,11 @@ impl EntityMeshV774 {
                 continue;
             }
             let color = vertex_color(quad.normal, brightness, tint, alpha);
-            let (vertices, indices) = if quad.translucent {
-                (
-                    &mut self.translucent_vertices,
-                    &mut self.translucent_indices,
-                )
+            let vertices = if quad.translucent {
+                &mut self.translucent_vertices
             } else {
-                (&mut self.vertices, &mut self.indices)
+                &mut self.vertices
             };
-            let base = vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 vertices.push(EntityVertex {
                     pos: corner.to_array(),
@@ -370,7 +347,6 @@ impl EntityMeshV774 {
                     hurt,
                 });
             }
-            indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
     }
 
@@ -382,7 +358,6 @@ impl EntityMeshV774 {
                 continue;
             }
             let color = vertex_color(quad.normal, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
-            let base = self.layer_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.layer_vertices.push(EntityVertex {
                     pos: corner.to_array(),
@@ -391,8 +366,6 @@ impl EntityMeshV774 {
                     hurt: [0; 4],
                 });
             }
-            self.layer_indices
-                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
         }
     }
 
@@ -441,7 +414,6 @@ impl EntityMeshV774 {
         if !quad.corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        let base = self.vertices.len() as u32;
         for ((corner, uv), color) in quad.corners.iter().zip(quad.uvs).zip(colors) {
             let [r, g, b] = color;
             self.vertices.push(EntityVertex {
@@ -451,26 +423,20 @@ impl EntityMeshV774 {
                 hurt,
             });
         }
-        self.indices
-            .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
     }
 
     /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
-        let (vertices, indices) = if color[3] < 1.0 {
-            (
-                &mut self.translucent_vertices,
-                &mut self.translucent_indices,
-            )
+        let vertices = if color[3] < 1.0 {
+            &mut self.translucent_vertices
         } else {
-            (&mut self.vertices, &mut self.indices)
+            &mut self.vertices
         };
         for quad in quads {
             if !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let base = vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 vertices.push(EntityVertex {
                     pos: corner.to_array(),
@@ -479,26 +445,23 @@ impl EntityMeshV774 {
                     hurt: [0; 4],
                 });
             }
-            indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
     }
 
-    /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
+    /// An end crystal's beam: unshaded triangles, each corner with its own brightness. Each is
+    /// sent as a quad with two corners in one place, whose second half covers nothing.
     pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
         for triangle in triangles {
             if !triangle.iter().all(|v| v.pos.is_finite()) {
                 continue;
             }
-            let base = self.vertices.len() as u32;
-            for v in triangle {
-                self.vertices.push(EntityVertex {
-                    pos: v.pos.to_array(),
-                    uv: sheet_uv(slot, tex_size, v.uv),
-                    color: [v.shade, v.shade, v.shade, 1.0],
-                    hurt: [0; 4],
-                });
-            }
-            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
+            let [a, b, c] = triangle.map(|v| EntityVertex {
+                pos: v.pos.to_array(),
+                uv: sheet_uv(slot, tex_size, v.uv),
+                color: [v.shade, v.shade, v.shade, 1.0],
+                hurt: [0; 4],
+            });
+            self.vertices.extend([a, c, c, b]);
         }
     }
 
@@ -511,7 +474,6 @@ impl EntityMeshV774 {
             if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let base = self.vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.vertices.push(EntityVertex {
                     pos: corner.to_array(),
@@ -520,8 +482,6 @@ impl EntityMeshV774 {
                     hurt: [0; 4],
                 });
             }
-            self.indices
-                .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
     }
 
@@ -535,7 +495,6 @@ impl EntityMeshV774 {
             if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let base = self.translucent_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.translucent_vertices.push(EntityVertex {
                     pos: corner.to_array(),
@@ -544,14 +503,6 @@ impl EntityMeshV774 {
                     hurt: [0; 4],
                 });
             }
-            self.translucent_indices.extend_from_slice(&[
-                base,
-                base + 3,
-                base + 2,
-                base,
-                base + 2,
-                base + 1,
-            ]);
         }
     }
 
@@ -573,44 +524,33 @@ impl EntityMeshV774 {
 
 struct Batch {
     vertices: Option<ArenaSlice>,
-    indices: Option<ArenaSlice>,
-    index_count: u32,
+    quads: u32,
 }
 
 impl Batch {
     const EMPTY: Self = Self {
         vertices: None,
-        indices: None,
-        index_count: 0,
+        quads: 0,
     };
 
-    fn prepare(&mut self, arena: &mut FrameArena, verts: &[EntityVertex], idx: &[u32]) {
+    /// Returns the number of quads to draw.
+    fn prepare(&mut self, arena: &mut FrameArena, vertices: &[EntityVertex]) -> u32 {
         *self = Self::EMPTY;
-        if idx.is_empty() {
-            return;
+        if !vertices.is_empty() {
+            self.vertices = arena.upload(bytemuck::cast_slice(vertices));
         }
-        let vertices = arena.reserve((verts.len() * VERTEX_SIZE) as u64);
-        let indices = arena.reserve((idx.len() * 4) as u64);
-        let (Some(vertices), Some(indices)) = (vertices, indices) else {
-            return;
-        };
-        arena.write(&vertices, 0, bytemuck::cast_slice(verts));
-        arena.write(&indices, 0, bytemuck::cast_slice(idx));
-        self.vertices = Some(vertices);
-        self.indices = Some(indices);
-        self.index_count = idx.len() as u32;
+        if self.vertices.is_some() {
+            self.quads = (vertices.len() / 4) as u32;
+        }
+        self.quads
     }
 
+    /// The index buffer of the pass must be set.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.index_count == 0 {
-            return;
+        if let Some(vertices) = &self.vertices {
+            pass.set_vertex_buffer(0, vertices.slice());
+            pass.draw_indexed(0..self.quads * 6, 0, 0..1);
         }
-        let (Some(vertices), Some(indices)) = (&self.vertices, &self.indices) else {
-            return;
-        };
-        pass.set_vertex_buffer(0, vertices.slice());
-        pass.set_index_buffer(indices.slice(), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.index_count, 0, 0..1);
     }
 }
 
@@ -623,7 +563,9 @@ struct Pipelines {
 }
 
 pub struct EntitiesV774 {
+    device: wgpu::Device,
     pipelines: Deferred<Pipelines>,
+    quad_indices: QuadIndices,
     mask: Batch,
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
@@ -830,8 +772,16 @@ impl EntitiesV774 {
                 }
             })
         };
+        let quad_indices = QuadIndices::new(
+            device,
+            "v774 entity quad indices",
+            INITIAL_QUADS,
+            ENTITY_QUAD_WINDING,
+        );
         Self {
+            device: device.clone(),
             pipelines,
+            quad_indices,
             mask: Batch::EMPTY,
             glint: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
@@ -916,15 +866,14 @@ impl EntitiesV774 {
             view_proj,
             uniforms.offset(mesh.origin()),
         );
-        self.world.prepare(arena, &mesh.vertices, &mesh.indices);
-        self.translucent
-            .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
-        self.layers
-            .prepare(arena, &mesh.layer_vertices, &mesh.layer_indices);
-        self.glint
-            .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
-        self.mask
-            .prepare(arena, &mesh.mask_vertices, &mesh.mask_indices);
+        let quads = self
+            .world
+            .prepare(arena, &mesh.vertices)
+            .max(self.translucent.prepare(arena, &mesh.translucent_vertices))
+            .max(self.layers.prepare(arena, &mesh.layer_vertices))
+            .max(self.glint.prepare(arena, &mesh.glint_vertices))
+            .max(self.mask.prepare(arena, &mesh.mask_vertices));
+        self.quad_indices.ensure(&self.device, quads);
     }
 
     /// Prepares the first-person hand. Its vertices are in view space, so
@@ -942,9 +891,11 @@ impl EntitiesV774 {
             return;
         }
         uniforms.set_view(Slot::HandV774, projection, Vec3::ZERO);
-        self.hand.prepare(arena, &mesh.vertices, &mesh.indices);
-        self.hand_glint
-            .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
+        let quads = self
+            .hand
+            .prepare(arena, &mesh.vertices)
+            .max(self.hand_glint.prepare(arena, &mesh.glint_vertices));
+        self.quad_indices.ensure(&self.device, quads);
     }
 
     /// Prepares a model drawn in the GUI (the inventory's player). Its vertices are in GUI
@@ -963,49 +914,59 @@ impl EntitiesV774 {
             return;
         }
         uniforms.set_view(Slot::GuiV774, view_proj, Vec3::ZERO);
-        self.gui.prepare(arena, &mesh.vertices, &mesh.indices);
+        let quads = self.gui.prepare(arena, &mesh.vertices);
+        self.quad_indices.ensure(&self.device, quads);
+    }
+
+    fn set_indices(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_index_buffer(
+            self.quad_indices.buffer().slice(..),
+            wgpu::IndexFormat::Uint32,
+        );
     }
 
     pub fn has_gui(&self) -> bool {
-        self.gui.index_count > 0
+        self.gui.quads > 0
     }
 
     pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.gui.index_count == 0 {
+        if self.gui.quads == 0 {
             return;
         }
         pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.gui_bind_group, &[]);
+        self.set_indices(pass);
         self.gui.draw(pass);
     }
 
     pub fn has_hand(&self) -> bool {
-        self.hand.index_count > 0
+        self.hand.quads > 0
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.world.index_count == 0
-            && self.translucent.index_count == 0
-            && self.layers.index_count == 0
-            && self.glint.index_count == 0
+        if self.world.quads == 0
+            && self.translucent.quads == 0
+            && self.layers.quads == 0
+            && self.glint.quads == 0
         {
             return;
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
-        if self.world.index_count > 0 {
+        self.set_indices(pass);
+        if self.world.quads > 0 {
             pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
         }
-        if self.translucent.index_count > 0 {
+        if self.translucent.quads > 0 {
             pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
         }
-        if self.glint.index_count > 0 {
+        if self.glint.quads > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
         }
         // After the glints: they lie on the depth of their models, which these would cover.
-        if self.layers.index_count > 0 {
+        if self.layers.quads > 0 {
             pass.set_pipeline(&self.pipelines.opaque);
             self.layers.draw(pass);
         }
@@ -1014,22 +975,24 @@ impl EntitiesV774 {
     /// Lays the hull masks into the depth buffer. After everything opaque and before the
     /// translucent world, so only that is held back.
     pub fn draw_water_masks(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.mask.index_count == 0 {
+        if self.mask.quads == 0 {
             return;
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
+        self.set_indices(pass);
         pass.set_pipeline(&self.pipelines.mask);
         self.mask.draw(pass);
     }
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.hand.index_count == 0 {
+        if self.hand.quads == 0 {
             return;
         }
         pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.hand_bind_group, &[]);
+        self.set_indices(pass);
         self.hand.draw(pass);
-        if self.hand_glint.index_count > 0 {
+        if self.hand_glint.quads > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.hand_glint.draw(pass);
         }
@@ -1105,7 +1068,6 @@ mod tests {
         bad.corners[0].x = f32::NAN;
         mesh.push_item_glint(&[quad(0.0), bad], [16, 16], 7);
         assert_eq!(mesh.glint_vertices.len(), 4);
-        assert_eq!(mesh.glint_indices.len(), 6);
         mesh.clear();
         mesh.set_glint(GlintClock::new(1.0, 0.5), 0.0);
         mesh.push_item_glint(&[quad(0.0)], [16, 16], 7);
@@ -1179,7 +1141,7 @@ mod tests {
         let quads = model.quads(&crate::v774::mob_models::MobPose::default());
         mesh.push(&quads, false, 0, model.tex_size, 1.0, false);
         pass.prepare(&mut uniforms, &mut arena, &Mat4::IDENTITY, &mesh);
-        assert!(pass.world.index_count > 0);
+        assert!(pass.world.quads > 0);
     }
 
     #[test]
@@ -1228,6 +1190,26 @@ mod tests {
         assert!(include_str!("entities.wgsl").contains(&mix));
     }
 
+    /// The shared indices draw the corners 0, 3, 2 and 0, 2, 1 of each quad.
+    #[test]
+    fn a_beam_triangle_is_the_first_half_of_a_quad() {
+        let corner = |x: f32, y: f32| BeamVertex {
+            pos: Vec3::new(x, y, 0.0),
+            uv: [x, y],
+            shade: 1.0,
+        };
+        let mut mesh = EntityMeshV774::default();
+        mesh.push_beam(
+            &[[corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0)]],
+            0,
+            [64, 64],
+        );
+        let drawn = |corners: [usize; 3]| corners.map(|i| mesh.vertices[i].pos);
+        let [first, second] = [drawn([0, 3, 2]), drawn([0, 2, 1])];
+        assert_eq!(first, [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]);
+        assert_eq!(second[1], second[2]);
+    }
+
     #[test]
     fn a_tint_multiplies_each_channel() {
         let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
@@ -1236,7 +1218,7 @@ mod tests {
     }
 
     #[test]
-    fn mesh_push_emits_four_vertices_and_six_indices_per_quad() {
+    fn mesh_push_emits_four_vertices_per_quad() {
         let model = &crate::v774::mob_models::MOB_MODELS[0];
         let pose = crate::v774::mob_models::MobPose::default();
         let quads = model.quads(&pose);
