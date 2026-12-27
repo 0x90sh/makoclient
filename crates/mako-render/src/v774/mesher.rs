@@ -5,12 +5,15 @@ use crate::mesher::{
     FACE_SLOTS, PALETTE_SIZE, PASS_OPAQUE, SectionMesh, TerrainSettings, pack_lists, vertex_bounds,
 };
 use crate::occlusion::Connectivity;
-use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
+use crate::vertex::{
+    AO_MASK, AO_SHIFT, BLOCK_LIGHT_SHIFT, FACE_CROSS, LIGHT_MASK, MODEL_BIAS, ModelVertexFields,
+    POS_SCALE, PackedVertex, Y_SHIFT, Z_SHIFT,
+};
 
 use super::biome_tint::{
     BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
 };
-use super::models::{Fluid, ModelSetV774, TintKind};
+use super::models::{Fluid, ModelSetV774, QuadShape, TintKind};
 
 const SECTION_SIZE: usize = 16;
 const PAD: usize = SECTION_SIZE + 2;
@@ -269,75 +272,51 @@ const FACE_CORNERS: [[[u32; 3]; 4]; 6] = [
     [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]],
 ];
 
-const FACE_CORNER_SLOTS: [[[usize; 2]; 4]; 6] = face_corner_slots();
-
-const fn face_corner_slots() -> [[[usize; 2]; 4]; 6] {
-    let mut out = [[[0usize; 2]; 4]; 6];
-    let mut face = 0;
-    while face < 6 {
-        let (t1, t2) = match face {
-            0 | 1 => (0, 2),
-            2 | 3 => (0, 1),
-            _ => (1, 2),
-        };
-        let mut c = 0;
-        while c < 4 {
-            let corner = FACE_CORNERS[face][c];
-            out[face][c] = [
-                if corner[t1] == 1 { 2 } else { 0 },
-                if corner[t2] == 1 { 2 } else { 0 },
-            ];
-            c += 1;
-        }
-        face += 1;
-    }
-    out
-}
-
 /// The side cell, as `[first, second]` tangent slot, that stands in for a hidden diagonal: west
 /// of a down face, east of up, up of north, west of south, up of west, down of east.
 const DROPPED_DIAGONAL: [[usize; 2]; 6] = [[2, 1], [0, 1], [1, 2], [0, 1], [0, 1], [2, 1]];
 
-/// The four corner values of a cell side, blended to the position of a model vertex.
-fn blend(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) -> VertexLight {
-    let [t1, t2] = FACE_AXES[face];
-    // Most vertices sit on a corner of the cell and take that corner's value.
-    let end = |axis: usize| match u32::from(corner[axis]).wrapping_sub(MODEL_BIAS) {
-        0 => Some(0),
-        MODEL_UNITS => Some(2),
-        _ => None,
-    };
-    if let (Some(a), Some(b)) = (end(t1), end(t2))
-        && let Some(at) = FACE_CORNER_SLOTS[face]
-            .iter()
-            .position(|slot| *slot == [a, b])
-    {
-        return lights[at];
-    }
-    let unit = |axis: usize| (f32::from(corner[axis]) - MODEL_BIAS as f32) / MODEL_UNITS as f32;
-    let (u, v) = (unit(t1).clamp(0.0, 1.0), unit(t2).clamp(0.0, 1.0));
-    let (mut sky, mut block, mut ao) = (0.0f32, 0.0f32, 0.0f32);
-    for (light, [a, b]) in lights.iter().zip(FACE_CORNER_SLOTS[face]) {
-        let weight = if a == 2 { u } else { 1.0 - u } * if b == 2 { v } else { 1.0 - v };
-        sky += weight * light.sky as f32;
-        block += weight * light.block as f32;
-        ao += weight * light.ao as f32;
-    }
-    VertexLight {
-        sky: sky.round() as u32,
-        block: block.round() as u32,
-        ao: ao.round() as u32,
-    }
+/// The corners of a cell side as tangent slots, in the order their lights are kept: the first
+/// tangent counts one, the second two.
+const SIDE_CORNERS: [[usize; 2]; 4] = [[0, 0], [2, 0], [0, 2], [2, 2]];
+
+/// Where a corner of a face takes its light from the side `face` of its cell, in model units
+/// along the two axes of that side.
+pub(super) fn side_position(face: usize, corner: [u16; 3]) -> [u8; 2] {
+    FACE_AXES[face].map(|axis| {
+        u32::from(corner[axis])
+            .saturating_sub(MODEL_BIAS)
+            .min(MODEL_UNITS) as u8
+    })
 }
 
-/// The occluding share of a corner in the tenths a model vertex carries. It has three bits, so
-/// the fourth occluder's 0.8 travels as 7 (the shader reads it back).
-fn packed_occlusion(tenths: u32) -> u32 {
-    tenths.min(7)
+/// The light at a place on a cell side, blended from the side's four corners.
+fn blend(lights: &[VertexLight; 4], [u, v]: [u8; 2]) -> VertexLight {
+    const FIELD: u32 = 22;
+    const WHOLE_BITS: u32 = 2 * MODEL_UNITS.trailing_zeros();
+    const HALF: u64 = 1 << (WHOLE_BITS - 1);
+    let whole = u64::from(MODEL_UNITS);
+    let (u, v) = (u64::from(u), u64::from(v));
+    let weights = [
+        (whole - u) * (whole - v),
+        u * (whole - v),
+        (whole - u) * v,
+        u * v,
+    ];
+    // Sky, block and shading are summed side by side in one number, each with a half to round.
+    let mut sum = HALF | (HALF << FIELD) | (HALF << (2 * FIELD));
+    for (light, weight) in lights.iter().zip(weights) {
+        let spread = u64::from(light.sky())
+            | (u64::from(light.block()) << FIELD)
+            | (u64::from(light.occlusion()) << (2 * FIELD));
+        sum += spread * weight;
+    }
+    let part = |i: u32| (sum >> (i * FIELD + WHOLE_BITS)) as u32 & LIGHT_MASK;
+    VertexLight(part(0) | (part(1) << BLOCK_LIGHT_SHIFT) | (part(2) << AO_SHIFT))
 }
 
 /// Whether every corner of a quad lies on the side `face` of its cell.
-fn on_cell_side(corners: &[[u16; 3]; 4], face: usize) -> bool {
+pub(super) fn on_cell_side(corners: &[[u16; 3]; 4], face: usize) -> bool {
     let (axis, side) = match face {
         0 => (1, MODEL_UNITS),
         1 => (1, 0),
@@ -355,21 +334,89 @@ const fn pad_index(x: usize, y: usize, z: usize) -> usize {
     (y + 1) * PAD_LAYER + (z + 1) * PAD + (x + 1)
 }
 
-#[derive(Debug, Clone, Copy)]
-struct VertexLight {
-    sky: u32,
-    block: u32,
-    ao: u32,
+/// The light of a cell in one byte: sky light in the high four bits, block light in the low.
+const fn cell_light(sky: u8, block: u8) -> u8 {
+    (sky << 4) | block
 }
 
+/// The brighter sky light and the brighter block light of two cells.
+fn brighter(a: u8, b: u8) -> u8 {
+    (a & 0xF0).max(b & 0xF0) | (a & 15).max(b & 15)
+}
+
+/// A cell's sky and block light in the places the third vertex word has for them.
+const fn spread(light: u8) -> u32 {
+    (light >> 4) as u32 | (((light & 15) as u32) << BLOCK_LIGHT_SHIFT)
+}
+
+/// The light of a vertex, laid out like the third vertex word: sky and block light in sixteenths
+/// of a level and the occluding share in tenths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct VertexLight(u32);
+
 impl VertexLight {
-    const fn flat(sky: u8, block: u8) -> Self {
-        Self {
-            sky: sky as u32 * 16,
-            block: block as u32 * 16,
-            ao: 0,
-        }
+    const fn flat(light: u8) -> Self {
+        Self(spread(light) * 16)
     }
+
+    const fn sky(self) -> u32 {
+        self.0 & LIGHT_MASK
+    }
+
+    const fn block(self) -> u32 {
+        (self.0 >> BLOCK_LIGHT_SHIFT) & LIGHT_MASK
+    }
+
+    const fn occlusion(self) -> u32 {
+        self.0 >> AO_SHIFT
+    }
+
+    /// The bits of the third vertex word. The shading has three bits there, so the fourth
+    /// occluder's 0.8 travels as 7 (the shader reads it back).
+    fn word(self) -> u32 {
+        self.sky()
+            | (self.block() << BLOCK_LIGHT_SHIFT)
+            | (self.occlusion().min(AO_MASK) << AO_SHIFT)
+    }
+}
+
+/// The light words of a face's four vertices, from the lights at the corners of the side it is
+/// lit from.
+fn corner_words(shape: &QuadShape, lights: &[VertexLight; 4]) -> [u32; 4] {
+    if shape.whole {
+        let far = |v: u8| usize::from(u32::from(v) >= MODEL_UNITS);
+        return shape.at.map(|[u, v]| lights[far(u) + 2 * far(v)].word());
+    }
+    shape.at.map(|at| blend(lights, at).word())
+}
+
+/// The texture and tint bits of the second and third vertex word.
+fn skin_words(tile: u32, tint: u8) -> [u32; 2] {
+    let vertex = PackedVertex::pack_model(ModelVertexFields {
+        x: 0,
+        y: 0,
+        z: 0,
+        u: 0,
+        v: 0,
+        tile,
+        tint: u32::from(tint),
+        shade: 0,
+        sky: 0,
+        block: 0,
+        ao: 0,
+    });
+    [vertex.w1, vertex.w2]
+}
+
+/// Moves a vertex by a few model units.
+fn moved(vertex: PackedVertex, by: [i32; 3]) -> PackedVertex {
+    let fields = vertex.unpack_model();
+    PackedVertex::pack_model(ModelVertexFields {
+        x: fields.x.saturating_add_signed(by[0]),
+        y: fields.y.saturating_add_signed(by[1]),
+        z: fields.z.saturating_add_signed(by[2]),
+        ..fields
+    })
 }
 
 struct Cells<'a> {
@@ -391,25 +438,24 @@ impl Cells<'_> {
             .is_some_and(|m| m.occludes || (!self.fancy && m.is_leaves))
     }
 
-    fn cell(&self, i: usize) -> (u8, u8, bool) {
+    /// The light of the cell, as [`cell_light`], and whether it darkens the corners next to it.
+    fn cell(&self, i: usize) -> (u8, bool) {
         let state = self.padded[i];
         let model = self.models.model(state);
         let solid = model.is_some_and(|m| m.occludes || (!self.fancy && m.is_leaves));
-        let mut sky = self.sky[i];
-        let mut block = self.block[i];
+        let mut light = cell_light(self.sky[i], self.block[i]);
         if self.models.emissive(state) {
-            (sky, block) = (15, 15);
-        } else if !solid && !self.registry.is_air(state) && sky == 0 && block == 0 {
+            light = u8::MAX;
+        } else if !solid && !self.registry.is_air(state) && light == 0 {
             for offset in FACE_OFFSETS {
                 let ni = i.wrapping_add_signed(offset);
-                if let (Some(&ns), Some(&nb)) = (self.sky.get(ni), self.block.get(ni)) {
-                    sky = sky.max(ns);
-                    block = block.max(nb);
+                if let (Some(&sky), Some(&block)) = (self.sky.get(ni), self.block.get(ni)) {
+                    light = brighter(light, cell_light(sky, block));
                 }
             }
         }
         let shades = solid || model.is_some_and(|m| m.shades);
-        (sky, block, shades)
+        (light, shades)
     }
 
     /// Whether the cell one step along `face` from the padded cell `i` stops the light of a
@@ -438,85 +484,55 @@ impl Cells<'_> {
     }
 
     fn flat_light(&self, i: usize) -> VertexLight {
-        let (sky, block, _) = self.cell(i);
-        VertexLight::flat(sky, block)
+        VertexLight::flat(self.cell(i).0)
     }
 
+    /// The lights at the corners of the side `face`, in the order of [`SIDE_CORNERS`], from the
+    /// nine cells around `n`.
     fn face_lights(&self, n: usize, face: usize, smooth: u8) -> [VertexLight; 4] {
         if smooth == 0 {
             return [self.flat_light(n); 4];
         }
         let [t1, t2] = FACE_TANGENTS[face];
-        let mut sky = [[0u8; 3]; 3];
-        let mut block = [[0u8; 3]; 3];
-        let mut solid = [[false; 3]; 3];
-        let mut any_solid = false;
+        let around = |a: usize, b: usize| {
+            n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2)
+        };
+        let mut light = [[0u8; 3]; 3];
+        let mut shades = [[false; 3]; 3];
         for a in 0..3 {
             for b in 0..3 {
-                let i = n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2);
-                (sky[a][b], block[a][b], solid[a][b]) = self.cell(i);
-                any_solid |= solid[a][b];
+                (light[a][b], shades[a][b]) = self.cell(around(a, b));
             }
         }
-        let center_sky = sky[1][1];
-        let center_block = block[1][1];
-        if !any_solid
-            && sky.iter().flatten().all(|&s| s == center_sky)
-            && block.iter().flatten().all(|&b| b == center_block)
-        {
-            return [VertexLight::flat(center_sky, center_block); 4];
+        let center = light[1][1];
+        if light.iter().flatten().all(|&l| l == center) && !shades.iter().flatten().any(|&s| s) {
+            return [VertexLight::flat(center); 4];
         }
-        let side_blocks = |a: usize, b: usize| {
-            let i = n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2);
-            self.blocks_corner(i, face)
-        };
+        let or_center = |light: u8| spread(if light == 0 { center } else { light });
         let [fixed_a, fixed_b] = DROPPED_DIAGONAL[face];
-        FACE_CORNER_SLOTS[face].map(|[a, b]| {
-            let solid1 = solid[a][1];
-            let solid2 = solid[1][b];
+        SIDE_CORNERS.map(|[a, b]| {
             // A diagonal hidden behind both sides is not sampled.
             // The cells beyond the sides are looked at only when the answer could differ.
-            let differs = (sky[a][b], block[a][b], solid[a][b])
-                != (
-                    sky[fixed_a][fixed_b],
-                    block[fixed_a][fixed_b],
-                    solid[fixed_a][fixed_b],
-                );
-            let (da, db) = if differs && side_blocks(a, 1) && side_blocks(1, b) {
+            let differs =
+                (light[a][b], shades[a][b]) != (light[fixed_a][fixed_b], shades[fixed_a][fixed_b]);
+            let (da, db) = if differs
+                && self.blocks_corner(around(a, 1), face)
+                && self.blocks_corner(around(1, b), face)
+            {
                 (fixed_a, fixed_b)
             } else {
                 (a, b)
             };
-            let (corner_sky, corner_block, corner_solid) =
-                (sky[da][db], block[da][db], solid[da][db]);
-            let mut s_sum = u32::from(center_sky);
-            let mut b_sum = u32::from(center_block);
-            for (cs, cb) in [
-                (sky[a][1], block[a][1]),
-                (sky[1][b], block[1][b]),
-                (corner_sky, corner_block),
-            ] {
-                let (cs, cb) = if cs == 0 && cb == 0 {
-                    (center_sky, center_block)
-                } else {
-                    (cs, cb)
-                };
-                s_sum += u32::from(cs);
-                b_sum += u32::from(cb);
-            }
-            let ao = if smooth >= 2 {
-                2 * (u32::from(solid[1][1])
-                    + u32::from(solid1)
-                    + u32::from(solid2)
-                    + u32::from(corner_solid))
-            } else {
-                0
-            };
-            VertexLight {
-                sky: s_sum * 4,
-                block: b_sum * 4,
-                ao,
-            }
+            let sum = spread(center)
+                + or_center(light[a][1])
+                + or_center(light[1][b])
+                + or_center(light[da][db]);
+            let occluders = [shades[1][1], shades[a][1], shades[1][b], shades[da][db]]
+                .into_iter()
+                .map(u32::from)
+                .sum::<u32>();
+            let occlusion = if smooth >= 2 { 2 * occluders } else { 0 };
+            VertexLight((sum * 4) | (occlusion << AO_SHIFT))
         })
     }
 }
@@ -604,7 +620,7 @@ impl LoneBlockLight {
             0
         };
         if models.emissive(state) {
-            return SideLights([[VertexLight::flat(15, 15); 4]; 12]);
+            return SideLights([[VertexLight::flat(u8::MAX); 4]; 12]);
         }
         SideLights(std::array::from_fn(|slot| {
             let (face, flush) = (slot / 2, slot % 2 == 1);
@@ -625,10 +641,13 @@ impl SideLights {
         let face = face.min(5);
         let units = corner
             .map(|v| (v.clamp(0.0, 1.0) * MODEL_UNITS as f32).round() as u16 + MODEL_BIAS as u16);
-        let light = blend(&self.0[face * 2 + usize::from(flush)], face, &units);
+        let light = blend(
+            &self.0[face * 2 + usize::from(flush)],
+            side_position(face, units),
+        );
         CornerLight {
-            sky: light.sky as f32 / 16.0,
-            block: light.block as f32 / 16.0,
+            sky: light.sky() as f32 / 16.0,
+            block: light.block() as f32 / 16.0,
         }
     }
 }
@@ -731,7 +750,7 @@ impl MesherV774 {
 
         // Corner lights of the block being meshed: per face, of its own cell and of the cell in
         // front. `known` marks the entries filled for that block.
-        let mut lit = [[VertexLight::flat(0, 0); 4]; 12];
+        let mut lit = [[VertexLight::flat(0); 4]; 12];
 
         for y in 0..SECTION_SIZE {
             for z in 0..SECTION_SIZE {
@@ -771,6 +790,9 @@ impl MesherV774 {
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
+                    // What the block's cell adds to the first word of its vertices.
+                    let place =
+                        (origin[0] | origin[1] << Y_SHIFT | origin[2] << Z_SHIFT) * POS_SCALE;
                     let shift = models.shift(primary, at);
                     let mut known = 0u16;
                     let mut own = None;
@@ -804,27 +826,20 @@ impl MesherV774 {
                             continue;
                         }
 
-                        for quad in models.quads(model) {
-                            let cull = usize::from(quad.cull);
-                            let neighbour =
-                                (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
-                            if let Some(n) = neighbour {
-                                let n_state = cells.padded[n];
-                                if let Some(n_model) = models.model(n_state) {
-                                    if n_model.occludes || (!fancy && n_model.is_leaves) {
-                                        continue;
-                                    }
-                                    if model.is_translucent && n_state == state {
-                                        continue;
-                                    }
+                        for (quad, shape) in models.shaped_quads(model) {
+                            if let Some(&offset) = FACE_OFFSETS.get(usize::from(shape.cull)) {
+                                let n_state = cells.padded[i.wrapping_add_signed(offset)];
+                                if cells.is_solid(n_state)
+                                    || (model.is_translucent && n_state == state)
+                                {
+                                    continue;
                                 }
                             }
 
                             // A quad on the side of its cell is lit from the cell in front,
                             // every other one from its own.
-                            let face =
-                                usize::from(if cull < 6 { quad.cull } else { quad.normal }).min(5);
-                            let flush = cull < 6 || on_cell_side(&quad.corners, face);
+                            let side = usize::from(shape.side);
+                            let (face, flush) = (side / 2, side % 2 == 1);
                             let cell = if flush {
                                 i.wrapping_add_signed(FACE_OFFSETS[face])
                             } else {
@@ -834,21 +849,19 @@ impl MesherV774 {
                                 (models.emits(state), models.emissive(state))
                             });
                             // Light sources are lit flat.
-                            let smooth_lights = (model.ambient_occlusion && smooth > 0 && !emits)
-                                .then(|| {
-                                    let slot = face * 2 + usize::from(flush);
-                                    if known & (1 << slot) == 0 {
-                                        lit[slot] = cells.face_lights(cell, face, smooth);
-                                        known |= 1 << slot;
-                                    }
-                                    slot
-                                });
-                            let flat = match smooth_lights {
-                                Some(_) => VertexLight::flat(0, 0),
-                                None if flush && !emissive => cells.flat_light(cell),
-                                None => *own.get_or_insert_with(|| cells.flat_light(i)),
+                            let light = if model.ambient_occlusion && smooth > 0 && !emits {
+                                if known & (1 << side) == 0 {
+                                    lit[side] = cells.face_lights(cell, face, smooth);
+                                    known |= 1 << side;
+                                }
+                                corner_words(shape, &lit[side])
+                            } else if flush && !emissive {
+                                [cells.flat_light(cell).word(); 4]
+                            } else {
+                                let own = *own.get_or_insert_with(|| cells.flat_light(i));
+                                [own.word(); 4]
                             };
-                            let tint = if quad.tint_index >= 0 {
+                            let tint = if quad.tinted() {
                                 *block_tint.get_or_insert_with(|| {
                                     self.tinter
                                         .tint(model.tint_kind, world, biome_tints, [x, y, z])
@@ -856,33 +869,19 @@ impl MesherV774 {
                             } else {
                                 0
                             };
-                            let slot = if quad.cull < 6 && quad.normal == quad.cull {
-                                usize::from(quad.cull)
-                            } else {
-                                FACE_CROSS as usize
-                            };
-                            let list = &mut self.lists[pass][slot];
-                            for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
-                                let light = smooth_lights
-                                    .map_or(flat, |slot| blend(&lit[slot], face, corner));
-                                let place = |axis: usize| {
-                                    (base[axis] + u32::from(corner[axis]))
-                                        .saturating_add_signed(shift[axis])
-                                };
-                                list.push(PackedVertex::pack_model(ModelVertexFields {
-                                    x: place(0),
-                                    y: place(1),
-                                    z: place(2),
-                                    u: u32::from(uv[0]),
-                                    v: u32::from(uv[1]),
-                                    tile: u32::from(quad.tile),
-                                    tint: u32::from(tint),
-                                    shade: u32::from(quad.shade),
-                                    sky: light.sky,
-                                    block: light.block,
-                                    ao: packed_occlusion(light.ao),
-                                }));
+                            let [w1, w2] = skin_words(quad.tile(), tint);
+                            let mut vertices: [PackedVertex; 4] = std::array::from_fn(|v| {
+                                let words = shape.words[v];
+                                PackedVertex {
+                                    w0: words[0] + place,
+                                    w1: words[1] | w1,
+                                    w2: words[2] | w2 | light[v],
+                                }
+                            });
+                            if shift != [0; 3] {
+                                vertices = vertices.map(|vertex| moved(vertex, shift));
                             }
+                            self.lists[pass][shape.list()].extend_from_slice(&vertices);
                         }
                     }
                 }
@@ -1130,13 +1129,7 @@ fn emit_fluid(
     }
 
     let [still, flowing] = cells.models.fluid_tiles(fluid.lava);
-    let own_light = cells.flat_light(i);
-    let above_light = cells.flat_light(at(0, 1, 0));
-    let light = VertexLight {
-        sky: own_light.sky.max(above_light.sky),
-        block: own_light.block.max(above_light.block),
-        ao: 0,
-    };
+    let light = VertexLight::flat(brighter(cells.cell(i).0, cells.cell(at(0, 1, 0)).0));
     let unit = |h: f32| (h * MODEL_UNITS as f32).round() as u32;
     let push = |list: &mut Vec<PackedVertex>,
                 [x, y, z]: [u32; 3],
@@ -1153,9 +1146,9 @@ fn emit_fluid(
             tile: u32::from(tile),
             tint: u32::from(tint),
             shade,
-            sky: light.sky,
-            block: light.block,
-            ao: light.ao,
+            sky: light.sky(),
+            block: light.block(),
+            ao: 0,
         }));
     };
 
@@ -1348,7 +1341,7 @@ mod tests {
                 z: 0,
             },
         );
-        let open_sky = VertexLight::flat(15, 0).sky;
+        let open_sky = VertexLight::flat(cell_light(15, 0)).sky();
         assert!(!mesh.vertices.is_empty());
         assert!(
             mesh.vertices
@@ -1407,6 +1400,41 @@ mod tests {
             [map.clone(), map.clone(), map],
             HashMap::new(),
         )))
+    }
+
+    #[test]
+    fn light_blended_in_whole_numbers_is_what_floats_give() {
+        let lights = [0x2_F010, 0x8_00F0, 0x0_3C78, 0x4_F0F0].map(VertexLight);
+        for u in 0..=128u8 {
+            for v in 0..=128u8 {
+                let (x, y) = (f32::from(u) / 128.0, f32::from(v) / 128.0);
+                let weights = [(1.0 - x) * (1.0 - y), x * (1.0 - y), (1.0 - x) * y, x * y];
+                let expected = |part: fn(VertexLight) -> u32| {
+                    let sum: f32 = lights
+                        .iter()
+                        .zip(weights)
+                        .map(|(light, weight)| weight * part(*light) as f32)
+                        .sum();
+                    sum.round() as u32
+                };
+                let got = blend(&lights, [u, v]);
+                assert_eq!(
+                    [got.sky(), got.block(), got.occlusion()],
+                    [
+                        expected(VertexLight::sky),
+                        expected(VertexLight::block),
+                        expected(VertexLight::occlusion),
+                    ],
+                    "{u} {v}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_vertex_carries_the_shading_of_four_occluders_as_seven() {
+        assert_eq!(VertexLight(0x8_1020).word(), 0x7_1020);
+        assert_eq!(VertexLight(0x6_1020).word(), 0x6_1020);
     }
 
     #[test]

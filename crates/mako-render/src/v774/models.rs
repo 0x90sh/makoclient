@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use mako_assets::{
@@ -8,8 +9,12 @@ use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState};
 
 use super::block_entities;
+use super::mesher::{on_cell_side, side_position};
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
-use crate::vertex::{MODEL_BIAS, MODEL_FRACTION_BITS, MODEL_NO_SHADE, POS_SCALE};
+use crate::vertex::{
+    FACE_CROSS, MODEL_BIAS, MODEL_FRACTION_BITS, MODEL_NO_SHADE, ModelVertexFields, POS_MASK,
+    POS_SCALE, PackedVertex, TILE_BITS, TILE_MASK,
+};
 
 pub const MAX_V774_TILES: usize = 4096;
 pub const NO_CULL: u8 = 6;
@@ -18,7 +23,9 @@ const UNITS_PER_STEP: f32 = 8.0;
 const UV_STEPS: f32 = 4.0;
 const MAX_UV: f32 = 16.0;
 const BLOCK_UNITS: f32 = 16.0;
-const BLOCK_MODEL_UNITS: f32 = (POS_SCALE << MODEL_FRACTION_BITS) as f32;
+/// The side of a block in the units of a model vertex.
+const BLOCK_SIDE: u32 = POS_SCALE << MODEL_FRACTION_BITS;
+const BLOCK_MODEL_UNITS: f32 = BLOCK_SIDE as f32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TintKind {
@@ -34,15 +41,113 @@ pub enum TintKind {
     LilyPad,
 }
 
+/// One face of a model. The set keeps it as a [`QuadRef`] and a [`QuadShape`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V774Quad {
     pub corners: [[u16; 3]; 4],
     pub uvs: [[u8; 2]; 4],
     pub tile: u16,
-    pub tint_index: i8,
+    /// Whether the block's tint colours it.
+    pub tinted: bool,
     pub cull: u8,
     pub shade: u8,
     pub normal: u8,
+}
+
+/// A face without its texture. Every full block has the same six and every kind of stairs the
+/// same few hundred, so the set keeps each once, with its vertex words ready.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct QuadShape {
+    /// The words of the four vertices for a block in the first cell of a section, without
+    /// texture, tint and light.
+    pub words: [[u32; 3]; 4],
+    /// Where each vertex takes its light from the side of the cell, in model units.
+    pub at: [[u8; 2]; 4],
+    /// Whether every vertex is on a corner of that side.
+    pub whole: bool,
+    /// The side the neighbour hides the face from, or `NO_CULL`.
+    pub cull: u8,
+    /// The side it is lit from: twice the direction, plus one when the face lies on the side of
+    /// its cell and takes the light of the cell in front.
+    pub side: u8,
+    normal: u8,
+}
+
+impl QuadShape {
+    fn of(quad: &V774Quad) -> Self {
+        let culled = quad.cull < NO_CULL;
+        let face = usize::from(if culled { quad.cull } else { quad.normal }).min(5);
+        let flush = culled || on_cell_side(&quad.corners, face);
+        let at = quad.corners.map(|corner| side_position(face, corner));
+        Self {
+            words: std::array::from_fn(|i| {
+                let [x, y, z] = quad.corners[i].map(u32::from);
+                let [u, v] = quad.uvs[i].map(u32::from);
+                let vertex = PackedVertex::pack_model(ModelVertexFields {
+                    x,
+                    y,
+                    z,
+                    u,
+                    v,
+                    tile: 0,
+                    tint: 0,
+                    shade: u32::from(quad.shade),
+                    sky: 0,
+                    block: 0,
+                    ao: 0,
+                });
+                [vertex.w0, vertex.w1, vertex.w2]
+            }),
+            whole: at
+                .iter()
+                .flatten()
+                .all(|&v| v == 0 || u32::from(v) == BLOCK_SIDE),
+            at,
+            cull: quad.cull,
+            side: (face * 2) as u8 + u8::from(flush),
+            normal: quad.normal,
+        }
+    }
+
+    /// The vertex list the face goes to: the one of its direction, or the one for faces that are
+    /// seen from anywhere.
+    pub fn list(&self) -> usize {
+        if self.cull < NO_CULL && self.normal == self.cull {
+            usize::from(self.cull)
+        } else {
+            FACE_CROSS as usize
+        }
+    }
+}
+
+/// A face of a model: its texture (the low bits, as in a vertex), whether it is tinted, and which
+/// shape it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct QuadRef(u32);
+
+const _: () = assert!(MAX_V774_TILES <= 1 << TILE_BITS);
+
+impl QuadRef {
+    const TINTED: u32 = 1 << TILE_BITS;
+    const SHAPE_SHIFT: u32 = TILE_BITS + 1;
+    const MAX_SHAPES: usize = 1 << (u32::BITS - Self::SHAPE_SHIFT);
+
+    fn new(shape: u32, quad: &V774Quad) -> Self {
+        let tinted = if quad.tinted { Self::TINTED } else { 0 };
+        Self((u32::from(quad.tile) & TILE_MASK) | tinted | (shape << Self::SHAPE_SHIFT))
+    }
+
+    pub fn tile(self) -> u32 {
+        self.0 & TILE_MASK
+    }
+
+    pub fn tinted(self) -> bool {
+        self.0 & Self::TINTED != 0
+    }
+
+    fn shape(self) -> usize {
+        (self.0 >> Self::SHAPE_SHIFT) as usize
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,7 +354,8 @@ pub struct ModelSetV774 {
     states: Vec<StateLook>,
     placed: Vec<Placed>,
     shifts: Vec<Shift>,
-    quads: Vec<V774Quad>,
+    shapes: Vec<QuadShape>,
+    quads: Vec<QuadRef>,
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
     /// The water model drawn in the cell of a waterlogged block or a water plant, or `NO_MODEL`.
@@ -273,6 +379,7 @@ impl ModelSetV774 {
             states: Vec::new(),
             placed: Vec::new(),
             shifts: Vec::new(),
+            shapes: Vec::new(),
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
@@ -289,13 +396,8 @@ impl ModelSetV774 {
             ..Self::empty()
         };
         let mut builder = Builder {
-            states: HashMap::new(),
-            baked: HashMap::new(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
-            entity_models: HashMap::new(),
-            clear_pixels: HashMap::new(),
-            placed: HashMap::new(),
-            json: ModelJsonCache::default(),
+            ..Builder::default()
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -380,6 +482,7 @@ impl ModelSetV774 {
             set.fluid_tiles[slot / 2][slot % 2] = builder.tile(&mut set, name).unwrap_or(0);
         }
         set.placed.shrink_to_fit();
+        set.shapes.shrink_to_fit();
         set.quads.shrink_to_fit();
         set.boxes.shrink_to_fit();
         set.models.shrink_to_fit();
@@ -490,8 +593,35 @@ impl ModelSetV774 {
         self.models.get(slot as usize)
     }
 
-    pub fn quads(&self, model: &V774Model) -> &[V774Quad] {
-        &self.quads[model.start as usize..(model.start + model.len) as usize]
+    /// The faces of a model with their shapes, as the mesher draws them.
+    pub(super) fn shaped_quads<'a>(
+        &'a self,
+        model: &V774Model,
+    ) -> impl ExactSizeIterator<Item = (QuadRef, &'a QuadShape)> + use<'a> {
+        self.quads[model.start as usize..(model.start + model.len) as usize]
+            .iter()
+            .map(move |&quad| (quad, &self.shapes[quad.shape()]))
+    }
+
+    /// The faces of a model.
+    pub fn quads<'a>(
+        &'a self,
+        model: &V774Model,
+    ) -> impl ExactSizeIterator<Item = V774Quad> + use<'a> {
+        self.shaped_quads(model).map(|(quad, shape)| {
+            let vertices = shape
+                .words
+                .map(|[w0, w1, w2]| PackedVertex { w0, w1, w2 }.unpack_model());
+            V774Quad {
+                corners: vertices.map(|v| [v.x, v.y, v.z].map(|units| units as u16)),
+                uvs: vertices.map(|v| [v.u as u8, v.v as u8]),
+                tile: quad.tile() as u16,
+                tinted: quad.tinted(),
+                cull: shape.cull,
+                shade: vertices[0].shade as u8,
+                normal: shape.normal,
+            }
+        })
     }
 
     /// The model's element boxes as `[min, max]` in block units, empty for
@@ -502,7 +632,7 @@ impl ModelSetV774 {
 
     /// The model's faces as four corners in block units.
     pub fn faces(&self, model: &V774Model) -> impl Iterator<Item = [[f32; 3]; 4]> + '_ {
-        self.quads(model).iter().map(|quad| {
+        self.quads(model).map(|quad| {
             quad.corners
                 .map(|c| c.map(|v| (f32::from(v) - MODEL_BIAS as f32) / BLOCK_MODEL_UNITS))
         })
@@ -631,6 +761,7 @@ struct BakeKey {
     variants: Vec<Variant>,
 }
 
+#[derive(Default)]
 struct Builder {
     states: HashMap<String, Option<Blockstate>>,
     baked: HashMap<BakeKey, Option<u32>>,
@@ -639,12 +770,70 @@ struct Builder {
     /// Whether a block texture (animation strips included) has fully clear pixels.
     clear_pixels: HashMap<String, bool>,
     placed: HashMap<Placed, u16>,
+    shapes: HashMap<QuadShape, u32>,
+    /// Where each list of faces and of boxes starts in the set. The states of a wall or a fence
+    /// and the blocks of one family repeat them.
+    quad_runs: HashMap<Vec<QuadRef>, u32>,
+    box_runs: HashMap<Vec<[[u32; 3]; 2]>, u32>,
     /// The model files read so far. Most models share their parents, and every state of a block
     /// is baked from the same few files.
     json: ModelJsonCache,
 }
 
+/// Where `run` starts in `all`: the place it already has, or a new one at the end.
+fn store_run<K: Hash + Eq, T: Copy>(
+    all: &mut Vec<T>,
+    known: &mut HashMap<K, u32>,
+    key: K,
+    run: &[T],
+) -> u32 {
+    *known.entry(key).or_insert_with(|| {
+        let start = all.len() as u32;
+        all.extend_from_slice(run);
+        start
+    })
+}
+
 impl Builder {
+    /// Stores the faces of a model; returns where they start and how many they are.
+    fn store_quads(&mut self, set: &mut ModelSetV774, quads: &[V774Quad]) -> (u32, u32) {
+        let mut run = Vec::with_capacity(quads.len());
+        for quad in quads {
+            let shape = QuadShape::of(quad);
+            let index = match self.shapes.get(&shape) {
+                Some(&index) => index,
+                None if set.shapes.len() >= QuadRef::MAX_SHAPES => {
+                    log::warn!("v774 block model: too many different faces");
+                    break;
+                }
+                None => {
+                    let index = set.shapes.len() as u32;
+                    set.shapes.push(shape);
+                    self.shapes.insert(shape, index);
+                    index
+                }
+            };
+            run.push(QuadRef::new(index, quad));
+        }
+        let start = store_run(&mut set.quads, &mut self.quad_runs, run.clone(), &run);
+        (start, run.len() as u32)
+    }
+
+    /// Stores the element boxes of a model, given in sixteenths of a block; returns where they
+    /// start and how many they are.
+    fn store_boxes(&mut self, set: &mut ModelSetV774, boxes: &[[[f32; 3]; 2]]) -> (u32, u32) {
+        let run: Vec<[[f32; 3]; 2]> = boxes
+            .iter()
+            .map(|corners| corners.map(|corner| corner.map(|v| v / BLOCK_UNITS)))
+            .collect();
+        let key = run
+            .iter()
+            .map(|corners| corners.map(|corner| corner.map(f32::to_bits)))
+            .collect();
+        let start = store_run(&mut set.boxes, &mut self.box_runs, key, &run);
+        (start, run.len() as u32)
+    }
+
     /// Whether the block texture `name` has a fully transparent pixel, so a solid class block
     /// that uses it (a campfire's flames, a sculk sensor's tendrils, a candle) needs alpha
     /// testing or the clear pixels draw black.
@@ -677,10 +866,11 @@ impl Builder {
             return Some(found);
         }
         let tile = self.tile(set, &shape.texture)?;
-        let start = set.quads.len() as u32;
         let texture_units = shape.size.map(|side| side / MAX_UV);
-        for quad in &shape.quads {
-            set.quads.push(V774Quad {
+        let quads: Vec<V774Quad> = shape
+            .quads
+            .iter()
+            .map(|quad| V774Quad {
                 corners: quad.corners.map(|p| p.map(quantise_position)),
                 uvs: quad.uvs.map(|uv| {
                     [
@@ -689,25 +879,20 @@ impl Builder {
                     ]
                 }),
                 tile,
-                tint_index: -1,
+                tinted: false,
                 cull: NO_CULL,
                 shade: quad.direction,
                 normal: quad.direction,
-            });
-        }
-        let box_start = set.boxes.len() as u32;
-        set.boxes.extend(
-            shape
-                .boxes
-                .iter()
-                .map(|[lo, hi]| [lo.map(|v| v / BLOCK_UNITS), hi.map(|v| v / BLOCK_UNITS)]),
-        );
+            })
+            .collect();
+        let (start, len) = self.store_quads(set, &quads);
+        let (box_start, box_len) = self.store_boxes(set, &shape.boxes);
         let index = set.models.len() as u32;
         set.models.push(V774Model {
             start,
-            len: set.quads.len() as u32 - start,
+            len,
             box_start,
-            box_len: set.boxes.len() as u32 - box_start,
+            box_len,
             ambient_occlusion: false,
             pass: PASS_CUTOUT as u8,
             occludes: false,
@@ -755,7 +940,7 @@ impl Builder {
             return *found;
         }
         let tile = self.tile(set, tex)?;
-        let start = set.quads.len() as u32;
+        let mut quads = Vec::with_capacity(7);
         const LIQUID_CORNERS: [[[f32; 3]; 4]; 6] = [
             [
                 [0.0, 1.0, 1.0],
@@ -799,11 +984,11 @@ impl Builder {
                 .map(|p| [p[0] * 16.0, p[1] * top, p[2] * 16.0].map(quantise_position));
             let uvs = [[0, 0], [0, 64], [64, 64], [64, 0]];
             let shade = dir.index() as u8;
-            set.quads.push(V774Quad {
+            quads.push(V774Quad {
                 corners,
                 uvs,
                 tile,
-                tint_index: if is_water { 0 } else { -1 },
+                tinted: is_water,
                 cull: shade,
                 shade,
                 normal: shade,
@@ -819,21 +1004,22 @@ impl Builder {
             let mut uvs = [[0, 0], [0, 64], [64, 64], [64, 0]];
             uvs.reverse();
             let shade = Dir::Up.index() as u8;
-            set.quads.push(V774Quad {
+            quads.push(V774Quad {
                 corners,
                 uvs,
                 tile,
-                tint_index: 0,
+                tinted: true,
                 cull: shade,
                 shade,
                 normal: Dir::Down.index() as u8,
             });
         }
+        let (start, len) = self.store_quads(set, &quads);
         let index = set.models.len() as u32;
         set.models.push(V774Model {
             start,
-            len: set.quads.len() as u32 - start,
-            box_start: set.boxes.len() as u32,
+            len,
+            box_start: 0,
             box_len: 0,
             ambient_occlusion: false,
             pass: if is_water {
@@ -978,16 +1164,16 @@ impl Builder {
         let resolved: Vec<&Variant> = key.variants.iter().collect();
         let baked = bake_variants_cached(read, &resolved, &mut self.json);
         let built = baked.map(|baked_model| {
-            let start = set.quads.len() as u32;
+            let mut quads = Vec::with_capacity(baked_model.quads.len());
             for quad in &baked_model.quads {
                 let Some(tile) = self.tile(set, &quad.texture) else {
                     continue;
                 };
-                set.quads.push(V774Quad {
+                quads.push(V774Quad {
                     corners: quad.positions.map(|p| p.map(quantise_position)),
                     uvs: quad.uvs.map(|uv| uv.map(quantise_uv)),
                     tile,
-                    tint_index: i8::try_from(quad.tint_index).unwrap_or(-1),
+                    tinted: (0..=i32::from(i8::MAX)).contains(&quad.tint_index),
                     cull: quad.cull.map_or(NO_CULL, |d| d.index() as u8),
                     shade: if quad.shade {
                         quad.normal.index() as u8
@@ -997,13 +1183,8 @@ impl Builder {
                     normal: quad.normal.index() as u8,
                 });
             }
-            let box_start = set.boxes.len() as u32;
-            set.boxes.extend(
-                baked_model
-                    .boxes
-                    .iter()
-                    .map(|[lo, hi]| [lo.map(|v| v / BLOCK_UNITS), hi.map(|v| v / BLOCK_UNITS)]),
-            );
+            let (start, len) = self.store_quads(set, &quads);
+            let (box_start, box_len) = self.store_boxes(set, &baked_model.boxes);
             let particle = baked_model
                 .particle
                 .as_deref()
@@ -1038,9 +1219,9 @@ impl Builder {
             set.models.push(V774Model {
                 enclosed,
                 start,
-                len: set.quads.len() as u32 - start,
+                len,
                 box_start,
-                box_len: set.boxes.len() as u32 - box_start,
+                box_len,
                 ambient_occlusion: baked_model.ambient_occlusion,
                 pass,
                 occludes,
@@ -1134,9 +1315,14 @@ fn classify_tint(short_name: &str) -> TintKind {
     TintKind::None
 }
 
+/// The furthest a corner may be from its cell so that the position still fits a vertex word in
+/// the last cell of a section (almost 16 blocks).
+const MAX_CORNER: u32 =
+    ((POS_MASK - 15 * POS_SCALE) << MODEL_FRACTION_BITS) + (1 << MODEL_FRACTION_BITS) - 1;
+
 fn quantise_position(units: f32) -> u16 {
     let steps = (units * UNITS_PER_STEP).round() + MODEL_BIAS as f32;
-    steps.clamp(0.0, f32::from(u16::MAX)) as u16
+    steps.clamp(0.0, MAX_CORNER as f32) as u16
 }
 
 fn quantise_uv(value: f32) -> u8 {
@@ -1263,8 +1449,70 @@ mod tests {
     }
 
     #[test]
-    fn a_state_keeps_its_size() {
+    fn the_tables_keep_their_size() {
         assert_eq!(std::mem::size_of::<StateLook>(), 8);
+        assert_eq!(std::mem::size_of::<QuadShape>(), 60);
+        assert_eq!(std::mem::size_of::<QuadRef>(), 4);
+    }
+
+    #[test]
+    fn a_face_comes_back_from_its_shape_as_it_was_stored() {
+        let mut set = ModelSetV774::empty();
+        let mut builder = Builder::default();
+        let quads = [0u8, 1, 2].map(|i| V774Quad {
+            corners: [
+                [0, 128, 2175],
+                [256 + u16::from(i), 1, 9],
+                [128, 131, 200],
+                [255, 256, 257],
+            ],
+            uvs: [[0, 64], [1, 63], [i, 2], [33, 7]],
+            tile: 4095 - u16::from(i),
+            tinted: i == 1,
+            cull: NO_CULL - i,
+            shade: 6,
+            normal: i,
+        });
+        let (start, len) = builder.store_quads(&mut set, &quads);
+        let again = builder.store_quads(&mut set, &quads);
+        assert_eq!((start, len), again, "the same list is stored once");
+        assert_eq!((set.quads.len(), set.shapes.len()), (3, 3));
+        let model = V774Model {
+            start,
+            len,
+            box_start: 0,
+            box_len: 0,
+            ambient_occlusion: false,
+            pass: PASS_OPAQUE as u8,
+            occludes: false,
+            enclosed: false,
+            is_leaves: false,
+            shades: false,
+            is_liquid: false,
+            is_translucent: false,
+            tint_kind: TintKind::None,
+            shift: NO_SHIFT,
+            particle: 0,
+        };
+        assert!(set.quads(&model).eq(quads));
+    }
+
+    #[test]
+    fn blocks_of_one_shape_share_it() {
+        let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
+        let assets = sample_assets();
+        let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let shapes = |state| -> Vec<*const QuadShape> {
+            set.shaped_quads(set.model(state).unwrap())
+                .map(|(_, shape)| std::ptr::from_ref(shape))
+                .collect()
+        };
+        assert_eq!(shapes(1), shapes(4), "stone and leaves are both full cubes");
+        let whole = |state| {
+            set.shaped_quads(set.model(state).unwrap())
+                .all(|(_, s)| s.whole)
+        };
+        assert!(whole(1) && !whole(3));
     }
 
     #[test]
@@ -1484,17 +1732,17 @@ mod tests {
         assert_eq!(set.quads(chest).len(), 18);
         // A bed half draws only its outer end: the foot has no face toward the head.
         assert_eq!(set.quads(set.model(3).unwrap()).len(), 17);
+        let first = |state| set.quads(set.model(state).unwrap()).next().unwrap();
         assert_ne!(
-            set.quads(chest)[0].corners,
-            set.quads(set.model(2).unwrap())[0].corners,
+            first(1).corners,
+            first(2).corners,
             "the facing turns the chest"
         );
         let names = set.textures();
         assert!(names.iter().any(|n| n == "entity/chest/normal"));
         assert!(names.iter().any(|n| n == "entity/bed/red"));
-        let tile = set.quads(chest)[0].tile;
-        assert_eq!(names[usize::from(tile)], "entity/chest/normal");
-        let top = set.quads(chest).iter().find(|q| q.normal == 0).unwrap();
+        assert_eq!(names[usize::from(first(1).tile)], "entity/chest/normal");
+        let top = set.quads(chest).find(|q| q.normal == 0).unwrap();
         assert!(top.uvs.iter().all(|uv| uv[0] <= 64 && uv[1] <= 64));
     }
 
