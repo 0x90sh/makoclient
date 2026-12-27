@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use mako_assets::MinecraftDir;
-use reqwest::blocking::Client;
+use reqwest::StatusCode;
+use reqwest::blocking::{Client, Response};
+use reqwest::header::{CONTENT_RANGE, RANGE};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use thiserror::Error;
@@ -36,6 +38,8 @@ const MAX_OBJECTS: usize = 1 << 18;
 const MAX_REDIRECTS: usize = 3;
 const SHA1_HEX_LEN: usize = 40;
 const IO_CHUNK: usize = 64 * 1024;
+/// A file this big keeps its partial download, and the next try asks only for the rest.
+const RESUME_MIN_BYTES: u64 = 1024 * 1024;
 const WORKERS: usize = 4;
 const COMPLETE_MARKER: &str = ".mako-complete";
 const REPORTS_WORK: &str = ".mako-reports-work";
@@ -265,7 +269,11 @@ struct Target<'a> {
     what: &'a str,
 }
 
-struct TempFile(Option<PathBuf>);
+/// A download in progress, renamed over the destination when it is complete.
+struct TempFile {
+    path: Option<PathBuf>,
+    keep: bool,
+}
 
 impl TempFile {
     fn new(dest: &Path) -> Self {
@@ -275,15 +283,34 @@ impl TempFile {
             .unwrap_or("download");
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = dest.with_file_name(format!(".{name}.tmp.{}.{seq}", std::process::id()));
-        Self(Some(path))
+        Self {
+            path: Some(path),
+            keep: false,
+        }
+    }
+
+    /// Named after the content, so a later run finds it; left on disk until it is committed or discarded.
+    fn resumable(dest: &Path, sha1: &str) -> Self {
+        let name = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download");
+        Self {
+            path: Some(dest.with_file_name(format!(".{name}.{sha1}.part"))),
+            keep: true,
+        }
+    }
+
+    fn discard(&mut self) {
+        self.keep = false;
     }
 
     fn path(&self) -> &Path {
-        self.0.as_deref().unwrap_or_else(|| Path::new(""))
+        self.path.as_deref().unwrap_or_else(|| Path::new(""))
     }
 
     fn commit(mut self, dest: &Path) -> std::io::Result<()> {
-        let Some(tmp) = self.0.take() else {
+        let Some(tmp) = self.path.take() else {
             return Ok(());
         };
         match fs::rename(&tmp, dest) {
@@ -304,7 +331,9 @@ impl TempFile {
 
 impl Drop for TempFile {
     fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
+        if !self.keep
+            && let Some(path) = self.path.take()
+        {
             let _ = fs::remove_file(path);
         }
     }
@@ -719,22 +748,60 @@ impl VersionDownloader {
             fs::create_dir_all(parent)?;
         }
 
-        let mut response = self
-            .http
-            .get(parsed)
-            .send()
-            .map_err(|e| DownloadError::Network(e.to_string()))?;
-        if !response.status().is_success() {
-            return Err(DownloadError::HttpStatus {
-                url: target.url.to_string(),
-                status: response.status().as_u16(),
-            });
+        let resume = match (target.sha1, target.size) {
+            (Some(sha1), Some(size)) if size >= RESUME_MIN_BYTES && resume_enabled() => {
+                Some((sha1, size))
+            }
+            _ => None,
+        };
+        let mut temp = match resume {
+            Some((sha1, _)) => TempFile::resumable(target.dest, sha1),
+            None => TempFile::new(target.dest),
+        };
+        let mut hasher = Sha1::new();
+        let mut have = 0u64;
+        if let Some((_, size)) = resume {
+            have = hash_partial(temp.path(), size, &mut hasher, cancel)?;
         }
 
-        let temp = TempFile::new(target.dest);
-        let mut file = File::create(temp.path())?;
-        let mut hasher = Sha1::new();
-        let mut written = 0u64;
+        let mut request = self.http.get(parsed);
+        if have > 0 {
+            request = request.header(RANGE, format!("bytes={have}-"));
+        }
+        let mut response = request
+            .send()
+            .map_err(|e| DownloadError::Network(e.to_string()))?;
+        let status = response.status();
+        let continued =
+            have > 0 && status == StatusCode::PARTIAL_CONTENT && starts_at(&response, have);
+        if !continued {
+            if have > 0
+                && matches!(
+                    status,
+                    StatusCode::PARTIAL_CONTENT | StatusCode::RANGE_NOT_SATISFIABLE
+                )
+            {
+                temp.discard();
+                return Err(DownloadError::Network(
+                    "the server could not resume the download".into(),
+                ));
+            }
+            if !status.is_success() {
+                return Err(DownloadError::HttpStatus {
+                    url: target.url.to_string(),
+                    status: status.as_u16(),
+                });
+            }
+            hasher = Sha1::new();
+            have = 0;
+        }
+
+        let mut file = if continued {
+            fs::OpenOptions::new().append(true).open(temp.path())?
+        } else {
+            File::create(temp.path())?
+        };
+        let mut written = have;
         let mut buf = [0u8; IO_CHUNK];
         loop {
             check_cancel(cancel)?;
@@ -746,6 +813,7 @@ impl VersionDownloader {
             }
             written = written.saturating_add(read as u64);
             if written > target.max_bytes {
+                temp.discard();
                 return Err(DownloadError::TooLarge {
                     what: target.what.to_string(),
                     max: target.max_bytes,
@@ -760,6 +828,9 @@ impl VersionDownloader {
         if let Some(expected) = target.size
             && written != expected
         {
+            if written > expected {
+                temp.discard();
+            }
             return Err(DownloadError::SizeMismatch {
                 what: target.what.to_string(),
                 expected,
@@ -769,6 +840,7 @@ impl VersionDownloader {
         if let Some(expected) = target.sha1
             && hex_lower(&hasher.finalize()) != expected
         {
+            temp.discard();
             return Err(DownloadError::ChecksumMismatch {
                 what: target.what.to_string(),
             });
@@ -776,6 +848,48 @@ impl VersionDownloader {
         temp.commit(target.dest)?;
         Ok(written)
     }
+}
+
+fn resume_enabled() -> bool {
+    std::env::var_os("MAKO_LAUNCHER_RESUME").is_none_or(|v| v != "0")
+}
+
+/// Feeds what a stopped download already wrote into `hasher` and returns its length, or 0 when there is nothing
+/// to continue.
+fn hash_partial(
+    path: &Path,
+    size: u64,
+    hasher: &mut Sha1,
+    cancel: &AtomicBool,
+) -> DownloadResult<u64> {
+    let Ok(meta) = fs::metadata(path) else {
+        return Ok(0);
+    };
+    if !meta.is_file() || meta.len() == 0 || meta.len() >= size {
+        return Ok(0);
+    }
+    let mut file = File::open(path)?;
+    let mut buf = [0u8; IO_CHUNK];
+    let mut length = 0u64;
+    loop {
+        check_cancel(cancel)?;
+        let read = file.read(&mut buf)?;
+        if read == 0 {
+            return Ok(length);
+        }
+        hasher.update(&buf[..read]);
+        length += read as u64;
+    }
+}
+
+fn starts_at(response: &Response, offset: u64) -> bool {
+    response
+        .headers()
+        .get(CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("bytes "))
+        .and_then(|value| value.split_once('-'))
+        .is_some_and(|(start, _)| start.parse() == Ok(offset))
 }
 
 fn unique_objects(index_bytes: &[u8]) -> DownloadResult<Vec<(String, u64)>> {
