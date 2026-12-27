@@ -156,6 +156,8 @@ pub type SharedBytes = Box<dyn AsRef<[u8]> + Send + Sync>;
 const MAX_OWNED_SPARES: usize = 4;
 /// Loading textures needs far more than a normal frame, so a larger buffer is freed after use.
 const MAX_SPARE_BYTES: usize = 8 << 20;
+/// After this many frames, room that none of them used is given back.
+const TRIM_EVERY: u32 = 240;
 
 /// What D3D12 wants for the start of a texture's bytes in a buffer.
 const TEXTURE_OFFSET_ALIGN: u64 = 512;
@@ -262,6 +264,9 @@ pub struct Writes {
     bytes: Vec<u8>,
     writes: Vec<Write>,
     owned_spares: Vec<Vec<u8>>,
+    peak: usize,
+    owned_peak: usize,
+    uses: u32,
 }
 
 fn recycle_owned(spares: &mut Vec<Vec<u8>>, mut data: Vec<u8>) {
@@ -283,6 +288,7 @@ impl Writes {
     }
 
     fn swap_owned(&mut self, data: &mut Vec<u8>) -> Vec<u8> {
+        self.owned_peak = self.owned_peak.max(data.len());
         let spare = self.owned_spares.pop().unwrap_or_default();
         std::mem::replace(data, spare)
     }
@@ -478,8 +484,19 @@ impl Writes {
     }
 
     fn clear_bytes(&mut self) {
+        self.peak = self.peak.max(self.bytes.len());
         self.bytes.clear();
         self.bytes.shrink_to(MAX_SPARE_BYTES);
+        self.uses += 1;
+        if self.uses < TRIM_EVERY {
+            return;
+        }
+        self.bytes.shrink_to(2 * self.peak);
+        let owned = 4 * self.owned_peak;
+        self.owned_spares.retain(|spare| spare.capacity() <= owned);
+        self.uses = 0;
+        self.peak = 0;
+        self.owned_peak = 0;
     }
 }
 
@@ -713,6 +730,21 @@ mod tests {
 
         recycle_owned(&mut writes.owned_spares, vec![1; MAX_SPARE_BYTES * 2]);
         assert!(writes.owned_spares.is_empty());
+    }
+
+    #[test]
+    fn small_frames_give_back_the_room_of_a_burst() {
+        let mut writes = Writes::default();
+        writes.push_bytes(&vec![1; 1 << 20]);
+        writes.owned_spares.push(Vec::with_capacity(1 << 20));
+        for _ in 0..2 * TRIM_EVERY {
+            writes.push_bytes(&[1; 1024]);
+            let owned = writes.swap_owned(&mut vec![1; 1024]);
+            recycle_owned(&mut writes.owned_spares, owned);
+            writes.clear_bytes();
+        }
+        assert!((1024..=4096).contains(&writes.bytes.capacity()));
+        assert!(writes.owned_spares.iter().all(|s| s.capacity() <= 4096));
     }
 
     const RGBA: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
