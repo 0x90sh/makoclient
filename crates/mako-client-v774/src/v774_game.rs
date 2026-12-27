@@ -308,10 +308,10 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
 }
 
 pub struct Assets {
-    registry: BlockRegistry,
+    registry: Arc<BlockRegistry>,
     physics: BlockPhysicsTable,
     items: ItemRegistry,
-    models: ModelSetV774,
+    models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
     /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
     animations: Vec<mako_assets::TileAnimation>,
@@ -1982,9 +1982,9 @@ fn load_parts<'scope>(
     mark("1.21.11 assets ready");
     Ok(Assets {
         physics,
-        registry,
+        registry: Arc::new(registry),
         items,
-        models,
+        models: Arc::new(models),
         atlas,
         animations,
         tiles,
@@ -4878,22 +4878,23 @@ impl Game {
         let Some(gfx) = &mut self.gfx else {
             return;
         };
+        let eye = self.camera.eye();
+        let center = ((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4);
+        self.load_timer.center(Instant::now(), center);
         if self.dirty.is_empty() {
             return;
         }
-        let eye = self.camera.eye();
-        self.dirty
-            .set_center(((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4));
+        self.dirty.set_center(center);
         let source = terrain::Source {
-            world: &self.world,
+            world: &mut self.world,
             registry: &self.assets.registry,
             models: &self.assets.models,
         };
         // Empty meshes are uploaded too: that records their connectivity,
         // so all-solid sections occlude like on the 1.8.9 path.
-        let budget = self.load_timer.budget();
+        let (budget, loading) = (self.load_timer.budget(), self.load_timer.loading());
         self.mesher
-            .run(&mut self.dirty, source, budget, |pos, mesh| {
+            .run(&mut self.dirty, source, budget, loading, |pos, mesh| {
                 gfx.renderer.world_mut().upload_section(pos, mesh);
             });
     }
@@ -11549,10 +11550,10 @@ mod second_game_tests {
         let mut reader = open();
         let assets = Assets {
             physics: BlockPhysicsTable::new(&registry),
-            registry,
+            registry: Arc::new(registry),
             items: ItemRegistry::empty(),
             tiles: models.tile_table(&atlas, true),
-            models,
+            models: Arc::new(models),
             atlas,
             animations: Vec::new(),
             sprites: SpriteSheet::load(&mut jar),
