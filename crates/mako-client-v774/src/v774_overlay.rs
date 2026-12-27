@@ -239,6 +239,7 @@ impl Cracks {
         eye: Vec3,
         now: f32,
         state_at: impl Fn([i32; 3]) -> Option<BlockState>,
+        moving: impl Fn([i32; 3]) -> Vec<[[f32; 3]; 4]>,
         models: &ModelSetV774,
         registry: &BlockRegistry,
     ) -> Option<(&[Crack], &[FaceCrack])> {
@@ -258,7 +259,11 @@ impl Cracks {
                 None => self.wanted.push((block, stage, state_at(block))),
             }
         }
-        if self.wanted == self.drawn {
+        let still = self
+            .wanted
+            .iter()
+            .all(|&(block, ..)| moving(block).is_empty());
+        if self.wanted == self.drawn && still {
             return None;
         }
         self.drawn.clone_from(&self.wanted);
@@ -269,7 +274,10 @@ impl Cracks {
             let progress = (f32::from(stage) + 0.5) / f32::from(STAGES);
             match crack(Some((block, progress)), models, registry, state) {
                 Some(BlockCrack::Cube(cube)) => self.cubes.push(cube),
-                Some(BlockCrack::Faces(faces)) => self.faces.push(faces),
+                Some(BlockCrack::Faces(mut faces)) => {
+                    faces.faces.extend(moving(block));
+                    self.faces.push(faces);
+                }
                 None => {}
             }
         }
@@ -473,7 +481,15 @@ mod tests {
         let near = [1, 0, 0];
         let stages = |cracks: &mut Cracks, own, now| {
             cracks
-                .update(own, Vec3::ZERO, now, |_| Some(2), &fx.models, &fx.registry)
+                .update(
+                    own,
+                    Vec3::ZERO,
+                    now,
+                    |_| Some(2),
+                    |_| Vec::new(),
+                    &fx.models,
+                    &fx.registry,
+                )
                 .map(|(cubes, faces)| {
                     assert!(cubes.is_empty());
                     faces.iter().map(|f| (f.block, f.stage)).collect::<Vec<_>>()

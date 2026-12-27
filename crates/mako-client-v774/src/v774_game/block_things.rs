@@ -220,6 +220,7 @@ pub struct BlockThings {
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
+    book_faces: Vec<([i32; 3], Vec<[[f32; 3]; 4]>)>,
 }
 
 impl BlockThings {
@@ -431,6 +432,7 @@ impl BlockThings {
         self.beams(world, registry, eye, view.game_ticks, mesh, read);
         self.gateways(world, registry, eye, view.game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
+        self.book_faces.clear();
         self.books.update(now, &tables, |centre| {
             nearest_reader(centre, readers.iter().copied())
         });
@@ -449,8 +451,23 @@ impl BlockThings {
             let light = [sky, block_light];
             let base = table_book_base(corner, yaw, pose.time);
             self.book(base, &pose, light, mesh, read);
+            // A crack lies on the floating book too (`1.21.11-shots-crack-others`); its faces
+            // are wound for the outside, from the block's corner.
+            let faces = book_quads(base, &pose).map(|face| {
+                let [a, b, c, d] = face.corners;
+                [a, d, c, b].map(|point| (point - corner).to_array())
+            });
+            self.book_faces.push((pos, faces.collect()));
         }
         self.tables = tables;
+    }
+
+    /// The faces of the book over the table at `pos` as last drawn, none for any other block.
+    pub fn book_faces(&self, pos: [i32; 3]) -> &[[[f32; 3]; 4]] {
+        self.book_faces
+            .iter()
+            .find(|(table, _)| *table == pos)
+            .map_or(&[], |(_, faces)| faces)
     }
 
     /// The beams of the beacons near `eye` that stand on a pyramid and see the sky.

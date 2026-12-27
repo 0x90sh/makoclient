@@ -5646,6 +5646,7 @@ impl Game {
                 self.view_cam.eye().as_vec3(),
                 self.fire_clock,
                 |[x, y, z]| self.world.block(x, y, z),
+                |block| self.block_things.book_faces(block).to_vec(),
                 &self.assets.models,
                 &self.assets.registry,
             );
