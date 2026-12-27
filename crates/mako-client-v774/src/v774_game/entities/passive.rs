@@ -760,7 +760,7 @@ impl EntitiesV774Client {
         }
         let _ = BASE;
         if let Some(vehicle) = &vehicle
-            && let Some(block) = super::vehicles::content(name, entity)
+            && let Some(content) = super::vehicles::content(name, entity)
         {
             let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
             if let Some(left) = self.falling.cart_fuse(entity.id) {
@@ -772,7 +772,7 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_sprite(&block, matrix, brightness, mesh);
+                self.dropped.draw_content(content, matrix, brightness, mesh);
             }
         }
         // A leaning cart would show its flat shadow in mid-air.

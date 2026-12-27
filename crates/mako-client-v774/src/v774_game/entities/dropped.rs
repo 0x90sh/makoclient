@@ -15,6 +15,8 @@ use rustc_hash::FxHashMap;
 use super::hanging;
 use super::kinds::{ById, Kind, Role};
 use super::projectiles::thrown_item;
+use super::vehicles::{Content, STATE_PREFIX};
+use super::worn_head::HeadKind;
 use super::{glint_slot, held_item_slot};
 use crate::v774_hand::hand_model;
 
@@ -168,17 +170,116 @@ pub struct ItemLook {
     pub brightness: f32,
 }
 
+/// The display contexts of an item display, 0 (none) to 8 (fixed).
+const CONTEXTS: usize = 9;
+
+/// An item or block model, taken from the jar once, with what drawing it needs every frame.
+struct Baked {
+    key: Box<str>,
+    /// `None` when the jar has no such model.
+    sprite: Option<HeldSprite>,
+    skull: Option<HeadKind>,
+    trident: bool,
+    /// [`context_matrix`] of every display context.
+    contexts: [Mat4; CONTEXTS],
+    /// [`held_matrix`] against the right and the left arm.
+    held: [Mat4; 2],
+    slot: Option<u16>,
+}
+
+impl Baked {
+    fn new(key: &str, mut sprite: Option<HeldSprite>) -> Self {
+        if let Some(sprite) = &mut sprite {
+            crop_atlas(sprite);
+        }
+        let known = sprite.as_ref();
+        let special = known.and_then(|sprite| sprite.special.as_ref());
+        Self {
+            key: key.into(),
+            skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
+            trident: special.is_some_and(|special| special.kind == "trident"),
+            contexts: std::array::from_fn(|context| {
+                known.map_or(Mat4::IDENTITY, |sprite| {
+                    context_matrix(sprite, context as u8)
+                })
+            }),
+            held: [false, true].map(|left| {
+                known.map_or(Mat4::IDENTITY, |sprite| {
+                    held_matrix(sprite, Mat4::IDENTITY, left)
+                })
+            }),
+            sprite,
+            slot: None,
+        }
+    }
+
+    /// The model and its texture cell, once it has both.
+    fn drawable(&self) -> Option<(&HeldSprite, u16)> {
+        Some((self.sprite.as_ref()?, self.slot?))
+    }
+}
+
+/// Cuts the sheet of a model down to the part its quads show: it has room for 36 textures, and
+/// most items have one.
+fn crop_atlas(sprite: &mut HeldSprite) {
+    if sprite.special.is_some() {
+        return;
+    }
+    let mut used = [0u32; 2];
+    for uv in sprite.model.quads.iter().flat_map(|quad| quad.uv) {
+        for (size, at) in used.iter_mut().zip(uv) {
+            *size = (*size).max(at.ceil() as u32 + 1);
+        }
+    }
+    let atlas = &mut sprite.atlas;
+    let (width, height) = (used[0].min(atlas.width), used[1].min(atlas.height));
+    let row = atlas.width as usize * 4;
+    if width == 0 || height == 0 || atlas.rgba.len() != row * atlas.height as usize {
+        return;
+    }
+    let rgba = atlas
+        .rgba
+        .chunks_exact(row)
+        .take(height as usize)
+        .flat_map(|line| &line[..width as usize * 4])
+        .copied()
+        .collect();
+    *atlas = Image {
+        width,
+        height,
+        rgba,
+    };
+}
+
+/// The models baked so far, by the key they are baked under and by block state.
+#[derive(Default)]
+struct Models {
+    baked: Vec<Baked>,
+    keys: FxHashMap<Box<str>, usize>,
+    states: FxHashMap<i32, usize>,
+}
+
+impl Models {
+    fn named(&self, key: &str) -> Option<&Baked> {
+        self.keys.get(key).map(|&id| &self.baked[id])
+    }
+
+    fn of_state(&self, state: i32) -> Option<&Baked> {
+        self.states.get(&state).map(|&id| &self.baked[id])
+    }
+}
+
 #[derive(Default)]
 pub struct DroppedItems {
     kinds: ById<Kind>,
-    baked: FxHashMap<String, Option<HeldSprite>>,
-    resident: FxHashMap<String, u16>,
-    ring: [Option<(String, u64)>; ITEM_RING_SLOTS],
+    models: Models,
+    /// The model in each cell and the last frame it was wanted in.
+    ring: [Option<(usize, u64)>; ITEM_RING_SLOTS],
     frame: u64,
+    /// The frame in which every cell was found taken.
+    full: Option<u64>,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
-    /// Scratch for the `state:<id>` key of a block display.
-    key: String,
 }
 
 impl DroppedItems {
@@ -227,9 +328,13 @@ impl DroppedItems {
                 continue;
             };
             if kind.cart
-                && let Some(model) = name().and_then(|name| super::vehicles::content(name, entity))
+                && let Some(content) =
+                    name().and_then(|name| super::vehicles::content(name, entity))
             {
-                self.ensure(&model, bake);
+                match content {
+                    Content::State(state) => self.ensure_state(state, bake),
+                    Content::Model(model) => self.ensure(model, bake),
+                }
             }
             let item = match kind.role {
                 Role::Item => stack_of(entity).and_then(|stack| world.item_name(stack.item_id)),
@@ -268,19 +373,17 @@ impl DroppedItems {
         }
     }
 
+    /// [`Self::ensure`] for the model of a block state.
     fn ensure_state(&mut self, state: i32, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
-        let key = self.state_key(state);
-        self.ensure(&key, bake);
-        self.key = key;
-    }
-
-    /// The `state:<id>` key of a block, built in the scratch string (taken: give it back).
-    fn state_key(&mut self, state: i32) -> String {
-        use std::fmt::Write;
-        let mut key = std::mem::take(&mut self.key);
-        key.clear();
-        let _ = write!(key, "{}{state}", super::vehicles::STATE_PREFIX);
-        key
+        let id = match self.models.states.get(&state) {
+            Some(&id) => id,
+            None => {
+                let id = self.bake(&format!("{STATE_PREFIX}{state}"), bake);
+                self.models.states.insert(state, id);
+                id
+            }
+        };
+        self.keep(id);
     }
 
     /// Draws a block display's model: the block's 1x1x1 model under `pose`.
@@ -291,9 +394,27 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = self.state_key(state);
-        self.draw_sprite(&key, pose, brightness, mesh);
-        self.key = key;
+        self.quads.clear();
+        if let Some(baked) = self.models.of_state(state)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, pose, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        }
+    }
+
+    /// Draws the block a minecart carries.
+    pub fn draw_content(
+        &mut self,
+        content: Content,
+        matrix: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        match content {
+            Content::State(state) => self.draw_state(state, matrix, brightness, mesh),
+            Content::Model(model) => self.draw_sprite(model, matrix, brightness, mesh),
+        }
     }
 
     /// Draws the block of a primed TNT or a lit cart: the TNT model, or the one of `state`.
@@ -305,21 +426,17 @@ impl DroppedItems {
         white: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = match state {
-            Some(state) => self.state_key(state),
-            None => {
-                let mut key = std::mem::take(&mut self.key);
-                key.clear();
-                key.push_str(super::vehicles::TNT);
-                key
-            }
-        };
         self.quads.clear();
-        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
-            push_quads(sprite, matrix, &mut self.quads);
+        let baked = match state {
+            Some(state) => self.models.of_state(state),
+            None => self.models.named(super::vehicles::TNT),
+        };
+        if let Some(baked) = baked
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, matrix, &mut self.quads);
             mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
         }
-        self.key = key;
     }
 
     /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
@@ -334,10 +451,11 @@ impl DroppedItems {
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = self.state_key(state);
         self.quads.clear();
-        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
-            push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
+        if let Some(baked) = self.models.of_state(state)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, Mat4::IDENTITY, &mut self.quads);
             for quad in &mut self.quads {
                 if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
                     continue;
@@ -352,7 +470,6 @@ impl DroppedItems {
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
             }
         }
-        self.key = key;
     }
 
     /// Draws an item display's model, centred on `pose`, with the item's transform for the display
@@ -368,53 +485,88 @@ impl DroppedItems {
     ) {
         // A glint drawn next must not cover the item before this one.
         self.quads.clear();
-        let Some(Some(sprite)) = self.baked.get(name) else {
-            return;
-        };
-        let matrix = pose * context_matrix(sprite, context);
-        self.draw_sprite(name, matrix, brightness, mesh);
+        if let Some(baked) = self.models.named(name)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            let context = baked.contexts.get(usize::from(context));
+            let matrix = pose * *context.unwrap_or(&baked.contexts[0]);
+            push_quads(baked, sprite, matrix, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        }
     }
 
+    /// Gives the model `name` a texture cell, or keeps the one it has; `bake` loads it the first
+    /// time.
     pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
-        if let Some(&slot) = self.resident.get(name) {
-            let index = usize::from(slot - item_ring_start());
-            if let Some((_, used)) = &mut self.ring[index] {
-                *used = self.frame;
-            }
-            return;
+        let id = self.bake(name, bake);
+        self.keep(id);
+    }
+
+    /// The number of the model `key`, which `bake` loads the first time.
+    fn bake(&mut self, key: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) -> usize {
+        if let Some(&id) = self.models.keys.get(key) {
+            return id;
         }
-        if !self.baked.contains_key(name) {
-            if self.baked.len() >= MAX_BAKED {
-                let resident = &self.resident;
-                self.baked.retain(|key, _| resident.contains_key(key));
-            }
-            self.baked.insert(name.to_string(), bake(name));
+        if self.models.baked.len() >= MAX_BAKED {
+            self.forget_absent();
         }
-        let Some(Some(sprite)) = self.baked.get(name) else {
-            return;
-        };
+        let id = self.models.baked.len();
+        self.models.baked.push(Baked::new(key, bake(key)));
+        self.models.keys.insert(key.into(), id);
+        id
+    }
+
+    /// Drops the models without a texture cell; the others get new numbers.
+    fn forget_absent(&mut self) {
+        let mut old: Vec<Option<Baked>> = std::mem::take(&mut self.models)
+            .baked
+            .into_iter()
+            .map(Some)
+            .collect();
+        for (id, _) in self.ring.iter_mut().flatten() {
+            if let Some(baked) = old[*id].take() {
+                *id = self.models.baked.len();
+                self.models.keys.insert(baked.key.clone(), *id);
+                self.models.baked.push(baked);
+            }
+        }
+    }
+
+    /// Notes that model `id` is wanted this frame and gives it the cell unused the longest.
+    fn keep(&mut self, id: usize) {
         let frame = self.frame;
-        let free =
-            |entry: &Option<(String, u64)>| entry.as_ref().is_none_or(|(_, used)| *used < frame);
-        let Some(index) = (0..ITEM_RING_SLOTS)
-            .filter(|&i| free(&self.ring[i]))
-            .min_by_key(|&i| self.ring[i].as_ref().map_or(0, |(_, used)| *used))
-        else {
+        let baked = &self.models.baked[id];
+        if let Some(slot) = baked.slot {
+            if let Some((_, used)) = &mut self.ring[usize::from(slot - item_ring_start())] {
+                *used = frame;
+            }
+            return;
+        }
+        let Some(sprite) = &baked.sprite else {
             return;
         };
-        if let Some((old, _)) = self.ring[index].take() {
-            self.resident.remove(&old);
+        if self.full == Some(frame) {
+            return;
         }
+        let Some(index) = (0..ITEM_RING_SLOTS)
+            .filter(|&i| self.ring[i].is_none_or(|(_, used)| used < frame))
+            .min_by_key(|&i| self.ring[i].map_or(0, |(_, used)| used))
+        else {
+            self.full = Some(frame);
+            return;
+        };
         let slot = item_ring_start() + index as u16;
-        self.ring[index] = Some((name.to_string(), frame));
-        self.resident.insert(name.to_string(), slot);
         self.uploads.push((slot, sprite.atlas.clone()));
+        if let Some((old, _)) = self.ring[index].replace((id, frame)) {
+            self.models.baked[old].slot = None;
+        }
+        self.models.baked[id].slot = Some(slot);
     }
 
     /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
     /// puts that texture one pixel in from the cell's corner).
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
-        let slot = *self.resident.get(name)?;
+        let slot = self.models.named(name)?.slot?;
         let (x, y) = mako_render::entities::slot_origin(slot);
         Some((x + 1, y + 1))
     }
@@ -435,30 +587,30 @@ impl DroppedItems {
         glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(baked) = self.models.named(name) else {
             return;
         };
-        let matrix = held_matrix(sprite, arm, left);
+        let Some((sprite, slot)) = baked.drawable() else {
+            return;
+        };
+        let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
-        push_quads(sprite, matrix, &mut self.quads);
+        push_quads(baked, sprite, matrix, &mut self.quads);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         if glint {
             self.draw_glint(mesh);
         }
     }
 
-    /// The skull a baked item draws, if it is a skull: its kind and its sprite.
-    pub fn skull(&self, name: &str) -> Option<(super::worn_head::HeadKind, &HeldSprite)> {
-        let sprite = self.baked.get(name)?.as_ref()?;
-        let kind = super::worn_head::HeadKind::of_special(&sprite.special.as_ref()?.kind)?;
-        Some((kind, sprite))
+    /// The skull a baked item draws, if it is one.
+    pub fn skull(&self, name: &str) -> Option<HeadKind> {
+        self.models.named(name)?.skull
     }
 
     /// Where a skull lying on the ground is, copy `copy` of a stack: the item's `ground` display
     /// under the bobbing and the turn.
     pub fn skull_ground(&self, name: &str, look: &ItemLook, copy: usize) -> Option<Mat4> {
-        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let special = self.models.named(name)?.sprite.as_ref()?.special.as_ref()?;
         let n = copies(look.count);
         let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
         let phase = phase_of(look.uuid);
@@ -473,7 +625,7 @@ impl DroppedItems {
     /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
     /// in place of the flat default (a half turn about the vertical axis).
     pub fn skull_framed(&self, name: &str, frame: Mat4) -> Option<Mat4> {
-        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let special = self.models.named(name)?.sprite.as_ref()?.special.as_ref()?;
         Some(
             frame
                 * Mat4::from_translation(Vec3::splat(0.5))
@@ -484,14 +636,14 @@ impl DroppedItems {
 
     /// Where a skull is in a hand with arm matrix `arm`.
     pub fn skull_held(&self, name: &str, arm: Mat4, left: bool) -> Option<Mat4> {
-        let sprite = self.baked.get(name)?.as_ref()?;
-        sprite.special.as_ref()?;
-        Some(held_matrix(sprite, arm, left))
+        let baked = self.models.named(name)?;
+        baked.sprite.as_ref()?.special.as_ref()?;
+        Some(arm * baked.held[usize::from(left)])
     }
 
     /// Where a skull is in an item display under `pose` for the display `context`.
     pub fn skull_displayed(&self, name: &str, context: u8, pose: Mat4) -> Option<Mat4> {
-        let sprite = self.baked.get(name)?.as_ref()?;
+        let sprite = self.models.named(name)?.sprite.as_ref()?;
         let special = sprite.special.as_ref()?;
         let display = match context {
             1 | 2 => &sprite.model.third_person,
@@ -521,8 +673,7 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some((sprite, slot)) = self.models.named(name).and_then(Baked::drawable) else {
             return;
         };
         let matrix = head
@@ -551,12 +702,12 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
-            return;
-        };
-        push_quads(sprite, matrix, &mut self.quads);
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        if let Some(baked) = self.models.named(name)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, matrix, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        }
     }
 
     /// The enchantment glint over what was drawn last.
@@ -575,8 +726,7 @@ impl DroppedItems {
             brightness,
         } = *look;
         self.quads.clear();
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some((sprite, slot)) = self.models.named(name).and_then(Baked::drawable) else {
             return;
         };
         let phase = phase_of(uuid);
@@ -597,8 +747,8 @@ impl DroppedItems {
 }
 
 /// An item's quads under `matrix`: its baked ones, or the trident's own model.
-fn push_quads(sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
-    if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
+fn push_quads(baked: &Baked, sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
+    if baked.trident {
         held_trident_quads(matrix, Mat3::IDENTITY, HELD_ATLAS as f32, out);
     } else {
         held_quads(
@@ -840,21 +990,25 @@ mod tests {
         for n in 0..ITEM_RING_SLOTS {
             items.ensure(&format!("minecraft:item_{n}"), &mut bake);
         }
-        assert_eq!(items.resident.len(), ITEM_RING_SLOTS);
+        let slot_of = |items: &DroppedItems, name: &str| items.models.named(name)?.slot;
+        let resident = |items: &DroppedItems| {
+            let slots = items.models.baked.iter().filter_map(|baked| baked.slot);
+            slots.collect::<std::collections::HashSet<u16>>()
+        };
+        assert_eq!(resident(&items).len(), ITEM_RING_SLOTS);
         items.ensure("minecraft:extra", &mut bake);
         assert!(
-            !items.resident.contains_key("minecraft:extra"),
+            slot_of(&items, "minecraft:extra").is_none(),
             "every cell was used this frame"
         );
         assert_eq!(items.drain_uploads().count(), ITEM_RING_SLOTS);
         items.frame = 2;
         items.ensure("minecraft:item_3", &mut bake);
         items.ensure("minecraft:extra", &mut bake);
-        assert!(items.resident.contains_key("minecraft:extra"));
-        assert!(items.resident.contains_key("minecraft:item_3"));
-        assert_eq!(items.resident.len(), ITEM_RING_SLOTS);
+        assert!(slot_of(&items, "minecraft:extra").is_some());
+        assert!(slot_of(&items, "minecraft:item_3").is_some());
         assert_eq!(items.drain_uploads().count(), 1);
-        let slots: std::collections::HashSet<u16> = items.resident.values().copied().collect();
+        let slots = resident(&items);
         assert_eq!(slots.len(), ITEM_RING_SLOTS, "one cell per item");
         assert!(slots.iter().all(|s| *s >= item_ring_start()));
     }
@@ -892,5 +1046,43 @@ mod tests {
         let before = mesh.quad_count();
         items.draw_glint(&mut mesh);
         assert_eq!(mesh.quad_count(), before);
+    }
+
+    #[test]
+    fn a_full_store_keeps_the_models_that_have_a_cell() {
+        let mut items = DroppedItems::default();
+        let mut bakes = 0;
+        let mut bake = |_: &str| {
+            bakes += 1;
+            Some(sprite(false))
+        };
+        items.frame = 1;
+        items.ensure_state(7, &mut bake);
+        items.ensure("minecraft:apple", &mut bake);
+        let slot = items.models.named("minecraft:apple").unwrap().slot;
+        items.frame = 2;
+        for n in 0..MAX_BAKED {
+            items.bake(&format!("minecraft:item_{n}"), &mut bake);
+        }
+        assert!(items.models.baked.len() < MAX_BAKED);
+        assert!(slot.is_some() && items.models.named("minecraft:apple").unwrap().slot == slot);
+        assert!(items.models.named("minecraft:item_0").is_none());
+        // The block state is found again by its key, not baked again.
+        items.ensure_state(7, &mut bake);
+        assert_eq!(bakes, MAX_BAKED + 2);
+        assert!(items.models.of_state(7).unwrap().slot.is_some());
+    }
+
+    #[test]
+    fn a_sheet_is_cut_to_the_texels_its_quads_show() {
+        let mut one = sprite(false);
+        one.atlas.rgba[4] = 9;
+        let row = HELD_ATLAS as usize * 4;
+        one.atlas.rgba[row] = 8;
+        crop_atlas(&mut one);
+        // The texture ends at 17; a texel of padding stays.
+        assert_eq!([one.atlas.width, one.atlas.height], [18, 18]);
+        assert_eq!(one.atlas.rgba.len(), 18 * 18 * 4);
+        assert_eq!((one.atlas.rgba[4], one.atlas.rgba[18 * 4]), (9, 8));
     }
 }

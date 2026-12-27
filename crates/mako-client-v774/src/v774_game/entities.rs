@@ -2426,7 +2426,7 @@ impl EntitiesV774Client {
                         } else if let Some(item) =
                             stack.and_then(|stack| world.item_name(stack.item_id))
                         {
-                            if let Some((skull, _)) = self.dropped.skull(item) {
+                            if let Some(skull) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {
                                     self.draw_skull_item(
                                         skull,
@@ -2646,7 +2646,7 @@ impl EntitiesV774Client {
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
-                    if let Some((skull, _)) = self.dropped.skull(name) {
+                    if let Some(skull) = self.dropped.skull(name) {
                         if let Some(matrix) = self.dropped.skull_displayed(name, context, pose) {
                             self.draw_skull_item(
                                 skull,
@@ -2758,7 +2758,7 @@ impl EntitiesV774Client {
                     age: pose.age,
                     brightness,
                 };
-                if let Some((skull, _)) = self.dropped.skull(item) {
+                if let Some(skull) = self.dropped.skull(item) {
                     for copy in 0..5 {
                         let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
                             break;
@@ -3336,7 +3336,7 @@ impl EntitiesV774Client {
                     let inward = if left { -1.0 } else { 1.0 };
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
                 }
-                if let Some((kind, _)) = self.dropped.skull(item) {
+                if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
                         self.draw_skull_item(
