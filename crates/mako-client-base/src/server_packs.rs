@@ -438,7 +438,11 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Publishes the packs the server has on the stack now; the game reads them when it builds its
 /// assets.
 pub fn publish(packs: Vec<ResourcePack>) {
-    *ACTIVE.lock().unwrap_or_else(PoisonError::into_inner) = packs;
+    let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    if active.is_empty() && packs.is_empty() {
+        return;
+    }
+    *active = packs;
     GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -450,7 +454,8 @@ pub fn active() -> Vec<ResourcePack> {
         .clone()
 }
 
-/// Changes every time [`publish`] runs.
+/// Changes every time [`publish`] puts another stack in place. A server without packs leaves it as
+/// it is, so joining one keeps the assets that are loaded.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::SeqCst)
 }
@@ -718,10 +723,15 @@ mod tests {
 
     #[test]
     fn publishing_changes_the_generation() {
+        publish(Vec::new());
         let before = generation();
+        publish(Vec::new());
+        assert_eq!(generation(), before);
         publish(vec![pack()]);
         assert_eq!(active().len(), 1);
-        assert_ne!(generation(), before);
+        let with_pack = generation();
+        assert_ne!(with_pack, before);
         publish(Vec::new());
+        assert_ne!(generation(), with_pack);
     }
 }
