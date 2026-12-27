@@ -169,6 +169,8 @@ pub struct ServerConfig {
     pub game_mode: GameMode,
     /// Who dies here can only look on.
     pub hardcore: bool,
+    /// Singleplayer: whoever plays goes on as the one player of the world.
+    pub one_player: bool,
     pub fall_reset_states: Arc<[u32]>,
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
@@ -191,6 +193,7 @@ impl Default for ServerConfig {
             max_players: 8,
             game_mode: GameMode::Creative,
             hardcore: false,
+            one_player: false,
             fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
@@ -286,6 +289,8 @@ pub struct Session {
     attacker: Option<(&'static str, u64)>,
     score: i32,
     sleep: Option<beds::Sleep>,
+    /// Whose player file this is, when it is not the one of the account.
+    file: Option<u128>,
     /// Dead in a hardcore world and looking on.
     spectator: bool,
     bed_spawn: Option<[i32; 3]>,
@@ -487,6 +492,7 @@ impl Session {
             attacker: None,
             score: 0,
             sleep: None,
+            file: None,
             spectator: false,
             bed_spawn: None,
             phase: Phase::Handshake,
@@ -592,6 +598,15 @@ impl Session {
             && self.config.game_mode == GameMode::Survival
             && !self.vitals.dead
             && !self.spectator
+    }
+
+    /// Whose player file this player goes on with.
+    pub fn file(&self) -> u128 {
+        self.file.unwrap_or(self.uuid)
+    }
+
+    pub fn set_file(&mut self, player: u128) {
+        self.file = Some(player);
     }
 
     pub fn is_spectator(&self) -> bool {
@@ -1082,7 +1097,11 @@ impl Session {
     }
 
     fn restore(&mut self, save: &SaveTarget) {
-        let Some(data) = save.load_player(self.uuid) else {
+        let Some(data) = save.load_player(self.file()) else {
+            self.vitals.dead = self.config.hardcore && save.meta.over;
+            if self.vitals.dead {
+                self.vitals.health = 0.0;
+            }
             return;
         };
         self.had_save = true;

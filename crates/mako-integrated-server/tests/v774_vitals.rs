@@ -58,9 +58,20 @@ fn create_world(dir: &std::path::Path, mode: GameMode) -> (SavesV774, String) {
 }
 
 fn open_server(saves: &SavesV774, folder: &str) -> LocalServer {
+    open_with(saves, folder, ServerConfig::default())
+}
+
+fn open_single(saves: &SavesV774, folder: &str) -> LocalServer {
+    let config = ServerConfig {
+        one_player: true,
+        ..ServerConfig::default()
+    };
+    open_with(saves, folder, config)
+}
+
+fn open_with(saves: &SavesV774, folder: &str, config: ServerConfig) -> LocalServer {
     let (blocks, items) = registries();
     let target = saves.open_locked(folder, blocks.clone(), items).unwrap();
-    let config = ServerConfig::default();
     let flat = FlatBlocks::from_registry(&blocks);
     LocalServer::spawn_saved(config, flat, target).unwrap()
 }
@@ -305,7 +316,7 @@ fn another_account_goes_on_as_the_player_of_the_world() {
     let temp = tempfile::tempdir().unwrap();
     let (saves, folder) = create_world(temp.path(), GameMode::Survival);
     {
-        let server = open_server(&saves, &folder);
+        let server = open_single(&saves, &folder);
         let mut client = Client::connect(&server, "Builder");
         client.fall(-50.0, -60.0, 1.0);
         assert_eq!(client.pump_until_health().health, 13.0);
@@ -313,7 +324,7 @@ fn another_account_goes_on_as_the_player_of_the_world() {
         drop(client);
         server.shutdown().unwrap();
     }
-    let server = open_server(&saves, &folder);
+    let server = open_single(&saves, &folder);
     let client = Client::connect_as(&server, "Renamed", 43);
     assert_eq!(client.health.unwrap().health, 13.0);
     assert_eq!(client.spawn.unwrap().position, [10.5, -60.0, 3.5]);
@@ -326,7 +337,7 @@ fn nobody_gets_a_second_life_in_a_hardcore_world() {
     let (saves, folder) = create_world(temp.path(), GameMode::Survival);
     saves.set_hardcore(&folder).unwrap();
     {
-        let server = open_server(&saves, &folder);
+        let server = open_single(&saves, &folder);
         let mut client = Client::connect(&server, "Doomed");
         client.fall(-30.0, -60.0, 1.5);
         assert_eq!(client.pump_until_health().health, 0.0);
@@ -334,7 +345,7 @@ fn nobody_gets_a_second_life_in_a_hardcore_world() {
         server.shutdown().unwrap();
     }
     {
-        let server = open_server(&saves, &folder);
+        let server = open_single(&saves, &folder);
         let client = Client::connect_as(&server, "Renamed", 43);
         assert_eq!(client.health.unwrap().health, 0.0, "another account");
         drop(client);
@@ -344,7 +355,7 @@ fn nobody_gets_a_second_life_in_a_hardcore_world() {
     for file in std::fs::read_dir(&players).unwrap() {
         std::fs::write(file.unwrap().path(), "damaged").unwrap();
     }
-    let server = open_server(&saves, &folder);
+    let server = open_single(&saves, &folder);
     let client = Client::connect(&server, "Doomed");
     assert_eq!(client.health.unwrap().health, 0.0, "a damaged player file");
     server.shutdown().unwrap();
