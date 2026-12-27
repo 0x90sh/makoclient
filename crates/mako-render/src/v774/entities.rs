@@ -17,6 +17,9 @@ use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
+use super::entity_boxes::{
+    BOX_LAYOUT, BoxRecord, BoxedQuads, Cell, FACES, Run, Shading, shader_source,
+};
 use super::mob_models::MobQuad;
 
 /// Sheet width in texels.
@@ -45,6 +48,13 @@ fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
     let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
+}
+
+fn sheet_cell(slot: u16, tex_size: [u32; 2]) -> Cell {
+    Cell {
+        origin: cell_origin(slot).map(|texel| texel as f32),
+        size: tex_size.map(|texels| texels as f32),
+    }
 }
 
 pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
@@ -150,10 +160,10 @@ impl Default for Glint {
     }
 }
 
-/// Every list holds four vertices a quad, drawn with the index buffer all quads share.
+/// Vertices are four a quad, drawn with the index buffer all quads share.
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
-    vertices: Vec<EntityVertex>,
+    opaque: BoxedQuads,
     translucent_vertices: Vec<EntityVertex>,
     layer_vertices: Vec<EntityVertex>,
     glint_vertices: Vec<EntityVertex>,
@@ -181,7 +191,7 @@ impl EntityMeshV774 {
     }
 
     pub fn clear(&mut self) {
-        self.vertices.clear();
+        self.opaque.clear();
         self.translucent_vertices.clear();
         self.layer_vertices.clear();
         self.glint_vertices.clear();
@@ -189,7 +199,7 @@ impl EntityMeshV774 {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.vertices.is_empty()
+        self.opaque.is_empty()
             && self.translucent_vertices.is_empty()
             && self.layer_vertices.is_empty()
             && self.glint_vertices.is_empty()
@@ -280,7 +290,7 @@ impl EntityMeshV774 {
     }
 
     pub fn quad_count(&self) -> usize {
-        (self.vertices.len() + self.translucent_vertices.len() + self.layer_vertices.len()) / 4
+        self.opaque.quad_count() + (self.translucent_vertices.len() + self.layer_vertices.len()) / 4
     }
 
     pub fn push(
@@ -331,7 +341,20 @@ impl EntityMeshV774 {
         } else {
             [0; 4]
         };
-        for quad in quads {
+        let cell = sheet_cell(slot, tex_size);
+        let color = [tint[0], tint[1], tint[2], alpha];
+        let mut quads = quads;
+        while let Some((quad, rest)) = quads.split_first() {
+            let boxed = self.opaque.push_box(
+                quads,
+                |quad| quad.overlay == overlay && !quad.translucent,
+                |faces| BoxRecord::new(faces, cell, Shading::Lit(brightness), color, hurt),
+            );
+            if let Some(rest) = boxed {
+                quads = rest;
+                continue;
+            }
+            quads = rest;
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
@@ -339,7 +362,7 @@ impl EntityMeshV774 {
             let vertices = if quad.translucent {
                 &mut self.translucent_vertices
             } else {
-                &mut self.vertices
+                self.opaque.loose()
             };
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 vertices.push(EntityVertex {
@@ -416,9 +439,10 @@ impl EntityMeshV774 {
         if !quad.corners.iter().all(|c| c.is_finite()) {
             return;
         }
+        let vertices = self.opaque.loose();
         for ((corner, uv), color) in quad.corners.iter().zip(quad.uvs).zip(colors) {
             let [r, g, b] = color;
-            self.vertices.push(EntityVertex {
+            vertices.push(EntityVertex {
                 pos: corner.to_array(),
                 uv: sheet_uv(slot, tex_size, uv),
                 color: [r, g, b, 1.0],
@@ -433,7 +457,7 @@ impl EntityMeshV774 {
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
         } else {
-            &mut self.vertices
+            self.opaque.loose()
         };
         for quad in quads {
             if !quad.corners.iter().all(|c| c.is_finite()) {
@@ -463,7 +487,7 @@ impl EntityMeshV774 {
                 color: [v.shade, v.shade, v.shade, 1.0],
                 hurt: [0; 4],
             });
-            self.vertices.extend([a, c, c, b]);
+            self.opaque.loose().extend([a, c, c, b]);
         }
     }
 
@@ -472,12 +496,24 @@ impl EntityMeshV774 {
     /// base geometry, which the pass's less-or-equal depth test lets through; the texture is
     /// transparent but for the eyes.
     pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
-        for quad in quads {
-            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+        let cell = sheet_cell(slot, tex_size);
+        let base = |quad: &MobQuad| !quad.overlay && !quad.translucent;
+        let mut quads = quads;
+        while let Some((quad, rest)) = quads.split_first() {
+            let boxed = self.opaque.push_box(quads, base, |faces| {
+                BoxRecord::new(faces, cell, Shading::Glowing, [1.0; 4], [0; 4])
+            });
+            if let Some(rest) = boxed {
+                quads = rest;
                 continue;
             }
+            quads = rest;
+            if !base(quad) || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let vertices = self.opaque.loose();
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                self.vertices.push(EntityVertex {
+                vertices.push(EntityVertex {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0; 4],
@@ -518,9 +554,10 @@ impl EntityMeshV774 {
         }
     }
 
+    /// The opaque quads as vertices, boxes among them too.
     #[cfg(test)]
-    pub fn vertices(&self) -> &[EntityVertex] {
-        &self.vertices
+    pub fn vertices(&self) -> Vec<EntityVertex> {
+        self.opaque.flattened()
     }
 }
 
@@ -556,10 +593,56 @@ impl Batch {
     }
 }
 
+/// Opaque quads and boxes, drawn in the order they were added.
+#[derive(Default)]
+struct BoxedBatch {
+    vertices: Option<ArenaSlice>,
+    boxes: Option<ArenaSlice>,
+    runs: Vec<Run>,
+}
+
+impl BoxedBatch {
+    /// Returns the number of quads the index buffer must hold.
+    fn prepare(&mut self, arena: &mut FrameArena, quads: &BoxedQuads) -> u32 {
+        self.runs.clear();
+        let mut upload = |bytes: &[u8]| (!bytes.is_empty()).then(|| arena.upload(bytes)).flatten();
+        self.vertices = upload(bytemuck::cast_slice(quads.vertices()));
+        self.boxes = upload(bytemuck::cast_slice(quads.boxes()));
+        self.runs.extend(quads.runs().filter(|run| match run {
+            Run::Quads(_) => self.vertices.is_some(),
+            Run::Boxes(_) => self.boxes.is_some(),
+        }));
+        ((quads.vertices().len() / 4) as u32).max(FACES as u32)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    /// The index buffer of the pass must be set.
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        for run in &self.runs {
+            let (pipeline, vertices) = match run {
+                Run::Quads(_) => (&pipelines.opaque, &self.vertices),
+                Run::Boxes(_) => (&pipelines.boxes, &self.boxes),
+            };
+            let Some(vertices) = vertices else { continue };
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, vertices.slice());
+            match run {
+                Run::Quads(quads) => pass.draw_indexed(quads.start * 6..quads.end * 6, 0, 0..1),
+                // The first six quads of the index buffer are the faces of one box.
+                Run::Boxes(boxes) => pass.draw_indexed(0..FACES as u32 * 6, 0, boxes.clone()),
+            }
+        }
+    }
+}
+
 struct Pipelines {
     opaque: wgpu::RenderPipeline,
+    /// The same for the records of whole boxes.
+    boxes: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
-    hand: wgpu::RenderPipeline,
     glint: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
 }
@@ -600,13 +683,13 @@ pub struct EntitiesV774 {
     uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
     hand_fog: wgpu::Buffer,
-    world: Batch,
+    world: BoxedBatch,
     translucent: Batch,
     layers: Batch,
     glint: Batch,
     hand_glint: Batch,
-    hand: Batch,
-    gui: Batch,
+    hand: BoxedBatch,
+    gui: BoxedBatch,
 }
 
 impl EntitiesV774 {
@@ -681,8 +764,21 @@ impl EntitiesV774 {
         let pipelines = {
             let device = device.clone();
             Deferred::after_first_frame(move || {
-                let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-                let pipeline = |cull_mode: Option<wgpu::Face>,
+                let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("v774 entities"),
+                    source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+                });
+                let quads = wgpu::VertexBufferLayout {
+                    array_stride: VERTEX_SIZE as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
+                    ],
+                };
+                let quads = ("vs_quad", &quads);
+                let boxes = ("vs_box", &BOX_LAYOUT);
+                let pipeline = |(vertex, buffer): (&str, &wgpu::VertexBufferLayout<'_>),
+                                cull_mode: Option<wgpu::Face>,
                                 depth_write: bool,
                                 fragment: &'static str,
                                 blend: wgpu::BlendState,
@@ -692,15 +788,9 @@ impl EntitiesV774 {
                         layout: Some(&pipeline_layout),
                         vertex: wgpu::VertexState {
                             module: &shader,
-                            entry_point: Some("vs_main"),
+                            entry_point: Some(vertex),
                             compilation_options: Default::default(),
-                            buffers: &[Some(wgpu::VertexBufferLayout {
-                                array_stride: VERTEX_SIZE as u64,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![
-                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
-                                ],
-                            })],
+                            buffers: &[Some(buffer.clone())],
                         },
                         primitive: wgpu::PrimitiveState {
                             cull_mode,
@@ -741,10 +831,18 @@ impl EntitiesV774 {
                     operation: wgpu::BlendOperation::Add,
                 };
                 Pipelines {
-                    opaque: pipeline(None, true, "fs_main", alpha, all),
-                    translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
-                    hand: pipeline(None, true, "fs_main", alpha, all),
+                    opaque: pipeline(quads, None, true, "fs_main", alpha, all),
+                    boxes: pipeline(boxes, None, true, "fs_main", alpha, all),
+                    translucent: pipeline(
+                        quads,
+                        Some(wgpu::Face::Back),
+                        false,
+                        "fs_main",
+                        alpha,
+                        all,
+                    ),
                     glint: pipeline(
+                        quads,
                         None,
                         false,
                         "fs_glint",
@@ -754,7 +852,14 @@ impl EntitiesV774 {
                         },
                         all,
                     ),
-                    mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
+                    mask: pipeline(
+                        quads,
+                        None,
+                        true,
+                        "fs_mask",
+                        alpha,
+                        wgpu::ColorWrites::empty(),
+                    ),
                 }
             })
         };
@@ -778,11 +883,11 @@ impl EntitiesV774 {
             uniforms: uniforms.buffer().clone(),
             fog,
             hand_fog,
-            world: Batch::EMPTY,
+            world: BoxedBatch::default(),
             translucent: Batch::EMPTY,
             layers: Batch::EMPTY,
-            hand: Batch::EMPTY,
-            gui: Batch::EMPTY,
+            hand: BoxedBatch::default(),
+            gui: BoxedBatch::default(),
         }
     }
 
@@ -880,7 +985,7 @@ impl EntitiesV774 {
         view_proj: &Mat4,
         mesh: &EntityMeshV774,
     ) {
-        self.world = Batch::EMPTY;
+        self.world.runs.clear();
         self.translucent = Batch::EMPTY;
         self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
@@ -895,7 +1000,7 @@ impl EntitiesV774 {
         );
         let quads = self
             .world
-            .prepare(arena, &mesh.vertices)
+            .prepare(arena, &mesh.opaque)
             .max(self.translucent.prepare(arena, &mesh.translucent_vertices))
             .max(self.layers.prepare(arena, &mesh.layer_vertices))
             .max(self.glint.prepare(arena, &mesh.glint_vertices))
@@ -912,7 +1017,7 @@ impl EntitiesV774 {
         projection: &Mat4,
         mesh: &EntityMeshV774,
     ) {
-        self.hand = Batch::EMPTY;
+        self.hand.runs.clear();
         self.hand_glint = Batch::EMPTY;
         if mesh.is_empty() {
             return;
@@ -920,7 +1025,7 @@ impl EntitiesV774 {
         uniforms.set_view(Slot::HandV774, projection, Vec3::ZERO);
         let quads = self
             .hand
-            .prepare(arena, &mesh.vertices)
+            .prepare(arena, &mesh.opaque)
             .max(self.hand_glint.prepare(arena, &mesh.glint_vertices));
         self.quad_indices.ensure(&self.device, quads);
     }
@@ -936,12 +1041,12 @@ impl EntitiesV774 {
         view_proj: &Mat4,
         mesh: &EntityMeshV774,
     ) {
-        self.gui = Batch::EMPTY;
+        self.gui.runs.clear();
         if mesh.is_empty() {
             return;
         }
         uniforms.set_view(Slot::GuiV774, view_proj, Vec3::ZERO);
-        let quads = self.gui.prepare(arena, &mesh.vertices);
+        let quads = self.gui.prepare(arena, &mesh.opaque);
         self.quad_indices.ensure(&self.device, quads);
     }
 
@@ -955,24 +1060,23 @@ impl EntitiesV774 {
     }
 
     pub fn has_gui(&self) -> bool {
-        self.gui.quads > 0
+        !self.gui.is_empty()
     }
 
     pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.gui.quads == 0 {
+        if self.gui.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.pipelines.hand);
         self.begin(pass, &self.bind_groups().gui);
-        self.gui.draw(pass);
+        self.gui.draw(pass, &self.pipelines);
     }
 
     pub fn has_hand(&self) -> bool {
-        self.hand.quads > 0
+        !self.hand.is_empty()
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.world.quads == 0
+        if self.world.is_empty()
             && self.translucent.quads == 0
             && self.layers.quads == 0
             && self.glint.quads == 0
@@ -980,10 +1084,7 @@ impl EntitiesV774 {
             return;
         }
         self.begin(pass, &self.bind_groups().world);
-        if self.world.quads > 0 {
-            pass.set_pipeline(&self.pipelines.opaque);
-            self.world.draw(pass);
-        }
+        self.world.draw(pass, &self.pipelines);
         if self.translucent.quads > 0 {
             pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
@@ -1011,12 +1112,11 @@ impl EntitiesV774 {
     }
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.hand.quads == 0 {
+        if self.hand.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.pipelines.hand);
         self.begin(pass, &self.bind_groups().hand);
-        self.hand.draw(pass);
+        self.hand.draw(pass, &self.pipelines);
         if self.hand_glint.quads > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.hand_glint.draw(pass);
@@ -1166,7 +1266,9 @@ mod tests {
         let quads = model.quads(&crate::v774::mob_models::MobPose::default());
         mesh.push(&quads, false, 0, model.tex_size, 1.0, false);
         pass.prepare(&mut uniforms, &mut arena, &Mat4::IDENTITY, &mesh);
-        assert!(pass.world.quads > 0);
+        assert!(matches!(pass.world.runs[..], [Run::Boxes(_)]));
+        // Builds the shader and all pipelines.
+        let _ = &pass.pipelines.boxes;
     }
 
     #[test]
@@ -1248,7 +1350,8 @@ mod tests {
             0,
             [64, 64],
         );
-        let drawn = |corners: [usize; 3]| corners.map(|i| mesh.vertices[i].pos);
+        let vertices = mesh.vertices();
+        let drawn = |corners: [usize; 3]| corners.map(|i| vertices[i].pos);
         let [first, second] = [drawn([0, 3, 2]), drawn([0, 2, 1])];
         assert_eq!(first, [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]);
         assert_eq!(second[1], second[2]);
