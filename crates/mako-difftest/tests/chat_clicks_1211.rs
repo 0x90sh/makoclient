@@ -9,8 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use mako_client_v774::v774_chat::{ChatOverlay, Send};
-use mako_client_v774::v774_command_line::Doubt;
+use mako_client_v774::v774_chat::{ChatOverlay, Doubt, Send};
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::{Commands, SystemChat};
 use mako_render::Ui;
