@@ -3630,18 +3630,20 @@ impl Shots {
                 let state = Self::state_id(blocks, block)
                     .with_context(|| format!("dust needs a known block: {kind}"))?;
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
-                out.push(PlayEvent::LevelParticles(Box::new(play_cb::LevelParticles {
-                    long_distance: true,
-                    always_show: true,
-                    position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
-                    offset: [number(5), number(6), number(7)].map(|v| v as f32),
-                    speed: number(8) as f32,
-                    count: number(9) as i32,
-                    particle: Particle {
-                        id: crate::v774_more_particles::ID_FALLING_DUST,
-                        data: ParticleData::BlockState(state as i32),
+                out.push(PlayEvent::LevelParticles(Box::new(
+                    play_cb::LevelParticles {
+                        long_distance: true,
+                        always_show: true,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        offset: [number(5), number(6), number(7)].map(|v| v as f32),
+                        speed: number(8) as f32,
+                        count: number(9) as i32,
+                        particle: Particle {
+                            id: crate::v774_more_particles::ID_FALLING_DUST,
+                            data: ParticleData::BlockState(state as i32),
+                        },
                     },
-                })));
+                )));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = match self.names.effects.get(word(3)) {
