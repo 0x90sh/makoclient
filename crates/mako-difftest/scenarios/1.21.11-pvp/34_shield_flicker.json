@@ -1,0 +1,55 @@
+{
+ "name": "shield_flicker",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:diamond_sword"},
+  {"slot": 1, "item": "minecraft:iron_axe"}
+ ],
+ "offhand": {"slot": 0, "item": "minecraft:shield"},
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]},
+  {"tick": 36, "commands": ["damage @p 2 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 44, "commands": ["damage @p 2 minecraft:mob_attack by @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 1, "keys": "U"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 1, "keys": "U"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 2, "keys": "U"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 3, "keys": "U"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 10, "keys": "U"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 6, "keys": "U"},
+  {"ticks": 1, "keys": "UC"},
+  {"ticks": 3, "keys": "U"},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 1, "keys": "CU"},
+  {"ticks": 5, "keys": "U"},
+  {"ticks": 1, "keys": "CV"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 8, "keys": "U"},
+  {"ticks": 1, "keys": "U", "hotbar_keys": [2]},
+  {"ticks": 4, "keys": "U"},
+  {"ticks": 1, "keys": "U", "swap_key": true},
+  {"ticks": 6, "keys": "U"},
+  {"ticks": 1, "keys": "U", "drop_key": true},
+  {"ticks": 8, "keys": "U"},
+  {"ticks": 12, "keys": ""}
+ ]
+}

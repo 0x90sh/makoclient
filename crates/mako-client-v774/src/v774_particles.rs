@@ -24,6 +24,7 @@ const LIFETIME: f64 = 4.0;
 const QUAD_HALF: f32 = 0.1;
 const FACE_AXIS: [usize; 6] = [1, 1, 2, 2, 0, 0];
 const ACTION_START_DESTROY: i32 = 0;
+const ACTION_CANCEL_DESTROY: i32 = 1;
 const ACTION_STOP_DESTROY: i32 = 2;
 
 type Box3 = [[f32; 3]; 2];
@@ -53,7 +54,8 @@ struct Particle {
 /// The blocks the player breaks with the packets of this tick, for the break
 /// particles (the server does not send Level Event 2001 to the breaker). A
 /// block breaks with Stop Destroy, or with Start Destroy alone when no dig
-/// goes on afterwards (a block that breaks on the first tick).
+/// goes on afterwards (a block that breaks on the first tick) and no later packet stopped it (a
+/// key let go in the tick of its click aborts the dig at once).
 pub fn broken_blocks(packets: &[Outgoing], digging: bool) -> Vec<[i32; 3]> {
     broken_blocks_sequenced(packets, digging)
         .into_iter()
@@ -69,13 +71,15 @@ pub fn broken_blocks_sequenced(packets: &[Outgoing], digging: bool) -> Vec<([i32
         let Outgoing::Interact(InteractionPacket::Action(action)) = packet else {
             continue;
         };
-        let stop_follows = matches!(
-            packets.get(index + 1),
-            Some(Outgoing::Interact(InteractionPacket::Action(next)))
-                if next.status == ACTION_STOP_DESTROY && next.location == action.location
-        );
+        let ends_later = || {
+            packets[index + 1..].iter().any(|packet| {
+                matches!(packet, Outgoing::Interact(InteractionPacket::Action(next))
+                    if matches!(next.status, ACTION_CANCEL_DESTROY | ACTION_STOP_DESTROY)
+                        && next.location == action.location)
+            })
+        };
         let breaks = action.status == ACTION_STOP_DESTROY
-            || (action.status == ACTION_START_DESTROY && !digging && !stop_follows);
+            || (action.status == ACTION_START_DESTROY && !digging && !ends_later());
         if breaks {
             broken.push((
                 [action.location.x, action.location.y, action.location.z],
@@ -420,6 +424,7 @@ mod tests {
         let instant = [action(0, 2)];
         assert_eq!(broken_blocks(&instant, false), [[2, 64, 0]]);
         assert!(broken_blocks(&instant, true).is_empty());
+        assert!(broken_blocks(&[action(0, 2), action(1, 2)], false).is_empty());
         assert!(broken_blocks(&[action(1, 2)], false).is_empty());
         assert!(broken_blocks(&[], false).is_empty());
     }
