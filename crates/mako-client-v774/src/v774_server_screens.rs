@@ -31,7 +31,7 @@ use winit::keyboard::KeyCode;
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
-use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, shadowed_text, wrap_spans};
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
@@ -1811,7 +1811,10 @@ impl ServerScreens {
             } else {
                 (top.icon.x - 9.0, top.icon.y + 36.0)
             };
-            let lines = wrap_spans(ui, &[plain_span(text)], TOOLTIP_W);
+            let mut lines = wrap_spans(ui, &[plain_span(text)], TOOLTIP_W);
+            for last in lines.iter_mut().filter_map(|line| line.last_mut()) {
+                last.text.truncate(last.text.trim_end().len());
+            }
             draw_tooltip(ui, &lines, at);
         } else if let Some(Screen::Dialog(top)) = &self.screen
             && top.waiting.is_none()
@@ -2601,26 +2604,12 @@ fn draw_dialog(
                     Rect::new(field.x, top, field.w, (bottom - top).max(0.0))
                 });
                 ui.set_clip(Some((field.x, field.y, field.w, field.h)));
-                ui.text(
-                    rect.x + 4.0,
-                    rect.y + 6.0,
-                    &text,
-                    TEXT_SIZE,
-                    Weight::Regular,
-                    rgb(0xe0e0e0),
-                );
+                shadowed_text(ui, rect.x + 4.0, rect.y + 6.0, &text, 0xe0e0e0);
                 if focused && caret {
                     let cx2 = rect.x
                         + 4.0
                         + ui.text_width(&edit.before_cursor(), TEXT_SIZE, Weight::Regular);
-                    ui.text(
-                        cx2,
-                        rect.y + 6.0,
-                        "_",
-                        TEXT_SIZE,
-                        Weight::Regular,
-                        rgb(0xe0e0e0),
-                    );
+                    shadowed_text(ui, cx2, rect.y + 6.0, "_", 0xe0e0e0);
                 }
                 ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
