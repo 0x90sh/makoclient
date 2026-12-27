@@ -213,7 +213,7 @@ impl Shot {
                     DRAG
                 };
                 self.push(drag);
-                self.advance(world, scratch);
+                self.advance_to_block(world, scratch);
                 self.turn(TURN);
                 self.float(world);
             }
@@ -221,21 +221,21 @@ impl Shot {
                 if self.driven {
                     self.push(1.0);
                 }
-                self.advance(world, scratch);
+                self.advance_to_block(world, scratch);
                 self.turn(TURN);
                 self.float(world);
             }
             ShotKind::ShulkerBullet => {
                 self.float(world);
-                self.advance(world, scratch);
+                self.advance();
                 self.turn(BULLET_TURN);
             }
             ShotKind::EyeOfEnder => {
                 self.float(world);
-                self.pos = [0, 1, 2].map(|i| self.pos[i] + self.velocity[i]);
+                self.advance();
             }
             ShotKind::LlamaSpit => {
-                self.advance(world, scratch);
+                self.advance();
                 self.turn(TURN);
                 self.velocity = self.velocity.map(|v| v * SPIT_DRAG);
                 self.velocity[1] -= SPIT_GRAVITY;
@@ -272,17 +272,24 @@ impl Shot {
         }
     }
 
-    /// Moves on, or up to the block in the way: the server removes what hits.
-    fn advance(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
+    fn advance(&mut self) {
+        for (p, v) in self.pos.iter_mut().zip(self.velocity) {
+            *p += v;
+        }
+    }
+
+    /// Moves on, but no further than the block in the way (`b_wall`, the charged skull). The
+    /// others fly through until the server removes them (`c_fly`, the spit).
+    fn advance_to_block(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
         // A speed no server means is not worth a search through that many blocks.
         let near = self.velocity.iter().all(|v| v.abs() <= MAX_STEP);
         let hit = near
             .then(|| raycast_block_in(world, self.pos, self.velocity, 1.0, scratch))
             .flatten();
-        self.pos = hit.map_or_else(
-            || [0, 1, 2].map(|i| self.pos[i] + self.velocity[i]),
-            |hit| hit.hit,
-        );
+        match hit {
+            Some(hit) => self.pos = hit.hit,
+            None => self.advance(),
+        }
     }
 
     /// A rocket's box is held by blocks; its speed stays as it was.

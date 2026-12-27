@@ -40,15 +40,22 @@ impl Arena {
         let json: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
         let corner = |v: &Value| [0, 1, 2].map(|i| v[i].as_i64().unwrap_or(0) as i32);
         let blocks = json["blocks"].as_array().ok_or("blocks")?;
-        Ok(Self(
-            blocks
-                .iter()
-                .map(|b| {
-                    let water = b["state"] == "minecraft:water";
-                    (corner(&b["from"]), corner(&b["to"]), water)
-                })
-                .collect(),
-        ))
+        let mut boxes: Vec<_> = blocks
+            .iter()
+            .map(|b| {
+                let water = b["state"] == "minecraft:water";
+                (corner(&b["from"]), corner(&b["to"]), water)
+            })
+            .collect();
+        let events = json["events"].as_array().ok_or("events")?;
+        let commands = events.iter().filter_map(|e| e["commands"].as_array());
+        for command in commands.flatten().filter_map(Value::as_str) {
+            if let Some(fill) = command.strip_prefix("fill ") {
+                let at: Vec<i32> = fill.split(' ').map_while(|v| v.parse().ok()).collect();
+                boxes.push((at[..3].try_into()?, at[3..6].try_into()?, false));
+            }
+        }
+        Ok(Self(boxes))
     }
 
     /// Whether the cell is water, `None` for air.
