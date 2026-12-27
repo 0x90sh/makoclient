@@ -59,7 +59,7 @@ use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
-use crate::v774_ambient;
+use crate::v774_ambient::{self, Ambient};
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -153,7 +153,7 @@ mod lids;
 pub(crate) mod maps;
 mod mesh_pool;
 mod mouse_look;
-mod near;
+pub(crate) mod near;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
@@ -295,6 +295,7 @@ pub struct Assets {
     registry: Arc<BlockRegistry>,
     physics: BlockPhysicsTable,
     block_kinds: Kinds,
+    ambient: Ambient,
     items: ItemRegistry,
     models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
@@ -1005,7 +1006,6 @@ pub struct Game {
     effects: Effects,
     elder: v774_elder::Curse,
     effect_list: EffectList,
-    ambient: v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
     /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
@@ -1357,7 +1357,6 @@ impl Game {
             effects: Effects::new(particle_seed()),
             elder: Default::default(),
             effect_list: EffectList::default(),
-            ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             shot_particle_ticks: 0,
@@ -1684,10 +1683,18 @@ impl<'scope, T: Send + 'scope> Part<'scope, T> {
     }
 }
 
-/// What the blocks and items are built from.
-struct Blocks {
+/// The blocks and items by the game's reports, and the tables made from them.
+struct Reports {
     registry: BlockRegistry,
+    physics: BlockPhysicsTable,
+    block_kinds: Kinds,
+    ambient: Ambient,
     items: ItemRegistry,
+}
+
+/// The blocks and how they look.
+struct Blocks {
+    reports: Reports,
     models: ModelSetV774,
     atlas: BlockAtlas,
     animations: Vec<mako_assets::TileAnimation>,
@@ -1701,7 +1708,7 @@ fn open_jar(dir: &MinecraftDir, packs: &[mako_assets::ResourcePack]) -> Result<V
     Ok(jar.with_packs(packs.to_vec()))
 }
 
-fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<(BlockRegistry, ItemRegistry)> {
+fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<Reports> {
     let registry = BlockRegistry::from_file(blocks)
         .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
     let items = dir
@@ -1710,7 +1717,14 @@ fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<(BlockRegistry, Ite
         .transpose()
         .map_err(|error| anyhow!("cannot read the items report: {error}"))?
         .unwrap_or_else(ItemRegistry::empty);
-    Ok((registry, items))
+    let physics = BlockPhysicsTable::new(&registry);
+    Ok(Reports {
+        block_kinds: Kinds::new(&registry),
+        ambient: Ambient::new(&registry, &physics),
+        registry,
+        physics,
+        items,
+    })
 }
 
 fn load_blocks(
@@ -1719,7 +1733,7 @@ fn load_blocks(
     report: &Path,
     split: bool,
 ) -> Result<Blocks> {
-    let ((registry, items), (mut jar, atlas)) = std::thread::scope(|scope| {
+    let (reports, (mut jar, atlas)) = std::thread::scope(|scope| {
         let reports = Part::start(scope, split, || load_reports(dir, report))?;
         let textures = open_jar(dir, packs).and_then(|mut jar| {
             let atlas = jar
@@ -1732,18 +1746,17 @@ fn load_blocks(
         anyhow::Ok((reports, textures?))
     })?;
     let animations = jar.block_animations(&atlas);
-    let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
+    let models = ModelSetV774::build(&reports.registry, &mut |path| jar.read(path).ok());
     mako_render::v774::biome_tint::install_from_jar(&mut jar);
     log::info!(
         "1.21.11 assets: {} block states, {} models, {} textures",
-        registry.state_count(),
+        reports.registry.state_count(),
         models.model_count(),
         models.textures().len()
     );
     let tiles = models.tile_table(&atlas, true);
     Ok(Blocks {
-        registry,
-        items,
+        reports,
         models,
         atlas,
         animations,
@@ -1928,8 +1941,7 @@ fn load_pictures(
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let Blocks {
-        registry,
-        items,
+        reports,
         models,
         atlas,
         animations,
@@ -1939,10 +1951,11 @@ fn load_pictures(
     let icon_files = files.clone();
     let icons = ItemIcons::new(move |path| icon_files.packed(|jar| jar.read(path).ok()));
     Ok(Assets {
-        physics: BlockPhysicsTable::new(&registry),
-        block_kinds: Kinds::new(&registry),
-        registry: Arc::new(registry),
-        items,
+        registry: Arc::new(reports.registry),
+        physics: reports.physics,
+        block_kinds: reports.block_kinds,
+        ambient: reports.ambient,
+        items: reports.items,
         models: Arc::new(models),
         atlas,
         animations,
@@ -7777,9 +7790,10 @@ impl Game {
         });
         let weather = self.weather.state().view_combined();
         let world = &self.world;
-        let biome_name = |at: [i32; 3]| {
-            let id = world.biome(at[0], at[1], at[2])?;
-            world.registries.name("minecraft:worldgen/biome", id as i32)
+        let biome_name = |id: u32| {
+            world
+                .registries
+                .name(biome_tint::BIOME_REGISTRY_NAME, id as i32)
         };
         let feet = self.local.position();
         let sample = v774_ambient::Sample {
@@ -7791,8 +7805,8 @@ impl Game {
             held: held.flatten(),
             biome_name: &biome_name,
         };
-        self.ambient
-            .tick(world, &self.assets.registry, &mut self.effects, &sample);
+        let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
+        ambient.tick(world, registry, &mut self.effects, &sample);
     }
 
     /// The potion swirl around every entity that has visible mob effects.
