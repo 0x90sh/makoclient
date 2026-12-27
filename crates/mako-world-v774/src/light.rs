@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 
 use rustc_hash::FxHashMap;
 
-use crate::{BlockState, LightSection, World};
+use crate::light_section::repeat_layer;
+use crate::{BlockState, LightSection, Section, World};
 
 const MAX: u8 = 15;
 /// The order of the face columns in `data/light.txt`; `dir ^ 1` is the opposite direction.
@@ -82,21 +83,10 @@ impl LightTable {
         table
     }
 
-    /// The profile index of a state; `UNKNOWN - 1` for one the table does not have.
-    fn index(&self, state: BlockState) -> u8 {
+    pub fn profile(&self, state: BlockState) -> LightProfile {
         self.states
             .get(state as usize)
-            .copied()
-            .unwrap_or(UNKNOWN - 1)
-    }
-
-    pub fn profile(&self, state: BlockState) -> LightProfile {
-        self.at(self.index(state))
-    }
-
-    fn at(&self, index: u8) -> LightProfile {
-        self.profiles
-            .get(usize::from(index))
+            .and_then(|&index| self.profiles.get(usize::from(index)))
             .copied()
             .unwrap_or(LightProfile {
                 emission: 0,
@@ -129,7 +119,6 @@ const CELLS: usize = 16 * 16 * 16;
 /// The level of a cell that holds no light: its column is not loaded, or it is below the light
 /// sections.
 const NONE: u8 = u8::MAX;
-const UNKNOWN: u8 = u8::MAX;
 
 /// One light section while light is worked out in it.
 struct Cached {
@@ -137,8 +126,6 @@ struct Cached {
     key: [i32; 3],
     level: [u8; CELLS],
     first: [u8; CELLS],
-    /// Index of each cell's block in the table's profiles, looked up when first needed.
-    profile: [u8; CELLS],
 }
 
 struct Relight<'a> {
@@ -148,6 +135,8 @@ struct Relight<'a> {
     /// The world's lowest light-holding height.
     bottom: i32,
     sections: Vec<Box<Cached>>,
+    /// The blocks of each of `sections`, `None` where there is only air.
+    blocks: Vec<Option<&'a Section>>,
     index: FxHashMap<[i32; 3], usize>,
     last: usize,
     queue: VecDeque<[i32; 3]>,
@@ -158,23 +147,21 @@ fn offset(p: [i32; 3], d: [i32; 3]) -> [i32; 3] {
     [p[0] + d[0], p[1] + d[1], p[2] + d[2]]
 }
 
-/// The sections whose mesh reads the light of the cell `p`.
-fn affected_sections(p: [i32; 3], out: &mut Vec<[i32; 3]>) {
-    let axis = |v: i32| match v & 15 {
-        0 => -1..=0,
-        15 => 0..=1,
-        _ => 0..=0,
+/// The sections whose mesh reads the light of cell `i` of a section: a bit for each of the 27
+/// round it, counted z first, then y, then x.
+fn reached(i: usize) -> u32 {
+    let axis = |v: usize| match v & 15 {
+        0 => 0b011u32,
+        15 => 0b110,
+        _ => 0b010,
     };
-    for dx in axis(p[0]) {
-        for dy in axis(p[1]) {
-            for dz in axis(p[2]) {
-                let section = [(p[0] >> 4) + dx, (p[1] >> 4) + dy, (p[2] >> 4) + dz];
-                if out.last() != Some(&section) {
-                    out.push(section);
-                }
-            }
-        }
-    }
+    // Each bit of `outer` as a copy of the `width` bits of `inner`.
+    let spread = |inner: u32, width: u32, outer: u32| {
+        (0..3).fold(0, |bits, at| {
+            bits | (((outer >> at) & 1) * inner) << (at * width)
+        })
+    };
+    spread(spread(axis(i >> 4), 3, axis(i >> 8)), 9, axis(i))
 }
 
 fn local(p: [i32; 3]) -> usize {
@@ -189,6 +176,7 @@ impl<'a> Relight<'a> {
             layer,
             bottom: world.dimension.min_y - 16,
             sections: Vec::new(),
+            blocks: Vec::new(),
             index: FxHashMap::default(),
             last: 0,
             queue: VecDeque::new(),
@@ -204,6 +192,7 @@ impl<'a> Relight<'a> {
                 Some(&at) => at,
                 None => {
                     self.sections.push(self.load(key));
+                    self.blocks.push(self.blocks_of(key));
                     self.index.insert(key, self.sections.len() - 1);
                     self.sections.len() - 1
                 }
@@ -212,12 +201,20 @@ impl<'a> Relight<'a> {
         (self.last, local(p))
     }
 
+    fn blocks_of(&self, key: [i32; 3]) -> Option<&'a Section> {
+        // The lowest light section lies below the lowest one with blocks.
+        let section = usize::try_from(key[1] - 1).ok()?;
+        if section >= self.world.dimension.sections() {
+            return None;
+        }
+        self.world.column(key[0], key[2])?.sections.get(section)
+    }
+
     fn load(&self, key: [i32; 3]) -> Box<Cached> {
         let mut cached = Box::new(Cached {
             key,
             level: [NONE; CELLS],
             first: [NONE; CELLS],
-            profile: [UNKNOWN; CELLS],
         });
         let column = self.world.column(key[0], key[2]);
         if let (Some(column), Ok(section)) = (column, usize::try_from(key[1])) {
@@ -236,11 +233,10 @@ impl<'a> Relight<'a> {
                 0
             };
             match light {
-                Some(LightSection::Uniform(level)) => cached.level.fill(*level),
                 Some(light) => {
-                    for (i, level) in cached.level.iter_mut().enumerate() {
-                        let y = layer.unwrap_or(i >> 8);
-                        *level = light.get(i & 15, y, (i >> 4) & 15);
+                    light.levels(&mut cached.level);
+                    if let Some(layer) = layer {
+                        repeat_layer(&mut cached.level, layer);
                     }
                 }
                 None => cached.level.fill(open),
@@ -271,14 +267,9 @@ impl<'a> Relight<'a> {
 
     fn profile(&mut self, p: [i32; 3]) -> LightProfile {
         let (section, i) = self.cell(p);
-        let mut index = self.sections[section].profile[i];
-        if index == UNKNOWN {
-            // Above and below the world there is only air.
-            let state = self.world.block(p[0], p[1], p[2]).unwrap_or(crate::AIR);
-            index = self.table.index(state);
-            self.sections[section].profile[i] = index;
-        }
-        self.table.at(index)
+        // Above and below the world there is only air.
+        let state = self.blocks[section].map_or(crate::AIR, |blocks| blocks.at(i));
+        self.table.profile(state)
     }
 
     fn run(&mut self, changed: &[[i32; 3]]) {
@@ -368,18 +359,15 @@ fn store(world: &mut World, layer: Layer, sections: &[Box<Cached>], dirty: &mut 
     let bottom = world.dimension.min_y - 16;
     let count = world.dimension.light_sections();
     if layer == Layer::Sky {
-        // Before any level changes: write down every unsent section that is about to be written,
-        // and every one that reads a bottom layer about to change.
-        for cached in sections.iter().filter(|c| c.level != c.first) {
+        // Before any level changes: write down every unsent section that reads a bottom layer
+        // about to change.
+        for cached in sections {
             let [x, y, z] = cached.key;
             let Ok(section) = usize::try_from(y) else {
                 continue;
             };
-            if section < count {
-                world.materialise_sky((x, z), section);
-                if section > 0 && cached.level[..256] != cached.first[..256] {
-                    world.materialise_sky((x, z), section - 1);
-                }
+            if (1..count).contains(&section) && cached.level[..256] != cached.first[..256] {
+                world.materialise_sky((x, z), section - 1);
             }
         }
     }
@@ -395,18 +383,19 @@ fn store(world: &mut World, layer: Layer, sections: &[Box<Cached>], dirty: &mut 
         let Some(light) = usize::try_from(sy).ok().and_then(|y| lights.get_mut(y)) else {
             continue;
         };
-        for (i, (&level, &first)) in cached.level.iter().zip(&cached.first).enumerate() {
+        *light = LightSection::from_levels(&cached.level);
+        let mut near = 0u32;
+        for (i, (level, first)) in cached.level.iter().zip(&cached.first).enumerate() {
             if level != first {
-                light.set(i & 15, i >> 8, (i >> 4) & 15, level);
-                affected_sections(
-                    [
-                        sx * 16 + (i & 15) as i32,
-                        bottom + sy * 16 + (i >> 8) as i32,
-                        sz * 16 + ((i >> 4) & 15) as i32,
-                    ],
-                    dirty,
-                );
+                near |= reached(i);
             }
+        }
+        for bit in (0..27i32).filter(|&bit| (near >> bit) & 1 == 1) {
+            dirty.push([
+                sx + bit / 9 - 1,
+                (bottom >> 4) + sy + bit / 3 % 3 - 1,
+                sz + bit % 3 - 1,
+            ]);
         }
     }
 }
@@ -414,6 +403,8 @@ fn store(world: &mut World, layer: Layer, sections: &[Box<Cached>], dirty: &mut 
 impl World {
     /// Keeps the block changes that matter to light for `relight`. Off until a client asks.
     pub fn track_light_changes(&mut self) {
+        // Read here, while loading, instead of at the first block that is broken or placed.
+        LightTable::get();
         self.light_tracking = true;
     }
 
@@ -454,5 +445,27 @@ impl World {
             }
         }
         dirty.truncate(end);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_at_a_side_reach_the_sections_beyond_it() {
+        let sections = |x: usize, y: usize, z: usize| {
+            let bits = reached(y << 8 | z << 4 | x);
+            (0..27i32)
+                .filter(|&bit| (bits >> bit) & 1 == 1)
+                .map(|bit| [bit / 9 - 1, bit / 3 % 3 - 1, bit % 3 - 1])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sections(7, 1, 14), [[0, 0, 0]]);
+        assert_eq!(sections(0, 7, 7), [[-1, 0, 0], [0, 0, 0]]);
+        assert_eq!(sections(7, 15, 7), [[0, 0, 0], [0, 1, 0]]);
+        assert_eq!(sections(7, 7, 0), [[0, 0, -1], [0, 0, 0]]);
+        assert_eq!(sections(15, 0, 15).len(), 8);
+        assert!(sections(15, 0, 15).contains(&[1, -1, 1]));
     }
 }
