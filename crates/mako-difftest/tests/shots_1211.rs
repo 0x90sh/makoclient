@@ -268,7 +268,10 @@ fn replay(dir: &str, name: &str) -> Result<HashMap<String, usize>> {
                 turned = turned.max(gap.min(360.0 - gap));
             }
             if off > PLACE || turned > ANGLE {
-                wrong.push(format!("{} {kind}: {off:e} blocks, {turned} degrees", tick["tick"]));
+                wrong.push(format!(
+                    "{} {kind}: {off:e} blocks, {turned} degrees",
+                    tick["tick"]
+                ));
             }
             *compared.entry(kind.to_string()).or_insert(0) += 1;
         }

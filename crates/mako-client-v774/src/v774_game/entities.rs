@@ -51,9 +51,9 @@ use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of
 use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
-pub use shot_objects::shot_object_cells;
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
+pub use shot_objects::shot_object_cells;
 
 pub const SKIN_RING_SLOTS: usize = 32;
 const EXTRA_SKIN_CELLS_LOW: usize = 12;

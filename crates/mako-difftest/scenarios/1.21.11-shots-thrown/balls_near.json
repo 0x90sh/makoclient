@@ -43,19 +43,19 @@
    "ticks": 20,
    "keys": "",
    "screenshot": "a",
-   "harness_partial": -1.14
+   "harness_partial": -0.14
   },
   {
    "ticks": 1,
    "keys": "",
    "screenshot": "b",
-   "harness_partial": -1.88
+   "harness_partial": -0.88
   },
   {
    "ticks": 5,
    "keys": "",
    "screenshot": "c",
-   "harness_partial": -1.2
+   "harness_partial": -0.2
   }
  ]
 }

@@ -301,8 +301,8 @@ impl Shot {
         let [x, y, z] = self.pos;
         let size = self.kind.size();
         let moved = collide_with(&Aabb::from_feet(x, y, z, size, size), step, world, scratch);
-        for axis in 0..3 {
-            self.pos[axis] += moved[axis];
+        for (p, moved) in self.pos.iter_mut().zip(moved) {
+            *p += moved;
         }
     }
 
