@@ -168,6 +168,12 @@ fn run_client() -> Result<()> {
             .and_then(|i| args.get(i + 1))
             .map(String::as_str)
     };
+    if !has("--headless") && value("--screenshot").is_none() {
+        startup::read_ahead(
+            value("--game-version") == Some(ProtocolVersion::V1_21_11.game_version()),
+        );
+    }
+    let mut game_files = startup::GameFiles::look();
     telemetry::set_started_by(if has("--quick-setup") {
         telemetry::StartedBy::QuickSetup
     } else if session_from_stdin {
@@ -245,6 +251,7 @@ fn run_client() -> Result<()> {
     };
     telemetry::set_game(game_version.game_version());
     v774_mod_menu::set_mod_menu_host(v774_mod_menu_host::host);
+    v774_shell::set_load_gate(startup::wait_on_few_cores);
     v774_game::set_activity_hook(|code| {
         telemetry::heartbeat(match code {
             1 => telemetry::Activity::Singleplayer,
@@ -252,15 +259,17 @@ fn run_client() -> Result<()> {
             _ => telemetry::Activity::Menu,
         });
     });
-    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts or
-    // runs headless; the title screen needs the 1.8.9 font and widgets.
+    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts, runs headless or
+    // is measured; the title screen needs the 1.8.9 font and widgets.
     let modern = game_version == ProtocolVersion::V1_21_11
+        && benchmark.is_none()
         && connect.is_none()
         && !has("--host")
         && !has("--headless")
-        && mako_assets::MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files());
+        && game_files.found();
     if game_version == ProtocolVersion::V1_21_11 && !modern {
-        let hosting = has("--host");
+        // A benchmark without a server to join measures a world of its own.
+        let hosting = has("--host") || (benchmark.is_some() && connect.is_none());
         if connect.is_some() && (hosting || has("--lan")) {
             bail!("--host and --lan open your own world; do not combine them with --connect");
         }
@@ -278,7 +287,7 @@ fn run_client() -> Result<()> {
         let target = match connect {
             Some(target) => target,
             None => {
-                let port = if hosting {
+                let port = if benchmark.is_none() {
                     value("--host-port")
                         .map(str::parse)
                         .transpose()
@@ -300,7 +309,15 @@ fn run_client() -> Result<()> {
         };
         let _hosted = hosted;
         if !has("--headless") {
-            return v774_game::run(v774_game::Start::Connect(target), has("--freecam"));
+            let stats = benchmark.map(|settings| {
+                framestats::FrameStats::benchmark(
+                    settings.warmup,
+                    settings.seconds,
+                    Some(settings.size),
+                    settings.fullscreen,
+                )
+            });
+            return v774_game::run_with(v774_game::Start::Connect(target), has("--freecam"), stats);
         }
         let seconds = value("--seconds")
             .map(str::parse)
@@ -386,9 +403,7 @@ fn run_client() -> Result<()> {
         })
         .transpose()?;
 
-    let has_game_files = has("--checker")
-        || benchmark.is_some()
-        || mako_assets::MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files());
+    let has_game_files = has("--checker") || benchmark.is_some() || game_files.found();
     if OFFLINE_ALLOWED && !has_game_files {
         log::warn!(
             "The Minecraft 1.8.9 files were not found, so blocks show placeholder textures. Run Mako Launcher once (cargo build --release -p mako-client -p mako-launcher, then ./target/release/mako-launcher), sign in and press Play: it downloads them from Mojang."
