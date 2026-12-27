@@ -6,8 +6,8 @@
 //! where the real entity had them. The scenarios are in
 //! `crates/mako-difftest/scenarios/1.21.11-shots-thrown-more` (`c_fly`, oracle run 51203850660),
 //! `-line` (`a_rockets`, `b_water`, run 51205283107), `-edge` (`b_wall`, `c_water`, run
-//! 51206407406), `-long` (run 52104676347, `b_wind_far` 52105841146) and `-trails` (`a_power`, run
-//! 52107260719).
+//! 51206407406), `-long` (run 52104676347, `b_wind_far` 52105841146), `-trails` (`a_power`, run
+//! 52107260719) and `-bobber` (run 52107270373).
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -395,8 +395,7 @@ fn a_bobber_flies_like_the_real_one_and_floats_near_it() -> Result {
         assert!(air.len() >= 4, "{name}: {}", air.len());
         assert!(air.iter().all(|gap| *gap < PLACE), "{name}: {air:?}");
         let near = landed.iter().filter(|gap| **gap < 0.06).count();
-        assert!(near * 10 >= landed.len() * 8, "{name}: {landed:?}");
-        println!("{name}: {} of {} near", near, landed.len());
+        assert!(near * 10 >= landed.len() * 9, "{name}: {landed:?}");
     }
     Ok(())
 }

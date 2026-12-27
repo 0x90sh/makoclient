@@ -48,6 +48,9 @@ pub struct Bobber {
     pull: [f64; 3],
     pulls: u8,
     floats: bool,
+    /// It has come down on a block and stays there without falling (`c_wall`, ticks 35 and 36, where
+    /// the server's place holds it 7e-5 blocks above the floor).
+    lies: bool,
     owner: i32,
     seen: ([f64; 3], u32, u32),
 }
@@ -65,6 +68,7 @@ impl Bobber {
             pull: [0.0; 3],
             pulls: 0,
             floats: false,
+            lies: false,
             owner: entity.data,
             seen: seen(entity),
         }
@@ -97,6 +101,10 @@ impl Bobber {
             self.velocity = [0.0; 3];
             return;
         }
+        if self.pulls > 0 {
+            self.pulls -= 1;
+            self.step(self.pull, world, scratch);
+        }
         match surface(world, self.pos) {
             Some(_) if !self.floats => {
                 self.floats = true;
@@ -109,29 +117,36 @@ impl Bobber {
                 self.velocity[1] =
                     self.velocity[1] * FLOAT_KEEP - (self.pos[1] - surface) * FLOAT_PULL;
             }
+            None if self.lies && self.velocity == [0.0; 3] => return,
             None => {
                 self.slow_before_a_block(world, scratch);
                 self.velocity[1] -= GRAVITY;
             }
         }
-        let pull = if self.pulls > 0 {
-            self.pulls -= 1;
-            self.pull
-        } else {
+        let held = self.step(self.velocity, world, scratch);
+        self.lies = held[1] && self.velocity[1] < 0.0;
+        // Whatever it hits takes all of its speed (`c_wall`, tick 24).
+        self.velocity = if held.contains(&true) {
             [0.0; 3]
+        } else {
+            self.velocity.map(|v| v * DRAG)
         };
-        let step = [0, 1, 2].map(|i| (self.velocity[i] + pull[i]).clamp(-MAX_STEP, MAX_STEP));
+    }
+
+    /// Moves as far as the blocks let it, and says on which axes they held it.
+    fn step(
+        &mut self,
+        way: [f64; 3],
+        world: &impl CollisionWorld,
+        scratch: &mut Vec<Aabb>,
+    ) -> [bool; 3] {
+        let way = way.map(|v| v.clamp(-MAX_STEP, MAX_STEP));
         let [x, y, z] = self.pos;
-        let moved = collide_with(&Aabb::from_feet(x, y, z, SIZE, SIZE), step, world, scratch);
+        let moved = collide_with(&Aabb::from_feet(x, y, z, SIZE, SIZE), way, world, scratch);
         for (p, moved) in self.pos.iter_mut().zip(moved) {
             *p += moved;
         }
-        // Whatever it hits takes all of its speed (`c_wall`, tick 24).
-        self.velocity = if moved == step {
-            self.velocity.map(|v| v * DRAG)
-        } else {
-            [0.0; 3]
-        };
+        [0, 1, 2].map(|i| moved[i] != way[i])
     }
 
     /// A block within the next step takes the speed down to the square of the distance to it: 0.1501
