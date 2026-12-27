@@ -50,18 +50,12 @@ impl Renderer {
             crack_list,
             face_crack_list,
             outline_shape,
-            starfield_ticks,
-            starfield_backdrop,
-            end_sky,
-            flash_now,
             glow_outline: _,
             starfield: _,
             end_flash: _,
             sky_state: _,
             weather: _,
             surface: _,
-            starfield: _,
-            end_flash: _,
             device: _,
             queue: _,
             config: _,
@@ -154,10 +148,6 @@ impl Renderer {
         crack_list.clear();
         face_crack_list.clear();
         *outline_shape = Default::default();
-        *starfield_ticks = 0.0;
-        *starfield_backdrop = false;
-        *end_sky = false;
-        *flash_now = None;
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
         self.set_bolts(&[]);
