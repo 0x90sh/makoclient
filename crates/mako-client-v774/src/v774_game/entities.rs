@@ -85,11 +85,88 @@ const CRYSTAL_CULL: f32 = 3.0;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
-fn overlay_count() -> u16 {
-    MOB_MODELS
-        .iter()
-        .filter(|m| m.overlay_texture.is_some())
-        .count() as u16
+/// The model table behind one address: naming the `MOB_MODELS` constant copies it to the stack.
+const MODELS: &[MobModel] = &MOB_MODELS;
+const MODEL_COUNT: usize = MODELS.len();
+
+/// The texture cells after the models' own, numbered once at compile time: every entity asks for
+/// several of them each frame.
+struct LayerSlots {
+    overlay: [Option<u16>; MODEL_COUNT],
+    eyes: [Option<u16>; MODEL_COUNT],
+    /// The cell of the first glowing layer.
+    glow: [u16; MODEL_COUNT],
+}
+
+static LAYER_SLOTS: LayerSlots = number_layers();
+
+const fn number_layers() -> LayerSlots {
+    let mut slots = LayerSlots {
+        overlay: [None; MODEL_COUNT],
+        eyes: [None; MODEL_COUNT],
+        glow: [0; MODEL_COUNT],
+    };
+    let mut overlay = model_count();
+    let mut eyes = overlay + overlay_count();
+    let mut glow = eyes + eyes_count();
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        let model = &MODELS[index];
+        if model.overlay_texture.is_some() {
+            slots.overlay[index] = Some(overlay);
+            overlay += 1;
+        }
+        if model.eyes_texture.is_some() {
+            slots.eyes[index] = Some(eyes);
+            eyes += 1;
+        }
+        slots.glow[index] = glow;
+        glow += model.glow.len() as u16;
+        index += 1;
+    }
+    slots
+}
+
+const fn same_text(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// The index of the model called `name`, 0 when there is none.
+const fn model_named(name: &str) -> usize {
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if same_text(MODELS[index].name, name) {
+            return index;
+        }
+        index += 1;
+    }
+    0
+}
+
+const PLAYER_MODEL: usize = model_named("minecraft:player");
+const SLIM_MODEL: usize = model_named("minecraft:player_slim");
+
+const fn overlay_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if MODELS[index].overlay_texture.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
 /// The biome type, profession and level of a villager or zombie villager, plains and no
@@ -166,12 +243,18 @@ fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
     }
 }
 
-fn glow_count() -> u16 {
-    MOB_MODELS.iter().map(|m| m.glow.len() as u16).sum()
+const fn glow_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        count += MODELS[index].glow.len() as u16;
+        index += 1;
+    }
+    count
 }
 
-fn model_count() -> u16 {
-    MOB_MODELS.len() as u16
+const fn model_count() -> u16 {
+    MODEL_COUNT as u16
 }
 
 pub fn mob_base_slot(index: usize) -> u16 {
@@ -179,53 +262,36 @@ pub fn mob_base_slot(index: usize) -> u16 {
 }
 
 pub fn mob_overlay_slot(index: usize) -> Option<u16> {
-    let mut next = model_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if model.overlay_texture.is_some() {
-            if i == index {
-                return Some(next);
-            }
-            next += 1;
-        }
-    }
-    None
+    *LAYER_SLOTS.overlay.get(index)?
 }
 
-fn eyes_count() -> u16 {
-    MOB_MODELS
-        .iter()
-        .filter(|m| m.eyes_texture.is_some())
-        .count() as u16
+const fn eyes_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if MODELS[index].eyes_texture.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
 /// The texture cell of the glowing eyes of model `index`, after the overlay cells.
 pub fn mob_eyes_slot(index: usize) -> Option<u16> {
-    let mut next = model_count() + overlay_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if model.eyes_texture.is_some() {
-            if i == index {
-                return Some(next);
-            }
-            next += 1;
-        }
-    }
-    None
+    *LAYER_SLOTS.eyes.get(index)?
 }
 
 /// The texture cell of glowing layer `layer` of model `index`, after the eyes cells.
 pub fn mob_glow_slot(index: usize, layer: usize) -> Option<u16> {
-    let mut next = model_count() + overlay_count() + eyes_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if i == index {
-            return (layer < model.glow.len()).then(|| next + layer as u16);
-        }
-        next += model.glow.len() as u16;
-    }
-    None
+    let layers = MODELS.get(index)?.glow.len();
+    (layer < layers).then(|| LAYER_SLOTS.glow[index] + layer as u16)
 }
 
-pub fn alex_slot() -> u16 {
-    model_count() + overlay_count() + eyes_count() + glow_count()
+const ALEX_SLOT: u16 = model_count() + overlay_count() + eyes_count() + glow_count();
+
+pub const fn alex_slot() -> u16 {
+    ALEX_SLOT
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -330,7 +396,7 @@ pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
 
 /// The first texture cell of the zombie villager's biome types, professions and level badges
 /// (the same order as the villager's), after the villager's.
-fn zombie_villager_start() -> u16 {
+const fn zombie_villager_start() -> u16 {
     alex_slot()
         + 1
         + VILLAGER_TYPES.len() as u16
@@ -373,7 +439,7 @@ pub fn zombie_villager_level_slot(profession: i32, level: i32) -> Option<u16> {
 /// layers.
 pub const EXTRA_DEFAULT_SKINS: usize = 16;
 
-fn extra_default_start() -> u16 {
+const fn extra_default_start() -> u16 {
     zombie_villager_start()
         + (ZOMBIE_VILLAGER_TYPES.len()
             + ZOMBIE_VILLAGER_PROFESSIONS.len()
@@ -390,13 +456,13 @@ pub fn default_skin_slot(index: usize) -> u16 {
     }
 }
 
-pub fn skin_ring_start() -> u16 {
+pub const fn skin_ring_start() -> u16 {
     extra_default_start() + EXTRA_DEFAULT_SKINS as u16
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     let mut plan = Vec::new();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
+    for (i, model) in MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
             // The breeze's wind is a 128 x 128 texture on a 32 x 32 model: its quads address it
@@ -477,7 +543,7 @@ pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
 }
 
 /// The texture cell of the held item's private atlas.
-pub fn held_item_slot() -> u16 {
+pub const fn held_item_slot() -> u16 {
     skin_ring_start() + SKIN_RING_SLOTS as u16
 }
 
@@ -712,11 +778,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     if baby { base * 0.5 } else { base }
 }
 
-pub fn steve_slot() -> u16 {
-    MOB_MODELS
-        .iter()
-        .position(|m| m.name == "minecraft:player")
-        .unwrap_or(0) as u16
+pub const fn steve_slot() -> u16 {
+    PLAYER_MODEL as u16
 }
 
 /// Which of the eighteen default skins a player without a downloaded one wears: the slim ones
@@ -761,7 +824,7 @@ fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
 /// elytra`, the namespace and the `.png` left off), with its size.
 fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
     let path = location.strip_prefix("minecraft:").unwrap_or(location);
-    MOB_MODELS.iter().enumerate().find_map(|(index, model)| {
+    MODELS.iter().enumerate().find_map(|(index, model)| {
         let name = model
             .texture
             .strip_prefix("assets/minecraft/textures/")?
@@ -2146,7 +2209,7 @@ impl EntitiesV774Client {
     }
 
     fn model_index(model: &MobModel) -> usize {
-        MOB_MODELS
+        MODELS
             .iter()
             .position(|m| m.name == model.name)
             .unwrap_or(0)
@@ -2824,9 +2887,10 @@ impl EntitiesV774Client {
         };
         let hands = [held(MAIN_HAND), held(OFF_HAND)];
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
-        let model = match mob_model("minecraft:player_slim") {
-            Some(slim_model) if slim && humanoid => slim_model,
-            _ => model,
+        let model = if slim && humanoid {
+            &MODELS[SLIM_MODEL]
+        } else {
+            model
         };
         // A remote player's pose comes from entity data index 6 alone, not from the flags byte.
         let remote_pose = if humanoid {
@@ -4554,5 +4618,35 @@ mod tests {
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
+    }
+
+    #[test]
+    fn the_layer_cells_are_numbered_like_the_model_table() {
+        let mut next = MOB_MODELS.len() as u16;
+        let mut number = |has: bool| {
+            has.then(|| {
+                next += 1;
+                next - 1
+            })
+        };
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            assert_eq!(
+                mob_overlay_slot(index),
+                number(model.overlay_texture.is_some())
+            );
+        }
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            assert_eq!(mob_eyes_slot(index), number(model.eyes_texture.is_some()));
+        }
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            for layer in 0..model.glow.len() {
+                assert_eq!(mob_glow_slot(index, layer), number(true));
+            }
+            assert_eq!(mob_glow_slot(index, model.glow.len()), None);
+        }
+        assert_eq!(number(true), Some(alex_slot()));
+        assert_eq!(mob_overlay_slot(MOB_MODELS.len()), None);
+        assert_eq!(MOB_MODELS[PLAYER_MODEL].name, "minecraft:player");
+        assert_eq!(MOB_MODELS[SLIM_MODEL].name, "minecraft:player_slim");
     }
 }
