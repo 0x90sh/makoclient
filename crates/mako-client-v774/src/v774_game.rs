@@ -36,7 +36,7 @@ use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{AIR_RANGE, END_COLOR, FogMedium, NETHER_RANGE, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
-use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::{GlintClock, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
 };
@@ -159,6 +159,7 @@ mod lids;
 pub(crate) mod maps;
 mod signs;
 mod skulls;
+mod terrain;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
@@ -172,7 +173,6 @@ const OFF_HAND_SLOT: i32 = 40;
 const EYE_HEIGHT: f64 = 1.62;
 const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
-const MESH_BUDGET: Duration = Duration::from_millis(4);
 const MAX_EVENTS_PER_FRAME: usize = 512;
 // A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
 // `Camera::forward` backwards for everything that takes a right hand side from it.
@@ -950,7 +950,8 @@ pub struct Game {
     worlds: Option<WorldScreen>,
     assets: Assets,
     world: World,
-    mesher: MesherV774,
+    mesher: terrain::TerrainMesher,
+    load_timer: terrain::LoadTimer,
     biome_blend: u8,
     dirty: DirtyQueue,
     camera: Camera,
@@ -1290,9 +1291,8 @@ impl Game {
         let mut world = World::new(Dimension::OVERWORLD);
         world.track_block_entities(block_things::tracked_states(&assets.registry));
         world.track_light_changes();
-        let mut mesher = MesherV774::with_settings(terrain);
         let biome_blend = options.modern.int(Setting::BiomeBlend) as u8;
-        mesher.set_biome_blend(biome_blend);
+        let mesher = terrain::TerrainMesher::new(terrain, biome_blend);
         let mut game = Game {
             target_name,
             net,
@@ -1303,6 +1303,7 @@ impl Game {
             assets,
             world,
             mesher,
+            load_timer: Default::default(),
             biome_blend,
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
@@ -3474,6 +3475,7 @@ impl Game {
                 self.spectator_menu.close();
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.load_timer.begin(Instant::now());
                 self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
@@ -3504,7 +3506,10 @@ impl Game {
                 }
             }
             PlayEvent::Chunk(chunk) => match self.world.load_chunk(&chunk) {
-                Ok(()) => self.mark_column(chunk.x, chunk.z),
+                Ok(()) => {
+                    self.load_timer.column();
+                    self.mark_column(chunk.x, chunk.z);
+                }
                 Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
             },
             PlayEvent::ChunkBiomes(packet) => {
@@ -3620,6 +3625,7 @@ impl Game {
                 self.flat_world = respawn.spawn.flat;
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
+                self.load_timer.begin(Instant::now());
                 self.local.begin_loading();
                 if let Some(container_id) = self.death.take_window() {
                     self.send(&CloseContainer { container_id }, "a container close");
@@ -4721,30 +4727,28 @@ impl Game {
 
     fn mesh_dirty(&mut self) {
         self.relight();
+        self.load_timer.frame(Instant::now(), self.dirty.is_empty());
         let Some(gfx) = &mut self.gfx else {
             return;
         };
         if self.dirty.is_empty() {
             return;
         }
-        let begun = Instant::now();
         let eye = self.camera.eye();
         self.dirty
             .set_center(((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4));
-        while let Some(pos) = self.dirty.pop() {
-            let mesh = self.mesher.mesh_section(
-                &self.world,
-                &self.assets.registry,
-                &self.assets.models,
-                pos,
-            );
-            // Empty meshes are uploaded too: that records their connectivity,
-            // so all-solid sections occlude like on the 1.8.9 path.
-            gfx.renderer.world_mut().upload_section(pos, &mesh);
-            if begun.elapsed() >= MESH_BUDGET {
-                break;
-            }
-        }
+        let source = terrain::Source {
+            world: &self.world,
+            registry: &self.assets.registry,
+            models: &self.assets.models,
+        };
+        // Empty meshes are uploaded too: that records their connectivity,
+        // so all-solid sections occlude like on the 1.8.9 path.
+        let budget = self.load_timer.budget();
+        self.mesher
+            .run(&mut self.dirty, source, budget, |pos, mesh| {
+                gfx.renderer.world_mut().upload_section(pos, mesh);
+            });
     }
 
     /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
