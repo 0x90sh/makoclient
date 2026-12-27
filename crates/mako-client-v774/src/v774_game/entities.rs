@@ -3886,6 +3886,100 @@ mod tests {
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
     }
 
+    /// Armour of a pack's own shows its trim over its layers, like the game's own
+    /// (`1.21.11-pack-armour`).
+    #[test]
+    fn a_trim_shows_on_the_armour_of_a_pack() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::hud::SoundHolder;
+        use mako_protocol::v774::slot::{ArmorTrim, Equippable, RegistryHolder};
+        let registry = |id: &str, names: &[&str]| Registry {
+            id: format!("minecraft:{id}"),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: format!("minecraft:{name}"),
+                    data: None,
+                })
+                .collect(),
+        };
+        let registries = [
+            registry("entity_type", &["zombie"]),
+            registry("item", &["air", "stick"]),
+            registry("trim_material", &["quartz"]),
+            registry("trim_pattern", &["sentry"]),
+        ];
+        let quads = |asset: &str, trimmed: bool| {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries =
+                mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+            world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+            let mut stack = Slot {
+                count: 1,
+                item_id: 1,
+                ..Slot::default()
+            };
+            stack
+                .added
+                .push(DataComponent::Equippable(Box::new(Equippable {
+                    slot: 3,
+                    sound: SoundHolder::Registry(0),
+                    model: Some(asset.to_string()),
+                    camera_overlay: None,
+                    allowed_entities: None,
+                    dispensable: true,
+                    swappable: true,
+                    damageable: true,
+                    equip_on_interact: false,
+                    shearable: false,
+                    shearing_sound: SoundHolder::Registry(0),
+                })));
+            if trimmed {
+                stack.added.push(DataComponent::Trim(Box::new(ArmorTrim {
+                    material: RegistryHolder::Registry(0),
+                    pattern: RegistryHolder::Registry(0),
+                })));
+            }
+            let zombie = world.entities.get_mut(1).unwrap();
+            zombie
+                .equipment
+                .insert(armour::equipment_slot(ArmourPiece::Chest), stack);
+            let picture = mako_assets::encode_png(&Image {
+                width: 64,
+                height: 32,
+                rgba: vec![255; 64 * 32 * 4],
+            })
+            .unwrap();
+            let mut client = EntitiesV774Client::default();
+            client.prepare_trims(&world, [0.0, 64.0, 0.0], 32.0, &mut |path| {
+                if path == "assets/gems/equipment/ruby.json" {
+                    let layers = br#"{"layers": {"humanoid": [{"texture": "gems:ruby"}]}}"#;
+                    return Some(layers.to_vec());
+                }
+                path.ends_with(".png").then(|| picture.clone())
+            });
+            let mut mesh = EntityMeshV774::default();
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            client.fill(&scene, &mut mesh);
+            mesh.quad_count()
+        };
+        let own = quads("minecraft:diamond", true) - quads("minecraft:diamond", false);
+        assert!(own > 0);
+        let pack = quads("gems:ruby", true) - quads("gems:ruby", false);
+        assert_eq!(pack, own);
+        assert_eq!(quads("gems:none", true), quads("gems:none", false));
+    }
+
     #[test]
     fn a_shadow_darkens_with_strength_and_fades_with_height_and_distance() {
         let alpha = |strength, height| shadow_alpha(shadow_weight(strength, 40.0), height);
