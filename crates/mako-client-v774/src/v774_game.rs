@@ -203,6 +203,7 @@ const HIT_SOUND_TICKS: u32 = 4;
 const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
 const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 /// Entity Event 35: the totem of undying pops.
+const ENTITY_EVENT_DEATH: i8 = 3;
 const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
@@ -4485,8 +4486,13 @@ impl Game {
         }
         match event {
             PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
+            PlayEvent::EntityEvent(p) if p.entity_id == own && p.status == ENTITY_EVENT_DEATH => {
+                self.sounds.play_death(self.local.position());
+            }
             PlayEvent::DamageEvent(p) if p.entity_id == own => {
-                self.sounds.play_hurt(self.local.position());
+                let registries = &self.world.registries;
+                let kind = registries.name("minecraft:damage_type", p.source_type_id);
+                self.sounds.play_hurt(kind, self.local.position());
                 match p.source_position {
                     Some(source) => {
                         self.hurt_view

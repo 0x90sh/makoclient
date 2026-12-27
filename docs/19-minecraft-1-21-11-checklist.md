@@ -14,15 +14,15 @@ First filled in on 2026-12-10 from main at #229.
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 94 % |
 | 2. Combat | 86 % | 91 % |
-| 3. World and blocks | 73 % | 63 % |
+| 3. World and blocks | 73 % | 62 % |
 | 4. Entities | 97 % | 58 % |
 | 5. Inventory and items | 82 % | 68 % |
 | 6. HUD | 85 % | 68 % |
 | 7. Screens and menus | 76 % | 80 % |
-| 8. Sound | 93 % | 88 % |
+| 8. Sound | 93 % | 94 % |
 | 9. Network and protocol | 88 % | 82 % |
 | 10. Client basics | 86 % | 69 % |
-| **All** | **83 %** | **75 %** |
+| **All** | **83 %** | **76 %** |
 
 Update the score when a row changes.
 
@@ -196,7 +196,7 @@ Update the score when a row changes.
 | Positional audio (server `Sound` packet event, category, volume, pitch and position; each `sounds.json` entry's `attenuation_distance`, times the volume above 1) | ✅ | trace (`1.21.11-sound-world`: `server_sound_packets_play_as_in_vanilla_1_21_11`, `attenuation_distances_match_the_games_sounds_json`). Oracle run 50465277641: 73 Sound packets of `/playsound` in all ten mixer categories (volumes 0.1 to 10, pitches 0.5 to 2, near, far and with a minimum volume) and of cows, pigs, sheep, chickens and a dispenser's arrow, each played by the real client two ticks later with our event, category, volume, pitch and eighth-block position; every positional instance the real client made had linear attenuation, relative ones none. Fixed: our catalog dropped `attenuation_distance`, so every sound reached 16 blocks; the game's own `sounds.json` (reduced to the events that have an entry with one, 219 entries: chest 12, beacon 7, conduit 8, bees 6 to 12, amethyst resonate 48, fox screech 32, ravager roar 35, portal 10, copper golem 12) now sets each range, and a volume above 1 stretches it. The volume falloff curve itself (linear to silence at the range) is unit-tested only: the oracle records that the attenuation is linear, not the loudness at a distance | |
 | World events: level event sounds and particles, spawner and dispenser smoke, portal and global events, delayed sounds, jukebox records with the now-playing text | 🟡 | Sounds: `sound_world_1211`, `level_events_1211` (40 events sent to the real client, portal travel, trial spawner, vault, menu, dragon); particles of every level event: `level_events_1211`. PR #785. Waxing, unwaxing, scraping and stripping by your own hand: #867 (run 51065860702). Left: now-playing line not compared (real frames run 51071803810; our harness run 51077039148 shows no line because it does not replay the disc going into the jukebox). | |
 | Music (tick timers with the frequency option, fades, menu, game, creative, underwater, biome, End and dragon tracks, pale garden silence, the now playing toast; tracks and volume from the server's biome and dimension registries, built-in table only when none is sent) | ✅ | `sound_music_1211`: track choice against runs 50465282923, 50466215768 and 50912970022 (registry data), start ticks and waits on all frequency options, pale garden volume fade bit for bit. Toast: slide (square of time, 600 ms, 5 s) from run 51055259179, twelve note colours from run 50916215199 (#843). Limits: which file of an event plays is random; the menu track and the toast over the pause menu are not compared; our toast in motion is not shot | |
-| Sound subtitles (Show Subtitles) | 🟡 | real 1.21.11 frames (`1.21.11-shots-subtitles*`): lines, grey fade over 3 s x Notification Time, arrows, order, range, box, under screens and over containers match ours (#829). Not yet: jukebox records, the client's own music and sounds the audio thread starts itself are not listed; books, signs and the death screen are not recorded | |
+| Sound subtitles (Show Subtitles) | ✅ | real 1.21.11 frames (`1.21.11-shots-subtitles*`): lines, grey fade over 3 s x Notification Time, arrows, order, range, box, under screens and over containers match ours (#829). Under a book, the sign editor and the death screen they are the same lines (run 52135612182, ours 52137744064); records and music have none in the real client either, because their sounds have no subtitle in the game's `sounds.json`. The own death sounds and shows its line, and drowning, fire, frost and berries have their own hurt sound (run 52141176816). Limits: the shot tool cannot open a book by a click, so that picture is compared by its lines only. | |
 
 ## 9. Network and protocol
 

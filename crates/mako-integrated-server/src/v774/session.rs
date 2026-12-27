@@ -72,6 +72,8 @@ const CORE_PACK_NAMESPACE: &str = "minecraft";
 const CORE_PACK_ID: &str = "core";
 const GAME_VERSION: &str = "1.21.11";
 const PREVIOUS_GAME_MODE_NONE: u8 = 255;
+/// The entity event of a death (run 52141176816).
+const EVENT_DEATH: i8 = 3;
 const ABILITIES_CREATIVE: i8 = 0x0d;
 const ABILITIES_SURVIVAL: i8 = 0;
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -401,6 +403,10 @@ impl Session {
 
     fn send_death(&mut self, cause: i32, fall: f64, out: &mut Output) -> Result<(), SessionError> {
         let message = self.death_message(cause, fall);
+        out.send_all(&mako_protocol::v774::entities::clientbound::EntityEvent {
+            entity_id: self.entity_id,
+            status: EVENT_DEATH,
+        })?;
         out.send(&mako_protocol::v774::hud::clientbound::PlayerCombatKill {
             player_id: self.entity_id,
             message: message.clone(),

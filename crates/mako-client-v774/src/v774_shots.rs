@@ -4966,6 +4966,10 @@ impl Shots {
             source_direct_id: None,
             source_position: None,
         })));
+        out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+            entity_id,
+            status: 3,
+        }));
         out.push(PlayEvent::PlayerCombatKill(hud_cb::PlayerCombatKill {
             player_id: entity_id,
             message: message.clone(),
