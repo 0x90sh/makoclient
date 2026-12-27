@@ -295,6 +295,7 @@ const MOB_CULL_SCALE: f32 = 2.0;
 const MOB_CULL_BELOW: f32 = 2.0;
 const OBJECT_CULL: f32 = 2.5;
 const SHADOW_CULL_MARGIN: f32 = 1.0;
+const MAX_SHARED_WAYPOINTS: usize = 256;
 /// The sections a single block can touch, always meshed in the frame of the change.
 const MESH_NOW_MIN: usize = 8;
 const MESH_NOW_BUDGET: Duration = Duration::from_micros(1500);
@@ -5773,33 +5774,41 @@ impl App {
                 self.world.biome_at(x, z),
             )
         });
-        shared.world_info = peakstone_host::WorldInfo {
-            dimension: dimension_id(self.dimension),
-            time_of_day: self.gameplay_day_time().rem_euclid(24_000) as u32,
-            under_roof,
-            biome,
-            biome_name: feet
-                .map(|_| crate::debug_screen::biome_name(biome).to_owned())
-                .unwrap_or_default(),
-        };
-        shared.waypoints = self
-            .waypoint_scope()
-            .map(|(server, world)| {
-                self.waypoints
-                    .list(&server, world)
-                    .iter()
-                    .take(256)
-                    .map(|w| peakstone_host::WaypointInfo {
-                        name: w.name.clone(),
-                        x: w.x,
-                        y: w.y,
-                        z: w.z,
-                        color: (w.color << 8) | 0xff,
-                        enabled: w.visible,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let biome_name = feet.map_or("", |_| crate::debug_screen::biome_name(biome));
+        let info = &mut shared.world_info;
+        info.dimension = dimension_id(self.dimension);
+        info.time_of_day = self.gameplay_day_time().rem_euclid(24_000) as u32;
+        info.under_roof = under_roof;
+        info.biome = biome;
+        if info.biome_name != biome_name {
+            info.biome_name = biome_name.to_owned();
+        }
+        let scope = self.waypoint_scope();
+        let saved = scope.as_ref().map_or(&[][..], |(server, world)| {
+            self.waypoints.list(server, world)
+        });
+        let saved = &saved[..saved.len().min(MAX_SHARED_WAYPOINTS)];
+        let color = |w: &mako_mods::Waypoint| (w.color << 8) | 0xff;
+        let same = shared.waypoints.len() == saved.len()
+            && shared.waypoints.iter().zip(saved).all(|(shown, w)| {
+                (shown.x, shown.y, shown.z) == (w.x, w.y, w.z)
+                    && shown.color == color(w)
+                    && shown.enabled == w.visible
+                    && shown.name == w.name
+            });
+        if !same {
+            shared.waypoints = saved
+                .iter()
+                .map(|w| peakstone_host::WaypointInfo {
+                    name: w.name.clone(),
+                    x: w.x,
+                    y: w.y,
+                    z: w.z,
+                    color: color(w),
+                    enabled: w.visible,
+                })
+                .collect();
+        }
     }
 
     fn peakstone_camera(&self) -> Option<peakstone_host::CameraOverride> {
@@ -5819,10 +5828,13 @@ impl App {
         if self.peakstone_camera().is_some() {
             return Perspective::Back;
         }
+        if !self.mods.freelook.is_active() {
+            return self.perspective;
+        }
         let snap = self.mods.config.choice(mako_mods::FREELOOK, "mode") == FREELOOK_SNAP;
         let third = snap || self.mods.config.flag(mako_mods::FREELOOK, "third_person");
         let first = snap || self.perspective == Perspective::First;
-        if first && third && self.mods.freelook.is_active() {
+        if first && third {
             Perspective::Back
         } else {
             self.perspective
@@ -7676,12 +7688,12 @@ impl App {
         let board = &self.world.scoreboard;
         let local = self.hud.server_ui.local_name();
         let tags = &self.hud.server_ui.tags;
-        let health_on = self.mods.active(mako_mods::HEALTH_INDICATOR)
+        let health_style = (self.mods.active(mako_mods::HEALTH_INDICATOR)
             && self
                 .mods
                 .config
-                .flag(mako_mods::HEALTH_INDICATOR, "players");
-        let health_style = health_tag::Style::read(&self.mods.config);
+                .flag(mako_mods::HEALTH_INDICATOR, "players"))
+        .then(|| health_tag::Style::read(&self.mods.config));
         let style = self.name_tag_style();
         for &id in &buckets.players {
             let Some(entity) = self.world.entities.get(id) else {
@@ -7819,15 +7831,17 @@ impl App {
                 .zip(tag.below_layout.as_ref())
                 .filter(|_| !sneaking && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE);
             let mut line = anchor;
-            if health_on
+            if let Some(style) = health_style
                 && !entity.is_invisible()
                 && let Some(vitals) = health_tag::Vitals::reported(entity)
             {
-                let rise = health_tag::HealthTag {
-                    vitals,
-                    style: health_style,
-                }
-                .draw_world(mesh, &self.font, line, (right, up), sneaking);
+                let rise = health_tag::HealthTag { vitals, style }.draw_world(
+                    mesh,
+                    &self.font,
+                    line,
+                    (right, up),
+                    sneaking,
+                );
                 line += up * (BELOW_NAME_LIFT + rise);
             }
             if let Some((below, layout)) = below {
@@ -8534,7 +8548,10 @@ impl App {
                 .ride
                 .filter(|mount| mount.horse)
                 .map(|_| player.horse_jump.power()),
-            server: self.net.as_ref().and(self.server.clone()),
+            // Only the debug screen shows it.
+            server: (self.hud.debug && self.net.is_some())
+                .then(|| self.server.clone())
+                .flatten(),
             flying: player.abilities.flying,
             score: self.score,
             saturation: self.saturation,
