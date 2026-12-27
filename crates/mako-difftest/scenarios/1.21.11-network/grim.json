@@ -1,0 +1,42 @@
+[
+ {
+  "name": "grim_0",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_1",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_2",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_3",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_4",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_5",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_6",
+  "stage": "play",
+  "end_ticks": 3000
+ },
+ {
+  "name": "grim_7",
+  "stage": "play",
+  "end_ticks": 3000
+ }
+]

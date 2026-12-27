@@ -44,6 +44,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: oracle-traces-${{ github.ref }}
@@ -52,7 +53,7 @@ concurrency:
 jobs:
   record:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
@@ -94,104 +95,46 @@ jobs:
             if [ "$pause" = 0 ]; then exit 1; fi
             echo "a download was refused; next try in $pause s"; sleep "$pause"
           done
-      - name: Record with the real ${{ inputs.oracle == 'oracle-1211' && '1.21.11' || '1.8.9' }} client under Xvfb
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Join a Grim server with the real client and with ours
         shell: bash
         env:
-          SCENARIOS: ${{ inputs.scenarios }}
-          CHAT_ITEMS: ${{ inputs.chat_items }}
-          SHOTS: ${{ inputs.screenshots }}
-          BIOME: ${{ inputs.biome }}
-          PACKS: ${{ inputs.packs }}
-          PACK_SERVER: ${{ inputs.pack_server }}
-          ORACLE: ${{ inputs.oracle }}
-          HARDCORE: ${{ inputs.hardcore }}
-          # A sound device that plays to nothing: the client's sound system opens and tracks stay playing.
+          GH_TOKEN: ${{ github.token }}
+          MAKO_ACCEPT_EULA: '1'
           ALSOFT_DRIVERS: 'null'
+          RUNS: ${{ inputs.packs }}
         run: |
-          set -o pipefail
-          case "$ORACLE" in
-            oracle-189|oracle-1211) ;;
-            *) echo "oracle must be oracle-189 or oracle-1211"; exit 1 ;;
-          esac
-          if [ -n "$PACK_SERVER" ]; then
-            [ "$ORACLE" = "oracle-1211" ] || { echo "pack_server works with oracle-1211 only"; exit 1; }
-            case "$PACK_SERVER" in crates/mako-difftest/scenarios/*.json) ;; *) echo "pack_server must be a json file under crates/mako-difftest/scenarios"; exit 1 ;; esac
-            case "$PACK_SERVER" in *..*) echo "no .. in the path"; exit 1 ;; esac
-            [ -f "$PACK_SERVER" ] || { echo "no such file: $PACK_SERVER"; exit 1; }
-            root="$PWD"
-            out="$root/oracle-traces"
-            mkdir -p "$out"
-            server=tools/pack-fixture-server.py
-            also=()
-            case "$PACK_SERVER" in
-              */1.21.11-network/*) server=tools/net-fixture-server.py; also=(--also 25565) ;;
-            esac
-            # SRV records need a name server of our own.
-            case "$PACK_SERVER" in
-              */1.21.11-network/dns.json)
-                sudo python3 -I tools/fixture-dns.py 127.0.0.53 > "$out/dns.log" 2>&1 &
-                sudo rm -f /etc/resolv.conf
-                echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
-                ;;
-            esac
-            python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
-            sleep 1
-            cd tools/oracle-1211
-            shots=()
-            if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
-            xvfb-run -a -s "-screen 0 1280x1024x24" timeout 1800 ./gradlew --no-daemon runClient \
-              -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
-              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
-            cat "$out/server.log"
-            grep -a "mako-oracle\]" "$out/oracle.log" | cut -c1-200
-            [ -f "$out/packserver.json" ] || { echo "the server wrote no result"; exit 1; }
-            exit 0
-          fi
-          case "$SCENARIOS" in
-            crates/mako-difftest/scenarios/*) ;;
-            *) echo "scenarios must be a folder under crates/mako-difftest/scenarios"; exit 1 ;;
-          esac
-          case "$SCENARIOS" in *..*) echo "no .. in the path"; exit 1 ;; esac
-          [ -d "$SCENARIOS" ] || { echo "no such folder: $SCENARIOS"; exit 1; }
-          root="$PWD"
-          out="$root/oracle-traces"
-          mkdir -p "$out"
-          extra=()
-          if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
-          if [ "$SHOTS" = "true" ]; then
-            extra+=("-PoracleShots=true")
-          fi
-          if [ "$HARDCORE" = "true" ]; then
-            extra+=("-PoracleHardcore=true")
-          fi
-          if [ -n "$BIOME" ]; then
-            case "$BIOME" in
-              ''|*[!0-9]*) echo "biome must be a number"; exit 1 ;;
-            esac
-            extra+=("-PoracleBiome=$BIOME")
-          fi
-          if [ -n "$PACKS" ]; then
-            [ "$ORACLE" = "oracle-1211" ] || { echo "packs works with oracle-1211 only"; exit 1; }
-            case "$PACKS" in
-              crates/mako-difftest/fixtures/*.zip) ;;
-              *) echo "packs must be a zip under crates/mako-difftest/fixtures"; exit 1 ;;
-            esac
-            case "$PACKS" in *..*) echo "no .. in the path"; exit 1 ;; esac
-            [ -f "$PACKS" ] || { echo "no such file: $PACKS"; exit 1; }
-            mkdir -p "tools/$ORACLE/run/resourcepacks"
-            cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
-            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
-          fi
-          cd "tools/$ORACLE"
-          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
-            -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
-          ls -la "$out"
-          if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
-          ls "$out"/*.json >/dev/null 2>&1 || { echo "no traces written"; exit 1; }
-          if [ "$SHOTS" = "true" ]; then
-            ls "$out"/screenshots/*.png >/dev/null 2>&1 || { echo "no screenshots written"; exit 1; }
-            ls -la "$out/screenshots"
-          fi
+          root="$PWD"; out="$root/oracle-traces"; mkdir -p "$out" bins .local/grim-server
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-x11-0 mesa-vulkan-drivers libvulkan1 libgtk-3-0 libwebkit2gtk-4.1-0 libasound2t64 > /dev/null
+          for pair in $RUNS; do
+            gh run download "${pair#*=}" -R "$GITHUB_REPOSITORY" -n mako-client-debug -D "bins/${pair%%=*}"
+            chmod +x "bins/${pair%%=*}/mako-client"
+          done
+          first="$(ls bins | head -n 1)"
+          printf 'enable-rcon=true\nrcon.password=join\nrcon.port=25575\nnetwork-compression-threshold=-1\n' > .local/grim-server/server.properties
+          MAKO_CLIENT_BIN="$root/bins/$first/mako-client" bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios idle --keep-running | tee "$out/server-start.log"
+          join() { python3 -I tools/grim-join.py --listen 25599 --server 25571 --rcon 25575 --password join --log .local/grim-server/logs/latest.log "$@"; }
+          export MAKO_MINECRAFT_DIR="$root/.local/grim-server/minecraft" MAKO_BOT_TICKS=1
+          printf '600\n' > stand.route
+          for name in $(ls bins); do
+            join --client "$name" --out "$out/join-$name.json" --command "bash -c 'exec $root/bins/$name/mako-client --connect localhost:25599 --game-version 1.21.11 --name J$name --headless --bot-route $root/stand.route --seconds 60 >> $out/$name.log 2>&1'" | tee -a "$out/summary.txt"
+          done
+          join --client real --out "$out/join-real.json" > "$out/real-join.log" 2>&1 &
+          cd tools/oracle-1211
+          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 1500 ./gradlew --no-daemon runClient \
+            -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
+            -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/crates/mako-difftest/scenarios/1.21.11-network/grim.json" -PoracleShots=true > "$out/oracle.log" 2>&1 || true
+          cd "$root"
+          MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$MAKO_MINECRAFT_DIR" || true
+          for name in $(ls bins); do
+            join --client "window-$name" --out "$out/join-window-$name.json" --command "bash -c 'exec env WGPU_BACKEND=vulkan xvfb-run -a -s \"-screen 0 1280x1024x24\" timeout 90 $root/bins/$name/mako-client --connect localhost:25599 --game-version 1.21.11 --name W$name >> $out/window-$name.log 2>&1'" | tee -a "$out/summary.txt" || true
+          done
+          cat "$out/real-join.log" "$out/summary.txt"
+          cp .local/grim-server/logs/latest.log "$out/grim.log"
+          bash tools/grim-server.sh --stop || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
