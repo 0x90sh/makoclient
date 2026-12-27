@@ -167,6 +167,11 @@ fn run_client() -> Result<()> {
             .and_then(|i| args.get(i + 1))
             .map(String::as_str)
     };
+    if !has("--headless") && value("--screenshot").is_none() {
+        startup::read_ahead(
+            value("--game-version") == Some(ProtocolVersion::V1_21_11.game_version()),
+        );
+    }
     telemetry::set_started_by(if has("--quick-setup") {
         telemetry::StartedBy::QuickSetup
     } else if session_from_stdin {
