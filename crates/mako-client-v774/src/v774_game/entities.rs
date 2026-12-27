@@ -4242,6 +4242,37 @@ mod tests {
         )
     }
 
+    /// `heads_both` and `kinds_wall`, oracle runs 52172422578 and 52170127559, for worn, dropped,
+    /// framed and displayed heads.
+    #[test]
+    fn a_worn_head_without_a_skin_wears_the_default_one_of_its_id() {
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ResolvableProfile};
+        let mut client = EntitiesV774Client::default();
+        let mut worn = |body: Option<&str>, uuid| {
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: Vec::new(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let stack = Slot {
+                count: 1,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                ..Slot::default()
+            };
+            client.profile_skin_slot(1, &stack)
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(worn(alex, Some(5)), default_skin_slot(0));
+        assert_eq!(worn(None, Some(5)), default_skin_slot(5));
+        assert_eq!(worn(None, None), steve_slot());
+    }
+
     #[test]
     fn an_invisible_burning_entity_shows_only_its_flames() {
         let (quads, _) = burning_zombie_quads(vec![(0, EntityDataValue::Byte(0x21))]);
