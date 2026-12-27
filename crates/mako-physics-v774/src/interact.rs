@@ -308,11 +308,13 @@ impl Interactor {
                 self.start_break(hit, false, progress, out);
                 return;
             }
+            // The new block gets no progress on this tick either (`sweep`).
             Some(dig) if dig.pos != pos => {
                 if let Some(packet) = self.abort(hit.face) {
                     out.push(packet);
                 }
                 self.start_break(hit, false, progress, out);
+                return;
             }
             _ => {}
         }
@@ -596,7 +598,7 @@ mod tests {
             ["swing"]
         );
         let packets = continue_packets(&mut interactor, Some(&other), false, 0.1);
-        assert_eq!(kinds(&packets), ["action", "action", "swing", "swing"]);
+        assert_eq!(kinds(&packets), ["action", "action", "swing"]);
         let InteractionPacket::Action(abort) = packets[0] else {
             panic!("expected an action");
         };
@@ -608,7 +610,7 @@ mod tests {
         assert_eq!(interactor.digging(), Some(BlockPos { x: 2, y: -61, z: 1 }));
         assert_eq!(
             interactor.dig_progress(),
-            Some((BlockPos { x: 2, y: -61, z: 1 }, 0.1))
+            Some((BlockPos { x: 2, y: -61, z: 1 }, 0.0))
         );
     }
 

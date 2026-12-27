@@ -120,6 +120,13 @@ Same skeleton as oracle-189, with modern block states:
   `press` and `shift` only send one event.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
+- `play_packets`: also list the clientbound packets that change the own player or its blocks
+  (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
+  bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
+  server back that long, so the client acts before an answer arrives.
+- `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
+  in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
+  tick has no new click.
 - `inventory` slots are 0..26, the three main inventory rows (the recorder
   writes them into `Inventory` slots 9..35, matching the player menu order);
   `hotbar` slots are 0..8, `armor` slots are 0..3 (feet, legs, chest, head).

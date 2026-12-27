@@ -3310,7 +3310,7 @@ impl Game {
                 }
             }
             PlayEvent::SectionBlocksUpdate(update) => {
-                if self.world.apply_section_blocks_update(&update) > 0 {
+                if self.local.apply_section_update(&mut self.world, &update) > 0 {
                     let section = update.section;
                     self.mark_section_with_neighbours(SectionPos {
                         x: section.x,
