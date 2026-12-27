@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 use std::sync::LazyLock;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use mako_assets::{Image, VersionJar};
 
 use super::by_name::ByName;
@@ -1496,16 +1496,43 @@ fn ear(name: &str) -> Option<(f32, f32, f32)> {
     }
 }
 
+/// [`Joint::matrix`] multiplied out: most joints turn about one axis or none, so most of its
+/// sines and its three products are not needed.
+pub(super) fn joint_matrix(joint: &Joint) -> Mat4 {
+    let turn = |angle: f32| {
+        if angle == 0.0 {
+            (0.0, 1.0)
+        } else {
+            angle.sin_cos()
+        }
+    };
+    let [(sx, cx), (sy, cy), (sz, cz)] = joint.angles.to_array().map(turn);
+    Mat4::from_cols(
+        Vec4::new(cz * cy, sz * cy, -sy, 0.0),
+        Vec4::new(cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx, 0.0),
+        Vec4::new(cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx, 0.0),
+        (joint.pivot * PIXEL).extend(1.0),
+    )
+}
+
+/// How far each pair of spider legs is turned forward and lifted at this stride.
+fn spider_steps(stride: f32, amount: f32) -> ([f32; 4], [f32; 4]) {
+    let phases = [0.0, PI, PI / 2.0, PI * 1.5];
+    (
+        phases.map(|phase| -((stride * 2.0 + phase).cos() * 0.4) * amount),
+        phases.map(|phase| ((stride + phase).sin() * 0.4).abs() * amount),
+    )
+}
+
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
     let amount = pose.limb_amount;
-    let flap = if pose.on_ground {
-        0.0
+    let (f, f1) = if pose.swing == 0.0 {
+        (0.0, 0.0)
     } else {
-        (pose.age * 0.9).sin() + 1.0
+        let rest = 1.0 - pose.swing;
+        ((pose.swing * PI).sin(), ((1.0 - rest * rest) * PI).sin())
     };
-    let f = (pose.swing * PI).sin();
-    let f1 = ((1.0 - (1.0 - pose.swing) * (1.0 - pose.swing)) * PI).sin();
     let sway = (pose.age * 0.09).cos() * 0.05 + 0.05;
     let bob = (pose.age * 0.067).sin() * 0.05;
     // Measured on the real client (`1.21.11-shots-swing`, run 50550152530): held-out zombie arms
@@ -1514,7 +1541,6 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     // and `undead_arms`).
     let strike = f * 1.2 - f1 * 0.4;
     let raise = -PI / if pose.aggressive { 1.5 } else { 2.25 } + strike;
-    let golem_t = triangle(pose.limb_swing, 13.0);
     const SPIDER_Z: [f32; 8] = [
         -PI / 4.0,
         PI / 4.0,
@@ -1535,18 +1561,7 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         -FRAC_PI_8 * 2.0,
         FRAC_PI_8 * 2.0,
     ];
-    let spider_d = [
-        -((stride * 2.0).cos() * 0.4) * amount,
-        -((stride * 2.0 + PI).cos() * 0.4) * amount,
-        -((stride * 2.0 + PI / 2.0).cos() * 0.4) * amount,
-        -((stride * 2.0 + PI * 1.5).cos() * 0.4) * amount,
-    ];
-    let spider_l = [
-        (stride.sin() * 0.4).abs() * amount,
-        ((stride + PI).sin() * 0.4).abs() * amount,
-        ((stride + PI / 2.0).sin() * 0.4).abs() * amount,
-        ((stride + PI * 1.5).sin() * 0.4).abs() * amount,
-    ];
+    let mut spider = None;
     let swim_amount = pose.swim.clamp(0.0, 1.0);
     // Only the player models carry a cape and folded wings.
     let player = parts
@@ -1656,8 +1671,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             PartAnim::SpiderLeg { index } => {
                 let i = usize::from(index.min(7));
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-                a.z = SPIDER_Z[i] + sign * spider_l[i / 2];
-                a.y = SPIDER_Y[i] + sign * spider_d[i / 2];
+                let (forward, lift) = spider.get_or_insert_with(|| spider_steps(stride, amount));
+                a.z = SPIDER_Z[i] + sign * lift[i / 2];
+                a.y = SPIDER_Y[i] + sign * forward[i / 2];
             }
             PartAnim::VexWing { side } => {
                 let pin = f32::from_bits(VEX_WING_PIN.load(std::sync::atomic::Ordering::Relaxed));
@@ -1675,13 +1691,18 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 }
             }
             PartAnim::Wing { side } => {
+                let flap = if pose.on_ground {
+                    0.0
+                } else {
+                    (pose.age * 0.9).sin() + 1.0
+                };
                 a.z = side * flap;
             }
             PartAnim::GolemLeg { side } => {
-                a.x = side * 1.5 * golem_t * amount;
+                a.x = side * 1.5 * triangle(pose.limb_swing, 13.0) * amount;
             }
             PartAnim::GolemArm { side } => {
-                a.x = (-0.2 + side * 1.5 * golem_t) * amount;
+                a.x = (-0.2 + side * 1.5 * triangle(pose.limb_swing, 13.0)) * amount;
             }
             PartAnim::GuardianTail { amp } => {
                 a.y = amp * (pose.age * GUARDIAN_TAIL_RATE + GUARDIAN_TAIL_PHASE).sin();
@@ -1768,6 +1789,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 }
                 _ => {}
             }
+        }
+        if pose.spyglass == [false; 2] {
+            continue;
         }
         // The raised arm follows the head, so the glass stays at the eye. The angles are fitted
         // to the real client's frame (`1.21.11-shots-overlays` `spyglass_views-front`).
@@ -2138,7 +2162,7 @@ impl MobModel {
             } else {
                 mats[usize::from(part.parent)]
             };
-            let m = group * joints[i].matrix();
+            let m = group * joint_matrix(&joints[i]);
             mats[i] = m;
             let hidden = matches!(part.anim, PartAnim::Accessory { bit, .. } if pose.accessories & (1 << bit) == 0);
             let skip = hidden
@@ -2971,6 +2995,25 @@ mod tests {
                 assert_eq!(quad.uvs[2], [u1, bottom]);
                 assert!(quad.overlay && !quad.translucent && quad.part == "part");
             }
+        }
+    }
+
+    #[test]
+    fn a_joints_matrix_is_the_product_of_its_turns() {
+        for angles in [
+            Vec3::ZERO,
+            Vec3::new(0.7, 0.0, 0.0),
+            Vec3::new(0.0, -2.1, 0.4),
+            Vec3::new(1.3, 0.2, -0.9),
+        ] {
+            let joint = Joint {
+                pivot: Vec3::new(5.0, -2.0, 11.5),
+                angles,
+            };
+            assert!(
+                joint_matrix(&joint).abs_diff_eq(joint.matrix(), 1e-6),
+                "{angles}"
+            );
         }
     }
 

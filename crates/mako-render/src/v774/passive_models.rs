@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use glam::{Mat4, Vec3};
 
 use super::by_name::ByName;
-use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, push_cube};
+use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, joint_matrix, push_cube};
 use crate::mob_parts::{Cube, MAX_PARTS, NO_PARENT, c};
 use crate::player_model::Joint;
 
@@ -405,7 +405,7 @@ impl PModel {
             } else {
                 mats[usize::from(part.parent)]
             };
-            mats[i] = group * joints[i].matrix();
+            mats[i] = group * joint_matrix(&joints[i]);
             if part.scale != 1.0 {
                 mats[i] *= Mat4::from_scale(Vec3::splat(part.scale));
             }
