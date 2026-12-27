@@ -1,4 +1,23 @@
+use std::fmt;
+
 use crate::chat::{self, Translations};
+
+/// The end of a server connection, or a join that failed. The text can hold the server's address and what the
+/// server wrote, so it is for the player only and never leaves the computer.
+#[derive(Debug)]
+pub struct ConnectionEnded(pub String);
+
+impl fmt::Display for ConnectionEnded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConnectionEnded {}
+
+pub fn is_connection_end(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<ConnectionEnded>().is_some()
+}
 
 /// The English text of the translation keys a server sends as a kick reason
 /// (public vanilla wording). A key that is not listed comes back unchanged.
@@ -59,8 +78,21 @@ pub fn friendly_connect_error(error: &anyhow::Error, address: &str) -> Option<St
 
 #[cfg(test)]
 mod friendly_connect_error_tests {
-    use super::friendly_connect_error;
+    use super::{ConnectionEnded, friendly_connect_error, is_connection_end};
     use anyhow::Context;
+
+    #[test]
+    fn a_connection_end_is_known_under_other_context() {
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        let error = Err::<(), _>(refused)
+            .context(ConnectionEnded("cannot configure h:1".into()))
+            .context("cannot start")
+            .unwrap_err();
+        assert!(is_connection_end(&error));
+        assert!(format!("{error:#}").starts_with("cannot start: cannot configure h:1: "));
+        assert!(friendly_connect_error(&error, "h:1").is_some());
+        assert!(!is_connection_end(&anyhow::anyhow!("no graphics card")));
+    }
 
     #[test]
     fn kick_reason_keys_read_as_english() {
