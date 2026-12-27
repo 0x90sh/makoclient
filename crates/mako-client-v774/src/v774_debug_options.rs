@@ -222,9 +222,9 @@ impl Entries {
         on && (!reduced || entry.with_reduced_info())
     }
 
-    /// Whether some line of text shows without the debug screen.
+    /// Whether some line of text or the axes show without the debug screen.
     pub fn any_always(&self) -> bool {
-        self.shows[..TEXTS].contains(&Show::Always)
+        self.shows[..TEXTS].contains(&Show::Always) || self.get(Entry::Crosshair) == Show::Always
     }
 }
 

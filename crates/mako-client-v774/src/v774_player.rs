@@ -175,11 +175,10 @@ impl TickClock {
     }
 }
 
-/// Milliseconds on a clock of this process, which a ping carries there and back.
+/// Milliseconds since the program started, which a ping carries there and back. The real client's
+/// count from its start too: 26993 in the first ping 27 seconds after it (oracle run 52142511949).
 pub fn clock_millis() -> i64 {
-    static START: std::sync::LazyLock<std::time::Instant> =
-        std::sync::LazyLock::new(std::time::Instant::now);
-    i64::try_from(START.elapsed().as_millis()).unwrap_or(i64::MAX)
+    i64::try_from(mako_client_base::startup::elapsed().as_millis()).unwrap_or(i64::MAX)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -4255,13 +4254,13 @@ impl LocalPlayer {
     /// 52142511949, scenarios `ping` and `f3_ping`).
     fn tick_charts(&mut self, out: &mut Vec<Outgoing>) {
         let (tick_times, ping) = self.charts;
-        if std::mem::replace(&mut self.tick_times_asked, tick_times) != tick_times {
-            out.push(Outgoing::TickTimes(tick_times));
-        }
         if ping {
             out.push(Outgoing::PingRequest(PingRequest {
                 payload: clock_millis(),
             }));
+        }
+        if std::mem::replace(&mut self.tick_times_asked, tick_times) != tick_times {
+            out.push(Outgoing::TickTimes(tick_times));
         }
     }
 

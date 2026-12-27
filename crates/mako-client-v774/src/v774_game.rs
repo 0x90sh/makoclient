@@ -8279,10 +8279,17 @@ impl Game {
     }
 
     fn close_debug_options(&mut self) {
-        if self.debug_options.take().is_some() {
-            self.debug.entries.save(Entries::path().as_deref());
+        if self.leave_debug_options() {
             self.set_grab(true);
         }
+    }
+
+    fn leave_debug_options(&mut self) -> bool {
+        let open = self.debug_options.take().is_some();
+        if open {
+            self.debug.entries.save(Entries::path().as_deref());
+        }
+        open
     }
 
     fn close_pack_screen(&mut self) {
@@ -9893,7 +9900,10 @@ impl Game {
         }
     }
 
+    /// The screens of ours that a screen of the server, the death screen or the pause menu
+    /// replaces. The mouse stays with the new screen.
     fn close_mod_menu(&mut self) {
+        self.leave_debug_options();
         if let Some(menu) = &mut self.mod_menu
             && crate::v774_mod_menu::yield_to_screen(
                 menu.as_mut(),
