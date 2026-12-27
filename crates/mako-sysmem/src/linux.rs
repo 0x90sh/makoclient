@@ -37,6 +37,18 @@ pub fn release_system_heap() {
 #[cfg(not(target_env = "gnu"))]
 pub fn release_system_heap() {}
 
+/// Where the system hands out 2 MiB pages by itself, a few KiB in use can hold 2 MiB of RAM. The
+/// speed they bring is not worth that on a machine with 4 GB, so this process opts out there.
+pub fn use_small_pages_on_small_machines() {
+    const SMALL: u64 = 6 << 30;
+    if total_memory().is_none_or(|total| total >= SMALL) {
+        return;
+    }
+    let (on, unused): (libc::c_ulong, libc::c_ulong) = (1, 0);
+    // SAFETY: this prctl takes four plain numbers and only sets a flag of this process.
+    unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, on, unused, unused, unused) };
+}
+
 /// The bytes behind `name` in `/proc/meminfo`, whose values are in KiB.
 fn meminfo(text: &str, name: &str) -> Option<u64> {
     let value = text

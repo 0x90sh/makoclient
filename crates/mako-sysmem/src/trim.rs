@@ -36,6 +36,8 @@ pub fn start_returning_memory() {
         if std::env::var_os("MAKO_MEM_TRIM").is_some_and(|value| value == "0") {
             return;
         }
+        #[cfg(target_os = "linux")]
+        os::use_small_pages_on_small_machines();
         let spawned = std::thread::Builder::new()
             .name("mako-memory".into())
             .spawn(run);
