@@ -3248,7 +3248,7 @@ impl EntitiesV774Client {
         }
         let shadow = Shadow {
             feet: absolute,
-            radius: shadow_radius(name, baby, slime_size),
+            radius: shadow_radius(name, baby, slime_size) * self.attribute_scale(entity),
             strength: 1.0,
         };
         push_shadow(

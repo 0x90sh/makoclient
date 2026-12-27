@@ -1982,7 +1982,7 @@ fn snow_golem_layers(look: &Look, out: &mut Layers) {
 pub static PASSIVE_MODELS: [PModel; 18] = [
     model("minecraft:cat", 0.8, &CAT_PARTS, cat_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:ocelot", 1.0, &CAT_PARTS, ocelot_layers, 0.4).with_baby(Baby::Whole),
-    model("minecraft:rabbit", 1.0, &RABBIT_PARTS, rabbit_layers, 0.3).with_baby(Baby::Whole),
+    model("minecraft:rabbit", 0.6, &RABBIT_PARTS, rabbit_layers, 0.3).with_baby(Baby::Whole),
     model("minecraft:fox", 1.0, &FOX_PARTS, fox_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:bee", 1.0, &BEE_PARTS, bee_layers, 0.4).with_baby(Baby::Whole),
     model("minecraft:parrot", 1.0, &PARROT_PARTS, parrot_layers, 0.3),
