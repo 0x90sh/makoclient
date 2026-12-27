@@ -5816,6 +5816,8 @@ impl Game {
                     ))
                 };
                 let (main_name, off_name) = (name(frame.visible), name(off.visible));
+                let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
+                    .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
                     [main_name.as_deref(), off_name.as_deref()],
@@ -5825,11 +5827,13 @@ impl Game {
                         name: main,
                         lowered: frame.lowered,
                         glint: crate::v774_hud::glints(frame.visible, &self.world.registries),
+                        skull: main_skull,
                     },
                     off: HandItem {
                         name: off_hand,
                         lowered: off.lowered,
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
+                        skull: off_skull,
                     },
                     left_handed: self.options.modern.int(Setting::MainHand) == 0,
                     sway: frame.sway,

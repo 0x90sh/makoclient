@@ -18,7 +18,7 @@ mod trims;
 mod using;
 pub(super) mod vehicles;
 pub mod visibility;
-mod worn_head;
+pub(crate) mod worn_head;
 
 use crate::v774_displays::Placement;
 use crate::v774_draw_range::DrawRange;
@@ -2262,6 +2262,19 @@ impl EntitiesV774Client {
                 (mob_base_slot(Self::model_index(model)), model.tex_size)
             }
         })
+    }
+
+    /// The texture cell and its size of a head in the own first-person hand, `None` for any other
+    /// item. `owner` keeps the skins of two heads apart.
+    pub fn hand_skull(
+        &mut self,
+        world: &World,
+        owner: u128,
+        stack: &Slot,
+    ) -> Option<(u16, [u32; 2])> {
+        let name = world.item_name(stack.item_id)?;
+        let kind = worn_head::HeadKind::of_item(name)?;
+        self.skull_cell(kind, owner, Some(stack))
     }
 
     /// Draws a skull item (`kind`) placed by `matrix`, with the skin of `stack`'s profile.
