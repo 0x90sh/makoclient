@@ -557,8 +557,9 @@ mod tests {
         let start = std::time::Instant::now();
         while !outline.prepare(&device, &entities, (64, 32), false) {
             assert!(outline.targets.is_none());
-            assert!(start.elapsed().as_secs() < 20, "never ready");
-            std::thread::yield_now();
+            // Other tests may keep the threads that build busy for a while.
+            assert!(start.elapsed().as_secs() < 300, "never ready");
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(outline.targets.is_some());
         let mut picture = GlowOutline::new(color, depth);
