@@ -2131,6 +2131,7 @@ impl App {
             self.mobs_loaded,
             self.panorama_loaded,
         ) = assets.apply(renderer, self.skins.clone());
+        self.skins.redraw_faces(renderer);
         self.particles.set_items(self.item_icons.clone());
         self.hud.set_font(self.font.clone());
         self.hud.items = self.item_icons.clone();
