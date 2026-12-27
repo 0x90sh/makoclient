@@ -769,9 +769,9 @@ pub fn default_skin_path(index: usize) -> String {
 
 /// The cape's turn back and to the side beyond its rest (radians) while its wearer is `lag` blocks
 /// ahead of the point it trails toward; `step` is the swing of the own walk in degrees. In the real
-/// client a block ahead is 100 degrees, a block up or down 10, and the cape takes half of the first
-/// two: read off 864 recorded capes, exact to 0.03 degrees (`1.21.11-model-cape`, oracle run
-/// 52167150875).
+/// client a block ahead is 100 degrees, a block up or down 10 (fitted: 99.6, to the side 99.9, and
+/// 9.99), and the cape takes half of the first two, exact to 0.03 degrees in 864 recorded capes
+/// (`1.21.11-model-cape`, oracle run 52167150875).
 fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
     let (sin, cos) = body_yaw.to_radians().sin_cos();
     let forward = -sin * lag[0] + cos * lag[2];
@@ -3872,48 +3872,41 @@ mod tests {
         }
         assert_eq!(wearers.len(), 9);
         for frames in wearers.values() {
-            // Where the wearer was at a whole tick, from the straight line of two frames.
-            let place = |tick: f64| {
-                let of = |from: f64| {
-                    let inside = |f: &&[f64; 8]| f[0] >= from && f[0] <= from + 1.0;
-                    let first = frames.iter().find(inside)?;
-                    let last = frames.iter().rfind(inside)?;
-                    let share = (tick - first[0]) / (last[0] - first[0]);
-                    (last[0] - first[0] > 0.4)
-                        .then(|| [1, 2, 3].map(|i| first[i] + (last[i] - first[i]) * share))
-                };
-                of(tick).or_else(|| of(tick - 1.0))
-            };
-            // Everything rests at tick 20 to 22, long after the summoning.
+            let mut at = [frames[0][1], frames[0][2], frames[0][3]];
             let mut store = EntityStore::new();
-            let rest = (20..23)
-                .find(|&tick| place(f64::from(tick)).is_some())
-                .unwrap();
-            let [x, y, z] = place(f64::from(rest)).unwrap();
-            store.spawn(&spawn(7, 1, 0, x, y, z));
+            store.spawn(&spawn(7, 1, 0, at[0], at[1], at[2]));
             let mut motions = Motions::default();
             motions.track_rules(&store, |_| MotionRules {
                 exact: true,
                 ..motion_rules("minecraft:mannequin")
             });
             let mut compared = 0;
-            for tick in rest + 1..48 {
-                let Some(at) = place(f64::from(tick)) else {
-                    break;
-                };
+            for start in 1..34 {
+                let start = f64::from(start);
+                let inside = |f: &&[f64; 8]| f[0] >= start && f[0] < start + 1.0;
+                // The place at the end of the tick, from the straight line its frames lie on. They
+                // move from tick 23 on.
+                if let Some(last) = frames.iter().rfind(inside) {
+                    let first = frames.iter().find(inside).unwrap();
+                    let whole = if last[0] - first[0] > 0.4 {
+                        [first[0], first[1], first[2], first[3]]
+                    } else {
+                        [start, at[0], at[1], at[2]]
+                    };
+                    let share = (start + 1.0 - whole[0]) / (last[0] - whole[0]).max(0.25);
+                    at = [1, 2, 3].map(|i| whole[i] + (last[i] - whole[i]) * share);
+                } else {
+                    assert!(start < 23.0, "no frame in tick {start}");
+                }
                 store.get_mut(7).unwrap().position = at;
                 motions.advance(0.05, &store);
-                let start = f64::from(tick - 1);
-                for frame in frames
-                    .iter()
-                    .filter(|f| f[0] >= start && f[0] < start + 1.0)
-                {
+                for frame in frames.iter().filter(inside) {
                     let pose = motions.get(7).unwrap().sample((frame[0] - start) as f32);
                     let ours = cape_swing(pose.cape_lag, frame[4] as f32, 0.0).map(f32::to_degrees);
                     let real = [frame[5] / 2.0 + frame[7], -frame[6] / 2.0];
                     for (ours, real) in ours.into_iter().zip(real) {
                         assert!(
-                            (f64::from(ours) - real).abs() < 0.8,
+                            (f64::from(ours) - real).abs() < 0.6,
                             "{frame:?}: {ours}, {real}"
                         );
                     }

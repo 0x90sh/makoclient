@@ -132,9 +132,9 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
     from + wrap_degrees(to - from) * t
 }
 
-/// The share of the way the cape's point closes a tick (fitted to the recorded cape values of the own
-/// player and of mannequins moved at 0.1 to 0.45 blocks a tick, `1.21.11-model-cape`, oracle runs
-/// 52156907421 and 52167150875).
+/// The share of the way the cape's point closes a tick. Fitted together with the turn for a block to
+/// 234 recorded capes of nine mannequins that were moved in all directions: 0.2497; with 0.2 and 0.3
+/// the error is more than ten times as big (`1.21.11-model-cape`, oracle run 52167150875).
 const CAPE_FOLLOW: f64 = 0.25;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
@@ -973,6 +973,10 @@ pub struct Motion {
 
 impl Motion {
     pub fn new(entity: &Entity) -> Self {
+        // The cape of somebody new hangs toward the middle of the world (the same recording).
+        let cape_lag = entity
+            .position
+            .map(|p| if p.abs() > CAPE_SNAP { 0.0 } else { p });
         Self {
             uuid: entity.uuid,
             seen: (entity.position, entity.yaw, entity.pitch),
@@ -1021,9 +1025,9 @@ impl Motion {
             shield: false,
             wings: [0.0; 3],
             prev_wings: [0.0; 3],
-            cape_chase: entity.position,
-            prev_cape_lag: [0.0; 3],
-            cape_lag: [0.0; 3],
+            cape_chase: std::array::from_fn(|i| entity.position[i] - cape_lag[i]),
+            prev_cape_lag: cape_lag,
+            cape_lag,
             seat: None,
             rider: 0,
             rider_drop: 0.0,
