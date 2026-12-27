@@ -1,7 +1,7 @@
 //! The fishing bobber and its line.
 //!
 //! Measured on the frames of the real 1.21.11 client (`1.21.11-shots-thrown-more`, run 51203850660,
-//! `-line`, run 51205283107, and `-window`, run 52106719952).
+//! `-line`, run 51205283107, `-window`, run 52106719952, and `-pieces`, run 52117520888).
 
 use std::f32::consts::PI;
 
@@ -28,7 +28,9 @@ pub fn bobber_quads(position: Vec3, face: Mat4, out: &mut Vec<MobQuad>) {
     });
 }
 
-/// Straight pieces a fishing line is drawn with.
+/// Straight pieces a fishing line is drawn with: of the numbers from 6 to 400 this one fits the
+/// corners in 12 of 15 frames best (`1.21.11-shots-thrown-pieces`, run 52117520888); the other three
+/// show only an almost straight end.
 const LINE_PIECES: usize = 16;
 /// The line's width in pixels, and the width of the window past which it grows with it: 2.51, 2.51
 /// and 2.49 pixels in windows 854, 1000 and 1920 wide, 3.31 in one of 2560.
