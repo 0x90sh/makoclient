@@ -149,6 +149,7 @@ pub fn checker_atlas() -> BlockAtlas {
             rgba,
         },
         tiles,
+        mips: None,
     }
 }
 
