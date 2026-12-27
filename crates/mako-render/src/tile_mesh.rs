@@ -589,20 +589,70 @@ struct SignFont<'a, U> {
 }
 
 pub struct TileBuilder {
-    sheet: TileSheet,
+    rects: HashMap<String, SheetRect>,
+    font_widths: [u8; 256],
+    banners: TileSheet,
     glyphs: Mutex<SignGlyphs>,
+}
+
+/// A small sheet with only the textures banners are composed from.
+fn banner_textures(sheet: &TileSheet) -> TileSheet {
+    let wanted: Vec<(&String, SheetRect)> = sheet
+        .rects
+        .iter()
+        .filter(|(name, _)| name.as_str() == "banner_base" || name.starts_with("banner/"))
+        .map(|(name, rect)| (name, *rect))
+        .collect();
+    let width = wanted.iter().map(|(_, rect)| rect.width).max().unwrap_or(0);
+    let row = (width as usize * 4).max(1);
+    let mut rgba = Vec::new();
+    let mut rects = HashMap::new();
+    for (name, rect) in wanted {
+        let lines: Option<Vec<&[u8]>> = (0..rect.height)
+            .map(|y| {
+                let start = ((rect.y + y) * sheet.image.width + rect.x) as usize * 4;
+                sheet.image.rgba.get(start..start + rect.width as usize * 4)
+            })
+            .collect();
+        let Some(lines) = lines else {
+            continue;
+        };
+        let y = (rgba.len() / row) as u32;
+        for line in lines {
+            rgba.extend_from_slice(line);
+            rgba.resize(rgba.len().next_multiple_of(row), 0);
+        }
+        rects.insert(name.clone(), SheetRect { x: 0, y, ..rect });
+    }
+    TileSheet {
+        image: Image {
+            width,
+            height: (rgba.len() / row) as u32,
+            rgba,
+        },
+        rects,
+        font_widths: sheet.font_widths,
+    }
 }
 
 impl TileBuilder {
     pub fn new(sheet: TileSheet) -> Self {
         Self {
-            sheet,
+            banners: banner_textures(&sheet),
+            rects: sheet.rects,
+            font_widths: sheet.font_widths,
             glyphs: Mutex::new(SignGlyphs::default()),
         }
     }
 
+    /// The banner textures alone, for composing banners. The picture of the whole sheet is not
+    /// kept: the graphics card has it.
     pub fn sheet(&self) -> &TileSheet {
-        &self.sheet
+        &self.banners
+    }
+
+    fn rect(&self, name: &str) -> Option<SheetRect> {
+        self.rects.get(name).copied()
     }
 
     fn painter<'a>(
@@ -612,7 +662,7 @@ impl TileBuilder {
         light: [f32; 2],
         tint: [f32; 4],
     ) -> Option<Painter<'a>> {
-        let sheet = self.sheet.rect(name)?;
+        let sheet = self.rect(name)?;
         Some(painter_on(out, sheet, light, tint))
     }
 
@@ -892,11 +942,11 @@ impl TileBuilder {
         out: &mut Vec<TileVertex>,
         font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
     ) {
-        let Some(ascii) = self.sheet.rect("font") else {
+        let Some(ascii) = self.rect("font") else {
             return;
         };
         let cell = ascii.width as f32 / 16.0;
-        let widths = &self.sheet.font_widths;
+        let widths = &self.font_widths;
         let unicode = font.unicode;
         for (row, line) in lines.iter().enumerate() {
             let (width, end) = sign_line_fit(line, widths, unicode);
@@ -1148,7 +1198,7 @@ impl TileBuilder {
     }
 
     fn beam(&self, world: &World, at: [i32; 3], origin: IVec3, out: &mut Vec<TileVertex>) {
-        let Some(rect) = self.sheet.rect("beam") else {
+        let Some(rect) = self.rect("beam") else {
             return;
         };
         let u0 = rect.x as f32 / SHEET_W;
@@ -1412,6 +1462,39 @@ mod tests {
             },
             rects,
             font_widths: [5; 256],
+        }
+    }
+
+    #[test]
+    fn only_the_banner_textures_stay_in_memory() {
+        let solid = |width: u32, height: u32, value: u8| Image {
+            width,
+            height,
+            rgba: vec![value; (width * height * 4) as usize],
+        };
+        let full = mako_assets::pack_sheet(vec![
+            ("banner_base".into(), solid(64, 64, 10)),
+            ("banner/cross".into(), solid(32, 16, 20)),
+            ("sign".into(), solid(64, 32, 30)),
+        ])
+        .unwrap();
+        let builder = TileBuilder::new(full);
+        let kept = builder.sheet();
+        assert!(kept.rect("sign").is_none());
+        assert!(builder.rect("sign").is_some());
+        assert_eq!(kept.image.rgba.len(), 64 * (64 + 16) * 4);
+        assert_eq!((kept.image.width, kept.image.height), (64, 80));
+        for (name, value, size) in [
+            ("banner_base", 10, (64, 64)),
+            ("banner/cross", 20, (32, 16)),
+        ] {
+            let rect = kept.rect(name).unwrap();
+            assert_eq!((rect.width, rect.height), size);
+            for y in rect.y..rect.y + rect.height {
+                let start = ((y * kept.image.width + rect.x) * 4) as usize;
+                let line = &kept.image.rgba[start..start + rect.width as usize * 4];
+                assert!(line.iter().all(|&byte| byte == value), "{name}");
+            }
         }
     }
 
