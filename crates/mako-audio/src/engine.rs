@@ -1,7 +1,7 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -70,7 +70,7 @@ pub struct TrackState {
 }
 
 pub struct Audio {
-    captions: Arc<HashMap<String, Caption>>,
+    captions: Arc<OnceLock<HashMap<String, Caption>>>,
     track: Arc<TrackState>,
     requests: Option<Sender<Request>>,
     listener: Arc<SharedListener>,
@@ -91,11 +91,8 @@ impl Audio {
     }
 
     pub fn start<F: SoundFiles>(files: F, volumes: Arc<Volumes>) -> Self {
-        let Some(catalog) = Catalog::load(&files) else {
-            log::warn!("audio disabled: no sound list in the Minecraft assets");
-            return Self::silent(volumes);
-        };
-        let captions = Arc::new(catalog.captions());
+        let captions: Arc<OnceLock<HashMap<String, Caption>>> = Arc::default();
+        let worker_captions = captions.clone();
         let listener = Arc::new(SharedListener::default());
         let active = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
@@ -107,6 +104,12 @@ impl Audio {
         let spawned = std::thread::Builder::new()
             .name("mako-audio".into())
             .spawn(move || {
+                // Read here: parsing the list and looking for its files would hold up the start.
+                let Some(catalog) = Catalog::load(&files) else {
+                    log::warn!("audio disabled: no sound list in the Minecraft assets");
+                    return;
+                };
+                let _ = worker_captions.set(catalog.captions());
                 worker(
                     files,
                     catalog,
@@ -133,7 +136,7 @@ impl Audio {
 
     /// The words of the sound event `event`, if it has any.
     pub fn caption(&self, event: &str) -> Option<&Caption> {
-        self.captions.get(bare(event))
+        self.captions.get()?.get(bare(event))
     }
 
     pub fn volumes(&self) -> &Arc<Volumes> {
