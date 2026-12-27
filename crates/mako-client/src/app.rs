@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image, MinecraftDir, ResourcePack, VersionJar};
 use mako_audio::{MusicContext, Volumes};
@@ -104,6 +104,7 @@ use crate::needles::{NeedleView, Needles};
 use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, parse_uuid};
 use crate::options_menu::OptionsMenu;
 use crate::pack_browser::{BrowserAction, PackBrowser};
+use crate::pack_change::{PackChange, PackChanges, ServerPack};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
 use crate::pack_sky::{PackSky, shows_pack};
 use crate::packs;
@@ -476,6 +477,7 @@ pub struct App {
     pack_prompt: Option<(ResourcePackSend, PackPrompt)>,
     pack_download: Option<PackDownload>,
     pack_requests: VecDeque<ResourcePackSend>,
+    pack_changes: PackChanges<Result<LoadedPacks>>,
     game_options: GameOptions,
     limiter: FrameLimiter,
     logic_limiter: FrameLimiter,
@@ -1517,6 +1519,55 @@ struct LoadedAssets {
     hd_capes: crate::cosmetics::DecodedHd,
 }
 
+/// What a change of the resource packs puts to use.
+struct LoadedPacks {
+    local: Vec<ResourcePack>,
+    server: Option<ResourcePack>,
+    code: String,
+    assets: ClientAssets,
+}
+
+impl LoadedPacks {
+    fn load(
+        local: Vec<ResourcePack>,
+        server: Option<ResourcePack>,
+        checker: bool,
+        code: String,
+    ) -> Result<Self> {
+        let assets = ClientAssets::load(pack_stack(&local, server.as_ref()), checker, &code)?;
+        Ok(Self {
+            local,
+            server,
+            code,
+            assets,
+        })
+    }
+
+    /// Loads what `change` asks for on top of the packs in use now.
+    fn for_change(
+        change: PackChange,
+        local: Vec<ResourcePack>,
+        server: Option<ResourcePack>,
+        checker: bool,
+        code: String,
+    ) -> Result<Self> {
+        let (local, server) = match change {
+            PackChange::Selected(names) => (selected_packs(&pack_inventory(), &names), server),
+            PackChange::Menu { packs, .. } => (packs, server),
+            PackChange::Server { pack, .. } => {
+                let pack = match pack {
+                    ServerPack::Downloaded(pack) => pack,
+                    ServerPack::Level(path) => packs::load_level(&path)?,
+                };
+                (local, Some(pack))
+            }
+            PackChange::LeaveServer => (local, server),
+            PackChange::Defaults => (Vec::new(), None),
+        };
+        Self::load(local, server, checker, code)
+    }
+}
+
 fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets {
     let mut local_packs = if names.is_empty() {
         Vec::new()
@@ -1809,6 +1860,7 @@ impl App {
             pack_prompt: None,
             pack_download: None,
             pack_requests: VecDeque::new(),
+            pack_changes: PackChanges::default(),
             game_options,
             limiter: FrameLimiter::default(),
             logic_limiter: FrameLimiter::default(),
@@ -2147,6 +2199,10 @@ impl App {
 
     /// Hands the window to a 1.21.11 game once its assets and join are ready.
     fn poll_modern(&mut self) {
+        // A pack that is still loading needs the renderer, which the other game takes along.
+        if self.pack_changes.busy() {
+            return;
+        }
         let Some(polled) = self
             .modern
             .as_mut()
@@ -2225,7 +2281,14 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
-            if let Err(error) = self.reload_packs(self.local_packs.clone()) {
+            // The renderer has the textures of the other game, so there is nothing to show until these are there.
+            let loaded = LoadedPacks::load(
+                self.local_packs.clone(),
+                None,
+                self.options.checker,
+                self.game_options.lang.clone(),
+            );
+            if let Err(error) = loaded.and_then(|loaded| self.use_packs(loaded)) {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
             self.apply_options();
@@ -2269,9 +2332,78 @@ impl App {
         }
     }
 
-    fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
-        let mut assets =
-            ClientAssets::load(packs.clone(), self.options.checker, &self.game_options.lang)?;
+    fn change_packs(&mut self, change: PackChange) {
+        self.pack_changes.push(change);
+        self.start_pack_change();
+    }
+
+    fn start_pack_change(&mut self) {
+        self.pack_changes.start(|change| {
+            let change = change.clone();
+            let (local, server) = (self.local_packs.clone(), self.server_pack.clone());
+            let (checker, code) = (self.options.checker, self.game_options.lang.clone());
+            move || LoadedPacks::for_change(change, local, server, checker, code)
+        });
+    }
+
+    /// Puts the packs that have finished loading to use, and starts the next change.
+    fn poll_pack_change(&mut self) {
+        if let Some((change, loaded)) = self.pack_changes.poll() {
+            let result = loaded
+                .unwrap_or_else(|| Err(anyhow!("the resource pack loader broke off")))
+                .and_then(|loaded| self.use_packs(loaded));
+            self.finish_pack_change(change, result);
+        }
+        self.start_pack_change();
+    }
+
+    fn finish_pack_change(&mut self, change: PackChange, result: Result<Option<ResourcePack>>) {
+        match (change, result) {
+            (PackChange::Menu { names, .. }, Ok(_)) => self.close_pack_menu(names),
+            (PackChange::Menu { .. }, Err(error)) => {
+                log::warn!("cannot apply resource packs: {error:#}");
+                if let Some(menu) = &mut self.pack_menu {
+                    menu.set_error("Could not load the selected resource packs.".into());
+                }
+            }
+            (PackChange::Server { hash, pack }, result) => {
+                let downloaded = matches!(pack, ServerPack::Downloaded(_));
+                let status = match result {
+                    Ok(server) => {
+                        self.server_pack = server;
+                        ResourcePackResult::SuccessfullyLoaded
+                    }
+                    Err(error) => {
+                        let from = if downloaded { "server" } else { "world" };
+                        log::warn!("{from} resource pack failed: {error:#}");
+                        ResourcePackResult::FailedDownload
+                    }
+                };
+                self.send_pack_status(hash, status);
+                self.next_pack_request(downloaded);
+            }
+            (_, Ok(_)) => {}
+            (PackChange::Selected(_), Err(error)) => {
+                log::warn!("cannot apply resource packs: {error:#}");
+            }
+            (PackChange::LeaveServer, Err(error)) => {
+                log::warn!("cannot restore local resource packs: {error:#}");
+                self.pack_changes.push_first(PackChange::Defaults);
+            }
+            (PackChange::Defaults, Err(error)) => {
+                log::warn!("cannot restore default resources: {error:#}");
+            }
+        }
+    }
+
+    /// Hands loaded packs to the renderer and the sounds, and returns the server's one of them.
+    fn use_packs(&mut self, loaded: LoadedPacks) -> Result<Option<ResourcePack>> {
+        let LoadedPacks {
+            local,
+            server,
+            code,
+            mut assets,
+        } = loaded;
         let Some(mut gfx) = self.gfx.take() else {
             bail!("graphics are unavailable");
         };
@@ -2281,11 +2413,16 @@ impl App {
                 .set_tiles(mako_render::BlockTiles::new(&assets.atlas));
             self.tile_view = TileView::new(assets.tile_sheet.take(), &gfx.renderer);
             self.apply_assets(assets, &mut gfx.renderer);
-            self.reload_pack_audio(packs);
+            self.reload_pack_audio(pack_stack(&local, server.as_ref()));
         }
         self.gfx = Some(gfx);
         upload?;
-        Ok(())
+        // The language can have changed while the packs were loading.
+        if code != self.game_options.lang {
+            self.reload_language(pack_stack(&local, server.as_ref()));
+        }
+        self.local_packs = local;
+        Ok(server)
     }
 
     fn apply_options_to(&self, gfx: &mut Gfx) {
@@ -2882,15 +3019,9 @@ impl App {
         self.waypoint_menu = None;
         self.pack_inventory.clear();
         self.options_menu = OptionsMenu::new();
-        if self.server_pack.take().is_some()
-            && let Err(error) = self.reload_packs(self.local_packs.clone())
-        {
-            log::warn!("cannot restore local resource packs: {error:#}");
-            if let Err(error) = self.reload_packs(Vec::new()) {
-                log::warn!("cannot restore default resources: {error:#}");
-            } else {
-                self.local_packs.clear();
-            }
+        self.pack_changes.forget_server();
+        if self.server_pack.take().is_some() {
+            self.change_packs(PackChange::LeaveServer);
         }
         self.waiting_for_spawn = None;
         self.difficulty = None;
@@ -3402,7 +3533,7 @@ impl App {
                 packs::Source::Invalid => {
                     self.send_pack_status(request.hash, ResourcePackResult::FailedDownload);
                 }
-                packs::Source::Level(path) => self.load_level_pack(request.hash, &path),
+                packs::Source::Level(path) => self.load_level_pack(request.hash, path),
                 packs::Source::Remote if self.pack_requests.len() < packs::MAX_PENDING => {
                     self.pack_requests.push_back(request);
                 }
@@ -3861,11 +3992,16 @@ impl App {
             && !self.mod_menu.is_open()
             && !self.options_menu.is_open()
             && self.pack_prompt.is_none()
-            && self.pack_download.is_none()
+            && !self.fetching_pack()
             && self.pack_menu.is_none()
             && self.pack_browser.is_none()
             && self.waypoint_menu.is_none()
             && !self.containers.is_open()
+    }
+
+    /// `true` from accepting a server's pack until it is in use or has failed.
+    fn fetching_pack(&self) -> bool {
+        self.pack_download.is_some() || self.pack_changes.downloaded_pack()
     }
 
     fn run_physics(&mut self, dt: f32) -> Result<()> {
@@ -5055,7 +5191,7 @@ impl App {
             );
         }
         if outcome.language {
-            self.reload_language();
+            self.reload_language(pack_stack(&self.local_packs, self.server_pack.as_ref()));
         }
         if outcome.save {
             self.save_options();
@@ -5093,27 +5229,22 @@ impl App {
         self.pack_browser = Some(PackBrowser::new(mako_assets::GAME_VERSION, dir));
     }
 
-    fn apply_selected_packs(&mut self) {
-        let local = selected_packs(&pack_inventory(), &self.game_options.resource_packs);
-        match self.reload_packs(pack_stack(&local, self.server_pack.as_ref())) {
-            Ok(()) => self.local_packs = local,
-            Err(error) => log::warn!("cannot apply resource packs: {error:#}"),
-        }
-    }
-
+    /// "Done": the menu stays open until the packs are in use, and shows when they cannot be loaded.
     fn finish_pack_menu(&mut self) {
         let Some(menu) = &self.pack_menu else { return };
         let names = menu.selected();
-        if !names.is_empty() || names != self.game_options.resource_packs {
-            let local = selected_packs(&self.pack_inventory, &names);
-            if let Err(error) = self.reload_packs(pack_stack(&local, self.server_pack.as_ref())) {
-                log::warn!("cannot apply resource packs: {error:#}");
-                if let Some(menu) = &mut self.pack_menu {
-                    menu.set_error("Could not load the selected resource packs.".into());
-                }
-                return;
-            }
-            self.local_packs = local;
+        if names.is_empty() && self.game_options.resource_packs.is_empty() {
+            self.pack_menu = None;
+            self.pack_inventory.clear();
+            return;
+        }
+        let packs = selected_packs(&self.pack_inventory, &names);
+        self.change_packs(PackChange::Menu { names, packs });
+    }
+
+    /// Keeps the choice of the pack menu, whose packs are in use now.
+    fn close_pack_menu(&mut self, names: Vec<String>) {
+        if !self.pack_changes.choice_waits() {
             self.game_options.resource_packs = names;
             if let Err(error) = self
                 .game_options
@@ -5124,6 +5255,9 @@ impl App {
         }
         self.pack_menu = None;
         self.pack_inventory.clear();
+        if self.in_game && self.game_focused() {
+            self.set_grab(true);
+        }
     }
 
     fn send_pack_status(&mut self, hash: String, status: ResourcePackResult) -> bool {
@@ -5152,26 +5286,17 @@ impl App {
         }
     }
 
-    fn load_level_pack(&mut self, hash: String, path: &std::path::Path) {
+    fn load_level_pack(&mut self, hash: String, path: std::path::PathBuf) {
         if !path.is_file() {
             self.send_pack_status(hash, ResourcePackResult::FailedDownload);
-            return;
+        } else if self.pack_changes.server_packs() >= packs::MAX_PENDING {
+            self.send_pack_status(hash, ResourcePackResult::Declined);
+        } else if self.send_pack_status(hash.clone(), ResourcePackResult::Accepted) {
+            self.change_packs(PackChange::Server {
+                hash,
+                pack: ServerPack::Level(path),
+            });
         }
-        if !self.send_pack_status(hash.clone(), ResourcePackResult::Accepted) {
-            return;
-        }
-        let status = match packs::load_level(path).and_then(|pack| {
-            self.reload_packs(pack_stack(&self.local_packs, Some(&pack)))?;
-            self.server_pack = Some(pack);
-            Ok(())
-        }) {
-            Ok(()) => ResourcePackResult::SuccessfullyLoaded,
-            Err(error) => {
-                log::warn!("world resource pack failed: {error:#}");
-                ResourcePackResult::FailedDownload
-            }
-        };
-        self.send_pack_status(hash, status);
     }
 
     fn begin_pack(&mut self, request: ResourcePackSend, accept: bool) {
@@ -5211,7 +5336,7 @@ impl App {
     }
 
     fn poll_resource_packs(&mut self) {
-        let finished = self.pack_download.is_some();
+        let mut finished = false;
         if let Some(download) = &self.pack_download {
             let pack = match download.receiver.try_recv() {
                 Ok(pack) => pack,
@@ -5220,27 +5345,34 @@ impl App {
             };
             let hash = download.hash.clone();
             self.pack_download = None;
-            let status = match pack.and_then(|pack| {
-                self.reload_packs(pack_stack(&self.local_packs, Some(&pack)))?;
-                self.server_pack = Some(pack);
-                Ok(())
-            }) {
-                Ok(()) => ResourcePackResult::SuccessfullyLoaded,
+            match pack {
+                Ok(pack) => self.change_packs(PackChange::Server {
+                    hash,
+                    pack: ServerPack::Downloaded(pack),
+                }),
                 Err(error) => {
                     log::warn!("server resource pack failed: {error:#}");
-                    ResourcePackResult::FailedDownload
+                    self.send_pack_status(hash, ResourcePackResult::FailedDownload);
+                    finished = true;
                 }
-            };
-            self.send_pack_status(hash, status);
+            }
         }
+        self.next_pack_request(finished);
+    }
+
+    /// Takes the next pack a server asked for, once the ones before it are in use. `finished` when a download has
+    /// just ended.
+    fn next_pack_request(&mut self, finished: bool) {
         let mode = self.menu.pack_mode();
-        if self.pack_prompt.is_none()
-            && mode != PackMode::Prompt
+        let free = self.pack_prompt.is_none()
             && self.pack_download.is_none()
+            && self.pack_changes.server_packs() == 0;
+        if free
+            && mode != PackMode::Prompt
             && let Some(request) = self.pack_requests.pop_front()
         {
             self.begin_pack(request, mode == PackMode::Enabled);
-        } else if self.pack_prompt.is_none()
+        } else if free
             && mode == PackMode::Prompt
             && let Some(request) = self.pack_requests.pop_front()
         {
@@ -5289,7 +5421,7 @@ impl App {
             }
             return input;
         }
-        if self.pack_download.is_some() {
+        if self.fetching_pack() {
             return input;
         }
         if let Some(browser) = &mut self.pack_browser {
@@ -5344,6 +5476,9 @@ impl App {
         let Some(menu) = &mut self.pack_menu else {
             return false;
         };
+        if self.pack_changes.from_menu() && !matches!(event, WindowEvent::CursorMoved { .. }) {
+            return input;
+        }
         if escape {
             if !menu.cancel_confirmation() {
                 self.pack_menu = None;
@@ -5392,8 +5527,7 @@ impl App {
         input
     }
 
-    fn reload_language(&mut self) {
-        let packs = pack_stack(&self.local_packs, self.server_pack.as_ref());
+    fn reload_language(&mut self, packs: Vec<ResourcePack>) {
         let code = &self.game_options.lang;
         let lang = version(packs)
             .and_then(|mut jar| localized(&mut jar, code))
@@ -6293,7 +6427,9 @@ impl App {
             self.game_options = options;
             crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
             if packs_changed {
-                self.apply_selected_packs();
+                self.change_packs(PackChange::Selected(
+                    self.game_options.resource_packs.clone(),
+                ));
             }
             if toggled
                 && let Some(note) = self.net.as_mut().and_then(|net| net.set_recording(record))
@@ -9087,6 +9223,7 @@ impl App {
             self.poll_connect();
             self.reap_saves();
         }
+        self.poll_pack_change();
         if self.mod_menu.poll_import(&mut self.mods) {
             self.menu.reload_servers();
         }
@@ -9574,6 +9711,7 @@ impl App {
         let physics_active = self.physics_active();
         let third_person = self.view_perspective() != Perspective::First;
         let peakstone_typing = !self.game_focused();
+        let fetching_pack = self.fetching_pack();
         let player_look = self.own_skin_look();
         self.mod_menu
             .set_player(&self.player_name, player_look.skin, player_look.model);
@@ -9883,7 +10021,7 @@ impl App {
         }
         if let Some((_, prompt)) = &self.pack_prompt {
             prompt.draw(ui, &self.font, &self.lang);
-        } else if self.pack_download.is_some() {
+        } else if fetching_pack {
             PackPrompt::draw_downloading(ui, &self.font, &self.lang);
         }
         let legacy_menu = self.mod_menu.is_open()
@@ -9931,7 +10069,7 @@ impl App {
         let overlaid = self.pack_browser.is_some()
             || self.pack_menu.is_some()
             || self.pack_prompt.is_some()
-            || self.pack_download.is_some()
+            || fetching_pack
             || self.waypoint_menu.is_some();
         let dolls = self.menu_dolls(hud_sampled && !overlaid);
         if let Some(preview) = health_preview {
