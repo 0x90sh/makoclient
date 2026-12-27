@@ -1,4 +1,4 @@
-//! v774 entity pass: mob and player models drawn from a 2048x3072 sheet of
+//! v774 entity pass: mob and player models drawn from a 2048x3584 sheet of
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
@@ -27,7 +27,7 @@ use crate::daylight::Lighting;
 pub const SHEET_SIZE: u32 = 2048;
 /// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
 /// the extra default skins and the passive mob region no longer fitted.
-pub const SHEET_HEIGHT: u32 = 3072;
+pub const SHEET_HEIGHT: u32 = 3584;
 pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
@@ -44,7 +44,8 @@ pub struct EntityVertex {
     pub hurt: [u8; 4],
 }
 
-fn cell_origin(slot: u16) -> [u32; 2] {
+/// The first texel of a cell of the sheet.
+pub fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
     let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
@@ -1079,6 +1080,51 @@ impl EntitiesV774 {
         }
     }
 
+    /// Writes a picture anywhere on the sheet.
+    pub fn write_region(
+        &self,
+        queue: &GatedQueue,
+        at: [u32; 2],
+        image: &mako_assets::Image,
+    ) -> bool {
+        let size = [image.width, image.height];
+        let fits = |axis: usize, side: u32| size[axis] > 0 && at[axis] + size[axis] <= side;
+        if !fits(0, SHEET_SIZE)
+            || !fits(1, SHEET_HEIGHT)
+            || image.rgba.len() != size[0] as usize * size[1] as usize * 4
+        {
+            return false;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.sheet,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: at[0],
+                    y: at[1],
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size[0] * 4),
+                rows_per_image: Some(size[1]),
+            },
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        true
+    }
+
+    pub(crate) fn sheet_view(&self) -> wgpu::TextureView {
+        self.sheet.create_view(&Default::default())
+    }
+
     pub fn write_texture(
         &self,
         queue: &GatedQueue,
@@ -1315,6 +1361,12 @@ mod tests {
     use super::*;
 
     /// The clock, the speed option and the translation of the real client's glint matrix.
+    #[test]
+    fn the_shader_knows_the_size_of_the_sheet() {
+        let tile = format!("vec2<f32>(64.0 / {SHEET_SIZE}.0, 64.0 / {SHEET_HEIGHT}.0)");
+        assert!(include_str!("entities.wgsl").contains(&tile), "{tile}");
+    }
+
     #[test]
     fn the_nether_lights_tops_and_undersides_alike() {
         for (normal, overworld, nether) in [

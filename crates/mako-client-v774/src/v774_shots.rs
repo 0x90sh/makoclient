@@ -3781,11 +3781,28 @@ impl Shots {
                     block_particles: vec![debris(ID_POOF, 0.5), debris(ID_SMOKE, 1.0)],
                 })));
             }
-            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`.
-            ("particle", kind) if kind.starts_with("minecraft:falling_dust{") => {
-                let block = kind.split('"').nth(1).unwrap_or_default();
-                let state = Self::state_id(blocks, block)
-                    .with_context(|| format!("dust needs a known block: {kind}"))?;
+            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`, or
+            // `minecraft:item{item:"<item>"}`.
+            ("particle", kind)
+                if kind.starts_with("minecraft:falling_dust{")
+                    || kind.starts_with("minecraft:item{") =>
+            {
+                let name = kind.split('"').nth(1).unwrap_or_default();
+                let particle = if kind.starts_with("minecraft:item{") {
+                    let stack = Self::item_slot(items, name, 1)
+                        .with_context(|| format!("crumbs need a known item: {kind}"))?;
+                    Particle {
+                        id: crate::v774_more_particles::ID_ITEM,
+                        data: ParticleData::Item(Box::new(stack)),
+                    }
+                } else {
+                    let state = Self::state_id(blocks, name)
+                        .with_context(|| format!("dust needs a known block: {kind}"))?;
+                    Particle {
+                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        data: ParticleData::BlockState(state as i32),
+                    }
+                };
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
                 out.push(PlayEvent::LevelParticles(Box::new(
                     play_cb::LevelParticles {
@@ -3795,10 +3812,7 @@ impl Shots {
                         offset: [number(5), number(6), number(7)].map(|v| v as f32),
                         speed: number(8) as f32,
                         count: number(9) as i32,
-                        particle: Particle {
-                            id: crate::v774_more_particles::ID_FALLING_DUST,
-                            data: ParticleData::BlockState(state as i32),
-                        },
+                        particle,
                     },
                 )));
             }

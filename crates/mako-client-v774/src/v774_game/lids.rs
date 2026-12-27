@@ -6,6 +6,7 @@
 //! chest's own jar texture in a fixed cell of the entity sheet. When the lid is shut again the
 //! chunk mesh gets the whole chest back. Chests nobody opened are never touched.
 
+use super::sheet::Area;
 use glam::Vec3;
 use mako_assets::{Image, decode_png};
 use mako_render::v774::block_entities::{
@@ -33,19 +34,15 @@ const TEXTURES: [&str; 7] = [
 /// Cells for the shulker box textures (the default one and the sixteen colours), after the
 /// chests'.
 const SHULKER_CELLS: usize = 17;
+pub const CELLS: usize = TEXTURES.len() + SHULKER_CELLS;
 /// The block event that sets the number of players holding a chest open.
 const EVENT_VIEWERS: u8 = 1;
 /// Chests animating at once; further events are ignored.
 const MAX_ACTIVE: usize = 1024;
 
-/// The first texture cell of the lids, right after the banners.
+/// The first texture cell of the lids.
 pub fn lid_start() -> u16 {
-    super::maps::maps_end()
-}
-
-/// The first cell after the lids.
-pub fn lid_end() -> u16 {
-    lid_start() + (TEXTURES.len() + SHULKER_CELLS) as u16
+    Area::Lids.start()
 }
 
 enum Lid {

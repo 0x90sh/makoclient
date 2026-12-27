@@ -2,19 +2,20 @@
 //! for the shared entity pass, with vanilla-style motion smoothing, texture
 //! cell management and skin loading the way the 1.8.9 path loads skins.
 
-mod armour;
-mod dropped;
+pub(super) mod armour;
+pub(super) mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
-mod hanging;
+pub(super) mod hanging;
+pub(super) mod item_cells;
 mod leash;
 mod outline;
-mod passive;
+pub(super) mod passive;
 pub(crate) mod projectiles;
 mod shadow_size;
-mod shot_objects;
-mod trims;
+pub(super) mod shot_objects;
+pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
 pub mod visibility;
@@ -57,6 +58,7 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
+pub use dropped::Bake;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
 use hanging::{Hanging, Kind};
 
@@ -68,10 +70,13 @@ use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 pub use shot_objects::{boosted_by, shot_object_cells};
 use visibility::{Body, Viewer};
 
+use super::sheet::{Area, COLUMNS};
+
 pub const SKIN_RING_SLOTS: usize = 32;
-const EXTRA_SKIN_CELLS_LOW: usize = 12;
-const EXTRA_SKIN_CELLS_HIGH: usize = 14;
-const SKIN_CELLS: usize = SKIN_RING_SLOTS + EXTRA_SKIN_CELLS_LOW + EXTRA_SKIN_CELLS_HIGH;
+/// Cells in each of the dragon's two rows that it leaves to skins.
+const SKINS_BESIDE_THE_DRAGON: usize = COLUMNS as usize - 2;
+const SKIN_CELLS: usize = SKIN_RING_SLOTS + 2 * SKINS_BESIDE_THE_DRAGON;
+pub const PROJECTILE_CELLS: usize = PROJECTILE_TEXTURES.len();
 /// A cell looked up in this many of the last drawn frames is still on screen.
 const SKIN_KEEP_FRAMES: u64 = 3;
 const MAX_KNOWN_FACES: usize = 1024;
@@ -414,8 +419,13 @@ pub fn default_skin_slot(index: usize) -> u16 {
     }
 }
 
-pub fn skin_ring_start() -> u16 {
+/// How many cells hold textures that never change.
+pub fn fixed_cells() -> u16 {
     extra_default_start() + EXTRA_DEFAULT_SKINS as u16
+}
+
+pub fn skin_ring_start() -> u16 {
+    Area::Skins.start()
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
@@ -469,23 +479,13 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     plan
 }
 
-/// The first texture cell of the arrow and trident textures, right after
-/// the armour.
+/// The first texture cell of the arrow and trident textures.
 pub fn projectile_start() -> u16 {
-    armour::armour_start() + armour::ARMOUR_CELLS
-}
-
-/// The first texture cell after the passive mobs' region.
-pub fn passive_end() -> u16 {
-    passive::region_end()
-}
-
-/// The first texture cell after the projectiles, glint, shadow and fire frames.
-pub fn projectile_end() -> u16 {
-    fire_slot(1) + 1
+    Area::Projectiles.start()
 }
 
 /// The first texture cell after the paintings, frames and orb.
+#[cfg(test)]
 pub fn hanging_end() -> u16 {
     hanging::hanging_start() + hanging::CELLS
 }
@@ -502,12 +502,12 @@ pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
 
 /// The texture cell of the held item's private atlas.
 pub fn held_item_slot() -> u16 {
-    skin_ring_start() + SKIN_RING_SLOTS as u16
+    Area::MainHand.start()
 }
 
-/// The texture cell of the off hand's held item atlas, after the banners.
+/// The texture cell of the off hand's held item atlas.
 pub fn offhand_item_slot() -> u16 {
-    super::banners::banner_start() + super::banners::RING_SLOTS as u16
+    Area::OffHand.start()
 }
 
 /// The two animated fire strips, whose current frames the entity sheet and the screen
@@ -572,28 +572,24 @@ impl FireAnimation {
     }
 }
 
-/// The texture cell of one of the two fire frames (`0` or `1`), after the shadow. (They used to
-/// sit right after the item ring, on top of the first two armour cells, and a burning entity
-/// overwrote the leather and chainmail armour textures.)
+/// The texture cell of one of the two fire frames (`0` or `1`).
 pub fn fire_slot(index: usize) -> u16 {
-    shadow_slot() + 1 + index as u16
+    Area::Fire.start() + index as u16
 }
 
-/// The texture cell of the enchantment glint (64 x 64), after the projectile textures.
+/// The texture cell of the enchantment glint (64 x 64).
 pub fn glint_slot() -> u16 {
-    projectile_start() + PROJECTILE_TEXTURES.len() as u16
+    Area::Glint.start()
 }
 
-/// The texture cell of the round ground shadow, after the glint.
+/// The texture cell of the round ground shadow.
 pub fn shadow_slot() -> u16 {
-    glint_slot() + 1
+    Area::Shadow.start()
 }
 
-/// The top left cell of the dragon head's 256 by 256 texture: a block of 2 by 2 cells in the last
-/// two rows of the sheet (cells 366, 367, 382 and 383), clear of everything else (test
-/// `the_dragon_cells_are_free`).
+/// The top left cell of the dragon's 256 by 256 texture, a block of 2 by 2 cells.
 pub fn dragon_slot() -> u16 {
-    SHEET_SLOTS - 2 * 16 + 14
+    Area::DragonAndSkins.start() + SKINS_BESIDE_THE_DRAGON as u16
 }
 
 /// The ground shadow cell, the size of the jar's `textures/misc/shadow.png`.
@@ -1061,14 +1057,14 @@ impl Default for EntityTextures {
 
 impl EntityTextures {
     fn ring_slot(index: usize) -> u16 {
-        let high = SKIN_RING_SLOTS + EXTRA_SKIN_CELLS_LOW;
-        if index < SKIN_RING_SLOTS {
-            skin_ring_start() + index as u16
-        } else if index < high {
-            end_crystal::beam_slot() + 1 + (index - SKIN_RING_SLOTS) as u16
-        } else {
-            dragon_slot() + 2 + (index - high) as u16
-        }
+        let Some(extra) = index.checked_sub(SKIN_RING_SLOTS) else {
+            return skin_ring_start() + index as u16;
+        };
+        let (row, column) = (
+            extra / SKINS_BESIDE_THE_DRAGON,
+            extra % SKINS_BESIDE_THE_DRAGON,
+        );
+        Area::DragonAndSkins.start() + row as u16 * COLUMNS + column as u16
     }
 
     pub fn skin_slot(&mut self, url: &str) -> Option<u16> {
@@ -1868,14 +1864,19 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Gives the dropped items near `center` a texture cell; `bake` loads an
-    /// item the first time it is seen.
+    /// The model of an item that `bake` had ordered.
+    pub fn item_arrived(&mut self, name: String, sprite: Option<HeldSprite>) {
+        self.dropped.arrived(name, sprite);
+    }
+
+    /// Gets the items near `center` ready to be drawn; `bake` loads or orders one the first time
+    /// it is seen.
     pub fn prepare_items(
         &mut self,
         world: &World,
         center: [f64; 3],
         range: f64,
-        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+        bake: &mut dyn FnMut(&str) -> Bake,
     ) {
         let shield = world.registries.id("minecraft:item", "minecraft:shield");
         let shield = shield.map(|id| id as i32);
@@ -1929,13 +1930,14 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Gives `name` a texture cell now and returns where its icon starts on the sheet.
+    /// Puts `name` on the sheet now and returns where its icon starts there.
     pub fn item_icon_origin(
         &mut self,
         name: &str,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) -> Option<(u32, u32)> {
-        self.dropped.ensure(name, bake);
+        self.dropped
+            .ensure(name, &mut |name| Bake::done(bake(name)));
         self.dropped.icon_origin(name)
     }
 
@@ -1987,7 +1989,7 @@ impl EntitiesV774Client {
         self.trims.drain_uploads()
     }
 
-    pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
         self.dropped.drain_uploads()
     }
 
@@ -3957,35 +3959,73 @@ mod tests {
         assert_eq!((pose.swim, pose.pitch), (1.0, 30.0), "at once");
     }
 
-    /// Two blocks on the same cells overwrite each other's texture: an item frame in view once
-    /// replaced the armour textures.
+    /// Two users of a cell overwrite each other's texture: an item frame in view once replaced
+    /// the armour textures.
     #[test]
-    fn fixed_cell_blocks_do_not_overlap() {
-        let blocks = [
-            (dropped::item_ring_start(), dropped::ITEM_RING_SLOTS as u16),
-            (armour::armour_start(), armour::ARMOUR_CELLS),
-            (projectile_start(), PROJECTILE_TEXTURES.len() as u16),
-            (glint_slot(), 1),
-            (shadow_slot(), 1),
-            (fire_slot(0), 2),
-            (hanging::hanging_start(), hanging::CELLS),
+    fn every_user_of_the_sheet_has_cells_of_its_own() {
+        use super::super::{banners, block_things, lids, maps};
+        let run = |start: u16, len: usize| (start..start + len as u16).collect::<Vec<u16>>();
+        let users = [
+            ("fixed", texture_plan().iter().map(|plan| plan.0).collect()),
             (
-                super::super::banners::banner_start(),
-                super::super::banners::RING_SLOTS as u16,
+                "skins",
+                (0..SKIN_CELLS).map(EntityTextures::ring_slot).collect(),
             ),
-            (offhand_item_slot(), 1),
-            (trims::trim_start(), trims::TRIM_SLOTS as u16),
-            (end_crystal::crystal_slot(), 2),
+            ("main hand", vec![held_item_slot()]),
+            ("off hand", vec![offhand_item_slot()]),
+            (
+                "items",
+                run(dropped::item_ring_start(), item_cells::ITEM_CELLS),
+            ),
+            (
+                "armour",
+                run(armour::armour_start(), armour::ARMOUR_CELLS.into()),
+            ),
+            (
+                "arrows",
+                projectile_textures().map(|(cell, _)| cell).collect(),
+            ),
+            ("glint", vec![glint_slot()]),
+            ("shadow", vec![shadow_slot()]),
+            ("fire", vec![fire_slot(0), fire_slot(1)]),
+            (
+                "hanging",
+                run(hanging::hanging_start(), hanging::CELLS.into()),
+            ),
+            ("banners", run(banners::banner_start(), banners::RING_SLOTS)),
+            (
+                "passive",
+                run(passive::region_start(), passive::REGION_SLOTS.into()),
+            ),
+            ("maps", (maps::map_start()..maps::maps_end()).collect()),
+            ("lids", run(lids::lid_start(), lids::CELLS)),
+            (
+                "block things",
+                run(block_things::start(), block_things::CELLS.into()),
+            ),
+            ("trims", run(trims::trim_start(), trims::TRIM_SLOTS)),
+            ("crystal", vec![end_crystal::crystal_slot(), beam_slot()]),
+            (
+                "shot objects",
+                run(shot_objects::first_cell(), shot_objects::CELLS.into()),
+            ),
+            (
+                "dragon",
+                [0, 1, 16, 17].map(|cell| dragon_slot() + cell).to_vec(),
+            ),
         ];
-        for (i, &(start, len)) in blocks.iter().enumerate() {
-            for &(other, other_len) in &blocks[i + 1..] {
-                assert!(
-                    start + len <= other || other + other_len <= start,
-                    "cells {start}+{len} and {other}+{other_len} overlap"
-                );
+        let mut owners = vec![Vec::new(); usize::from(SHEET_SLOTS)];
+        for (user, cells) in users {
+            for cell in cells {
+                owners[usize::from(cell)].push(user);
             }
         }
-        assert!(passive::region_fits());
+        let shared: Vec<_> = owners
+            .iter()
+            .enumerate()
+            .filter(|(_, users)| users.len() > 1)
+            .collect();
+        assert!(shared.is_empty(), "{shared:?}");
     }
 
     #[test]
@@ -4540,7 +4580,7 @@ mod tests {
         .expect("valid registry");
         world.entities.spawn(&spawn(7, 70, 1, 2.0, 64.0, 0.0));
         let mut sprite_for = |_: &str| {
-            Some(HeldSprite {
+            Bake::done(Some(HeldSprite {
                 textures: Default::default(),
                 model: HeldModel {
                     quads: vec![HeldQuad {
@@ -4569,7 +4609,7 @@ mod tests {
                     height: HELD_ATLAS,
                     rgba: vec![255; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
                 },
-            })
+            }))
         };
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
         fn scene<'a>(world: &'a World, camera: &'a Camera) -> EntityScene<'a> {

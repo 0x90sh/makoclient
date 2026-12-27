@@ -22,7 +22,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water};
-use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
+use crate::v774_game::sheet::{Area, COLUMNS};
 
 /// Cells with four 64 x 64 quarters each.
 const SMALL_CELLS: usize = 8;
@@ -31,17 +31,11 @@ const BIG_CELLS: usize = 20;
 const CELL: u32 = 128;
 const QUARTER: u32 = 64;
 /// Slots of the region: two sheet rows.
-const REGION_SLOTS: u16 = 32;
-const COLUMNS: u16 = 16;
+pub const REGION_SLOTS: u16 = 32;
 
-/// The first cell of the region, a row start behind the banner ring.
+/// The first cell of the region, the start of a row.
 pub fn region_start() -> u16 {
-    (banner_start() + BANNER_SLOTS as u16).div_ceil(COLUMNS) * COLUMNS
-}
-
-/// The first cell after the region.
-pub fn region_end() -> u16 {
-    region_start() + REGION_SLOTS
+    Area::Passive.start()
 }
 
 /// Whether the region fits in the sheet (it is switched off when other cells grew into it).
