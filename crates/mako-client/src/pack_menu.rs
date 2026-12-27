@@ -118,6 +118,7 @@ impl PackMenu {
         self.error = Some(error);
     }
 
+    /// `true` when a scrollbar drag brought other rows into view.
     pub fn set_cursor(&mut self, cursor: (f32, f32), size: (f32, f32)) -> bool {
         self.cursor = cursor;
         let Some((column, mouse_y, scroll)) = self.drag else {
@@ -129,9 +130,10 @@ impl PackMenu {
         };
         let track = list.bottom - list.top - thumb;
         let next = list.clamp(scroll + (cursor.1 - mouse_y) * list.max_scroll() / track);
-        let changed = next.trunc() != self.scroll[column].trunc();
+        let shown = self.visible(size, column);
         self.scroll[column] = next;
-        changed
+        // The caller redraws the picture sheet, which only depends on which rows show.
+        self.visible(size, column) != shown
     }
 
     pub fn release(&mut self) {
