@@ -190,7 +190,7 @@ SCENES = [
         ("seagrass", "dirt", WATER, "sunk"), ("small_dripleaf", "dirt", WATER, "sunk"),
         ("seagrass", "magma_block", WATER, "sunk")]),
     scene("support_water_b", "floor", [
-        ("sea_pickle", "stone"), ("sea_pickle", "oak_fence"), ("sea_pickle", "end_rod[facing=up]", {}, "raised"), ("tube_coral", "stone"),
+        ("sea_pickle", "stone"), ("sea_pickle", "oak_fence"), ("sea_pickle", "end_rod[facing=up]", {}, "raised"), ("dead_tube_coral", "stone"),
         ("tube_coral", LEAVES), ("cactus_flower", "cactus", CACTUS, "raised"), ("cactus_flower", LEAVES),
         ("cactus_flower", "oak_fence"), ("sea_pickle", "stone", WATER, "sunk"), ("tube_coral", "stone", WATER, "sunk"),
         ("kelp", "magma_block", WATER, "sunk"), ("kelp", "stone")]),

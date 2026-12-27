@@ -245,16 +245,21 @@
   },
   {
    "slot": 1,
-   "item": "minecraft:tube_coral",
+   "item": "minecraft:dead_tube_coral",
    "count": 64
   },
   {
    "slot": 2,
-   "item": "minecraft:cactus_flower",
+   "item": "minecraft:tube_coral",
    "count": 64
   },
   {
    "slot": 3,
+   "item": "minecraft:cactus_flower",
+   "count": 64
+  },
+  {
+   "slot": 4,
    "item": "minecraft:kelp",
    "count": 64
   }
@@ -527,7 +532,7 @@
    "keys": "",
    "yaw": 90.0,
    "pitch": 28.369,
-   "slot": 1
+   "slot": 2
   },
   {
    "ticks": 1,
@@ -546,7 +551,7 @@
    "keys": "",
    "yaw": -180.0,
    "pitch": 11.6767,
-   "slot": 2
+   "slot": 3
   },
   {
    "ticks": 1,
@@ -565,7 +570,7 @@
    "keys": "",
    "yaw": -135.0,
    "pitch": 20.8987,
-   "slot": 2
+   "slot": 3
   },
   {
    "ticks": 1,
@@ -584,7 +589,7 @@
    "keys": "",
    "yaw": 135.0,
    "pitch": 20.8987,
-   "slot": 2
+   "slot": 3
   },
   {
    "ticks": 1,
@@ -622,7 +627,7 @@
    "keys": "",
    "yaw": -135.0,
    "pitch": 61.6409,
-   "slot": 1
+   "slot": 2
   },
   {
    "ticks": 1,
@@ -641,7 +646,7 @@
    "keys": "",
    "yaw": 45.0,
    "pitch": 61.6409,
-   "slot": 3
+   "slot": 4
   },
   {
    "ticks": 1,
@@ -660,7 +665,7 @@
    "keys": "",
    "yaw": -45.0,
    "pitch": 48.88,
-   "slot": 3
+   "slot": 4
   },
   {
    "ticks": 1,
