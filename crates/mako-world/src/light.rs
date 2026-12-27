@@ -292,17 +292,6 @@ impl World {
         })
     }
 
-    fn uniform_light(&self, layer: Layer, pos: ColumnPos, sy: i32) -> Option<u8> {
-        let column = self.columns.get(pos)?;
-        match column.sections.get(usize::try_from(sy).ok()?)? {
-            Some(section) => match section.layer(layer) {
-                LightData::Uniform(level) => Some(*level),
-                LightData::Packed(_) => None,
-            },
-            None => Some(self.default_light(layer)),
-        }
-    }
-
     fn put_light(&mut self, layer: Layer, p: [i32; 3], level: u8) {
         if !(0..WORLD_HEIGHT).contains(&p[1]) {
             return;
@@ -465,46 +454,7 @@ impl World {
         };
         let mut relight = Relight::new(self, Some(dirty));
         for &layer in layers {
-            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let neighbour = ColumnPos {
-                    x: pos.x + dx,
-                    z: pos.z + dz,
-                };
-                if !relight.world.columns.contains(neighbour) {
-                    continue;
-                }
-                for sy in 0..WORLD_HEIGHT / SECTION_SIZE as i32 {
-                    let flat = (
-                        relight.world.uniform_light(layer, pos, sy),
-                        relight.world.uniform_light(layer, neighbour, sy),
-                    );
-                    if let (Some(a), Some(b)) = flat
-                        && a.abs_diff(b) <= 1
-                    {
-                        continue;
-                    }
-                    for i in 0..SECTION_SIZE as i32 {
-                        let (lx, lz) = match (dx, dz) {
-                            (1, _) => (15, i),
-                            (-1, _) => (0, i),
-                            (_, 1) => (i, 15),
-                            _ => (i, 0),
-                        };
-                        let (x, z) = (pos.x * 16 + lx, pos.z * 16 + lz);
-                        for y in sy * 16..sy * 16 + 16 {
-                            let inside = [x, y, z];
-                            let outside = [x + dx, y, z + dz];
-                            let a = relight.world.light_cell(layer, inside).unwrap_or(0);
-                            let b = relight.world.light_cell(layer, outside).unwrap_or(0);
-                            if a > b + 1 {
-                                relight.queues.raise.push_back(inside);
-                            } else if b > a + 1 {
-                                relight.queues.raise.push_back(outside);
-                            }
-                        }
-                    }
-                }
-            }
+            relight.queue_seams(layer, pos);
             relight.spread(layer);
         }
         relight.finish();
@@ -795,6 +745,53 @@ impl<'a> Relight<'a> {
                 MAX_LIGHT.saturating_sub(self.tables.opacity(state))
             }
             Layer::Sky => 0,
+        }
+    }
+
+    /// Queues the cells at the sides of a new column that are at least two levels brighter
+    /// than the cell next to them in the neighbouring column, and the other way round.
+    fn queue_seams(&mut self, layer: Layer, pos: ColumnPos) {
+        let absent = LightData::Uniform(self.world.default_light(layer));
+        let Some(own) = self.world.columns.get(pos) else {
+            return;
+        };
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let Some(other) = self.world.columns.get(ColumnPos {
+                x: pos.x + dx,
+                z: pos.z + dz,
+            }) else {
+                continue;
+            };
+            for (sy, (ours, theirs)) in own.sections.iter().zip(&other.sections).enumerate() {
+                let ours = ours.as_ref().map_or(&absent, |s| s.layer(layer));
+                let theirs = theirs.as_ref().map_or(&absent, |s| s.layer(layer));
+                if let (LightData::Uniform(a), LightData::Uniform(b)) = (ours, theirs)
+                    && a.abs_diff(*b) <= 1
+                {
+                    continue;
+                }
+                for i in 0..SECTION_SIZE as i32 {
+                    let (lx, lz) = match (dx, dz) {
+                        (1, _) => (15, i),
+                        (-1, _) => (0, i),
+                        (_, 1) => (i, 15),
+                        _ => (i, 0),
+                    };
+                    for ly in 0..SECTION_SIZE as i32 {
+                        let a = ours.get(cell_of([lx, ly, lz]));
+                        let b = theirs.get(cell_of([lx + dx, ly, lz + dz]));
+                        if a.abs_diff(b) <= 1 {
+                            continue;
+                        }
+                        let inside = [pos.x * 16 + lx, sy as i32 * 16 + ly, pos.z * 16 + lz];
+                        self.queues.raise.push_back(if a > b {
+                            inside
+                        } else {
+                            offset(inside, [dx, 0, dz])
+                        });
+                    }
+                }
+            }
         }
     }
 

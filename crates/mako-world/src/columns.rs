@@ -64,10 +64,6 @@ impl Columns {
         self.loaded_mut(pos).map(|loaded| &mut loaded.column)
     }
 
-    pub(crate) fn contains(&self, pos: ColumnPos) -> bool {
-        self.loaded(pos).is_some()
-    }
-
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&ColumnPos, &Column)> {
         self.order
             .iter()
@@ -180,8 +176,8 @@ mod tests {
                 Some(revision as u32)
             );
         }
-        assert!(!columns.contains(at(20, 0)));
-        assert!(!columns.contains(at(0, -21)));
+        assert!(columns.get(at(20, 0)).is_none());
+        assert!(columns.get(at(0, -21)).is_none());
         assert_eq!(columns.iter().count(), square.len());
         assert_eq!(columns.all_mut().count(), square.len());
         for &pos in &square {
