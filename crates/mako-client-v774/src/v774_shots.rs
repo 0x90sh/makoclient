@@ -1634,6 +1634,10 @@ impl Shots {
             now_playing: json["harness_now_playing"].as_str().map(String::from),
             options_text: {
                 let mut text = String::new();
+                // The recorder turns View Bobbing off unless a scene keeps it.
+                if json["bob_view"].as_bool() != Some(true) {
+                    text.push_str("bobView:false\n");
+                }
                 for part in json["hide_parts"].as_array().into_iter().flatten() {
                     if let Some(part) = part.as_str() {
                         text.push_str(&format!("modelPart_{part}:false\n"));
@@ -2584,6 +2588,15 @@ fn points_for_level(level: i32) -> i32 {
     }
 }
 
+/// The attack speed with a weapon the scenarios use (the item report's modifier on the base of 4).
+fn attack_speed(item: &str) -> f64 {
+    match item.strip_prefix("minecraft:").unwrap_or(item) {
+        "diamond_axe" | "netherite_axe" | "golden_axe" => 1.0,
+        sword if sword.ends_with("_sword") => 1.6,
+        _ => 4.0,
+    }
+}
+
 /// The defence points of the armour items the scenarios use.
 fn armour_points(item: &str) -> f64 {
     let name = item.strip_prefix("minecraft:").unwrap_or(item);
@@ -2800,6 +2813,23 @@ impl Shots {
                 attributes: vec![entity_cb::EntityAttribute {
                     id,
                     base: armour,
+                    modifiers: Vec::new(),
+                }],
+            }));
+        }
+        let held = self
+            .hotbar
+            .iter()
+            .find(|(slot, ..)| i32::try_from(*slot) == Ok(self.selected))
+            .map_or("", |(_, item, _)| {
+                item.split(WORN_MARK).next().unwrap_or("")
+            });
+        if let Some(&id) = self.names.attributes.get("minecraft:attack_speed") {
+            out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                entity_id,
+                attributes: vec![entity_cb::EntityAttribute {
+                    id,
+                    base: attack_speed(held),
                     modifiers: Vec::new(),
                 }],
             }));
@@ -5500,12 +5530,17 @@ impl Shots {
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
-                // The dragon's bar goes with the dragon.
-                if line.contains("ender_dragon") {
-                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
-                        uuid: 0x64_72_61_67_6f_6e,
-                        action: hud_cb::BossBarAction::Remove,
-                    })));
+                // The bar of a dragon or a wither goes with it.
+                for (boss, uuid) in [
+                    ("ender_dragon", 0x64_72_61_67_6f_6e),
+                    ("minecraft:wither]", 0x77_69_74_68_65_72),
+                ] {
+                    if line.contains(boss) {
+                        out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                            uuid,
+                            action: hud_cb::BossBarAction::Remove,
+                        })));
+                    }
                 }
                 self.summoned.clear();
                 self.with_uuid.clear();
