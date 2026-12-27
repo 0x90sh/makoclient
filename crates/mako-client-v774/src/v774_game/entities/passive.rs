@@ -490,7 +490,7 @@ fn body_item_of(short: &str, item: &str) -> u8 {
 }
 
 /// The share of its health a living entity has lost, 0 while the server says nothing of it.
-fn wounds(world: &World, entity: &Entity) -> f32 {
+pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
     use mako_protocol::v774::metadata::EntityDataValue;
     let most = world
         .registries

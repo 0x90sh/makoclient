@@ -1123,7 +1123,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 64],
         2.0,
         &WITHER_BOSS_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/wither/wither_armor.png"),
     model(
         "minecraft:warden",
         "assets/minecraft/textures/entity/warden/warden.png",

@@ -394,11 +394,17 @@ impl EntityMeshV774 {
         }
     }
 
-    /// The charge around a creeper, half of its texture added onto what is behind it, front and
+    /// The charge around a creeper or a wither, half of its texture added onto what is behind it, front and
     /// back faces alike and as bright by night. `shift` moves the texture, in textures.
     /// Measured over a blue wall in `1.21.11-shots-charge/06_charge` (oracle run 52144153204): a
     /// texel of (0, 76, 156) adds (1, 39, 79).
-    pub fn push_charge(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], shift: f32) {
+    pub fn push_charge(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        shift: [f32; 2],
+    ) {
         let [ox, oy] = cell_origin(slot);
         let origin_and_size = [
             ox as f32 / SHEET_SIZE as f32,
@@ -414,7 +420,7 @@ impl EntityMeshV774 {
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.charge_vertices.push(EntityVertex {
                     pos: corner.to_array(),
-                    uv: uv.map(|c| c + shift),
+                    uv: [uv[0] + shift[0], uv[1] + shift[1]],
                     color: origin_and_size,
                     hurt: [0; 4],
                 });
@@ -1407,7 +1413,7 @@ mod tests {
         assert!(mesh.is_empty());
         let mut bad = quad(0.0);
         bad.corners[0].x = f32::NAN;
-        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], 0.9);
+        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], [0.9, 0.4]);
         assert_eq!(
             (mesh.charge_vertices.len(), mesh.charge_indices.len()),
             (4, 6)
@@ -1416,7 +1422,8 @@ mod tests {
         let [x, y] = sheet_uv(17, [64, 32], [0.0, 0.0]);
         let vertex = mesh.charge_vertices[0];
         assert_eq!(vertex.color[..2], [x, y]);
-        assert_eq!(vertex.uv, quad(0.0).uvs[0].map(|c| c + 0.9));
+        let [u, v] = quad(0.0).uvs[0];
+        assert_eq!(vertex.uv, [u + 0.9, v + 0.4]);
         mesh.clear();
         assert!(mesh.is_empty());
     }
