@@ -28,6 +28,7 @@ use crate::gpu_timing::{GpuFrame, GpuTimer, GpuTimings, Readback, Section, Timin
 use crate::lod::{LodRenderer, LodStats};
 use crate::lod_layout::{FarDetail, LodConfig, lod_cull_projection, lod_projection};
 use crate::lod_mesh::{LodPalette, SurfaceSource};
+use crate::metal;
 use crate::motion_blur::MotionBlur;
 use crate::outline::{OutlineRenderer, OutlineStyle};
 use crate::pacing::{InFlight, PresentPacer, frames_in_flight};
@@ -765,9 +766,7 @@ impl FoundGpu {
             config.present_mode,
             capabilities.present_modes
         );
-        if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            config.usage |= wgpu::TextureUsages::COPY_SRC;
-        }
+        config.usage = metal::surface_usage(gpu.adapter_info.backend, capabilities.usages);
         surface.configure(&gpu.device, &config);
         let pacing = create_pacing(
             &gpu.device,
@@ -2667,6 +2666,24 @@ impl Renderer {
             return false;
         }
         self.animate_hd_capes(Instant::now());
+        if self.capture_requested && self.captures_apart() {
+            self.capture_requested = false;
+            match self.capture(camera) {
+                Ok(Image {
+                    width,
+                    height,
+                    rgba,
+                }) => {
+                    self.screenshot = Some(Screenshot {
+                        width,
+                        height,
+                        rgba,
+                    });
+                }
+                Err(error) => log::warn!("no screenshot: {error}"),
+            }
+            return true;
+        }
         let Some(surface) = &self.surface else {
             self.render_offscreen(camera);
             return true;
@@ -2841,6 +2858,12 @@ impl Renderer {
         }
     }
 
+    /// Whether a screenshot needs a frame of its own, because the surface cannot be copied.
+    fn captures_apart(&self) -> bool {
+        !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            && capture_pixel_bytes(self.config.format) == Some(4)
+    }
+
     pub fn capture(&mut self, camera: &Camera) -> Result<Image, RenderError> {
         self.gate.wait_idle();
         self.queue.flush_deferred();
@@ -2883,6 +2906,7 @@ impl Renderer {
             },
             extent,
         );
+        self.queue.flush_deferred();
         self.queue.submit(Some(encoder.finish()));
         if let Some(readback) = readback {
             readback.map();
