@@ -256,44 +256,50 @@ impl PickTarget {
         position: [f64; 3],
         scale_attribute: Option<i32>,
     ) -> Option<Self> {
-        if name == "minecraft:interaction" {
-            // Its width and height are entity data (`interaction_hit`, `interaction_edge`).
-            let side = |index: u8| match entity.metadata.get(&index) {
-                Some(EntityDataValue::Float(value)) => *value,
-                _ => 1.0,
-            };
-            let [x, y, z] = position;
-            return Some(Self {
-                id: entity.id,
-                bounds: Aabb::from_feet(x, y, z, side(8), side(9)),
-            });
-        }
-        if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
+        let pickable = name == "minecraft:interaction"
+            || mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable);
+        if !pickable {
             return None;
         }
-        let baby = baby_metadata(name, entity);
-        let scale = scale_attribute
-            .and_then(|id| entity.attributes.get(&id))
-            .map(|attribute| attribute.value() as f32)
-            .unwrap_or(1.0);
-        let hanging_direction = match entity.metadata.get(&8) {
-            Some(EntityDataValue::Direction(direction)) => Some(*direction),
-            _ => None,
-        };
-        let bounds = if crate::pose::is_posed_player(name) {
-            // A player's box follows the pose (entity data index 6) and the scale attribute.
-            let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
-            let [x, y, z] = position;
-            Aabb::from_feet(x, y, z, size.width, size.height)
-        } else {
-            let grown = grown_factor(name, entity);
-            target_bounds(name, position, baby, scale, grown, hanging_direction)?
-        };
         Some(Self {
             id: entity.id,
-            bounds,
+            bounds: entity_box(name, entity, position, scale_attribute)?,
         })
     }
+}
+
+/// The box of an entity at `position`, also of one the crosshair cannot pick.
+pub fn entity_box(
+    name: &str,
+    entity: &Entity,
+    position: [f64; 3],
+    scale_attribute: Option<i32>,
+) -> Option<Aabb> {
+    let [x, y, z] = position;
+    if name == "minecraft:interaction" {
+        // Its width and height are entity data (`interaction_hit`, `interaction_edge`).
+        let side = |index: u8| match entity.metadata.get(&index) {
+            Some(EntityDataValue::Float(value)) => *value,
+            _ => 1.0,
+        };
+        return Some(Aabb::from_feet(x, y, z, side(8), side(9)));
+    }
+    let scale = scale_attribute
+        .and_then(|id| entity.attributes.get(&id))
+        .map(|attribute| attribute.value() as f32)
+        .unwrap_or(1.0);
+    if crate::pose::is_posed_player(name) {
+        // A player's box follows the pose (entity data index 6) and the scale attribute.
+        let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
+        return Some(Aabb::from_feet(x, y, z, size.width, size.height));
+    }
+    let baby = baby_metadata(name, entity);
+    let hanging_direction = match entity.metadata.get(&8) {
+        Some(EntityDataValue::Direction(direction)) => Some(*direction),
+        _ => None,
+    };
+    let grown = grown_factor(name, entity);
+    target_bounds(name, position, baby, scale, grown, hanging_direction)
 }
 
 /// The entity under the crosshair and its squared distance from the eye.

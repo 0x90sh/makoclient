@@ -1460,6 +1460,24 @@ impl OwnPlayer {
     }
 }
 
+/// Where an entity is drawn this frame and where it looks.
+#[derive(Debug, Clone, Copy)]
+pub struct Stance {
+    pub feet: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl From<mako_world_v774::EntityPose> for Stance {
+    fn from(pose: mako_world_v774::EntityPose) -> Self {
+        Self {
+            feet: pose.position,
+            yaw: pose.body_yaw + pose.head_yaw,
+            pitch: pose.pitch,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct EntitiesV774Client {
     own: OwnPlayer,
@@ -2375,9 +2393,41 @@ impl EntitiesV774Client {
     }
 
     /// The own body while it is drawn (third person).
-    pub fn own_shown(&self) -> Option<&mako_world_v774::Entity> {
+    pub fn own_shown(&self) -> Option<(&mako_world_v774::Entity, Stance)> {
         let shown = self.own.active && self.own.shown;
-        shown.then(|| self.own.store.get(self.own.id)).flatten()
+        let entity = shown.then(|| self.own.store.get(self.own.id)).flatten()?;
+        Some((entity, self.own.pose()?.into()))
+    }
+
+    /// Where `entity` was drawn by the last [`Self::fill`] and where it looked.
+    pub fn stance(&self, entity: &mako_world_v774::Entity) -> Stance {
+        let id = entity.id;
+        let still = Stance {
+            feet: entity.position,
+            yaw: entity.head_yaw,
+            pitch: entity.pitch,
+        };
+        if let Some((_, pose)) = self.projectiles.sample(id) {
+            return Stance {
+                feet: pose.position,
+                yaw: pose.yaw,
+                pitch: pose.pitch,
+            };
+        }
+        if let Some(feet) = self.shot_objects.place(id) {
+            return Stance { feet, ..still };
+        }
+        if let Some((feet, _)) = self.falling.sample(entity) {
+            return Stance { feet, ..still };
+        }
+        if let Some(at) = self.display_motion.drawn_at(id) {
+            return Stance {
+                feet: at.position.to_array(),
+                yaw: at.yaw,
+                pitch: at.pitch,
+            };
+        }
+        self.motions.sample(id).map_or(still, Stance::from)
     }
 
     /// Width and height of a painting, nothing for any other entity.
@@ -4256,6 +4306,39 @@ mod tests {
             mesh.quad_count(),
             mob_model("minecraft:zombie").unwrap().quad_count(),
         )
+    }
+
+    /// A player walks 0.2 blocks a tick (`walk`, oracle run 52181329928): the box goes with the
+    /// body, not ahead to the place the server gave last.
+    #[test]
+    fn the_box_stands_where_the_body_is_drawn() {
+        let mut store = mako_world_v774::entities::EntityStore::new();
+        store.spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut client = EntitiesV774Client::default();
+        for tick in 1..=6 {
+            store.place(1, [0.2 * f64::from(tick), 0.0, 0.0], 0.0);
+            client.motions.track_rules(&store, |_| {
+                mako_world_v774::motion_rules("minecraft:player")
+            });
+            client.motions.advance(0.05, &store);
+        }
+        client.motions.advance(0.0125, &store);
+        let entity = store.get(1).unwrap();
+        let (server, shown) = (entity.position[0], client.stance(entity).feet[0]);
+        assert_eq!(shown, client.motions.sample(1).unwrap().position[0]);
+        assert!(server - shown > 0.2, "{server} {shown}");
+        client.motions.advance(0.0125, &store);
+        assert!(client.stance(entity).feet[0] > shown);
     }
 
     #[test]
