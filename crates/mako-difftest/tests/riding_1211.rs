@@ -80,6 +80,12 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
             kind: BlockKind::SlabBottom,
             ..BlockPhysics::SOLID
         },
+        "bubble_column" if state.contains("drag=false") => kind(BlockKind::BubbleColumnUp),
+        "soul_sand" => BlockPhysics {
+            kind: BlockKind::SoulSand,
+            speed_factor: 0.4,
+            ..BlockPhysics::SOLID
+        },
         "ice" => BlockPhysics {
             kind: BlockKind::Ice,
             friction: 0.98,
@@ -149,7 +155,10 @@ impl CollisionWorld for GridWorld {
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        let water = self.block_physics(x, y, z).kind == BlockKind::Water;
+        let water = matches!(
+            self.block_physics(x, y, z).kind,
+            BlockKind::Water | BlockKind::BubbleColumnUp
+        );
         if water || self.wet.contains(&(x, y, z)) {
             FluidState::SOURCE
         } else {

@@ -568,7 +568,9 @@ impl Player {
             }
             (forward, strafe) = square_movement(forward, strafe);
         }
+        let start_box = self.aabb();
         self.step_travel(input, forward, strafe, world);
+        self.apply_bubble_columns(world, &start_box);
         self.position = seat;
         self.fall_distance = 0.0;
 
@@ -1252,6 +1254,7 @@ impl Player {
             let falling = self.velocity[1] <= 0.0;
             self.move_relative(0.02, strafe, forward);
             let res = self.move_and_collide(world, false);
+            self.slow_by_floor(world);
             let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
             if self.lava_height <= threshold {
                 self.velocity[0] *= 0.5;
@@ -1633,8 +1636,8 @@ impl Player {
         None
     }
 
-    /// The speed factor of the floor, before any drag. Water does not stop it
-    /// (`water_honey`, `slab_wet_soul_sand`).
+    /// The speed factor of the floor, before any drag. Water and lava do not stop it
+    /// (`water_honey`, `lava_honey`), gliding does (`glide_honey`).
     fn slow_by_floor(&mut self, world: &impl CollisionWorld) {
         let factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
         self.velocity[0] *= factor;
@@ -1650,7 +1653,11 @@ impl Player {
         let z = floor_double(self.position[2]);
         let here = world.block_physics(x, floor_double(self.position[1]), z);
         let factor = pick(here);
-        if factor != 1.0 || here.is_liquid() {
+        let in_water = matches!(
+            here.kind,
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        );
+        if factor != 1.0 || in_water {
             return factor;
         }
         let [bx, by, bz] = self.block_below_pos(world);

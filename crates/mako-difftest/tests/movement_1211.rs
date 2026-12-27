@@ -49,6 +49,7 @@ const SETS: &[&str] = &[
     "1.21.11-swim",
     "1.21.11-swim-more",
     "1.21.11-water-plants",
+    "1.21.11-floor-speed",
     "1.21.11-flow",
     "1.21.11-poses",
     "1.21.11-eye",
