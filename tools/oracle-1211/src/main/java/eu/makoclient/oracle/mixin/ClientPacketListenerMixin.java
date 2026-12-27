@@ -149,6 +149,11 @@ public abstract class ClientPacketListenerMixin {
 		Oracle.get().receivedEntity("set_entity_motion", packet);
 	}
 
+	@Inject(method = "handleParticleEvent", at = @At("HEAD"))
+	private void makoOracleParticles(net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("level_particles", packet);
+	}
+
 	@Inject(method = "handleSoundEvent", at = @At("HEAD"), require = 0)
 	private void makoOracleSound(ClientboundSoundPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("sound", packet);
