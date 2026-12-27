@@ -39,8 +39,8 @@ const ENTITY_TYPES: usize = 157;
 const TICK_END: i64 = 0x0c;
 const TELEPORT_ANSWER: i64 = 0x00;
 const PLAYER_LOADED: i64 = 0x2b;
-const COMPARED: [i64; 14] = [
-    0x00, 0x19, 0x1d, 0x1e, 0x1f, 0x20, 0x23, 0x24, 0x28, 0x29, 0x2a, 0x34, 0x3c, 0x3f,
+const COMPARED: [i64; 15] = [
+    0x00, 0x19, 0x1d, 0x1e, 0x1f, 0x20, 0x23, 0x24, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x3c, 0x3f,
 ];
 
 fn read(kind: &str, name: &str) -> Result<Value> {
@@ -99,6 +99,7 @@ fn wire(packet: &Outgoing) -> Result<(i64, String)> {
         Outgoing::Move(MovePacket::StatusOnly(p)) => of(p),
         Outgoing::Input(p) => of(p),
         Outgoing::PlayerCommand(p) => of(p),
+        Outgoing::Abilities(p) => of(p),
         Outgoing::PlayerLoaded(p) => of(p),
         Outgoing::TickEnd(p) => of(p),
         Outgoing::PickBlock(p) => of(p),
@@ -212,7 +213,7 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
         // The server writes a packet down when it sends it. A teleport counts when the client
         // answers it, a Set Camera when the recorded camera moves.
         let camera = tracked
-            .get(&(level_tick + 1))
+            .get(&level_tick)
             .and_then(|tick| tick["camera"].as_i64());
         let mut later = Vec::new();
         for event in std::mem::take(&mut waiting) {
@@ -232,6 +233,8 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
                     local.begin_loading();
                     watched = None;
                     local.apply_position(&sent_by_server::<SyncPosition>(event)?, &mut out);
+                    // The screen of the respawn lets go of the held keys.
+                    input = Input::default();
                 }
                 "camera" => {
                     let camera: SetCamera = sent_by_server(event)?;
@@ -300,7 +303,11 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
                 local.press(Key::Hotbar(slot as i16 - 1));
             }
             if let Some(turn) = entry["turn"].as_array() {
-                let degrees = |at: usize| turn[at].as_f64().unwrap_or(0.0) as f32;
+                // The recorder turns the view in steps of the mouse.
+                let degrees = |at: usize| {
+                    const STEP: f64 = 0.15;
+                    (turn[at].as_f64().unwrap_or(0.0) / STEP) as f32 * STEP as f32
+                };
                 local.turn(degrees(0), degrees(1));
             }
         }
