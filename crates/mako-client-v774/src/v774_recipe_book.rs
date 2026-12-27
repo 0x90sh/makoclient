@@ -470,8 +470,57 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
     cells
 }
 
-/// The ghost's stand-in for "any fuel".
-const FUEL_GHOST: i32 = -1;
+/// The fuels a furnace's ghost shows in turn, a `#` for the items of a tag without those in
+/// `#non_flammable_wood`: the names of 150 turns of the real client (oracle run 52145649419,
+/// `ghost_fuels`). The fuels after the banners were not recorded.
+const GHOST_FUELS: [&str; 27] = [
+    "coal_block",
+    "blaze_rod",
+    "coal",
+    "charcoal",
+    "#logs_that_burn",
+    "#bamboo_blocks",
+    "#planks",
+    "bamboo_mosaic",
+    "#wooden_stairs",
+    "bamboo_mosaic_stairs",
+    "#wooden_slabs",
+    "bamboo_mosaic_slab",
+    "#wooden_trapdoors",
+    "#wooden_pressure_plates",
+    "#wooden_shelves",
+    "#wooden_fences",
+    "#fence_gates",
+    "note_block",
+    "bookshelf",
+    "chiseled_bookshelf",
+    "lectern",
+    "jukebox",
+    "chest",
+    "trapped_chest",
+    "crafting_table",
+    "daylight_detector",
+    "#banners",
+];
+
+fn ghost_fuels(lookups: &RegistryLookups, out: &mut Vec<i32>) {
+    for name in GHOST_FUELS {
+        match name.strip_prefix('#') {
+            Some(tag) => out.extend(
+                lookups
+                    .item_tag(tag)
+                    .into_iter()
+                    .flatten()
+                    .filter(|id| !lookups.item_in_tag("non_flammable_wood", **id)),
+            ),
+            None => out.extend(
+                lookups
+                    .id("minecraft:item", &format!("minecraft:{name}"))
+                    .map(|id| id as i32),
+            ),
+        }
+    }
+}
 
 /// A furnace's input and fuel slot items and its result, from the panel's corner.
 const FURNACE_GHOST_SLOTS: [(f32, f32); 2] = [(56.0, 17.0), (56.0, 53.0)];
@@ -512,7 +561,7 @@ fn all_items(display: &SlotDisplay, lookups: &RegistryLookups, out: &mut Vec<i32
                 all_items(display, lookups, out);
             }
         }
-        SlotDisplay::AnyFuel => out.push(FUEL_GHOST),
+        SlotDisplay::AnyFuel => ghost_fuels(lookups, out),
         _ => {}
     }
 }
@@ -1077,7 +1126,6 @@ impl RecipeBookUi {
         let turn = self.ghost_turn();
         icons.extend(self.ghost_slots(screen, (0.0, 0.0)).map(|slot| {
             match slot.shown(turn) {
-                Some(FUEL_GHOST) => icon_named("minecraft:coal_block", lookups, items, &mut *resolve),
                 Some(id) => item_icon(id, slot.count, lookups, items, &mut *resolve),
                 None => SlotIcon::EMPTY,
             }
@@ -1633,7 +1681,7 @@ impl RecipeBookUi {
         }
         let turn = self.ghost_turn();
         self.ghost_slots(screen, self.panel(size)).find_map(|slot| {
-            let item = slot.shown(turn).filter(|item| *item != FUEL_GHOST)?;
+            let item = slot.shown(turn)?;
             inside(mouse, slot.at.0, slot.at.1, ICON, ICON).then_some(((item, 1), false))
         })
     }
@@ -2186,7 +2234,7 @@ mod tests {
             furnace: true,
             width: 1,
             shapeless: true,
-            items: vec![vec![7], vec![FUEL_GHOST]],
+            items: vec![vec![7], vec![8]],
             result: vec![9],
             result_count: 1,
         });
@@ -2194,7 +2242,7 @@ mod tests {
         let over =
             |x: f32, y: f32| book.hovered_item((panel.0 + x, panel.1 + y), SIZE, Screen::Furnace);
         assert_eq!(over(64.0, 25.0), Some(((7, 1), false)));
-        assert_eq!(over(64.0, 61.0), None);
+        assert_eq!(over(64.0, 61.0), Some(((8, 1), false)));
         assert_eq!(over(124.0, 43.0), Some(((9, 1), false)));
         assert_eq!(over(5.0, 5.0), None);
     }
