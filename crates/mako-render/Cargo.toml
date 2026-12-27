@@ -28,6 +28,7 @@ mako-sysmem.workspace = true
 [dev-dependencies]
 divan.workspace = true
 mako-protocol.workspace = true
+naga = { version = "30.0.1", features = ["msl-out", "wgsl-in"] }
 wgpu = { workspace = true, features = ["noop"] }
 
 [[bench]]

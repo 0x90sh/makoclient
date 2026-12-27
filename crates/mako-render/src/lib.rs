@@ -33,6 +33,7 @@ pub mod lod_voxel;
 pub mod mc_font;
 pub mod mesh_queue;
 pub mod mesher;
+mod metal;
 mod mob_crowd;
 pub mod mob_model;
 pub mod mob_parts;

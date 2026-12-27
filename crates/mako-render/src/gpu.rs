@@ -28,6 +28,7 @@ use crate::gpu_timing::{GpuFrame, GpuTimer, GpuTimings, Readback, Section, Timin
 use crate::lod::{LodRenderer, LodStats};
 use crate::lod_layout::{FarDetail, LodConfig, lod_cull_projection, lod_projection};
 use crate::lod_mesh::{LodPalette, SurfaceSource};
+use crate::metal;
 use crate::motion_blur::MotionBlur;
 use crate::outline::{OutlineRenderer, OutlineStyle};
 use crate::pacing::{InFlight, PresentPacer, frames_in_flight};
@@ -228,6 +229,9 @@ pub struct Renderer {
     drew_frame: bool,
     adapter_info: wgpu::AdapterInfo,
     pacing: Option<Pacing>,
+    drawable_ahead: metal::DrawableAhead,
+    /// The surface texture of the next frame, and whether the surface wants to be configured again.
+    acquired: Option<(wgpu::SurfaceTexture, bool)>,
     offscreen: Option<Offscreen>,
     capture_requested: bool,
     screenshot: Option<Screenshot>,
@@ -254,6 +258,7 @@ pub struct Renderer {
 impl Drop for Renderer {
     fn drop(&mut self) {
         self.worker = None;
+        self.acquired = None;
         crate::deferred::renderer_closed();
     }
 }
@@ -649,11 +654,14 @@ fn choose_surface_format(available: &[wgpu::TextureFormat]) -> Option<wgpu::Text
         .or_else(|| available.iter().copied().find(|f| !f.is_srgb()))
 }
 
+/// `MAKO_MULTI_DRAW=0` keeps the plain draws, for drivers that are bad at indirect ones. Metal has
+/// no multi-draw: wgpu encodes one indirect draw per command there.
 fn multi_draw_supported(adapter: &wgpu::Adapter) -> bool {
-    adapter
-        .get_downlevel_capabilities()
-        .flags
-        .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
+    std::env::var_os("MAKO_MULTI_DRAW").is_none_or(|value| value != "0")
+        && adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
         && adapter
             .features()
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
@@ -677,6 +685,18 @@ fn timing_features() -> wgpu::Features {
     }
 }
 
+/// The default limits stop a surface at 8192 pixels, less than a scaled Retina desktop or three
+/// 4K screens side by side can be.
+fn device_limits(offered: &wgpu::Limits) -> wgpu::Limits {
+    let default = wgpu::Limits::default();
+    wgpu::Limits {
+        max_texture_dimension_2d: default
+            .max_texture_dimension_2d
+            .max(offered.max_texture_dimension_2d),
+        ..default
+    }
+}
+
 async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
     let optional = (wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
@@ -686,6 +706,7 @@ async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("mako"),
             required_features: optional,
+            required_limits: device_limits(&adapter.limits()),
             memory_hints: wgpu::MemoryHints::Manual {
                 suballocated_device_memory_block_size: 4 * MIB..32 * MIB,
             },
@@ -798,9 +819,7 @@ impl FoundGpu {
             config.present_mode,
             capabilities.present_modes
         );
-        if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            config.usage |= wgpu::TextureUsages::COPY_SRC;
-        }
+        config.usage = metal::surface_usage(gpu.adapter_info.backend, capabilities.usages);
         surface.configure(&gpu.device, &config);
         let pacing = create_pacing(&config, vsync, refresh_millihertz, false, false);
         Ok(OpenedGpu {
@@ -822,9 +841,11 @@ impl FoundGpu {
 pub struct EarlyGpu(thread::JoinHandle<Result<(wgpu::Instance, FoundGpu), RenderError>>);
 
 impl EarlyGpu {
-    /// Only DirectX 12 can start without a window: the other backends choose the adapter by surface.
+    /// Only DirectX 12 and Metal can start without a window: the other backends choose the adapter
+    /// by surface.
     pub fn start(backends: wgpu::Backends) -> Option<Self> {
-        if backends != wgpu::Backends::DX12 {
+        let metal = metal::opens_without_window(backends, cfg!(target_os = "macos"));
+        if backends != wgpu::Backends::DX12 && !metal {
             return None;
         }
         thread::Builder::new()
@@ -1000,6 +1021,10 @@ impl Renderer {
             multi_draw,
         } = gpu;
         crate::deferred::renderer_opened(adapter_info.backend);
+        let drawable_ahead = metal::DrawableAhead::new(
+            adapter_info.backend,
+            std::env::var_os("MAKO_EARLY_DRAWABLE"),
+        );
         let gpu_timer = GpuTimer::new(&device, queue.get_timestamp_period());
         let gate = Arc::new(Gate::default());
         let queue = GatedQueue::new(queue, gate.clone());
@@ -1192,6 +1217,8 @@ impl Renderer {
             drew_frame: false,
             adapter_info,
             pacing,
+            drawable_ahead,
+            acquired: None,
             offscreen: None,
             capture_requested: false,
             screenshot: None,
@@ -1999,6 +2026,7 @@ impl Renderer {
     fn reconfigure(&mut self) {
         self.gate.wait_idle();
         self.queue.flush_deferred();
+        self.acquired = None;
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, &self.config);
         }
@@ -2696,6 +2724,24 @@ impl Renderer {
             return false;
         }
         self.animate_hd_capes(Instant::now());
+        if self.capture_requested && self.captures_apart() {
+            self.capture_requested = false;
+            match self.capture(camera) {
+                Ok(Image {
+                    width,
+                    height,
+                    rgba,
+                }) => {
+                    self.screenshot = Some(Screenshot {
+                        width,
+                        height,
+                        rgba,
+                    });
+                }
+                Err(error) => log::warn!("no screenshot: {error}"),
+            }
+            return true;
+        }
         let Some(surface) = &self.surface else {
             self.render_offscreen(camera);
             return true;
@@ -2717,6 +2763,8 @@ impl Renderer {
         let t0 = Instant::now();
         let (frame, suboptimal) = if skip_present {
             (None, false)
+        } else if let Some((frame, suboptimal)) = self.acquired.take() {
+            (Some(frame), suboptimal)
         } else {
             let slept = match &self.worker {
                 Some(worker) => worker.presenting.wait_idle(),
@@ -2725,11 +2773,22 @@ impl Renderer {
             if slept {
                 threads::slept(FrameThread::Main);
             }
-            match surface.get_current_texture() {
+            let asked = Instant::now();
+            let texture = surface.get_current_texture();
+            let timings = &self.last_timings;
+            self.drawable_ahead.waited(
+                asked.elapsed(),
+                timings.finish + timings.submit + timings.present,
+            );
+            match texture {
                 wgpu::CurrentSurfaceTexture::Success(frame) => (Some(frame), false),
                 wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (Some(frame), true),
                 wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                     self.reconfigure();
+                    return false;
+                }
+                wgpu::CurrentSurfaceTexture::Occluded => {
+                    thread::sleep(metal::HIDDEN_PAUSE);
                     return false;
                 }
                 _ => return false,
@@ -2795,6 +2854,7 @@ impl Renderer {
             if suboptimal {
                 self.reconfigure();
             }
+            self.acquire_ahead();
             return true;
         }
         let commands = encoder.finish();
@@ -2844,6 +2904,29 @@ impl Renderer {
         true
     }
 
+    /// Waits for the next frame's drawable now, so that frame reads the input after the wait.
+    fn acquire_ahead(&mut self) {
+        let (Some(surface), Some(worker)) = (&self.surface, &self.worker) else {
+            return;
+        };
+        if self.pacing.is_some() || !self.drawable_ahead.ahead() {
+            return;
+        }
+        let begun = Instant::now();
+        if worker.presenting.wait_idle() {
+            threads::slept(FrameThread::Main);
+        }
+        let asked = Instant::now();
+        let texture = surface.get_current_texture();
+        self.drawable_ahead.waited(asked.elapsed(), Duration::ZERO);
+        self.last_timings.acquire += begun.elapsed();
+        self.acquired = match texture {
+            wgpu::CurrentSurfaceTexture::Success(frame) => Some((frame, false)),
+            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some((frame, true)),
+            _ => None,
+        };
+    }
+
     fn render_offscreen(&mut self, camera: &Camera) {
         let offscreen = self.offscreen.get_or_insert_with(|| Offscreen {
             view: create_unpresented_view(&self.device, &self.config),
@@ -2878,6 +2961,12 @@ impl Renderer {
             });
             self.last_timings.wait = t3.elapsed();
         }
+    }
+
+    /// Whether a screenshot needs a frame of its own, because the surface cannot be copied.
+    fn captures_apart(&self) -> bool {
+        !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            && capture_pixel_bytes(self.config.format) == Some(4)
     }
 
     pub fn capture(&mut self, camera: &Camera) -> Result<Image, RenderError> {
@@ -2922,6 +3011,7 @@ impl Renderer {
             },
             extent,
         );
+        self.queue.flush_deferred();
         self.queue.submit(Some(encoder.finish()));
         if let Some(readback) = readback {
             readback.map();
@@ -3265,6 +3355,21 @@ mod tests {
             choose_present_mode(&[Mailbox, Fifo], true, Backend::Vulkan),
             Fifo
         );
+    }
+
+    #[test]
+    fn only_the_texture_size_goes_past_the_default_limits() {
+        let default = wgpu::Limits::default();
+        let mut offered = wgpu::Limits {
+            max_texture_dimension_2d: 16384,
+            max_bind_groups: 8,
+            ..default.clone()
+        };
+        let limits = device_limits(&offered);
+        assert_eq!(limits.max_texture_dimension_2d, 16384);
+        assert_eq!(limits.max_bind_groups, default.max_bind_groups);
+        offered.max_texture_dimension_2d = 4096;
+        assert_eq!(device_limits(&offered), default);
     }
 
     #[test]
