@@ -280,7 +280,7 @@ impl State {
             }
             Command::TimeSet(time) => self.new_time(time),
             Command::TimeAdd(ticks) => {
-                self.new_time(self.time_of_day.saturating_add(ticks))?;
+                self.put_clock(self.time_of_day.saturating_add(ticks));
                 // The answer is the time of the day here, not the whole time (recorded).
                 let shown = Nbt::Int((self.time_of_day % TICKS_PER_DAY) as i32);
                 one(tr("commands.time.set", vec![shown]))
@@ -557,7 +557,7 @@ impl State {
         Ok(Ok(Vec::new()))
     }
 
-    fn new_time(&mut self, time: i64) -> Result<Answer, SessionError> {
+    fn put_clock(&mut self, time: i64) {
         self.time_of_day = time;
         if let Ok(payload) = (play_cb::UpdateTime {
             world_age: self.world_age,
@@ -568,6 +568,10 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+    }
+
+    fn new_time(&mut self, time: i64) -> Result<Answer, SessionError> {
+        self.put_clock(time);
         let shown = Nbt::Int(time.min(i64::from(i32::MAX)) as i32);
         Ok(Ok(vec![tr("commands.time.set", vec![shown])]))
     }
