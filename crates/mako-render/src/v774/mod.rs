@@ -18,6 +18,7 @@ pub mod passive_models;
 mod passive_more;
 pub mod primed;
 pub mod projectiles;
+mod still_blocks;
 mod swim_stroke;
 pub mod vehicles;
 
@@ -45,6 +46,7 @@ pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,
 };
+pub use still_blocks::StillBlock;
 pub use vehicles::{
     VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
 };

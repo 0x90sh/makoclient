@@ -21,6 +21,7 @@ use super::entity_boxes::{
     BOX_LAYOUT, BoxRecord, BoxedQuads, Cell, FACES, Run, Shading, shader_source,
 };
 use super::mob_models::MobQuad;
+use super::still_blocks::{StillBatch, StillBlock, StillBlocks};
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
@@ -50,7 +51,7 @@ fn cell_origin(slot: u16) -> [u32; 2] {
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
 }
 
-fn sheet_cell(slot: u16, tex_size: [u32; 2]) -> Cell {
+pub(super) fn sheet_cell(slot: u16, tex_size: [u32; 2]) -> Cell {
     Cell {
         origin: cell_origin(slot).map(|texel| texel as f32),
         size: tex_size.map(|texels| texels as f32),
@@ -63,7 +64,7 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
 
 /// The corners of `quad` with a texture from `cell`; `None` when one of them is not a place.
 #[inline]
-fn quad_vertices(
+pub(super) fn quad_vertices(
     quad: &MobQuad,
     cell: Cell,
     colors: [[f32; 4]; 4],
@@ -80,7 +81,7 @@ fn quad_vertices(
     }))
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
+pub(super) fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
@@ -179,6 +180,7 @@ impl Default for Glint {
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
     opaque: BoxedQuads,
+    still: StillBlocks,
     translucent_vertices: Vec<EntityVertex>,
     layer_vertices: Vec<EntityVertex>,
     glint_vertices: Vec<EntityVertex>,
@@ -207,6 +209,7 @@ impl EntityMeshV774 {
 
     pub fn clear(&mut self) {
         self.opaque.clear();
+        self.still.begin();
         self.translucent_vertices.clear();
         self.layer_vertices.clear();
         self.glint_vertices.clear();
@@ -215,6 +218,7 @@ impl EntityMeshV774 {
 
     pub fn is_empty(&self) -> bool {
         self.opaque.is_empty()
+            && self.still.quad_count() == 0
             && self.translucent_vertices.is_empty()
             && self.layer_vertices.is_empty()
             && self.glint_vertices.is_empty()
@@ -305,7 +309,9 @@ impl EntityMeshV774 {
     }
 
     pub fn quad_count(&self) -> usize {
-        self.opaque.quad_count() + (self.translucent_vertices.len() + self.layer_vertices.len()) / 4
+        self.opaque.quad_count()
+            + self.still.quad_count()
+            + (self.translucent_vertices.len() + self.layer_vertices.len()) / 4
     }
 
     pub fn push(
@@ -383,6 +389,14 @@ impl EntityMeshV774 {
                 self.opaque.loose().extend(vertices);
             }
         }
+    }
+
+    /// A block entity that looks the same from frame to frame, a player's head for one. `make` adds
+    /// its quads relative to the block's lowest corner, and is asked only for what was not pushed
+    /// at the same place in the order in the last frame.
+    pub fn push_still(&mut self, block: StillBlock, make: impl FnOnce(&mut Vec<MobQuad>)) {
+        let tint = self.light_tint.unwrap_or([1.0; 3]);
+        self.still.push(block, tint, make);
     }
 
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
@@ -655,6 +669,7 @@ pub struct EntitiesV774 {
     fog: wgpu::Buffer,
     hand_fog: wgpu::Buffer,
     world: BoxedBatch,
+    still: StillBatch,
     translucent: Batch,
     layers: Batch,
     glint: Batch,
@@ -855,6 +870,7 @@ impl EntitiesV774 {
             fog,
             hand_fog,
             world: BoxedBatch::default(),
+            still: StillBatch::default(),
             translucent: Batch::EMPTY,
             layers: Batch::EMPTY,
             hand: BoxedBatch::default(),
@@ -957,6 +973,7 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.world.runs.clear();
+        self.still.hide();
         self.translucent = Batch::EMPTY;
         self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
@@ -975,7 +992,8 @@ impl EntitiesV774 {
             .max(self.translucent.prepare(arena, &mesh.translucent_vertices))
             .max(self.layers.prepare(arena, &mesh.layer_vertices))
             .max(self.glint.prepare(arena, &mesh.glint_vertices))
-            .max(self.mask.prepare(arena, &mesh.mask_vertices));
+            .max(self.mask.prepare(arena, &mesh.mask_vertices))
+            .max(self.still.prepare(&self.device, &mesh.still, mesh.origin()));
         self.quad_indices.ensure(&self.device, quads);
     }
 
@@ -1048,6 +1066,7 @@ impl EntitiesV774 {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.world.is_empty()
+            && self.still.is_empty()
             && self.translucent.quads == 0
             && self.layers.quads == 0
             && self.glint.quads == 0
@@ -1056,6 +1075,10 @@ impl EntitiesV774 {
         }
         self.begin(pass, &self.bind_groups().world);
         self.world.draw(pass, &self.pipelines);
+        if !self.still.is_empty() {
+            pass.set_pipeline(&self.pipelines.opaque);
+            self.still.draw(pass);
+        }
         if self.translucent.quads > 0 {
             pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
@@ -1240,6 +1263,44 @@ mod tests {
         assert!(matches!(pass.world.runs[..], [Run::Boxes(_)]));
         // Builds the shader and all pipelines.
         let _ = &pass.pipelines.boxes;
+    }
+
+    #[test]
+    fn still_blocks_stay_on_the_gpu_while_nothing_changes() {
+        let (device, _) = noop_device();
+        let mut uniforms = FrameUniforms::new(&device);
+        let mut arena = FrameArena::new(&device);
+        let mut pass = EntitiesV774::new(
+            &device,
+            &uniforms,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Depth32Float,
+        );
+        let mut mesh = EntityMeshV774::default();
+        let mut made = 0;
+        for x in [0, 0, 1] {
+            mesh.clear();
+            let block = StillBlock {
+                at: IVec3::new(x, 64, 0),
+                shape: 1,
+                slot: 3,
+                tex_size: [64, 64],
+                brightness: 1.0,
+            };
+            mesh.push_still(block, |quads| {
+                made += 1;
+                quads.push(quad(0.0));
+            });
+            assert!(!mesh.is_empty());
+            assert_eq!(mesh.quad_count(), 1);
+            pass.prepare(&mut uniforms, &mut arena, &Mat4::IDENTITY, &mesh);
+            assert!(!pass.still.is_empty());
+        }
+        assert_eq!(made, 2);
+        mesh.clear();
+        assert!(mesh.is_empty());
+        pass.prepare(&mut uniforms, &mut arena, &Mat4::IDENTITY, &mesh);
+        assert!(pass.still.is_empty());
     }
 
     #[test]
