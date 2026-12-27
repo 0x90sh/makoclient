@@ -2697,7 +2697,13 @@ impl ModMenu {
     }
 
     fn drawer_amount(&self) -> f32 {
-        smoothstep(self.drawer)
+        let left = 1.0 - self.drawer.clamp(0.0, 1.0);
+        1.0 - left * left * left
+    }
+
+    fn drawer_contains(&self, point: (f32, f32)) -> bool {
+        let head = Rect::new(self.rail.x, self.rail.y - HEADER_H, RAIL_W, HEADER_H);
+        self.rail.contains(point) || (!self.drawer_pinned && head.contains(point))
     }
 
     fn hub_fade(&mut self) -> f32 {
@@ -2816,7 +2822,7 @@ impl ModMenu {
 
     pub fn cursor(&mut self, x: f32, y: f32, view: Viewport, mods: &mut Mods, frame: &HudFrame) {
         self.cursor = (x, y);
-        self.drawer_hover = self.has_sidebar() && self.rail.contains(self.menu_point(view));
+        self.drawer_hover = self.has_sidebar() && self.drawer_contains(self.menu_point(view));
         if let Some((from, yaw)) = self.locker_drag {
             self.locker_yaw = yaw - (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
             return;
@@ -4141,10 +4147,14 @@ impl ModMenu {
         self.push(p, Hit::Card(usize::MAX));
 
         let sidebar = !self.themes_only && !self.shop_frame();
-        let left = if sidebar {
-            p.x + RAIL_W + (DRAWER_W - RAIL_W) * self.drawer_amount()
-        } else {
+        // Only a pinned sidebar moves the content. A hovered one slides over it, so nothing is laid out again
+        // while it animates.
+        let left = if !sidebar {
             p.x
+        } else if self.drawer_pinned {
+            p.x + DRAWER_W
+        } else {
+            p.x + RAIL_W
         };
         let mut x = left + PAD;
         if !sidebar {
@@ -4536,16 +4546,7 @@ impl ModMenu {
         }
     }
 
-    fn draw_sidebar(&mut self, ui: &mut Ui, p: Rect, mods: &Mods) {
-        let open = self.drawer_amount();
-        let side = Rect::new(p.x, p.y, RAIL_W + (DRAWER_W - RAIL_W) * open, p.h);
-        self.rail = side;
-        if open > 0.0 && !self.drawer_pinned {
-            let shadow = rgba(0, 0.3 * open);
-            ui.rect(side.x + 2.0, side.y, side.w, side.h, shadow, PANEL_RADIUS);
-            let fill = alpha(rgba(0x101216, 0.97), open);
-            ui.rect(side.x, side.y, side.w, side.h, fill, PANEL_RADIUS);
-        }
+    fn sidebar_back(&self, ui: &mut Ui, side: Rect) {
         ui.rect(
             side.x,
             side.y,
@@ -4562,9 +4563,32 @@ impl ModMenu {
             self.palette.divider,
             0.0,
         );
+    }
+
+    fn draw_sidebar(&mut self, ui: &mut Ui, p: Rect, mods: &Mods) {
+        let open = self.drawer_amount();
+        let top = if self.drawer_pinned { 0.0 } else { HEADER_H };
+        let width = RAIL_W + (DRAWER_W - RAIL_W) * open;
+        let side = Rect::new(p.x, p.y + top, width, p.h - top);
+        self.rail = side;
+        let column = Rect::new(p.x, p.y, RAIL_W, p.h);
+        if !self.drawer_pinned {
+            self.sidebar_back(ui, column);
+            self.push(column, Hit::Drawer);
+            if open > 0.0 {
+                let shadow = rgba(0, 0.3 * open);
+                ui.rect(side.x + 2.0, side.y, side.w, side.h, shadow, PANEL_RADIUS);
+                let fill = alpha(rgba(0x101216, 0.97), (open * 4.0).min(1.0));
+                ui.rect(side.x, side.y, side.w, side.h, fill, PANEL_RADIUS);
+            }
+        }
+        if self.drawer_pinned || open > 0.0 {
+            self.sidebar_back(ui, side);
+        }
         self.push(side, Hit::Drawer);
 
-        self.set_clip(ui, Some(side));
+        let head = if self.drawer_pinned { side } else { column };
+        self.set_clip(ui, Some(head));
         let (mark_w, logo_h) = brand::lockup_size(ui, RAIL_BRAND, false);
         brand::lockup(
             ui,
@@ -4573,9 +4597,10 @@ impl ModMenu {
                 p.y + (HEADER_H - logo_h) / 2.0,
             ),
             RAIL_BRAND,
-            open > 0.0,
+            self.drawer_pinned && open > 0.0,
             self.palette.brand,
         );
+        self.set_clip(ui, Some(side));
 
         let mut y = p.y + HEADER_H + 8.0;
         let items = match self.page {
@@ -8563,44 +8588,39 @@ mod tests {
     }
 
     #[test]
-    fn content_starts_clear_of_the_drawer_pinned_or_not() {
+    fn a_hovered_drawer_covers_the_content_and_a_pinned_one_pushes_it() {
         let fixture = Fixture::new();
         let frame = fixture.frame();
         let mut mods = Mods::new(ModConfig::default(), None);
-        let left_edge = |menu: &ModMenu, pick: fn(Hit) -> bool| {
+        let cards = |menu: &ModMenu| {
             menu.hits
                 .iter()
-                .filter(|(_, hit)| pick(*hit))
-                .map(|(rect, _)| rect.x)
-                .fold(f32::MAX, f32::min)
+                .filter(|(_, hit)| matches!(hit, Hit::Card(i) if *i != usize::MAX))
+                .map(|(rect, _)| (rect.x, rect.y, rect.w))
+                .collect::<Vec<_>>()
         };
-        let is_row = |hit: Hit| matches!(hit, Hit::Theme(_));
-        let is_card = |hit: Hit| matches!(hit, Hit::Card(i) if i != usize::MAX);
-
-        let mut menu = ModMenu::new();
-        menu.open(Page::Settings);
-        draw(&mut menu, &mods, &fixture);
-        assert!(left_edge(&menu, is_row) >= RAIL_W);
-        let (x, y) = center_of(&menu, Hit::Section(0));
-        menu.cursor(x, y, VIEW, &mut mods, &frame);
-        menu.advance(Some(DRAWER_SECONDS));
-        draw(&mut menu, &mods, &fixture);
-        assert_eq!(menu.drawer_amount(), 1.0);
-        let drawer_right = menu.rail.x + menu.rail.w;
-        assert!(drawer_right >= DRAWER_W);
-        assert!(left_edge(&menu, is_row) >= drawer_right);
-        assert!(left_edge(&menu, |hit| hit == Hit::TabSettings) >= drawer_right);
-
         let mut menu = ModMenu::new();
         menu.open(Page::Mods);
         draw(&mut menu, &mods, &fixture);
-        assert!(left_edge(&menu, is_card) >= RAIL_W);
+        let closed = cards(&menu);
+        let tab = center_of(&menu, Hit::TabMods);
         let (x, y) = center_of(&menu, filter_hit(Filter::All));
         menu.cursor(x, y, VIEW, &mut mods, &frame);
-        menu.advance(Some(DRAWER_SECONDS));
+        for _ in 0..4 {
+            menu.advance(Some(DRAWER_SECONDS / 4.0));
+            draw(&mut menu, &mods, &fixture);
+            assert_eq!(cards(&menu), closed, "nothing is laid out again");
+        }
+        assert_eq!(center_of(&menu, Hit::TabMods), tab);
+        assert!(menu.rail.y >= tab.1, "the tabs stay uncovered");
+        let covered = (menu.rail.x + menu.rail.w - 1.0, closed[0].1 + 1.0);
+        assert_eq!(menu.hit_at(covered), Some(Hit::Drawer));
+
+        click(&mut menu, &mut mods, &fixture, Hit::SidebarPin);
+        menu.advance(Some(1.0));
         draw(&mut menu, &mods, &fixture);
         let drawer_right = menu.rail.x + menu.rail.w;
-        assert!(left_edge(&menu, is_card) >= drawer_right);
+        assert!(cards(&menu).iter().all(|card| card.0 >= drawer_right));
     }
 
     #[test]
