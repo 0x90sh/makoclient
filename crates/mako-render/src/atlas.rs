@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use mako_assets::{BlockAtlas, Image, UvRect};
+use mako_assets::{BlockAtlas, Image, TileUpdate, UvRect};
 use mako_world::blocks::render_tables;
 use rayon::prelude::*;
+use wgpu::util::DeviceExt;
 
 const TILE: u32 = 16;
 const CELL: u32 = 4;
@@ -284,9 +285,303 @@ impl TileMips {
     }
 }
 
+/// The smaller copies the atlas texture always holds: the most the mipmap setting offers.
+const ATLAS_LEVELS: u8 = 4;
+/// Direct3D 12 copies from such an offset directly, from any other through one more buffer.
+const COPY_OFFSET_ALIGNMENT: usize = 512;
+
+/// The block atlas on the graphics card. It holds every mip level whatever the setting is, so a
+/// new setting only takes a new view and nobody has to keep the picture in memory. Animated tiles
+/// go up together, in one buffer for all of them.
+pub struct AtlasTexture {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    levels: u8,
+    mips: TileMips,
+    staged: Vec<u8>,
+    tiles: Vec<StagedTile>,
+}
+
+struct StagedTile {
+    x: u32,
+    y: u32,
+    size: u32,
+    start: usize,
+}
+
+struct StagedLevel {
+    level: u32,
+    side: u32,
+    row: u32,
+    offset: usize,
+}
+
+impl StagedLevel {
+    fn end(&self) -> usize {
+        self.offset + (self.row * self.side) as usize
+    }
+}
+
+/// How the levels of one tile follow each other in the upload buffer.
+fn staged_levels(size: u32, levels: u32) -> impl Iterator<Item = StagedLevel> {
+    let mut next = 0usize;
+    (0..levels)
+        .map(move |level| (level, size >> level))
+        .take_while(|&(_, side)| side > 0)
+        .map(move |(level, side)| {
+            let place = StagedLevel {
+                level,
+                side,
+                row: (side * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                offset: next,
+            };
+            next = place.end().next_multiple_of(COPY_OFFSET_ALIGNMENT);
+            place
+        })
+}
+
+fn atlas_view(texture: &wgpu::Texture, levels: u8) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("block atlas"),
+        mip_level_count: Some(u32::from(levels) + 1),
+        ..Default::default()
+    })
+}
+
+impl AtlasTexture {
+    /// `levels` is the mipmap setting: how many smaller copies the view offers.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, levels: u8) -> Self {
+        let chain = mip_chain(image, ATLAS_LEVELS);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("block atlas"),
+            size: wgpu::Extent3d {
+                width: image.width,
+                height: image.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: chain.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, picture) in chain.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &picture.rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(picture.width * 4),
+                    rows_per_image: Some(picture.height),
+                },
+                wgpu::Extent3d {
+                    width: picture.width,
+                    height: picture.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let levels = levels.min(chain.len() as u8 - 1);
+        Self {
+            view: atlas_view(&texture, levels),
+            texture,
+            levels,
+            mips: TileMips::default(),
+            staged: Vec::new(),
+            tiles: Vec::new(),
+        }
+    }
+
+    pub fn view(&self) -> &wgpu::TextureView {
+        &self.view
+    }
+
+    pub fn levels(&self) -> u8 {
+        self.levels
+    }
+
+    /// Follows the mipmap setting. What binds `view` needs a new bind group when this is true.
+    pub fn set_levels(&mut self, levels: u8) -> bool {
+        let levels = levels.min(self.texture.mip_level_count() as u8 - 1);
+        if levels == self.levels {
+            return false;
+        }
+        self.levels = levels;
+        self.view = atlas_view(&self.texture, levels);
+        true
+    }
+
+    pub fn sampler(&self, device: &wgpu::Device) -> wgpu::Sampler {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("block atlas"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: if self.levels > 0 {
+                wgpu::MipmapFilterMode::Linear
+            } else {
+                wgpu::MipmapFilterMode::Nearest
+            },
+            ..Default::default()
+        })
+    }
+
+    /// Takes the next picture of an animated tile. Only the last one before `record` is uploaded.
+    pub fn push(&mut self, update: &TileUpdate<'_>) {
+        let TileUpdate { x, y, size, rgba } = *update;
+        if x + size > self.texture.width() || y + size > self.texture.height() {
+            return;
+        }
+        let levels = self.texture.mip_level_count();
+        let known = self
+            .tiles
+            .iter()
+            .find(|tile| (tile.x, tile.y, tile.size) == (x, y, size))
+            .map(|tile| tile.start);
+        let start = known.unwrap_or_else(|| {
+            let start = self.staged.len().next_multiple_of(COPY_OFFSET_ALIGNMENT);
+            let length = staged_levels(size, levels).last().map_or(0, |l| l.end());
+            self.staged.resize(start + length, 0);
+            self.tiles.push(StagedTile { x, y, size, start });
+            start
+        });
+        let staged = &mut self.staged[start..];
+        let mut places = staged_levels(size, levels);
+        let mut put = |rgba: &[u8]| {
+            let Some(place) = places.next() else {
+                return;
+            };
+            let rows = rgba.chunks_exact(place.side as usize * 4);
+            let lines = staged[place.offset..].chunks_mut(place.row as usize);
+            for (row, line) in rows.zip(lines) {
+                line[..row.len()].copy_from_slice(row);
+            }
+        };
+        put(rgba);
+        self.mips
+            .for_each_level(rgba, size, levels, |_, _, rgba| put(rgba));
+    }
+
+    /// Copies the pushed tiles into the texture. Record it before the first pass that reads it.
+    pub fn record(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+        if self.tiles.is_empty() {
+            return;
+        }
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("animated tiles"),
+            contents: &self.staged,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        });
+        for tile in self.tiles.drain(..) {
+            for place in staged_levels(tile.size, self.texture.mip_level_count()) {
+                encoder.copy_buffer_to_texture(
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buffer,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: (tile.start + place.offset) as u64,
+                            bytes_per_row: Some(place.row),
+                            rows_per_image: Some(place.side),
+                        },
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.texture,
+                        mip_level: place.level,
+                        origin: wgpu::Origin3d {
+                            x: tile.x >> place.level,
+                            y: tile.y >> place.level,
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: place.side,
+                        height: place.side,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+        self.staged.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn noop_device() -> (wgpu::Device, wgpu::Queue) {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        pollster::block_on(adapter.request_device(&Default::default())).unwrap()
+    }
+
+    #[test]
+    fn animated_tiles_go_up_in_one_buffer() {
+        let (device, queue) = noop_device();
+        let mut atlas = AtlasTexture::new(&device, &queue, &solid_image(64, [1, 2, 3, 255]), 4);
+        let frame = |value: u8| vec![value; 16 * 16 * 4];
+        let update = |atlas: &mut AtlasTexture, x: u32, rgba: &[u8]| {
+            let (y, size) = (16, 16);
+            atlas.push(&TileUpdate { x, y, size, rgba });
+        };
+        update(&mut atlas, 16, &frame(10));
+        let one = atlas.staged.len();
+        update(&mut atlas, 32, &frame(20));
+        let two = atlas.staged.len();
+        assert!(two > one);
+        update(&mut atlas, 16, &frame(30));
+        assert_eq!((atlas.staged.len(), atlas.tiles.len()), (two, 2));
+        for (tile, value) in atlas.tiles.iter().zip([30, 20]) {
+            let places: Vec<_> = staged_levels(16, 5).collect();
+            assert_eq!(places.len(), 5);
+            for place in places {
+                let first = tile.start + place.offset;
+                assert!(first.is_multiple_of(COPY_OFFSET_ALIGNMENT));
+                for y in 0..place.side {
+                    let row = &atlas.staged[first + (y * place.row) as usize..];
+                    let texels = &row[..place.side as usize * 4];
+                    assert!(texels.iter().all(|&v| v == value), "level {}", place.level);
+                }
+            }
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        atlas.record(&device, &mut encoder);
+        queue.submit([encoder.finish()]);
+        assert!(atlas.staged.is_empty() && atlas.tiles.is_empty());
+        update(&mut atlas, 64, &frame(40));
+        assert!(atlas.tiles.is_empty(), "a tile outside the atlas");
+    }
+
+    #[test]
+    fn a_new_mipmap_setting_keeps_the_texture() {
+        let (device, queue) = noop_device();
+        let mut atlas = AtlasTexture::new(&device, &queue, &solid_image(32, [5; 4]), 0);
+        let texture = atlas.texture.clone();
+        assert_eq!((atlas.levels(), texture.mip_level_count()), (0, 5));
+        assert!(atlas.set_levels(4));
+        assert!(!atlas.set_levels(4));
+        assert!(atlas.texture == texture);
+        let mut tiny = AtlasTexture::new(&device, &queue, &solid_image(2, [5; 4]), 4);
+        assert_eq!(tiny.levels(), 1);
+        assert!(!tiny.set_levels(3));
+    }
 
     #[test]
     fn checker_atlas_is_consistent() {
