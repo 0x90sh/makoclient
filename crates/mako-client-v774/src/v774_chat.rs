@@ -3443,8 +3443,8 @@ mod tests {
         options.chat_scale = 0.75;
         let three_quarters = draw_text(&options, " ");
         assert!(
-            // 266 chat pixels are screen pixel 598.5, snapped to 599, plus the soft edge.
-            (three_quarters[1] + three_quarters[3] - 200.0).abs() < 0.1,
+            // 266 chat pixels are screen pixel 598.5, snapped to 599.
+            (three_quarters[1] + three_quarters[3] - 599.0 / 3.0).abs() < 0.01,
             "{three_quarters:?}"
         );
         options.chat_scale = 0.0;

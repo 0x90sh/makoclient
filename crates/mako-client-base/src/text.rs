@@ -348,10 +348,9 @@ mod tests {
             StackText::<8>::of(format_args!("{:.2}", 5.6)).as_str(),
             "5.60"
         );
-        assert_eq!(
-            StackText::<3>::of(format_args!("ab{}", "cd")).as_str(),
-            "ab"
-        );
+        // Not a literal: the compiler would join it with the text in front.
+        let tail = String::from("cd");
+        assert_eq!(StackText::<3>::of(format_args!("ab{tail}")).as_str(), "ab");
     }
 
     #[test]
