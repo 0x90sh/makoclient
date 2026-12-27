@@ -62,7 +62,7 @@ fn fitted(ui: &mut Ui, text: &str, width: f32) -> String {
 }
 
 /// Lines of the message, each paragraph (split at `\n`) wrapped at `width` on word breaks.
-fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
+pub fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
     let mut lines = Vec::new();
     for (index, paragraph) in text.split('\n').enumerate() {
         let weight = if bold_first && index == 0 {

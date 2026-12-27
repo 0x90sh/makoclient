@@ -358,7 +358,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         NetMessage::Dimension(dimension) => bot.world.reset(dimension),
         NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
         NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
-        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) => {}
+        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
             // Only the local player's mount lookup gets the names: the rest of the bot keeps
@@ -397,7 +397,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
-    spawn_network(play, options, signing, tx)?;
+    spawn_network(play, options, signing, tx, None)?;
 
     let mut bot = Bot::new(target.name.clone());
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();

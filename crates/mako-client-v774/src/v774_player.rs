@@ -165,6 +165,7 @@ pub enum Outgoing {
     ConfirmTeleport(ConfirmTeleport),
     Pong(Pong),
     PlayerLoaded(PlayerLoaded),
+    AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
 }
 
@@ -191,6 +192,7 @@ impl Outgoing {
             Self::ConfirmTeleport(packet) => sender.send(packet),
             Self::Pong(packet) => sender.send(packet),
             Self::PlayerLoaded(packet) => sender.send(packet),
+            Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
         }
     }
@@ -1642,6 +1644,12 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The server took the player out of the world: nothing ticks until the next Join Game.
+    pub fn leave_world(&mut self) {
+        self.positioned = false;
+        self.riding = None;
+    }
+
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
     pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
         self.player.ultrawarm = ultrawarm;
@@ -2411,6 +2419,12 @@ impl LocalPlayer {
                     self.chunk_ack = ChunkAck::Idle;
                 }
                 out.push(Outgoing::Pong(Pong { id: *id }));
+            }
+            // The acknowledgement is the last packet; the player is gone until the next join.
+            PlayEvent::StartConfiguration => {
+                out.push(Outgoing::AcknowledgeConfiguration);
+                self.leave_world();
+                return false;
             }
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
             PlayEvent::Abilities(abilities) => self.apply_abilities(

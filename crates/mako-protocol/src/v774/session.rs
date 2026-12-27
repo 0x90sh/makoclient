@@ -1,5 +1,6 @@
 use std::io::{self, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -29,6 +30,7 @@ use super::play::serverbound as play_sb;
 use super::recipe_book::clientbound as recipe_book_cb;
 use super::record::{self, send_tapped};
 use super::screens::clientbound as screens_cb;
+use super::screens::serverbound::CustomClickAction;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
@@ -47,8 +49,10 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The real client stays in configuration as long as the server keeps talking (75 s recorded, so a
 /// slow server or a resource pack question is fine). This bound only ends a join nobody waits for.
 const CONFIGURATION_DEADLINE: Duration = Duration::from_secs(30 * 60);
-const MAX_LOGIN_PACKETS: usize = 16;
-const MAX_CONFIGURATION_PACKETS: usize = 2048;
+/// The real client has no limit of its own (24 plugin requests recorded, `login_queries` in
+/// `scenarios/1.21.11-network`): modded servers ask once per channel.
+const MAX_LOGIN_PACKETS: usize = 4096;
+const MAX_CONFIGURATION_PACKETS: usize = 1 << 16;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
@@ -94,56 +98,41 @@ impl ChunkRate {
     }
 }
 
-/// Sends Resource Pack Response packets from any thread while the connection is in
-/// configuration state.
-#[derive(Clone)]
-pub struct PackReplies {
-    writer: SharedWriter,
-    codec: FrameCodec,
+/// What a server asks of the player, or tells the screens, in configuration state.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConfigRequest {
+    PushPack(clientbound::AddResourcePack),
+    /// One pack, or all of them.
+    PopPack(Option<u128>),
+    /// The server waits until this text is accepted.
+    CodeOfConduct(String),
+    ShowDialog(Nbt),
+    ClearDialog,
+    ResetChat,
 }
 
-impl PackReplies {
-    /// Returns false once the connection is gone.
-    pub fn send(&self, uuid: u128, result: i32) -> bool {
-        status::send(
-            &mut self.writer.clone(),
-            &self.codec,
-            &serverbound::ResourcePackResponse { uuid, result },
-        )
-        .is_ok()
-    }
+/// Takes the requests of the configuration state. The connection keeps reading (keep alives,
+/// pings) while the player decides; the answers go out through `PlaySender`.
+pub trait ConfigHandler: Send + Sync {
+    fn request(&self, request: ConfigRequest);
 }
 
-/// What the client does with server resource packs offered in configuration state. The
-/// server does not finish the configuration until the packs have a final status, so the
-/// connection keeps reading (keep-alives, pings) while a handler works in the background.
-pub trait ConfigPackHandler: Send + Sync {
-    /// A pack was offered. Answers go out through `replies`, possibly later and from another
-    /// thread.
-    fn push(&self, pack: clientbound::AddResourcePack, replies: PackReplies);
-    /// The server removed one pack, or all of them (`None`).
-    fn pop(&self, uuid: Option<u128>);
-    /// A reason to leave the server now (the player refused a pack the server requires).
-    fn disconnect(&self) -> Option<String> {
-        None
-    }
-}
-
-/// The configuration-state pack handler of a connection, if the caller has one.
+/// The configuration-state handler of a connection, if the caller has one. Without one packs are
+/// declined and a code of conduct ends the join.
 #[derive(Clone, Default)]
-pub struct PackHook(pub Option<Arc<dyn ConfigPackHandler>>);
+pub struct ConfigHook(pub Option<Arc<dyn ConfigHandler>>);
 
-impl std::fmt::Debug for PackHook {
+impl std::fmt::Debug for ConfigHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.0.is_some() {
-            "PackHook(set)"
+            "ConfigHook(set)"
         } else {
-            "PackHook(none)"
+            "ConfigHook(none)"
         })
     }
 }
 
-impl PartialEq for PackHook {
+impl PartialEq for ConfigHook {
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (None, None) => true,
@@ -153,7 +142,7 @@ impl PartialEq for PackHook {
     }
 }
 
-impl Eq for PackHook {}
+impl Eq for ConfigHook {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectOptions {
@@ -161,7 +150,7 @@ pub struct ConnectOptions {
     pub brand: String,
     pub accept_code_of_conduct: bool,
     pub chat_keys: Option<ChatKeys>,
-    pub packs: PackHook,
+    pub requests: ConfigHook,
 }
 
 impl Default for ConnectOptions {
@@ -172,7 +161,7 @@ impl Default for ConnectOptions {
             brand: "vanilla".into(),
             accept_code_of_conduct: false,
             chat_keys: None,
-            packs: PackHook::default(),
+            requests: ConfigHook::default(),
         }
     }
 }
@@ -184,16 +173,40 @@ pub struct GameProfile {
     pub properties: Vec<ProfileProperty>,
 }
 
+struct Shared {
+    writer: Mutex<Writer>,
+    /// The client is in configuration state: nothing of the play state may go out. Changed only
+    /// while the writer is held.
+    configuring: AtomicBool,
+    stream: TcpStream,
+}
+
 #[derive(Clone)]
-pub struct SharedWriter(Arc<Mutex<Writer>>);
+pub struct SharedWriter(Arc<Shared>);
 
 impl SharedWriter {
-    fn new(writer: Writer) -> Self {
-        Self(Arc::new(Mutex::new(writer)))
+    fn new(writer: Writer, stream: TcpStream) -> Self {
+        Self(Arc::new(Shared {
+            writer: Mutex::new(writer),
+            configuring: AtomicBool::new(false),
+            stream,
+        }))
     }
 
     fn lock(&self) -> MutexGuard<'_, Writer> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.writer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn configuring(&self) -> bool {
+        self.0.configuring.load(Ordering::SeqCst)
+    }
+
+    /// Sends the last packet of one state and enters the other before anyone else can write.
+    fn switch<P: Packet>(&self, codec: &FrameCodec, packet: &P, configuring: bool) -> Result<()> {
+        let mut writer = self.lock();
+        status::send(&mut *writer, codec, packet)?;
+        self.0.configuring.store(configuring, Ordering::SeqCst);
+        Ok(())
     }
 }
 
@@ -220,13 +233,55 @@ pub struct PlaySender {
 }
 
 impl PlaySender {
+    /// Sends a packet of the play state; in configuration state it is dropped, as the real client
+    /// has no world then to send it for.
     pub fn send<P: Packet>(&self, packet: &P) -> Result<()> {
-        send_tapped(
-            self.tap.as_ref(),
-            &mut self.writer.clone(),
-            &self.codec,
-            packet,
+        let mut writer = self.writer.lock();
+        if self.writer.configuring() {
+            return Ok(());
+        }
+        send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, packet)
+    }
+
+    fn send_either<P: Packet, C: Packet>(&self, play: &P, configuration: &C) -> Result<()> {
+        let mut writer = self.writer.lock();
+        if self.writer.configuring() {
+            status::send(&mut *writer, &self.codec, configuration)
+        } else {
+            send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, play)
+        }
+    }
+
+    /// Answers Start Configuration: the last packet of the play state.
+    pub fn acknowledge_configuration(&self) -> Result<()> {
+        self.writer
+            .switch(&self.codec, &play_sb::AcknowledgeConfiguration, true)
+    }
+
+    /// A Resource Pack Response, in play or configuration state.
+    pub fn reply_pack(&self, uuid: u128, result: i32) -> Result<()> {
+        self.send_either(
+            &play_sb::ResourcePackResponse { uuid, result },
+            &serverbound::ResourcePackResponse { uuid, result },
         )
+    }
+
+    /// A click of a dialog, in play or configuration state.
+    pub fn send_click(&self, click: &CustomClickAction) -> Result<()> {
+        self.send_either(click, &serverbound::ConfigurationClick(click.clone()))
+    }
+
+    pub fn accept_code_of_conduct(&self) -> Result<()> {
+        let mut writer = self.writer.lock();
+        if !self.writer.configuring() {
+            return Ok(());
+        }
+        status::send(&mut *writer, &self.codec, &serverbound::AcceptCodeOfConduct)
+    }
+
+    /// Ends the connection now, also while its reader waits for the server.
+    pub fn close(&self) {
+        let _ = self.writer.0.stream.shutdown(Shutdown::Both);
     }
 
     pub fn has_chat_signing(&self) -> bool {
@@ -234,11 +289,17 @@ impl PlaySender {
     }
 
     pub fn send_chat(&self, message: &str) -> Result<()> {
+        if self.writer.configuring() {
+            return Ok(());
+        }
         let mut chat = self.chat.lock();
         write_chat(&mut self.writer.clone(), &self.codec, &mut chat, message)
     }
 
     pub fn send_command(&self, command: &str) -> Result<()> {
+        if self.writer.configuring() {
+            return Ok(());
+        }
         let mut chat = self.chat.lock();
         write_command(&mut self.writer.clone(), &self.codec, &mut chat, command)
     }
@@ -443,6 +504,15 @@ impl ConfiguredSession {
             .map(|(_, height)| (height / 16) as usize)
     }
 
+    /// A session whose configuration has not run yet: the first `next_event` runs it, so the
+    /// caller can already answer the requests of the configuration state.
+    pub fn play_from_login(self) -> Result<PlaySession> {
+        self.io.writer.0.configuring.store(true, Ordering::SeqCst);
+        let mut play = self.play()?;
+        play.ahead = Some(Configuration::First);
+        Ok(play)
+    }
+
     pub fn play(self) -> Result<PlaySession> {
         self.io.stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
         let signer = match self.chat_keys.as_ref() {
@@ -451,6 +521,7 @@ impl ConfiguredSession {
         };
         Ok(PlaySession {
             recorder: None,
+            ahead: None,
             session: self,
             positioned: false,
             caller_replies: false,
@@ -599,6 +670,11 @@ pub enum PlayEvent {
     PlayerLookAt(play_cb::PlayerLookAt),
     TrackedWaypoint(Box<play_cb::TrackedWaypoint>),
     MapItemData(Box<play_cb::MapItemData>),
+    /// The server wants a new configuration (only after `reply_from_caller`): the caller sends what
+    /// it still has to, then `PlaySender::acknowledge_configuration`. The next event is
+    /// `Reconfigured`.
+    StartConfiguration,
+    /// A configuration is over, also the first one of a `play_from_login` session.
     Reconfigured,
     /// A Ping the caller must answer with a Pong, in order with its other packets (only
     /// after `reply_from_caller`).
@@ -637,8 +713,17 @@ impl ChatState {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Configuration {
+    /// Right after the login: the client introduces itself first.
+    First,
+    Again,
+}
+
 pub struct PlaySession {
     session: ConfiguredSession,
+    /// The configuration that runs before the next event.
+    ahead: Option<Configuration>,
     positioned: bool,
     loaded: bool,
     chunk_rate: ChunkRate,
@@ -751,6 +836,17 @@ impl PlaySession {
         if let Some(links) = self.links_due.take() {
             return Ok(PlayEvent::ServerLinks(Box::new(links)));
         }
+        if let Some(configuration) = self.ahead.take() {
+            let stream = &self.session.io.stream;
+            stream.set_read_timeout(Some(READ_TIMEOUT))?;
+            match configuration {
+                Configuration::First => configure(&mut self.session, options)?,
+                Configuration::Again => configuration_loop(&mut self.session, options)?,
+            }
+            let stream = &self.session.io.stream;
+            stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
+            return Ok(PlayEvent::Reconfigured);
+        }
         let io = &mut self.session.io;
         let payload = io.codec.read_frame(&mut io.reader)?;
         let tap = self.recorder.as_ref().map(Recorder::sink);
@@ -832,16 +928,12 @@ impl PlaySession {
                 PlayEvent::ChunkBatch(batch.size)
             }
             PlayPacket::StartConfiguration => {
-                send_tapped(
-                    tap,
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::AcknowledgeConfiguration,
-                )?;
-                self.session.registries.clear();
-                self.session.tags.clear();
-                configuration_loop(&mut self.session, options)?;
-                PlayEvent::Reconfigured
+                self.ahead = Some(Configuration::Again);
+                if !self.caller_replies {
+                    self.sender().acknowledge_configuration()?;
+                    return self.next_event(options);
+                }
+                PlayEvent::StartConfiguration
             }
             PlayPacket::ChunkData(chunk) => PlayEvent::Chunk(chunk),
             PlayPacket::UnloadChunk(unload) => PlayEvent::Unload(unload),
@@ -1030,6 +1122,20 @@ pub fn connect(
     join: Option<SessionJoin<'_>>,
     options: &ConnectOptions,
 ) -> Result<ConfiguredSession> {
+    let mut session = log_in(host, port, username, uuid, join, options)?;
+    configure(&mut session, options)?;
+    Ok(session)
+}
+
+/// Connects and logs in; the server waits in configuration state afterwards.
+pub fn log_in(
+    host: &str,
+    port: u16,
+    username: &str,
+    uuid: u128,
+    join: Option<SessionJoin<'_>>,
+    options: &ConnectOptions,
+) -> Result<ConfiguredSession> {
     let stream = status::connect(host, port, CONNECT_TIMEOUT)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
@@ -1066,7 +1172,8 @@ pub fn connect(
         name: success.name,
         properties: success.properties,
     };
-    let mut session = ConfiguredSession {
+    let shutdown = stream.try_clone()?;
+    Ok(ConfiguredSession {
         profile,
         registries: Vec::new(),
         tags: Vec::new(),
@@ -1077,13 +1184,11 @@ pub fn connect(
         chat_keys: options.chat_keys.clone(),
         io: SessionIo {
             reader,
-            writer: SharedWriter::new(writer),
+            writer: SharedWriter::new(writer, shutdown),
             codec,
             stream,
         },
-    };
-    configure(&mut session, options)?;
-    Ok(session)
+    })
 }
 
 fn login(
@@ -1173,29 +1278,36 @@ fn configure(session: &mut ConfiguredSession, options: &ConnectOptions) -> Resul
     configuration_loop(session, options)
 }
 
+fn tell(handler: Option<&dyn ConfigHandler>, request: ConfigRequest) {
+    if let Some(handler) = handler {
+        handler.request(request);
+    }
+}
+
 fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
     let started = Instant::now();
     let io = &mut session.io;
+    let handler = options.requests.0.as_deref();
+    let mut registries: Vec<Registry> = Vec::new();
     for _ in 0..MAX_CONFIGURATION_PACKETS {
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
         }
-        let read = io.codec.read_frame(&mut io.reader);
-        if let Some(reason) = options
-            .packs
-            .0
-            .as_ref()
-            .and_then(|handler| handler.disconnect())
-        {
-            return Err(Error::LoginDisconnected(reason));
-        }
-        let payload = read?;
+        let payload = io.codec.read_frame(&mut io.reader)?;
         match clientbound::decode(&payload)? {
             ConfigPacket::FinishConfiguration => {
-                status::send(
-                    &mut io.writer,
+                // A registry the server does not send again stays as it was
+                // (`reconfigure_new_packs`).
+                for registry in registries {
+                    match session.registries.iter_mut().find(|r| r.id == registry.id) {
+                        Some(old) => *old = registry,
+                        None => session.registries.push(registry),
+                    }
+                }
+                io.writer.switch(
                     &io.codec,
                     &serverbound::AcknowledgeFinishConfiguration,
+                    false,
                 )?;
                 return Ok(());
             }
@@ -1206,10 +1318,13 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 return Err(Error::TransferUnsupported(format!("{}:{}", t.host, t.port)));
             }
             ConfigPacket::CodeOfConduct(c) => {
-                if !options.accept_code_of_conduct {
+                if options.accept_code_of_conduct {
+                    status::send(&mut io.writer, &io.codec, &serverbound::AcceptCodeOfConduct)?;
+                } else if let Some(handler) = handler {
+                    handler.request(ConfigRequest::CodeOfConduct(c.text));
+                } else {
                     return Err(Error::CodeOfConductRequired(c.text));
                 }
-                status::send(&mut io.writer, &io.codec, &serverbound::AcceptCodeOfConduct)?;
             }
             ConfigPacket::KeepAlive(k) => {
                 status::send(
@@ -1247,24 +1362,18 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 )?;
             }
             ConfigPacket::RegistryData(r) => {
-                if session.registries.len() >= MAX_REGISTRIES {
+                if registries.len() >= MAX_REGISTRIES {
                     return Err(Error::TooManyEntries {
-                        len: session.registries.len() + 1,
+                        len: registries.len() + 1,
                         max: MAX_REGISTRIES,
                     });
                 }
-                session.registries.push(r.registry);
+                registries.push(r.registry);
             }
             ConfigPacket::UpdateTags(t) => session.tags = t.registries,
             ConfigPacket::FeatureFlags(f) => session.feature_flags = f.features,
-            ConfigPacket::AddResourcePack(p) => match &options.packs.0 {
-                Some(handler) => handler.push(
-                    p,
-                    PackReplies {
-                        writer: io.writer.clone(),
-                        codec: io.codec,
-                    },
-                ),
+            ConfigPacket::AddResourcePack(p) => match handler {
+                Some(handler) => handler.request(ConfigRequest::PushPack(p)),
                 None => {
                     status::send(
                         &mut io.writer,
@@ -1276,16 +1385,11 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     )?;
                 }
             },
-            ConfigPacket::RemoveResourcePack(r) => {
-                if let Some(handler) = &options.packs.0 {
-                    handler.pop(r.uuid);
-                }
-            }
-            ConfigPacket::StoreCookie(_)
-            | ConfigPacket::ResetChat
-            | ConfigPacket::ClearDialog
-            | ConfigPacket::ShowDialog
-            | ConfigPacket::Ignored(_) => {}
+            ConfigPacket::RemoveResourcePack(p) => tell(handler, ConfigRequest::PopPack(p.uuid)),
+            ConfigPacket::ShowDialog(dialog) => tell(handler, ConfigRequest::ShowDialog(dialog)),
+            ConfigPacket::ClearDialog => tell(handler, ConfigRequest::ClearDialog),
+            ConfigPacket::ResetChat => tell(handler, ConfigRequest::ResetChat),
+            ConfigPacket::StoreCookie(_) | ConfigPacket::Ignored(_) => {}
         }
     }
     Err(Error::ConfigurationTooLong)
@@ -1968,6 +2072,78 @@ mod tests {
         assert_eq!(play.configured().registries.len(), 1);
         assert_eq!(play.configured().dimension_info(0), Some((-64, 384)));
         assert_eq!(play.configured().dimension_sections(0), Some(24));
+        server.join().unwrap();
+    }
+
+    /// `reconfigure` in `scenarios/1.21.11-network`: after the acknowledgement the real client sends
+    /// nothing of the play state until the configuration is over.
+    #[test]
+    fn nothing_of_the_play_state_goes_out_while_the_server_configures() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (acknowledged, may_go_on) = std::sync::mpsc::channel::<()>();
+        let (port, server) = after_login(move |s| {
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            s.send(&pcb::Ping { id: 3 });
+            s.send(&pcb::StartConfiguration);
+            assert_eq!(psb::Pong::decode(&s.read()).unwrap().id, 3);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            may_go_on.recv().unwrap();
+            s.send(&cb::Ping { id: 4 });
+            assert_eq!(serverbound::Pong::decode(&s.read()).unwrap().id, 4);
+            s.finish();
+            psb::ClientTickEnd::decode(&s.read()).unwrap();
+            s.send(&pcb::Disconnect {
+                reason: Nbt::String("Bye".into()),
+            });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        play.reply_from_caller();
+        let sender = play.sender();
+        assert!(matches!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::Joined(_)
+        ));
+        assert_eq!(play.next_event(&options).unwrap(), PlayEvent::Ping(3));
+        assert_eq!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::StartConfiguration
+        );
+        sender.send(&psb::Pong { id: 3 }).unwrap();
+        sender.acknowledge_configuration().unwrap();
+        sender.send(&psb::ClientTickEnd).unwrap();
+        sender.send_chat("lost").unwrap();
+        acknowledged.send(()).unwrap();
+        assert_eq!(play.next_event(&options).unwrap(), PlayEvent::Reconfigured);
+        sender.send(&psb::ClientTickEnd).unwrap();
+        assert!(matches!(play.next_event(&options), Err(Error::Kicked(_))));
+        server.join().unwrap();
+    }
+
+    /// `reconfigure_new_packs`: a server may leave out what has not changed.
+    #[test]
+    fn registries_a_new_configuration_does_not_repeat_stay() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (port, server) = after_login(|s| {
+            s.send(&cb::RegistryData {
+                registry: dimension_registry(),
+            });
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            s.send(&pcb::StartConfiguration);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            s.send(&pcb::Disconnect {
+                reason: Nbt::String("Bye".into()),
+            });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        while play.next_event(&options).is_ok() {}
+        assert_eq!(play.configured().dimension_info(0), Some((-64, 384)));
         server.join().unwrap();
     }
 
