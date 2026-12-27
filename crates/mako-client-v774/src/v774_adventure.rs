@@ -67,7 +67,7 @@ mod tests {
 
     use super::*;
 
-    const REPORT: &str = r#"{
+    const REPORT: &[u8] = br#"{
         "minecraft:air": {"states": [{"id": 0, "default": true}]},
         "minecraft:stone": {"states": [{"id": 1, "default": true}]},
         "minecraft:wheat": {
