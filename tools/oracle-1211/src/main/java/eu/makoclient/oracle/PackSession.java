@@ -200,6 +200,7 @@ final class PackSession {
 		}
 		observe(mc, name);
 		NetSession.answer(mc, scenario);
+		NetSession.input(mc, scenario, levelTicks);
 		NetSession.track(mc, scenario, levelTicks);
 		if (name.contains("PackConfirmScreen")) {
 			if (screen != lastPrompt) {
