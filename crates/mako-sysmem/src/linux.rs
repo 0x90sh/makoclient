@@ -126,6 +126,65 @@ fn affinity() -> Option<Vec<u32>> {
     Some(allowed.map(|cpu| cpu as u32).collect())
 }
 
+fn set_affinity(cpus: impl IntoIterator<Item = u32>) -> io::Result<()> {
+    // SAFETY: cpu_set_t holds only integers, for which zero is valid.
+    let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+    for cpu in cpus {
+        if cpu < libc::CPU_SETSIZE as u32 {
+            // SAFETY: the number is below CPU_SETSIZE, so it is inside the set.
+            unsafe { libc::CPU_SET(cpu as usize, &mut set) };
+        }
+    }
+    let size = std::mem::size_of::<libc::cpu_set_t>();
+    // SAFETY: `set` is a live struct of the given size that the call only reads; 0 is the calling
+    // thread.
+    if unsafe { libc::sched_setaffinity(0, size, &raw const set) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Whether nobody has limited the calling thread to some of the processors.
+pub fn may_place() -> bool {
+    let online = fs::read_to_string(Path::new(CPUS).join("online")).unwrap_or_default();
+    affinity().is_some_and(|allowed| allowed == cpu_list(&online))
+}
+
+/// Moves the calling thread into the group and lifts the limit again at once. The scheduler wakes a
+/// thread near the cache it ran on last, so it mostly stays, and threads that this one starts later
+/// (the graphics driver, the network) inherit no limit.
+pub fn keep_frame_thread_in(cpus: &[u32]) {
+    if current_cpu().is_none_or(|cpu| cpus.contains(&cpu)) || !may_place() {
+        return;
+    }
+    let moved =
+        set_affinity(cpus.iter().copied()).and_then(|()| set_affinity(0..libc::CPU_SETSIZE as u32));
+    if let Err(error) = moved {
+        log::debug!("cannot move a frame thread to its cache group: {error}");
+    }
+}
+
+pub fn keep_worker_in(cpus: &[u32]) {
+    if may_place()
+        && let Err(error) = set_affinity(cpus.iter().copied())
+    {
+        log::debug!("cannot keep a worker in the cache group: {error}");
+    }
+}
+
+/// AMD's drivers rate every core. The best one tells how fast its chiplet is.
+pub fn rank(cpus: &[u32]) -> u32 {
+    let rating = |cpu: &u32| -> Option<u32> {
+        let dir = Path::new(CPUS).join(format!("cpu{cpu}"));
+        let text = fs::read_to_string(dir.join("cpufreq/amd_pstate_prefcore_ranking"))
+            .or_else(|_| fs::read_to_string(dir.join("acpi_cppc/highest_perf")))
+            .ok()?;
+        text.trim().parse().ok()
+    };
+    cpus.iter().filter_map(rating).max().unwrap_or(0)
+}
+
 /// The kernel lists the efficiency cores of Intel processors in one file; on ARM every core has a
 /// capacity, where 1024 is the fastest.
 pub fn hardware_threads() -> Vec<HardwareThread> {
@@ -214,6 +273,15 @@ mod tests {
         assert_eq!(cpu_list("5\n"), [5]);
         assert!(cpu_list("\n").is_empty());
         assert!(cpu_list("a-b").is_empty());
+    }
+
+    #[test]
+    fn a_moved_frame_thread_may_still_use_every_processor() {
+        let before = affinity();
+        let last = before.iter().flatten().next_back().copied();
+        assert!(last.is_some());
+        keep_frame_thread_in(last.as_slice());
+        assert_eq!(affinity(), before);
     }
 
     #[test]

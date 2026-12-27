@@ -1,7 +1,8 @@
 #![allow(unsafe_code)]
 
+use std::cell::Cell;
 use std::mem::{offset_of, size_of};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::System::Kernel::PROCESSOR_NUMBER;
@@ -19,7 +20,8 @@ use windows_sys::Win32::System::SystemServices::{
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessorNumberEx, GetCurrentThread, GetProcessAffinityMask,
-    SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    GetProcessDefaultCpuSets, SetThreadPriority, SetThreadSelectedCpuSets,
+    THREAD_PRIORITY_BELOW_NORMAL,
 };
 
 use crate::cache_groups::Cache;
@@ -140,6 +142,62 @@ pub fn lower_current_thread() -> std::io::Result<()> {
     } else {
         Err(std::io::Error::last_os_error())
     }
+}
+
+/// Whether nobody has limited this process to some of the processors, with an affinity mask or with
+/// CPU sets, which is what Process Lasso uses.
+pub fn may_place() -> bool {
+    let mut sets = 0;
+    // SAFETY: the pseudo handle from GetCurrentProcess is always valid, and with no buffer the call
+    // only writes the number of sets into `sets`.
+    unsafe { GetProcessDefaultCpuSets(GetCurrentProcess(), null_mut(), 0, &mut sets) };
+    sets == 0 && affinity_limit().is_none()
+}
+
+/// CPU sets are a preference: the thread still runs elsewhere when Windows needs it to, and threads
+/// that it starts do not inherit them. They would override the sets of a tool, so they go away when
+/// one steps in.
+pub fn keep_frame_thread_in(cpus: &[u32]) {
+    thread_local! {
+        static PLACED: Cell<bool> = const { Cell::new(false) };
+    }
+    let place = may_place();
+    if place == PLACED.replace(place) {
+        return;
+    }
+    let ids: Vec<u32> = if place {
+        cpu_sets()
+            .iter()
+            .filter(|set| cpus.contains(&cpu_number(set.Group, set.LogicalProcessorIndex)))
+            .map(|set| set.Id)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let list = if ids.is_empty() { null() } else { ids.as_ptr() };
+    // SAFETY: the pseudo handle from GetCurrentThread is always valid, and `list` is either null,
+    // which clears the sets, or points to `ids.len()` live numbers that the call only reads.
+    let ok = unsafe { SetThreadSelectedCpuSets(GetCurrentThread(), list, ids.len() as u32) };
+    if ok == 0 {
+        let error = std::io::Error::last_os_error();
+        log::debug!("cannot choose the cache group of a thread: {error}");
+    }
+}
+
+pub fn keep_worker_in(cpus: &[u32]) {
+    keep_frame_thread_in(cpus);
+}
+
+/// Windows gives faster cores of the same kind a higher scheduling class. The best core tells how
+/// fast its chiplet is.
+pub fn rank(cpus: &[u32]) -> u32 {
+    cpu_sets()
+        .iter()
+        .filter(|set| cpus.contains(&cpu_number(set.Group, set.LogicalProcessorIndex)))
+        // SAFETY: both variants of the union hold only integers, and the call filled all of it.
+        .map(|set| u32::from(unsafe { set.Anonymous2.SchedulingClass }))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Windows numbers processors within groups of 64.

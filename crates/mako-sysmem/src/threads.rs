@@ -91,6 +91,7 @@ pub fn sample(thread: FrameThread) {
     if last != NONE && last != cpu {
         trace.moves.fetch_add(1, Ordering::Relaxed);
     }
+    crate::cache_groups::keep_frame_thread();
 }
 
 pub fn slept(thread: FrameThread) {
