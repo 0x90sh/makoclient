@@ -262,7 +262,7 @@ pub struct BlockPhysics {
     pub jump_factor: f32,
     /// Whether water beside a drop is held back here, where that differs from what
     /// [`Self::is_solid_support`] says.
-    pub holds_water: Option<bool>,
+    pub water_wall: Option<bool>,
 }
 
 impl Default for BlockPhysics {
@@ -294,7 +294,7 @@ impl BlockPhysics {
         friction: 0.6,
         speed_factor: 1.0,
         jump_factor: 1.0,
-        holds_water: None,
+        water_wall: None,
     };
 
     pub const SOLID: Self = Self {
@@ -302,7 +302,7 @@ impl BlockPhysics {
         friction: 0.6,
         speed_factor: 1.0,
         jump_factor: 1.0,
-        holds_water: None,
+        water_wall: None,
     };
 
     pub fn is_liquid(self) -> bool {
@@ -317,7 +317,7 @@ impl BlockPhysics {
 
     /// Whether the block is a wall for water that runs off beside it.
     pub fn stops_water(self) -> bool {
-        self.holds_water.unwrap_or_else(|| self.is_solid_support())
+        self.water_wall.unwrap_or_else(|| self.is_solid_support())
     }
 
     pub fn is_solid_support(self) -> bool {
@@ -391,7 +391,7 @@ fn has_solid_cutout_shape(short_name: &str) -> bool {
 
 /// Blocks whose answer to water is another than to a player (`1.21.11-current-edge`,
 /// `1.21.11-current-edge-more`): `Some(false)` lets it run off over them, `Some(true)` holds it.
-fn holds_water(short_name: &str) -> Option<bool> {
+fn water_wall(short_name: &str) -> Option<bool> {
     let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| short_name.ends_with(suffix));
     if matches!(
         short_name,
@@ -421,7 +421,7 @@ fn holds_water(short_name: &str) -> Option<bool> {
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
     let short = registry.short_name(state);
     BlockPhysics {
-        holds_water: short.and_then(holds_water),
+        water_wall: short.and_then(water_wall),
         ..block_physics(registry, state)
     }
 }
