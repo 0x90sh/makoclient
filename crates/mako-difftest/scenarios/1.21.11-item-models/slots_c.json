@@ -1,0 +1,24 @@
+{
+ "name": "slots_c",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": false,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "commands": ["item replace entity @p hotbar.0 with minecraft:crossbow", "item replace entity @p hotbar.1 with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\"}]]", "item replace entity @p hotbar.2 with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:firework_rocket\"}]]", "item replace entity @p hotbar.3 with minecraft:iron_boots", "item replace entity @p hotbar.4 with minecraft:iron_boots[trim={pattern:\"minecraft:coast\",material:\"minecraft:quartz\"}]", "item replace entity @p hotbar.5 with minecraft:elytra", "item replace entity @p hotbar.6 with minecraft:elytra[damage=431]", "item replace entity @p hotbar.7 with minecraft:player_head", "item replace entity @p hotbar.8 with minecraft:player_head[custom_model_data={floats:[1.0f]}]", "item replace entity @p inventory.0 with minecraft:bow", "item replace entity @p inventory.1 with minecraft:bow[custom_model_data={floats:[1.0f]}]", "item replace entity @p inventory.2 with minecraft:shield", "item replace entity @p inventory.3 with minecraft:wolf_armor", "item replace entity @p inventory.4 with minecraft:wolf_armor[dyed_color=255]", "item replace entity @p inventory.5 with minecraft:apple", "item replace entity @p inventory.6 with minecraft:bread", "item replace entity @p inventory.7 with minecraft:diamond_boots", "item replace entity @p inventory.8 with minecraft:diamond_boots[damage=428]", "item replace entity @p inventory.9 with minecraft:stick[item_model=\"minecraft:player_head\"]", "item replace entity @p inventory.10 with minecraft:stick[item_model=\"minecraft:zombie_head\"]", "item replace entity @p inventory.11 with minecraft:stick[item_model=\"minecraft:shield\"]", "item replace entity @p inventory.12 with minecraft:stick[item_model=\"minecraft:trident\"]", "item replace entity @p inventory.13 with minecraft:stick[item_model=\"minecraft:leather_boots\",dyed_color=65280]", "item replace entity @p inventory.14 with minecraft:stick[item_model=\"minecraft:leather_boots\"]", "item replace entity @p inventory.15 with minecraft:stick[item_model=\"minecraft:potion\"]", "item replace entity @p inventory.16 with minecraft:stick[item_model=\"mako:head_and_disc\"]", "item replace entity @p inventory.17 with minecraft:stick[item_model=\"minecraft:white_banner\"]", "item replace entity @p inventory.18 with minecraft:stick[item_model=\"minecraft:bow\"]", "item replace entity @p inventory.19 with minecraft:stick[item_model=\"minecraft:bow\",custom_model_data={floats:[1.0f]}]", "item replace entity @p inventory.20 with minecraft:stick[item_model=\"minecraft:elytra\"]", "item replace entity @p inventory.21 with minecraft:stick[item_model=\"minecraft:crossbow\",charged_projectiles=[{id:\"minecraft:arrow\"}]]", "item replace entity @p inventory.22 with minecraft:stick[item_model=\"minecraft:crossbow\"]", "item replace entity @p inventory.23 with minecraft:stick[item_model=\"minecraft:apple\"]", "item replace entity @p inventory.24 with minecraft:stick[item_model=\"minecraft:ender_chest\"]", "item replace entity @p inventory.25 with minecraft:stick[item_model=\"minecraft:red_bed\"]", "item replace entity @p inventory.26 with minecraft:stick[item_model=\"minecraft:clock\"]"]},
+  {"tick": 40, "ui": {"open": "inventory"}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "hotbar"},
+  {"ticks": 20, "keys": ""},
+  {"ticks": 10, "keys": "", "screenshot": "open"},
+  {"ticks": 10, "keys": "", "screenshot": "later"}
+ ]
+}

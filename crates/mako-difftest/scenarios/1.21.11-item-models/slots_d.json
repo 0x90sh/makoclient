@@ -1,0 +1,24 @@
+{
+ "name": "slots_d",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": false,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "commands": ["item replace entity @p hotbar.0 with minecraft:diamond_pickaxe[item_model=\"mako:worn\"]", "item replace entity @p hotbar.1 with minecraft:diamond_pickaxe[item_model=\"mako:worn\",damage=390]", "item replace entity @p hotbar.2 with minecraft:diamond_pickaxe[item_model=\"mako:worn\",damage=391]", "item replace entity @p hotbar.3 with minecraft:diamond_pickaxe[item_model=\"mako:worn\",damage=781]", "item replace entity @p hotbar.4 with minecraft:diamond_pickaxe[item_model=\"mako:worn\",damage=1560]", "item replace entity @p hotbar.5 with minecraft:diamond_pickaxe[item_model=\"mako:worn_n\"]", "item replace entity @p hotbar.6 with minecraft:diamond_pickaxe[item_model=\"mako:worn_n\",damage=1]", "item replace entity @p hotbar.7 with minecraft:diamond_pickaxe[item_model=\"mako:worn_n\",damage=100]", "item replace entity @p hotbar.8 with minecraft:diamond_pickaxe[item_model=\"mako:worn_n\",damage=1200]", "item replace entity @p inventory.0 with minecraft:diamond_pickaxe[item_model=\"mako:is_worn\"]", "item replace entity @p inventory.1 with minecraft:diamond_pickaxe[item_model=\"mako:is_worn\",damage=1]", "item replace entity @p inventory.2 with minecraft:diamond_pickaxe[item_model=\"mako:is_broken\",damage=1559]", "item replace entity @p inventory.3 with minecraft:diamond_pickaxe[item_model=\"mako:is_broken\",damage=1560]", "item replace entity @p inventory.4 with minecraft:diamond_pickaxe[item_model=\"mako:is_broken\",damage=1560,unbreakable={}]", "item replace entity @p inventory.5 with minecraft:diamond_pickaxe[item_model=\"mako:is_worn\",damage=9,unbreakable={}]", "item replace entity @p inventory.6 with minecraft:diamond_pickaxe[item_model=\"mako:worn\",damage=1560,unbreakable={}]", "item replace entity @p inventory.7 with minecraft:diamond_pickaxe[item_model=\"mako:worn\",damage=50,max_damage=100]", "item replace entity @p inventory.8 with minecraft:stick[item_model=\"mako:is_worn\"]", "item replace entity @p inventory.9 with minecraft:stick[item_model=\"mako:many\"] 1", "item replace entity @p inventory.10 with minecraft:stick[item_model=\"mako:many\"] 16", "item replace entity @p inventory.11 with minecraft:stick[item_model=\"mako:many\"] 32", "item replace entity @p inventory.12 with minecraft:stick[item_model=\"mako:many\"] 64", "item replace entity @p inventory.13 with minecraft:ender_pearl[item_model=\"mako:many\"] 8", "item replace entity @p inventory.14 with minecraft:ender_pearl[item_model=\"mako:many\"] 16", "item replace entity @p inventory.15 with minecraft:diamond_sword[item_model=\"mako:many\"] 1", "item replace entity @p inventory.16 with minecraft:stick[item_model=\"mako:many_n\"] 1", "item replace entity @p inventory.17 with minecraft:stick[item_model=\"mako:many_n\"] 2", "item replace entity @p inventory.18 with minecraft:stick[item_model=\"mako:many_n\"] 16", "item replace entity @p inventory.19 with minecraft:stick[item_model=\"mako:many_n\"] 63", "item replace entity @p inventory.20 with minecraft:stick[item_model=\"mako:many_n\"] 64", "item replace entity @p inventory.21 with minecraft:stick[item_model=\"mako:worn\"]", "item replace entity @p inventory.22 with minecraft:stick[item_model=\"mako:worn\",damage=5]", "item replace entity @p inventory.23 with minecraft:stick[item_model=\"mako:worn\",damage=5,max_damage=10]", "item replace entity @p inventory.24 with minecraft:diamond_boots[damage=427]", "item replace entity @p inventory.25 with minecraft:diamond_boots[damage=428]", "item replace entity @p inventory.26 with minecraft:apple"]},
+  {"tick": 40, "ui": {"open": "inventory"}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "hotbar"},
+  {"ticks": 20, "keys": ""},
+  {"ticks": 10, "keys": "", "screenshot": "open"},
+  {"ticks": 10, "keys": "", "screenshot": "later"}
+ ]
+}

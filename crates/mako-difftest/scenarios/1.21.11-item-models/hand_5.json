@@ -1,0 +1,29 @@
+{
+ "name": "hand_5",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "commands": ["item replace entity @p hotbar.0 with minecraft:stick[item_model=\"minecraft:player_head\"]", "item replace entity @p hotbar.1 with minecraft:stick[item_model=\"minecraft:zombie_head\"]", "item replace entity @p hotbar.2 with minecraft:stick[item_model=\"minecraft:shield\"]", "item replace entity @p hotbar.3 with minecraft:stick[item_model=\"minecraft:trident\"]", "item replace entity @p hotbar.4 with minecraft:stick[item_model=\"minecraft:leather_boots\",dyed_color=65280]", "item replace entity @p hotbar.5 with minecraft:stick[item_model=\"minecraft:leather_boots\"]", "item replace entity @p hotbar.6 with minecraft:stick[item_model=\"minecraft:potion\"]", "item replace entity @p hotbar.7 with minecraft:stick[item_model=\"mako:head_and_disc\"]", "item replace entity @p hotbar.8 with minecraft:stick[item_model=\"minecraft:white_banner\"]"]}
+ ],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 12, "keys": "", "hotbar_keys": [1], "screenshot": "h0"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [2], "screenshot": "h1"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [3], "screenshot": "h2"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [4], "screenshot": "h3"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [5], "screenshot": "h4"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [6], "screenshot": "h5"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [7], "screenshot": "h6"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [8], "screenshot": "h7"},
+  {"ticks": 12, "keys": "", "hotbar_keys": [9], "screenshot": "h8"}
+ ]
+}

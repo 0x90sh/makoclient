@@ -1,0 +1,22 @@
+{
+ "name": "place_stand1",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"},
+  {"from": [-9, 4, 10], "to": [9, 9, 10], "state": "minecraft:light_gray_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 4, "commands": ["summon minecraft:armor_stand 6.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:plain\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:plain\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:plain\"}}}}", "summon minecraft:armor_stand 4.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:post\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:post\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:post\"}}}}", "summon minecraft:armor_stand 2.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:bare\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:bare\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:bare\"}}}}", "summon minecraft:armor_stand 0.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown\"}}}}", "summon minecraft:armor_stand -1.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown_flat\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown_flat\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown_flat\"}}}}", "summon minecraft:armor_stand -3.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:composite\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:composite\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:composite\"}}}}", "summon minecraft:armor_stand -5.5 4 6.5 {ShowArms:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:place\"}},mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:place\"}},offhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:place\"}}}}"]},
+  {"tick": 2, "ui": {"open": "hide_gui"}}
+ ],
+ "steps": [
+  {"ticks": 40, "keys": "", "screenshot": "a"}
+ ]
+}
