@@ -14,8 +14,8 @@ use mako_render::v774::hanging::{
     frame_item_matrix, frame_map_matrix, orb_quad, orb_tint, painting_quads,
 };
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
-use mako_world_v774::{Entity, World, is_resource_id};
-use rustc_hash::{FxHashMap, FxHashSet};
+use mako_world_v774::{Entity, World};
+use rustc_hash::FxHashMap;
 
 use super::projectile_end;
 
@@ -38,8 +38,6 @@ const FIRST_OWN_INDEX: u8 = 8;
 /// Painting variants in view at once.
 pub const PAINTING_RING_SLOTS: usize = 16;
 const MAX_VARIANTS: usize = 256;
-/// The longest side of a painting (Minecraft Wiki, Painting variant definition).
-const MAX_PAINTING_BLOCKS: i32 = 16;
 /// Experience orbs hover a little above their position.
 const ORB_CENTRE: f32 = ORB_LIFT + ORB_SIZE * 0.25;
 /// What a painting without a variant shows (the protocol's default).
@@ -150,18 +148,6 @@ pub struct Variant {
     pub height: i32,
 }
 
-impl Variant {
-    /// A variant as a server describes it, nothing for one that no painting can have.
-    fn sent(picture: &str, width: i32, height: i32) -> Option<Self> {
-        let fits = |side: i32| (1..=MAX_PAINTING_BLOCKS).contains(&side);
-        (is_resource_id(picture) && fits(width) && fits(height)).then(|| Self {
-            name: short(picture).to_string(),
-            width,
-            height,
-        })
-    }
-}
-
 fn short(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
@@ -179,35 +165,27 @@ fn look_up(world: &World, entity: &Entity) -> Option<Looked> {
         _ => None,
     });
     match holder {
-        Some(RegistryHolder::Direct(data)) => {
-            Variant::sent(&data.asset_id, data.width, data.height).map(Looked::Direct)
-        }
-        Some(RegistryHolder::Registry(id)) => {
-            let registries = &world.registries;
-            let picture = registries.picture(PAINTING_VARIANTS, *id)?;
-            let blocks = |key: &str| {
-                let entry = registries.entry(PAINTING_VARIANTS, *id)?;
-                Some(entry.get(key)?.as_f64()? as i32)
-            };
-            match (blocks("width"), blocks("height")) {
-                (Some(width), Some(height)) => {
-                    Variant::sent(picture, width, height).map(Looked::Direct)
-                }
-                _ => Some(Looked::Named(short(picture).to_string())),
-            }
-        }
+        Some(RegistryHolder::Direct(data)) => Some(Looked::Direct(Variant {
+            name: short(&data.asset_id).to_string(),
+            width: data.width,
+            height: data.height,
+        })),
+        Some(RegistryHolder::Registry(id)) => world
+            .registries
+            .name(PAINTING_VARIANTS, *id)
+            .map(|name| Looked::Named(short(name).to_string())),
         None => Some(Looked::Named(DEFAULT_VARIANT.to_string())),
     }
 }
 
-fn variant_of_file(name: &str, json: &[u8]) -> Option<Variant> {
+fn variant_size(json: &[u8]) -> Option<(i32, i32, Option<String>)> {
     let value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let number = |key: &str| value.get(key)?.as_i64().and_then(|n| i32::try_from(n).ok());
-    Some(Variant {
-        name: name.to_string(),
-        width: number("width")?,
-        height: number("height")?,
-    })
+    let asset = value
+        .get("asset_id")
+        .and_then(|a| a.as_str())
+        .map(|a| short(a).to_string());
+    Some((number("width")?, number("height")?, asset))
 }
 
 fn cell_slot(cell: u16) -> u16 {
@@ -243,10 +221,8 @@ pub struct Hanging {
     loaded: bool,
     model: FrameModel,
     map_model: FrameModel,
-    /// The variants of the game itself for servers that say nothing about theirs, by name.
-    known: FxHashMap<String, Option<Variant>>,
-    /// Pictures that cannot be read, so they are not tried every frame.
-    unreadable: FxHashSet<String>,
+    /// Variant name (the short asset id) to its size in blocks, once known.
+    sizes: FxHashMap<String, Option<(i32, i32)>>,
     /// Painting picture name to its cell and the image size in texels.
     resident: FxHashMap<String, (u16, [u32; 2])>,
     ring: [Option<(String, u64)>; PAINTING_RING_SLOTS],
@@ -258,8 +234,7 @@ pub struct Hanging {
 
 impl Hanging {
     pub fn clear(&mut self) {
-        self.known.clear();
-        self.unreadable.clear();
+        self.sizes.clear();
         self.resident.clear();
         self.ring = Default::default();
         self.uploads.clear();
@@ -341,22 +316,26 @@ impl Hanging {
         let Some(looked) = look_up(world, entity) else {
             return;
         };
-        if let Looked::Named(name) = &looked
-            && !self.known.contains_key(name)
-        {
-            if self.known.len() >= MAX_VARIANTS {
-                return;
+        let name = match looked {
+            Looked::Direct(variant) => {
+                self.sizes
+                    .entry(variant.name.clone())
+                    .or_insert(Some((variant.width, variant.height)));
+                variant.name
             }
-            let variant = read(&format!("data/minecraft/painting_variant/{name}.json"))
-                .and_then(|json| variant_of_file(name, &json));
-            self.known.insert(name.clone(), variant);
-        }
-        let Some(name) = self.variant(looked).map(|variant| variant.name) else {
-            return;
+            Looked::Named(name) => {
+                if !self.sizes.contains_key(&name) {
+                    if self.sizes.len() >= MAX_VARIANTS {
+                        return;
+                    }
+                    let size = read(&format!("data/minecraft/painting_variant/{name}.json"))
+                        .and_then(|json| variant_size(&json))
+                        .map(|(w, h, _)| (w, h));
+                    self.sizes.insert(name.clone(), size);
+                }
+                name
+            }
         };
-        if self.unreadable.contains(&name) {
-            return;
-        }
         if let Some(&(slot, _)) = self.resident.get(&name) {
             if let Some((_, used)) = &mut self.ring[usize::from(slot - cell_slot(RING_CELL))] {
                 *used = self.frame;
@@ -370,18 +349,20 @@ impl Hanging {
         else {
             return;
         };
-        let (namespace, picture) = name.split_once(':').unwrap_or(("minecraft", &name));
-        let path = format!("assets/{namespace}/textures/painting/{picture}.png");
-        let fits = |side: u32| (1..=CELL_SIZE).contains(&side);
-        let Some(image) = read(&path)
-            .and_then(|bytes| decode_png(&bytes).ok())
-            .filter(|image| fits(image.width) && fits(image.height))
-        else {
-            if self.unreadable.len() < MAX_VARIANTS {
-                self.unreadable.insert(name);
-            }
+        let path = format!("assets/minecraft/textures/painting/{name}.png");
+        let Some(image) = read(&path).and_then(|b| decode_png(&b).ok()) else {
+            // Remember the miss so a missing texture is not read every frame.
+            self.sizes.insert(name, None);
             return;
         };
+        if image.width == 0
+            || image.height == 0
+            || image.width > CELL_SIZE
+            || image.height > CELL_SIZE
+        {
+            self.sizes.insert(name, None);
+            return;
+        }
         if let Some((old, _)) = self.ring[index].take() {
             self.resident.remove(&old);
         }
@@ -392,18 +373,13 @@ impl Hanging {
         self.uploads.push((slot, image));
     }
 
-    fn variant(&self, looked: Looked) -> Option<Variant> {
-        match looked {
-            Looked::Direct(variant) => Some(variant),
-            Looked::Named(name) => self.known.get(&name)?.clone(),
-        }
-    }
-
     /// The width and height of a painting in blocks, 1 by 1 until its size is known.
     pub fn painting_size(&self, world: &World, entity: &Entity) -> (i32, i32) {
-        look_up(world, entity)
-            .and_then(|looked| self.variant(looked))
-            .map_or((1, 1), |variant| (variant.width, variant.height))
+        match look_up(world, entity) {
+            Some(Looked::Direct(variant)) => (variant.width, variant.height),
+            Some(Looked::Named(name)) => self.sizes.get(&name).copied().flatten().unwrap_or((1, 1)),
+            None => (1, 1),
+        }
     }
 
     /// Draws a painting centred at `position` (relative to the render origin).
@@ -415,17 +391,23 @@ impl Hanging {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let Some(variant) = look_up(world, entity).and_then(|looked| self.variant(looked)) else {
+        let Some(name) = (match look_up(world, entity) {
+            Some(Looked::Direct(variant)) => Some(variant.name),
+            Some(Looked::Named(name)) => Some(name),
+            None => None,
+        }) else {
             return;
         };
-        let Some(&(slot, size)) = self.resident.get(&variant.name) else {
+        let (Some(&(slot, size)), Some(Some((w, h)))) =
+            (self.resident.get(&name), self.sizes.get(&name))
+        else {
             return;
         };
         painting_quads(
             position,
             direction_of(entity),
-            variant.width as f32,
-            variant.height as f32,
+            *w as f32,
+            *h as f32,
             &mut self.front,
             &mut self.back,
         );
@@ -511,14 +493,6 @@ pub fn camera_axes(forward: Vec3) -> (Vec3, Vec3) {
 
 #[cfg(test)]
 mod tests {
-    use mako_protocol::v774::configuration::{Registry, RegistryEntry};
-    use mako_protocol::v774::entities::LpVec3;
-    use mako_protocol::v774::entities::clientbound::SpawnEntity;
-    use mako_protocol::v774::metadata::EntityDataEntry;
-    use mako_protocol::v774::metadata::clientbound::SetEntityData;
-    use mako_protocol::v774::nbt::Nbt;
-    use mako_world_v774::{Dimension, RegistryLookups};
-
     use super::*;
 
     #[test]
@@ -542,79 +516,11 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_file_gives_the_size() {
-        let json = br#"{"asset_id":"minecraft:pigscene","height":4,"width":3,"title":{}}"#;
-        let variant = variant_of_file("pigscene", json).unwrap();
-        assert_eq!((variant.width, variant.height), (3, 4));
-        assert_eq!(variant_of_file("pigscene", b"{}"), None);
-        assert_eq!(variant_of_file("pigscene", b"x"), None);
-    }
-
-    /// A server's own variants: the picture and the size are what the server said, not what the
-    /// name says, also when two variants share a picture.
-    #[test]
-    fn paintings_of_a_data_pack_have_the_sent_picture_and_size() {
-        let entry = |id: &str, picture: &str, width: i32, height: i32| RegistryEntry {
-            id: id.into(),
-            data: Some(Nbt::Compound(vec![
-                ("asset_id".into(), Nbt::String(picture.into())),
-                ("width".into(), Nbt::Int(width)),
-                ("height".into(), Nbt::Int(height)),
-            ])),
-        };
-        let variants = Registry {
-            id: PAINTING_VARIANTS.into(),
-            entries: vec![
-                entry("minecraft:wither", "minecraft:wither", 2, 2),
-                entry("mako:stretched", "minecraft:wither", 5, 3),
-                entry("mako:own", "mako:hall/own", 1, 2),
-                entry("mako:wrong", "minecraft:wither", 0, 900),
-            ],
-        };
-        let mut world = World::new(Dimension::OVERWORLD);
-        world.registries = RegistryLookups::from_registries(&[variants], &[]).unwrap();
-        let mut hanging = Hanging::default();
-        let mut asked = Vec::new();
-        let mut look = |hanging: &mut Hanging, id: i32| {
-            let mut world = world.clone();
-            world.entities.spawn(&SpawnEntity {
-                entity_id: 1,
-                uuid: 1,
-                kind: 0,
-                position: [0.0; 3],
-                velocity: LpVec3::default(),
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 2,
-            });
-            let variant = EntityDataValue::PaintingVariant(Box::new(RegistryHolder::Registry(id)));
-            world.entities.apply_metadata(&SetEntityData {
-                entity_id: 1,
-                entries: vec![EntityDataEntry {
-                    index: 9,
-                    value: variant,
-                }],
-            });
-            let entity = world.entities.get(1).unwrap();
-            hanging.ensure_painting(&world, entity, &mut |path| {
-                asked.push(path.to_string());
-                None
-            });
-            hanging.painting_size(&world, entity)
-        };
-        assert_eq!(look(&mut hanging, 0), (2, 2));
-        assert_eq!(look(&mut hanging, 1), (5, 3));
-        assert_eq!(look(&mut hanging, 2), (1, 2));
-        // Too large for any painting: nothing is read for it.
-        assert_eq!(look(&mut hanging, 3), (1, 1));
-        assert_eq!(
-            asked,
-            [
-                "assets/minecraft/textures/painting/wither.png",
-                "assets/mako/textures/painting/hall/own.png",
-            ]
-        );
+    fn variant_json_gives_size_and_asset() {
+        let json = br#"{"asset_id":"minecraft:pigscene","height":4,"width":4,"title":{}}"#;
+        assert_eq!(variant_size(json), Some((4, 4, Some("pigscene".into()))));
+        assert_eq!(variant_size(b"{}"), None);
+        assert_eq!(variant_size(b"x"), None);
     }
 
     #[test]

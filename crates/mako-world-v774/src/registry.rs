@@ -1078,13 +1078,12 @@ pub struct RegistryLookups {
 
 /// Registries whose entries say which picture they have. A server's data pack may name an entry
 /// one way and its picture another.
-const PICTURED: [&str; 11] = [
+const PICTURED: [&str; 10] = [
     "minecraft:banner_pattern",
     "minecraft:cat_variant",
     "minecraft:chicken_variant",
     "minecraft:cow_variant",
     "minecraft:frog_variant",
-    "minecraft:painting_variant",
     "minecraft:pig_variant",
     "minecraft:trim_material",
     "minecraft:trim_pattern",
