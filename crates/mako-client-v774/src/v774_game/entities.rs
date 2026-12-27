@@ -1482,6 +1482,8 @@ pub struct EntitiesV774Client {
     own: OwnPlayer,
     passive: passive::Passive,
     pub motions: Motions,
+    /// The entity the camera sits in, which is not drawn.
+    pub watched: Option<i32>,
     textures: EntityTextures,
     skins: SkinProperties,
     worn_heads: worn_head::WornHeads,
@@ -2385,7 +2387,7 @@ impl EntitiesV774Client {
         let billboards = Billboards::new(camera.forward());
         self.kinds.begin();
         for entity in world.entities.iter() {
-            if entity.id == scene.local_id {
+            if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
             }
             let type_name = || world.entity_kind_name(entity.kind);

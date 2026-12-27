@@ -6,7 +6,7 @@ use mako_assets::{
     BlockAtlas, Blockstate, Dir, ModelJsonCache, Variant, bake_variants_cached, blockstate_path,
 };
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
-use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState};
+use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, registry};
 
 use super::block_entities;
 use super::mesher::{on_cell_side, side_position};
@@ -450,15 +450,8 @@ impl ModelSetV774 {
             ) {
                 look.placed = builder.placed_index(&mut set, placed);
             }
-            // Waterlogged blocks and the plants that always grow in water hold a water source.
             let holds_water = entry.render_class != BlockRenderClass::Liquid
-                && (matches!(
-                    entry.short_name.as_str(),
-                    "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
-                ) || info
-                    .properties
-                    .iter()
-                    .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true"));
+                && registry::holds_water(&entry.short_name, &info.properties);
             if holds_water && let Some(water) = builder.liquid(&mut set, "water", "0") {
                 set.water = water;
                 look.set_fluid(false, Fluid::FULL);

@@ -19,6 +19,8 @@ pub mod player;
 pub mod pose;
 pub mod projectile;
 pub mod raycast;
+mod still_water;
+mod support;
 pub mod vehicle;
 
 pub use aabb::Aabb;
@@ -32,8 +34,8 @@ pub use collision::{
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, PickTarget, WeaponKind,
     attack_knocks_back, axe_disables_shield, baby_metadata, can_reach_entity, entity_hit_point,
-    entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity, shield_blocks,
-    spear_kinetic_bonus, target_bounds,
+    entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity, pick_in_reach,
+    shield_blocks, spear_kinetic_bonus, target_bounds,
 };
 pub use command::sprint_change;
 pub use dig::{DigBlock, DigState, destroy_progress};
@@ -48,9 +50,7 @@ pub use mount::{
     JumpCharge, Mount, MountKind, MountStats, Posture, Rear, RiderKeys, default_stats, mob_seat,
     rider_keys,
 };
-pub use placement::{
-    placement_supported, slab_merge_target, snow_layer_target_override, wire_state,
-};
+pub use placement::{one_more, snow_layer_target_override, wire_state};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
@@ -61,6 +61,8 @@ pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
+pub use still_water::{floats, raycast_still_water};
+pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_wet};
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
     passenger_attachment, seat_offset, turn_with_boat,

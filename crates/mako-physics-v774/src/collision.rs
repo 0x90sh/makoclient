@@ -1,5 +1,6 @@
 use std::cell::Cell;
 
+use mako_world_v774::registry::holds_water_by;
 use mako_world_v774::{AIR, BlockEntry, BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::FxHashMap;
 
@@ -572,6 +573,7 @@ fn water_in<'a>(entry: &BlockEntry, property: impl Fn(&str) -> Option<&'a str>) 
     match entry.short_name.as_str() {
         "water" => fluid_level(property),
         "bubble_column" => FluidState::SOURCE,
+        name if holds_water_by(name, property) => FluidState::SOURCE,
         _ => FluidState::NONE,
     }
 }
@@ -597,10 +599,18 @@ struct StatePhysics {
     outline: Option<Outline>,
     water: FluidState,
     lava: FluidState,
+    suffocates: bool,
 }
 
 /// Two states with equal keys have equal `StatePhysics`, down to the bits of the floats.
-type StateKey = (BlockKind, [u32; 3], Option<Outline>, FluidState, FluidState);
+type StateKey = (
+    BlockKind,
+    [u32; 3],
+    Option<Outline>,
+    FluidState,
+    FluidState,
+    bool,
+);
 
 impl StatePhysics {
     /// `asked` is set when the answer depends on a property of the state, not on its block alone.
@@ -615,17 +625,17 @@ impl StatePhysics {
                 outline: outline::of_state(registry, state),
                 water: classify_fluid(registry, state),
                 lava: classify_lava(registry, state),
+                suffocates: outline::suffocates(registry, state),
             };
         };
-        let property = |key: &str| {
-            asked.set(true);
-            registry.property(state, key)
-        };
+        // A property the block does not have is missing from all its states.
+        let property = |key: &str| registry.property(state, key).inspect(|_| asked.set(true));
         Self {
             physics: classify_entry(entry, property),
             outline: outline::find(&entry.short_name, property),
             water: water_in(entry, property),
             lava: lava_in(entry, property),
+            suffocates: outline::suffocates_in(&entry.short_name, property),
         }
     }
 
@@ -642,6 +652,7 @@ impl StatePhysics {
             self.outline,
             self.water,
             self.lava,
+            self.suffocates,
         )
     }
 }
@@ -718,6 +729,14 @@ impl BlockPhysicsTable {
         match self.state(state) {
             Some(known) => known.lava,
             None => classify_lava(registry, state),
+        }
+    }
+
+    /// Whether a body stuck in `state` is pushed out of it.
+    pub fn suffocates(&self, registry: &BlockRegistry, state: BlockState) -> bool {
+        match self.state(state) {
+            Some(known) => known.suffocates,
+            None => outline::suffocates(registry, state),
         }
     }
 
@@ -894,6 +913,22 @@ pub trait CollisionWorld {
         self.block_boxes(x, y, z, out);
     }
 
+    /// Whether a body stuck in this block is pushed out of it. Worlds that know the block
+    /// override this.
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        matches!(
+            self.block_physics(x, y, z).kind,
+            BlockKind::Solid
+                | BlockKind::Slime
+                | BlockKind::Ice
+                | BlockKind::PackedIce
+                | BlockKind::BlueIce
+                | BlockKind::SoulSand
+                | BlockKind::SoulSoil
+                | BlockKind::Farmland
+        )
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
     /// The water in the block. Worlds that know the `level` of flowing water override this;
@@ -905,6 +940,12 @@ pub trait CollisionWorld {
             }
             _ => FluidState::NONE,
         }
+    }
+
+    /// Whether the block has water in it: water itself, a bubble column, a water plant or a
+    /// waterlogged block.
+    fn has_water(&self, x: i32, y: i32, z: i32) -> bool {
+        !self.fluid_state(x, y, z).is_empty()
     }
 
     /// The lava in the block: like the water, a `level` 1 to 7 holds `8 - level` and lower than a
@@ -986,6 +1027,15 @@ impl CollisionWorld for WorldCollider<'_> {
         outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.world
+            .block(x, y, z)
+            .is_some_and(|state| match self.table {
+                Some(table) => table.suffocates(self.registry, state),
+                None => outline::suffocates(self.registry, state),
+            })
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.column(chunk_x, chunk_z).is_some()
     }
@@ -1047,6 +1097,10 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         self.world.pick_boxes(x, y, z, out);
+    }
+
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.world.suffocates(x, y, z)
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -1291,7 +1345,14 @@ fn collide_stepping(
     world: &impl CollisionWorld,
     boxes: &mut Vec<Aabb>,
 ) -> CollisionResult {
-    let (mut rx, mut ry, mut rz) = collide_move(aabb, [dx, dy, dz], world, boxes);
+    // A block the move does not reach must not swallow a step below the epsilon
+    // (`seagrass_soul_sand`: 3.7e-8 sideways while rising off the floor).
+    let swept = aabb.expand_towards(dx, dy, dz);
+    Cells::reaching(&swept)
+        .unwrap_or_else(|| Cells::around(&swept))
+        .collect(world, boxes);
+    boxes.retain(|b| swept.intersects(b));
+    let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;
     let collided_y = (ry - dy).abs() > COLLISION_EPSILON;
     let collided_z = (rz - dz).abs() > COLLISION_EPSILON;

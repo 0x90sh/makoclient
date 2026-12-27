@@ -231,29 +231,71 @@ pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
 /// giant is 12 blocks tall, the ender dragon 16 wide.
 const LARGEST_REACH: f64 = 16.0;
 
+/// How much larger than its entry in the size table an entity says it is: slimes and magma cubes
+/// and phantoms by their size, a pufferfish by how far it is puffed up (`size_*` traces).
+fn grown_factor(name: &str, entity: &Entity) -> f32 {
+    let number = |index: u8, default: i32| match entity.metadata.get(&index) {
+        Some(EntityDataValue::Int(value)) => *value,
+        _ => default,
+    };
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "slime" | "magma_cube" => number(16, 1).clamp(1, 127) as f32,
+        "phantom" => 1.0 + 0.15 * number(16, 0).clamp(0, 64) as f32,
+        "pufferfish" => match number(17, 0) {
+            0 => 0.5,
+            1 => 0.7,
+            _ => 1.0,
+        },
+        _ => 1.0,
+    }
+}
+
 impl PickTarget {
     /// Whether the box `from_entity` gives may come within `reach` of `at`. It costs far less
-    /// than the box, and most entities in view are too far away. One that the scale attribute
-    /// makes larger always may.
+    /// than the box, and most entities in view are too far away. One that the scale attribute or
+    /// its own data can make larger always may.
     pub fn may_reach(
+        name: &str,
         entity: &Entity,
+        position: [f64; 3],
         scale_attribute: Option<i32>,
         at: [f64; 3],
         reach: f64,
     ) -> bool {
-        let far =
-            (0..3).any(|axis| (entity.position[axis] - at[axis]).abs() > reach + LARGEST_REACH);
-        let unscaled = || {
+        let far = (0..3).any(|axis| (position[axis] - at[axis]).abs() > reach + LARGEST_REACH);
+        let grows = || {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            matches!(short, "slime" | "magma_cube" | "phantom" | "interaction")
+        };
+        let scaled = || {
             scale_attribute
                 .and_then(|id| entity.attributes.get(&id))
-                .is_none_or(|attribute| attribute.value() as f32 <= 1.0)
+                .is_some_and(|attribute| !(attribute.value() as f32 <= 1.0))
         };
-        !(far && unscaled())
+        !far || grows() || scaled()
     }
 
     /// The crosshair target for one client entity, resolving its metadata and scale attribute
     /// through the same network state the client received.
-    pub fn from_entity(name: &str, entity: &Entity, scale_attribute: Option<i32>) -> Option<Self> {
+    /// `position` is where the client has the entity, on its way to the server's place for it.
+    pub fn from_entity(
+        name: &str,
+        entity: &Entity,
+        position: [f64; 3],
+        scale_attribute: Option<i32>,
+    ) -> Option<Self> {
+        if name == "minecraft:interaction" {
+            // Its width and height are entity data (`interaction_hit`, `interaction_edge`).
+            let side = |index: u8| match entity.metadata.get(&index) {
+                Some(EntityDataValue::Float(value)) => *value,
+                _ => 1.0,
+            };
+            let [x, y, z] = position;
+            return Some(Self {
+                id: entity.id,
+                bounds: Aabb::from_feet(x, y, z, side(8), side(9)),
+            });
+        }
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
             return None;
         }
@@ -269,10 +311,11 @@ impl PickTarget {
         let bounds = if crate::pose::is_posed_player(name) {
             // A player's box follows the pose (entity data index 6) and the scale attribute.
             let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
-            let [x, y, z] = entity.position;
+            let [x, y, z] = position;
             Aabb::from_feet(x, y, z, size.width, size.height)
         } else {
-            target_bounds(name, entity.position, baby, scale, hanging_direction)?
+            let grown = grown_factor(name, entity);
+            target_bounds(name, position, baby, scale, grown, hanging_direction)?
         };
         Some(Self {
             id: entity.id,
@@ -324,7 +367,54 @@ pub fn pick_entity(
             });
         }
     }
-    best.filter(|hit| hit.distance_sq <= range * range)
+    // Exactly at the range is out of it (`interaction_edge`: a box 3 blocks away).
+    best.filter(|hit| hit.distance_sq < range * range)
+}
+
+/// The nearest entity a weapon with its own reach hits: between `min` and `max` blocks along the
+/// look ray, on its box or on the box grown by `margin`. A box around the point `min` blocks away
+/// is hit there (`1.21.11-spear-range`). The margin only makes the box wider: the real client hits
+/// up to that much later than `max` and `margin` added up, so ours never reaches further
+/// (`1.21.11-reach-margin`).
+pub fn pick_in_reach(
+    eye: [f64; 3],
+    look: [f64; 3],
+    [min, max]: [f64; 2],
+    margin: f64,
+    block_distance: Option<f64>,
+    targets: impl IntoIterator<Item = PickTarget>,
+) -> Option<EntityHit> {
+    let max = (max - margin).max(min);
+    let max = block_distance.map_or(max, |block| block.min(max));
+    let along = |distance: f64| std::array::from_fn(|axis| eye[axis] + look[axis] * distance);
+    let (start, end): ([f64; 3], [f64; 3]) = (along(min), along(max));
+    let mut best: Option<EntityHit> = None;
+    for target in targets {
+        let bounds = target.bounds;
+        let entry = |bounds: &Aabb| {
+            let distance = bounds.clip(eye, end)? * max;
+            (distance >= min).then_some(distance)
+        };
+        let distance = if bounds.contains_point(start[0], start[1], start[2]) {
+            min
+        } else {
+            let Some(distance) =
+                entry(&bounds.expand(margin, margin, margin)).or_else(|| entry(&bounds))
+            else {
+                continue;
+            };
+            distance
+        };
+        let distance_sq = distance * distance;
+        if best.is_none_or(|hit| distance_sq < hit.distance_sq) {
+            best = Some(EntityHit {
+                id: target.id,
+                distance_sq,
+                bounds,
+            });
+        }
+    }
+    best
 }
 
 /// Where the look ray from `eye` meets `bounds`, with the ray as long as vanilla's pick:
@@ -351,12 +441,13 @@ pub fn entity_hit_point(eye: [f64; 3], look: [f64; 3], length: f64, bounds: &Aab
 /// and the base size table; item frames use the center position sent for hanging entities and
 /// a thin box in their facing direction. `baby` applies the type-specific factor pinned by
 /// the `babyprobe_*` traces, and `scale` multiplies both dimensions (`scale` is the entity
-/// attribute documented on minecraft.wiki).
+/// attribute documented on minecraft.wiki). `grown` is what the entity's own size adds.
 pub fn target_bounds(
     name: &str,
     position: [f64; 3],
     baby: bool,
     scale: f32,
+    grown: f32,
     hanging_direction: Option<i32>,
 ) -> Option<Aabb> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -386,7 +477,7 @@ pub fn target_bounds(
     // 0.51000002 that double arithmetic would give.
     let scale = scale.clamp(0.0625, 16.0);
     let baby_factor = mako_world_v774::sizes::baby_hitbox_scale(short);
-    let factor = scale * if baby { baby_factor } else { 1.0 };
+    let factor = scale * if baby { baby_factor } else { 1.0 } * grown;
     let scaled = |base: f32| base * factor;
     Some(Aabb::from_feet(
         x,
@@ -424,7 +515,24 @@ mod tests {
         let reach = 3.0;
         let mut entity = entity();
         let mut skipped = 0;
-        for name in ["giant", "ender_dragon", "zombie", "player", "item_frame"] {
+        for name in [
+            "giant",
+            "ender_dragon",
+            "zombie",
+            "player",
+            "item_frame",
+            "slime",
+            "minecraft:interaction",
+        ] {
+            // A slime of the largest size and an interaction entity 40 blocks wide and tall.
+            let data = match name {
+                "slime" => vec![(16, EntityDataValue::Int(127))],
+                "minecraft:interaction" => [8, 9]
+                    .map(|side| (side, EntityDataValue::Float(40.0)))
+                    .into(),
+                _ => Vec::new(),
+            };
+            entity.metadata = data.into_iter().collect();
             for scale in [
                 None,
                 Some(0.5),
@@ -441,18 +549,18 @@ mod tests {
                 }
                 for step in -80..=80 {
                     for axis in 0..3 {
-                        entity.position = EYE;
-                        entity.position[axis] += f64::from(step) * 0.5;
-                        if PickTarget::may_reach(&entity, Some(SCALE), EYE, reach) {
+                        let mut at = EYE;
+                        at[axis] += f64::from(step) * 0.5;
+                        if PickTarget::may_reach(name, &entity, at, Some(SCALE), EYE, reach) {
                             continue;
                         }
                         skipped += 1;
-                        let target = PickTarget::from_entity(name, &entity, Some(SCALE)).unwrap();
+                        let target =
+                            PickTarget::from_entity(name, &entity, at, Some(SCALE)).unwrap();
                         assert!(
                             target.bounds.distance_to_point_sq(EYE[0], EYE[1], EYE[2])
                                 > (reach + 1.0) * (reach + 1.0),
-                            "{name} at {:?}, scale {scale:?}",
-                            entity.position
+                            "{name} at {at:?}, scale {scale:?}"
                         );
                     }
                 }
@@ -463,20 +571,24 @@ mod tests {
 
     #[test]
     fn baby_and_scale_change_target_boxes() {
-        let baby = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 1.0, None).unwrap();
+        let baby =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 1.0, 1.0, None).unwrap();
         assert_eq!(baby.max_x - baby.min_x, f64::from(0.6f32 * 0.5));
         assert_eq!(baby.max_y - baby.min_y, f64::from(1.95f32 * 0.5));
 
-        let scaled = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 1.7, None).unwrap();
+        let scaled =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 1.7, 1.0, None).unwrap();
         assert_eq!((scaled.min_z - 2.2) as f32, -0.51000005);
 
         let baby_scaled =
-            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 2.0, None).unwrap();
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 2.0, 1.0, None).unwrap();
         assert_eq!((baby_scaled.min_z - 2.2) as f32, -0.3);
 
-        let high = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 20.0, None).unwrap();
+        let high =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 20.0, 1.0, None).unwrap();
         assert_eq!(high.max_x - high.min_x, f64::from(0.6f32 * 16.0));
-        let low = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 0.01, None).unwrap();
+        let low =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 0.01, 1.0, None).unwrap();
         assert_eq!(low.max_x - low.min_x, f64::from(0.6f32 * 0.0625));
     }
 
@@ -486,6 +598,7 @@ mod tests {
             "minecraft:item_frame",
             [0.5, 5.5, 2.03125],
             false,
+            1.0,
             1.0,
             Some(2),
         )
@@ -501,6 +614,7 @@ mod tests {
             "minecraft:item_frame",
             [2.03125, 5.5, 0.5],
             false,
+            1.0,
             1.0,
             Some(5),
         )

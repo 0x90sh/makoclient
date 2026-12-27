@@ -435,6 +435,7 @@ public final class Oracle {
 					packets = new ArrayList<>();
 					runStart = System.nanoTime();
 					capturing = true;
+					Latency.set(scenario.latencyMs);
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
 					phase = Phase.RUN;
@@ -591,6 +592,11 @@ public final class Oracle {
 				}
 				trace.add(state);
 				tick++;
+				if (tick < scenario.totalTicks() && scenario.inputAt(tick).early) {
+					Input next = scenario.inputAt(tick);
+					click(mc.options.keyUse, next.useClicks);
+					click(mc.options.keyAttack, next.attackClicks);
+				}
 				packets = new ArrayList<>();
 				capturing = tick < scenario.totalTicks();
 				if (shots) {
@@ -756,6 +762,7 @@ public final class Oracle {
 	}
 
 	private void finishScenario(Minecraft mc) {
+		Latency.set(0);
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		mc.options.hideGui = false;
@@ -771,6 +778,9 @@ public final class Oracle {
 		}
 		if (scenario.blockUseProbe) {
 			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
+		}
+		if (scenario.blockPlaceProbe) {
+			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc, scenario.blockPlaceItems));
 		}
 		removeTargets(mc);
 		removeMount(mc);
@@ -2088,6 +2098,12 @@ public final class Oracle {
 		}
 	}
 
+	private static void click(KeyMapping key, int times) {
+		for (int i = 0; i < times; i++) {
+			KeyMapping.click(key.getDefaultKey());
+		}
+	}
+
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		Options o = mc.options;
@@ -2106,8 +2122,8 @@ public final class Oracle {
 		} else if (!input.chat && mc.screen instanceof ChatScreen) {
 			mc.setScreen(null);
 		}
-		if (input.useClick) {
-			KeyMapping.click(o.keyUse.getDefaultKey());
+		if (!input.early) {
+			click(o.keyUse, input.useClicks);
 		}
 		for (int i = 0; input.scroll != null && i < input.scroll.length; i++) {
 			scroll(mc, input.scroll[i]);
@@ -2136,8 +2152,8 @@ public final class Oracle {
 		if (input.swap) {
 			KeyMapping.click(o.keySwapOffhand.getDefaultKey());
 		}
-		if (input.click) {
-			KeyMapping.click(o.keyAttack.getDefaultKey());
+		if (!input.early) {
+			click(o.keyAttack, input.attackClicks);
 		}
 		if (input.pick) {
 			KeyMapping.click(o.keyPickItem.getDefaultKey());
@@ -2599,6 +2615,13 @@ public final class Oracle {
 		p.put("type", "recv_" + name);
 		p.put("wire", packetWire(packet));
 		packets.add(p);
+	}
+
+	/** A packet that changes the own player or its blocks. */
+	public void receivedPlay(String name, Packet<?> packet) {
+		if (scenario != null && scenario.playPackets) {
+			receivedEntity(name, packet);
+		}
 	}
 
 	/** An entity move, teleport or head packet the client handled, in order with the ticks. */

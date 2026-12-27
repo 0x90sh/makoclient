@@ -748,6 +748,15 @@ impl World {
     }
 
     pub fn apply_section_blocks_update(&mut self, update: &SectionBlocksUpdate) -> usize {
+        self.apply_section_blocks_update_unless(update, |_, _| false)
+    }
+
+    /// Applies the update except for the blocks `held` keeps for itself.
+    pub fn apply_section_blocks_update_unless(
+        &mut self,
+        update: &SectionBlocksUpdate,
+        mut held: impl FnMut([i32; 3], BlockState) -> bool,
+    ) -> usize {
         let Some(base) = update.section.y.checked_mul(16) else {
             return 0;
         };
@@ -768,6 +777,14 @@ impl World {
         };
         for change in &update.records {
             let [x, y, z] = [change.x & 15, change.y & 15, change.z & 15];
+            let at = [
+                origin[0] + i32::from(x),
+                origin[1] + i32::from(y),
+                origin[2] + i32::from(z),
+            ];
+            if held(at, change.state) {
+                continue;
+            }
             let i = cell(usize::from(x), usize::from(y), usize::from(z));
             let old = if let Some(states) = &mut states {
                 std::mem::replace(&mut states[i], change.state)
@@ -778,11 +795,6 @@ impl World {
             } else {
                 break;
             };
-            let at = [
-                origin[0] + i32::from(x),
-                origin[1] + i32::from(y),
-                origin[2] + i32::from(z),
-            ];
             Self::track(&self.tracked, column, (x, at[1], z), old, change.state);
             if self.light_tracking && light::matters(old, change.state) {
                 self.light_changes.push(at);
