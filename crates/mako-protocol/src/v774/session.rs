@@ -124,6 +124,9 @@ pub struct ConnectOptions {
     /// Another server sent the client here.
     pub transferred: bool,
     pub known_data: KnownDataHook,
+    /// The server's name in the handshake, when it is not the one to connect to
+    /// (`address::Address`).
+    pub announced: Option<String>,
 }
 
 /// How many cookies one connection may keep. The real client has no limit.
@@ -180,6 +183,7 @@ impl Default for ConnectOptions {
             cookies: Cookies::default(),
             transferred: false,
             known_data: KnownDataHook::default(),
+            announced: None,
         }
     }
 }
@@ -1214,7 +1218,7 @@ pub fn log_in(
 
     let handshake = Handshake {
         protocol_version: PROTOCOL,
-        server_address: host.to_owned(),
+        server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
         server_port: port,
         next_state: NextState::Login,
     };
