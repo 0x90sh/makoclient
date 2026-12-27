@@ -231,12 +231,15 @@ pub fn slot_icon(
 /// its glint override is on, or it is an item that always glints.
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
+    let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
     for component in &slot.added {
         match component {
             DataComponent::EnchantmentGlintOverride(on) => return *on,
             DataComponent::Enchantments(list) | DataComponent::StoredEnchantments(list) => {
                 glint = Some(glint.unwrap_or(false) || !list.is_empty());
             }
+            // Real frames `lodestones-*` of oracle run 52139258582.
+            DataComponent::LodestoneTracker(_) if compass => glint = Some(true),
             _ => {}
         }
     }
