@@ -386,7 +386,9 @@ impl Session {
     /// The message of the death screen (the language file resolves the keys). A mob that hurt
     /// the player in the last five seconds is named even when something else kills.
     fn death_message(&self, cause: i32, fall: f64) -> Nbt {
-        use super::mobs::{DAMAGE_EXPLOSION, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE};
+        use super::mobs::{
+            DAMAGE_EXPLOSION, DAMAGE_LIGHTNING, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE,
+        };
         let text = |value: &str| Nbt::Compound(vec![("text".into(), Nbt::String(value.into()))]);
         let victim = text(&self.name);
         let killer = self
@@ -418,6 +420,7 @@ impl Session {
                 ("death.attack.explosion.player".to_string(), true)
             }
             DAMAGE_EXPLOSION => ("death.attack.explosion".to_string(), false),
+            DAMAGE_LIGHTNING => ("death.attack.lightningBolt".to_string(), false),
             _ => {
                 let key = match hazard {
                     Some(Hazard::Fall) if fall > LONG_FALL => "death.fell.accident.generic",
