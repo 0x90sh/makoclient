@@ -300,7 +300,7 @@ const SOUNDS: &[Row] = &[
 ];
 
 /// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Simulation Distance, Entity Shadows, Entity Distance, Cloud Distance, Texture Filtering,
+/// Simulation Distance, Entity Shadows, Entity Distance, Texture Filtering,
 /// Anisotropic Filtering, Improved Transparency, Autosave Indicator and Chunk Fade Time are
 /// left out until the renderer has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
@@ -314,6 +314,7 @@ const VIDEO: &[Row] = &[
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
+    pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
     pair(m(Setting::AttackIndicator), m(Setting::Vignette)),
@@ -2967,6 +2968,8 @@ mod tests {
             m(Setting::BiomeBlend),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
+            m(Setting::MenuBlur),
+            m(Setting::CloudRange),
             m(Setting::AttackIndicator),
             m(Setting::Vignette),
         ];
