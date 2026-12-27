@@ -10,7 +10,7 @@ use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 use super::biome_tint::{
     BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
 };
-use super::models::{Fluid, ModelSetV774, TintKind};
+use super::models::{Fluid, Joined, ModelSetV774, TintKind};
 
 const SECTION_SIZE: usize = 16;
 const PAD: usize = SECTION_SIZE + 2;
@@ -827,6 +827,14 @@ impl MesherV774 {
                                     {
                                         continue;
                                     }
+                                    let joined = match model.joined {
+                                        Joined::None => false,
+                                        Joined::Stacked => cull < 2,
+                                        Joined::All => true,
+                                    };
+                                    if joined && same_block(registry, state, n_state) {
+                                        continue;
+                                    }
                                     if model.is_translucent && !model.is_liquid && n_state == state
                                     {
                                         continue;
@@ -850,8 +858,16 @@ impl MesherV774 {
                             // Light sources are lit flat.
                             let smooth_lights = (model.ambient_occlusion && smooth > 0 && !emits)
                                 .then(|| {
-                                    let slot = face * 2 + usize::from(flush);
+                                    // The core of a slime block is lit like its sides: a full
+                                    // block does not shade itself.
+                                    let front = flush || model.shades;
+                                    let slot = face * 2 + usize::from(front);
                                     if known & (1 << slot) == 0 {
+                                        let cell = if front {
+                                            i.wrapping_add_signed(FACE_OFFSETS[face])
+                                        } else {
+                                            i
+                                        };
                                         lit[slot] = cells.face_lights(cell, face, smooth);
                                         known |= 1 << slot;
                                     }

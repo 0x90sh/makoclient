@@ -31,6 +31,15 @@ pub enum TintKind {
     LilyPad,
 }
 
+/// Which sides of a see-through block are not drawn against the same block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joined {
+    None,
+    /// The top and the bottom.
+    Stacked,
+    All,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V774Quad {
     pub corners: [[u16; 3]; 4],
@@ -58,6 +67,7 @@ pub struct V774Model {
     pub shades: bool,
     pub is_liquid: bool,
     pub is_translucent: bool,
+    pub joined: Joined,
     pub tint_kind: TintKind,
     pub particle: u16,
 }
@@ -585,6 +595,7 @@ impl Builder {
             shades: false,
             is_liquid: false,
             is_translucent: false,
+            joined: Joined::None,
             tint_kind: TintKind::None,
             particle: tile,
         });
@@ -715,6 +726,7 @@ impl Builder {
             shades: false,
             is_liquid: true,
             is_translucent: is_water,
+            joined: Joined::None,
             tint_kind: if is_water {
                 TintKind::Water
             } else {
@@ -899,6 +911,7 @@ impl Builder {
                     || shades_though_clear(short_name),
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
+                joined: joined(short_name),
                 tint_kind: classify_tint(short_name),
                 particle,
             });
@@ -906,6 +919,17 @@ impl Builder {
         });
         self.baked.insert(key, built);
         built
+    }
+}
+
+/// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470)
+/// and in a wall of mangrove roots (oracle run 52105137377).
+fn joined(name: &str) -> Joined {
+    match name {
+        "mangrove_roots" => Joined::Stacked,
+        "glass" => Joined::All,
+        _ if name.ends_with("copper_grate") => Joined::All,
+        _ => Joined::None,
     }
 }
 
