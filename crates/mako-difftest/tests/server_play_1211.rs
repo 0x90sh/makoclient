@@ -502,8 +502,7 @@ fn a_play_pack_after_a_configuration_pack_answers_like_the_real_client() {
     drive(&mut flow, steps);
     let steps = flow.answer(first.uuid, true);
     drive(&mut flow, steps);
-    let steps = flow.enter_play();
-    drive(&mut flow, steps);
+    flow.enter_play();
     let steps = flow.push(second.clone());
     drive(&mut flow, steps);
     let steps = flow.pop(Some(first.uuid));

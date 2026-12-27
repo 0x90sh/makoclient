@@ -131,16 +131,17 @@ impl Flow {
         }
     }
 
-    /// The connection is in play state from now on. A download that the configuration state
-    /// left unfinished starts again. A question it left unanswered is gone and never answered
-    /// (recorded: `quick_finish_then_second` in `traces/1.21.11-server-play/config_packs.json`).
-    pub fn enter_play(&mut self) -> Vec<Step> {
+    /// The connection is in play state from now on. A question the configuration state left
+    /// unanswered is gone and never answered (recorded: `quick_finish_then_second` in
+    /// `traces/1.21.11-server-play/config_packs.json`).
+    pub fn enter_play(&mut self) {
         self.play = true;
-        self.running = None;
         self.entries.retain(|entry| entry.state != State::Asking);
-        let mut steps = Vec::new();
-        self.start_next(&mut steps);
-        steps
+    }
+
+    /// The server configures the client again.
+    pub fn enter_configuration(&mut self) {
+        self.play = false;
     }
 
     /// True while the running download belongs to a pack that was removed or replaced, so the

@@ -85,7 +85,7 @@ impl ScreenSend {
     pub fn deliver(&self, sender: &PlaySender) -> Result<(), Error> {
         match self {
             Self::UpdateSign(p) => sender.send(p),
-            Self::Custom(p) => sender.send(p),
+            Self::Custom(p) => sender.send_click(p),
             Self::Command(c) => sender.send_command(c),
             Self::Tab(p) => sender.send(p),
             Self::EditBook(p) => sender.send(p),
