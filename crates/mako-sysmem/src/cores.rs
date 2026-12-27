@@ -19,6 +19,7 @@ impl Cores {
 
     /// A container or an affinity mask can allow fewer threads than the machine has.
     fn within(self, logical: usize) -> Self {
+        let logical = self.logical.clamp(1, logical);
         let physical = self.physical.clamp(1, logical);
         Self {
             logical,
@@ -37,15 +38,34 @@ pub fn cores() -> Cores {
             physical: logical,
             fast: logical,
         };
-        crate::os::cores().unwrap_or(alike).within(logical)
+        read().unwrap_or(alike).within(logical)
     })
 }
 
-/// One hardware thread: the core it belongs to and how fast that core is, on any scale.
+#[cfg(any(windows, target_os = "linux"))]
+fn read() -> Option<Cores> {
+    count(hardware_threads())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn read() -> Option<Cores> {
+    crate::os::cores()
+}
+
+/// One hardware thread that this process may use.
 #[cfg(any(windows, target_os = "linux", test))]
 pub(crate) struct HardwareThread {
+    /// The number the system gives it.
+    pub cpu: u32,
     pub core: u32,
+    /// How fast the core is, on any scale.
     pub speed: u32,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn hardware_threads() -> &'static [HardwareThread] {
+    static THREADS: OnceLock<Vec<HardwareThread>> = OnceLock::new();
+    THREADS.get_or_init(crate::os::hardware_threads)
 }
 
 /// Cores within a fifth of the fastest one count as fast, so a processor whose cores only differ in
@@ -72,7 +92,8 @@ mod tests {
     fn threads(cores: &[(u32, u32)]) -> Vec<HardwareThread> {
         cores
             .iter()
-            .map(|&(core, speed)| HardwareThread { core, speed })
+            .zip(0..)
+            .map(|(&(core, speed), cpu)| HardwareThread { cpu, core, speed })
             .collect()
     }
 

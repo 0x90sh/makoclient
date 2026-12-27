@@ -1,4 +1,5 @@
 pub mod background;
+pub mod cache_groups;
 pub mod cores;
 #[allow(unsafe_code)]
 pub mod helpers;

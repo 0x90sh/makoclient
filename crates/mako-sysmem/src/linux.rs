@@ -4,8 +4,11 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::cores::{Cores, HardwareThread, count};
+use crate::cache_groups::Cache;
+use crate::cores::HardwareThread;
 use crate::trim::is_short;
+
+const CPUS: &str = "/sys/devices/system/cpu";
 
 pub fn process_memory() -> Option<u64> {
     let text = fs::read_to_string("/proc/self/statm").ok()?;
@@ -107,17 +110,32 @@ fn lower_priority() -> io::Result<()> {
     }
 }
 
+/// The processors the calling thread may run on, in rising order.
+fn affinity() -> Option<Vec<u32>> {
+    // SAFETY: cpu_set_t holds only integers, for which zero is valid.
+    let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::cpu_set_t>();
+    // SAFETY: `set` is a live struct of the given size that the call only writes into; 0 is the
+    // calling thread.
+    if unsafe { libc::sched_getaffinity(0, size, &raw mut set) } != 0 {
+        return None;
+    }
+    let all = 0..libc::CPU_SETSIZE as usize;
+    // SAFETY: every number is below CPU_SETSIZE, so it is inside the set.
+    let allowed = all.filter(|&cpu| unsafe { libc::CPU_ISSET(cpu, &set) });
+    Some(allowed.map(|cpu| cpu as u32).collect())
+}
+
 /// The kernel lists the efficiency cores of Intel processors in one file; on ARM every core has a
 /// capacity, where 1024 is the fastest.
-pub fn cores() -> Option<Cores> {
-    let root = Path::new("/sys/devices/system/cpu");
-    let online = cpu_list(&fs::read_to_string(root.join("online")).ok()?);
+pub fn hardware_threads() -> Vec<HardwareThread> {
     let atom = fs::read_to_string("/sys/devices/cpu_atom/cpus").unwrap_or_default();
     let atom = cpu_list(&atom);
-    let threads: Vec<HardwareThread> = online
+    affinity()
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|cpu| {
-            let dir = root.join(format!("cpu{cpu}"));
+            let dir = Path::new(CPUS).join(format!("cpu{cpu}"));
             let siblings = fs::read_to_string(dir.join("topology/thread_siblings_list")).ok()?;
             let core = *cpu_list(&siblings).first()?;
             let speed = if atom.is_empty() {
@@ -128,10 +146,46 @@ pub fn cores() -> Option<Cores> {
             } else {
                 u32::from(!atom.contains(&cpu))
             };
-            Some(HardwareThread { core, speed })
+            Some(HardwareThread { cpu, core, speed })
         })
-        .collect();
-    count(&threads)
+        .collect()
+}
+
+pub fn l3_caches(threads: &[HardwareThread]) -> Vec<Cache> {
+    let mut caches: Vec<Cache> = Vec::new();
+    for thread in threads {
+        if caches.iter().any(|cache| cache.cpus.contains(&thread.cpu)) {
+            continue;
+        }
+        let dir = Path::new(CPUS).join(format!("cpu{}/cache", thread.cpu));
+        caches.extend(l3_cache(&dir));
+    }
+    caches
+}
+
+fn l3_cache(dir: &Path) -> Option<Cache> {
+    for index in 0.. {
+        let dir = dir.join(format!("index{index}"));
+        let level = fs::read_to_string(dir.join("level")).ok()?;
+        if level.trim() == "3" {
+            let size = fs::read_to_string(dir.join("size")).unwrap_or_default();
+            return Some(Cache {
+                cpus: cpu_list(&fs::read_to_string(dir.join("shared_cpu_list")).ok()?),
+                bytes: cache_size(&size).unwrap_or(0),
+            });
+        }
+    }
+    None
+}
+
+/// Reads sizes such as `32768K`.
+fn cache_size(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let (number, unit) = match text.strip_suffix('K') {
+        Some(number) => (number, 1 << 10),
+        None => (text.strip_suffix('M')?, 1 << 20),
+    };
+    number.parse::<u64>().ok()?.checked_mul(unit)
 }
 
 /// Reads the kernel's lists of CPUs, such as `0-3,8`.
@@ -160,6 +214,35 @@ mod tests {
         assert_eq!(cpu_list("5\n"), [5]);
         assert!(cpu_list("\n").is_empty());
         assert!(cpu_list("a-b").is_empty());
+    }
+
+    #[test]
+    fn cache_sizes_have_a_unit() {
+        assert_eq!(cache_size("32768K\n"), Some(32 << 20));
+        assert_eq!(cache_size("96M\n"), Some(96 << 20));
+        assert_eq!(cache_size("32768\n"), None);
+        assert_eq!(cache_size(""), None);
+    }
+
+    #[test]
+    fn the_l3_cache_is_found_behind_the_smaller_ones() {
+        let root = std::env::temp_dir().join(format!("mako-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let write = |index: u32, level: &str, size: &str, cpus: &str| {
+            let dir = root.join(format!("index{index}"));
+            fs::create_dir_all(&dir).unwrap_or_default();
+            fs::write(dir.join("level"), level).unwrap_or_default();
+            fs::write(dir.join("size"), size).unwrap_or_default();
+            fs::write(dir.join("shared_cpu_list"), cpus).unwrap_or_default();
+        };
+        write(0, "1\n", "32K\n", "0,16\n");
+        write(1, "2\n", "1024K\n", "0,16\n");
+        assert!(l3_cache(&root).is_none());
+        write(2, "3\n", "98304K\n", "0-7,16-23\n");
+        let cache = l3_cache(&root);
+        let _ = fs::remove_dir_all(&root);
+        let cache = cache.map(|cache| (cache.bytes, cache.cpus.len()));
+        assert_eq!(cache, Some((96 << 20, 16)));
     }
 
     #[test]

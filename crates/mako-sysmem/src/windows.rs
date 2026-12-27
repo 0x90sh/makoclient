@@ -1,25 +1,29 @@
 #![allow(unsafe_code)]
 
-use std::mem::size_of;
+use std::mem::{offset_of, size_of};
 use std::ptr::null_mut;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+use windows_sys::Win32::System::Kernel::PROCESSOR_NUMBER;
 use windows_sys::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::SystemInformation::{
-    GetProductInfo, GetSystemCpuSetInformation, GlobalMemoryStatusEx, MEMORYSTATUSEX,
-    OSVERSIONINFOW, SYSTEM_CPU_SET_INFORMATION,
+    CACHE_RELATIONSHIP, GetLogicalProcessorInformationEx, GetProductInfo,
+    GetSystemCpuSetInformation, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
+    RelationCache, SYSTEM_CPU_SET_INFORMATION, SYSTEM_CPU_SET_INFORMATION_0_0,
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
 };
 use windows_sys::Win32::System::SystemServices::{
     HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessorNumber, GetCurrentThread, SetThreadPriority,
-    THREAD_PRIORITY_BELOW_NORMAL,
+    GetCurrentProcess, GetCurrentProcessorNumberEx, GetCurrentThread, GetProcessAffinityMask,
+    SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
 };
 
-use crate::cores::{Cores, HardwareThread, count};
+use crate::cache_groups::Cache;
+use crate::cores::HardwareThread;
 use crate::trim::is_short;
 
 pub fn process_memory() -> Option<u64> {
@@ -43,8 +47,10 @@ pub fn process_memory() -> Option<u64> {
 }
 
 pub fn current_cpu() -> Option<u32> {
-    // SAFETY: GetCurrentProcessorNumber takes no arguments and only reads the current CPU.
-    Some(unsafe { GetCurrentProcessorNumber() })
+    let mut current = PROCESSOR_NUMBER::default();
+    // SAFETY: `current` is a live struct that the call only writes into.
+    unsafe { GetCurrentProcessorNumberEx(&mut current) };
+    Some(cpu_number(current.Group, current.Number))
 }
 
 pub fn total_memory() -> Option<u64> {
@@ -136,34 +142,105 @@ pub fn lower_current_thread() -> std::io::Result<()> {
     }
 }
 
-pub fn cores() -> Option<Cores> {
+/// Windows numbers processors within groups of 64.
+fn cpu_number(group: u16, number: u8) -> u32 {
+    u32::from(group) * 64 + u32::from(number)
+}
+
+fn cpu_sets() -> Vec<SYSTEM_CPU_SET_INFORMATION_0_0> {
     let entry = size_of::<SYSTEM_CPU_SET_INFORMATION>();
     let mut bytes = 0;
     // SAFETY: with no buffer and length 0 the call only writes the size it needs into `bytes`; a
     // null process means no process in particular.
     unsafe { GetSystemCpuSetInformation(null_mut(), 0, &mut bytes, null_mut(), 0) };
     let mut sets = vec![SYSTEM_CPU_SET_INFORMATION::default(); bytes as usize / entry];
-    let length = u32::try_from(sets.len() * entry).ok()?;
+    let length = (sets.len() * entry) as u32;
     // SAFETY: `sets` is a live, aligned buffer of `length` bytes and the call writes at most that
     // many into it.
     let ok =
         unsafe { GetSystemCpuSetInformation(sets.as_mut_ptr(), length, &mut bytes, null_mut(), 0) };
     // A later Windows may use longer entries, which this layout would misread.
     if ok == 0 || sets.iter().any(|set| set.Size as usize != entry) {
-        return None;
+        return Vec::new();
     }
-    let threads: Vec<HardwareThread> = sets
+    // SAFETY: `CpuSet` is the only variant of the union and holds only integers.
+    let known = sets.iter().map(|set| unsafe { set.Anonymous.CpuSet });
+    known.collect()
+}
+
+/// The processors that the player or a tool limited this process to, if any. Processes that span
+/// several groups of 64 processors have no such mask.
+fn affinity_limit() -> Option<usize> {
+    let (mut process, mut system) = (0, 0);
+    // SAFETY: the pseudo handle from GetCurrentProcess is always valid, and the call only writes
+    // into the two live numbers.
+    let ok = unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut process, &mut system) };
+    (ok != 0 && process != system).then_some(process)
+}
+
+pub fn hardware_threads() -> Vec<HardwareThread> {
+    let limit = affinity_limit();
+    cpu_sets()
         .iter()
-        .map(|set| {
-            // SAFETY: `CpuSet` is the only variant of the union and holds only integers.
-            let cpu = unsafe { set.Anonymous.CpuSet };
-            HardwareThread {
-                core: (u32::from(cpu.Group) << 8) | u32::from(cpu.CoreIndex),
-                speed: u32::from(cpu.EfficiencyClass),
-            }
+        .filter(|set| limit.is_none_or(|mask| (mask >> set.LogicalProcessorIndex) & 1 == 1))
+        .map(|set| HardwareThread {
+            cpu: cpu_number(set.Group, set.LogicalProcessorIndex),
+            core: cpu_number(set.Group, set.CoreIndex),
+            speed: u32::from(set.EfficiencyClass),
         })
-        .collect();
-    count(&threads)
+        .collect()
+}
+
+pub fn l3_caches(_threads: &[HardwareThread]) -> Vec<Cache> {
+    const HEADER: usize = offset_of!(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Anonymous);
+    let mut bytes = 0;
+    // SAFETY: with no buffer the call only writes the size it needs into `bytes`.
+    unsafe { GetLogicalProcessorInformationEx(RelationCache, null_mut(), &mut bytes) };
+    let mut buffer = vec![0u64; (bytes as usize).div_ceil(size_of::<u64>())];
+    // SAFETY: `buffer` is live, aligned and at least `bytes` long, and the call writes at most that
+    // many bytes into it.
+    let ok = unsafe {
+        GetLogicalProcessorInformationEx(RelationCache, buffer.as_mut_ptr().cast(), &mut bytes)
+    };
+    let end = if ok == 0 {
+        0
+    } else {
+        (bytes as usize).min(buffer.len() * size_of::<u64>())
+    };
+    let mut caches = Vec::new();
+    let mut offset = 0;
+    // The entries have different lengths, and each one says how long it is.
+    while offset + HEADER + size_of::<CACHE_RELATIONSHIP>() <= end {
+        // SAFETY: the loop condition keeps both reads inside the part of `buffer` that was written,
+        // and both types hold only integers, for which any bytes are valid.
+        let (size, cache) = unsafe {
+            let entry = buffer.as_ptr().cast::<u8>().add(offset);
+            let size = entry.add(offset_of!(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Size));
+            (
+                size.cast::<u32>().read_unaligned(),
+                entry
+                    .add(HEADER)
+                    .cast::<CACHE_RELATIONSHIP>()
+                    .read_unaligned(),
+            )
+        };
+        if cache.Level == 3 {
+            // SAFETY: both variants of the union start with this struct of integers.
+            let members = unsafe { cache.Anonymous.GroupMask };
+            caches.push(Cache {
+                cpus: (0..usize::BITS as u8)
+                    .filter(|&number| (members.Mask >> number) & 1 == 1)
+                    .map(|number| cpu_number(members.Group, number))
+                    .collect(),
+                bytes: u64::from(cache.CacheSize),
+            });
+        }
+        if size == 0 {
+            break;
+        }
+        offset += size as usize;
+    }
+    caches
 }
 
 pub fn on_battery() -> bool {
