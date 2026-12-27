@@ -1,0 +1,96 @@
+{
+ "name": "e_boost_turn",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 0.5,
+  "yaw": 50.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -60,
+    3,
+    -20
+   ],
+   "to": [
+    60,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -150.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "elytra": true,
+ "flight": true,
+ "settle": 2,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:firework_rocket",
+   "count": 5
+  }
+ ],
+ "entity_state": true,
+ "record_particles": true,
+ "remote_motion": true,
+ "projectiles": true,
+ "received_wire": true
+}

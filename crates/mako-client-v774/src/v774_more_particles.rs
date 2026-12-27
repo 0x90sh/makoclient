@@ -5,6 +5,9 @@
 //! `11_packet_shapes`, `01_packet_types`; see the checklist row and the difftest
 //! `particles_1211`). The random parts are fitted to the recorded ranges and medians.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use mako_particles::spawn::{BLOCK_DUST, HEART, WATER_SPLASH, make as make_old};
 use mako_particles::{Anim, Behaviour, Particle, Rng, Sprite};
 use mako_protocol::v774::metadata::{ParticleData, PositionSource};
@@ -75,6 +78,7 @@ const COPPER_FIRE_CELL: usize = 251;
 const VAULT_CELL: usize = 384;
 const OMINOUS_CELL: usize = 385;
 const VIBRATION_CELL: usize = 386;
+const VIBRATION_FRAMES: usize = 7;
 const GENERIC_CELL: usize = 0;
 const FLAME_CELL: usize = 48;
 const GLITTER_FRAMES: i32 = 8;
@@ -82,6 +86,25 @@ const SOUL_FRAMES: i32 = 11;
 const GENERIC_FRAMES: i32 = 8;
 /// A server can ask for any duration; no particle outlives this.
 const MAX_GLIDE_TICKS: i32 = 600;
+
+/// The dust colour of every other block in its default state, for a `falling_dust` particle a
+/// server sends: read off the real client's particles, one of each block
+/// (`1.21.11-particles-dust`, run 52126191935). Grass, leaves and vines
+/// have one fixed colour here, not that of the biome.
+pub fn sent_dust_colour(block: &str) -> Option<[f32; 3]> {
+    static COLOURS: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
+    let colours = COLOURS.get_or_init(|| {
+        include_str!("v774_dust_colours.txt")
+            .lines()
+            .filter_map(|line| {
+                let (colour, blocks) = line.split_once(' ')?;
+                Some((i32::from_str_radix(colour, 16).ok()?, blocks))
+            })
+            .flat_map(|(colour, blocks)| blocks.split(' ').map(move |block| (block, colour)))
+            .collect()
+    });
+    colours.get(block).copied().map(rgb)
+}
 
 /// The dust colour of the blocks that keep their own (measured, `particles-events3/types_b`).
 pub fn dust_colour(block: &str) -> Option<[f32; 3]> {
@@ -129,8 +152,10 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
         (COPPER_FIRE_CELL, "copper_fire_flame".to_string()),
         (VAULT_CELL, "vault_connection".to_string()),
         (OMINOUS_CELL, "ominous_spawning".to_string()),
-        (VIBRATION_CELL, "vibration".to_string()),
     ];
+    for frame in 0..VIBRATION_FRAMES {
+        cells.push((VIBRATION_CELL + frame, format!("vibration#{frame}")));
+    }
     for glyph in 0..SGA_GLYPHS {
         let letter = char::from(b'a' + glyph as u8);
         cells.push((SGA_CELL + glyph, format!("sga_{letter}")));
@@ -831,21 +856,25 @@ pub fn make(
             p
         }
         More::Vibration => {
-            // The game turns a target that is an entity into the trail's form, at its place now.
-            let (target, ticks) = match data {
-                ParticleData::Vibration {
-                    source: PositionSource::Block(at),
-                    ticks,
-                } => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), *ticks),
-                ParticleData::Trail {
-                    target, duration, ..
-                } if target.iter().all(|v| v.is_finite()) => (*target, *duration),
-                _ => return None,
+            let ParticleData::Vibration { source, ticks } = data else {
+                return None;
+            };
+            // An entity's place comes with the next `aim_signals`.
+            let (target, entity) = match source {
+                PositionSource::Block(at) => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), None),
+                PositionSource::Entity {
+                    entity_id,
+                    eye_height,
+                } => ([f64::NAN; 3], Some((*entity_id, *eye_height))),
             };
             let mut p = std(pos, [0.0; 3], 0.98, 0.0, Anim::None, VIBRATION_CELL);
-            p.behaviour = Behaviour::Glide { target };
+            p.behaviour = Behaviour::Signal {
+                target,
+                entity,
+                cell: VIBRATION_CELL as i32,
+            };
             p.scale = 3.0;
-            p.max_age = ticks.clamp(1, MAX_GLIDE_TICKS);
+            p.max_age = (*ticks).clamp(1, MAX_GLIDE_TICKS);
             p.full_bright = true;
             p
         }
@@ -922,6 +951,24 @@ pub fn effect_colour(name: &str) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::effect_colour;
+
+    #[test]
+    fn a_sent_dust_has_the_colour_of_its_block() {
+        assert_eq!(
+            super::sent_dust_colour("oak_log"),
+            Some(super::rgb(0x8F7748))
+        );
+        assert_eq!(
+            super::sent_dust_colour("bedrock"),
+            Some(super::rgb(0x707070))
+        );
+        assert_eq!(super::sent_dust_colour("glass"), Some([0.0; 3]));
+        assert_eq!(
+            super::sent_dust_colour("grass_block"),
+            Some(super::rgb(0x7CBD6B))
+        );
+        assert_eq!(super::sent_dust_colour("some_mod_block"), None);
+    }
 
     #[test]
     fn swirls_take_the_colour_of_their_own_effect() {

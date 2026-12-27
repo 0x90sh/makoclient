@@ -1,0 +1,53 @@
+{
+ "name": "c3_water_baby",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [
+  {"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"},
+  {"from": [-13, 4, 5], "to": [14, 10, 20], "state": "minecraft:glass"},
+  {"from": [-12, 4, 6], "to": [13, 10, 19], "state": "minecraft:water"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:dolphin -9.00 6.00 9.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:squid -6.00 6.00 9.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:glow_squid -3.00 6.00 9.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:axolotl 0.00 6.00 9.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:turtle 3.00 6.00 9.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Age:-24000}"
+   ]
+  },
+  {"tick": 30, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 31, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 32, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 33, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 34, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 35, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 36, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 37, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 38, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 39, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 40, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 41, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 42, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 43, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 44, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 45, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 46, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 47, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 48, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 49, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 50, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 51, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 52, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 53, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]},
+  {"tick": 54, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~-0.06 ~0.01 ~"]}
+ ],
+ "steps": [{"ticks": 60, "keys": "", "screenshot": "a"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"]
+}

@@ -1,0 +1,249 @@
+{
+ "name": "cl_times",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000"
+ ],
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -35.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 24 14 minecraft:plains",
+    "weather clear 1000000",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "time set 11000"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "time set 11800"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "time set 12300"
+   ]
+  },
+  {
+   "tick": 450,
+   "commands": [
+    "time set 12800"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "time set 13300"
+   ]
+  },
+  {
+   "tick": 550,
+   "commands": [
+    "time set 13800"
+   ]
+  },
+  {
+   "tick": 600,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 650,
+   "commands": [
+    "time set 22300"
+   ]
+  },
+  {
+   "tick": 700,
+   "commands": [
+    "time set 22800"
+   ]
+  },
+  {
+   "tick": 750,
+   "commands": [
+    "time set 23300"
+   ]
+  },
+  {
+   "tick": 800,
+   "commands": [
+    "time set 6000",
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 920,
+   "commands": [
+    "weather thunder 1000000"
+   ]
+  },
+  {
+   "tick": 1040,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 1080,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "f1": true,
+   "pitch": -35.0,
+   "screenshot": "t06000",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t11000",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t11800",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t12300",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t12800",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t13300",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t13800",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t18000",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t22300",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t22800",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t23300",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "r050",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "screenshot": "r100",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s050",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "screenshot": "s100",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "s100_night",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 130,
+   "keys": "",
+   "screenshot": "r100_night",
+   "yaw": 0.0,
+   "pitch": -35.0
+  }
+ ]
+}

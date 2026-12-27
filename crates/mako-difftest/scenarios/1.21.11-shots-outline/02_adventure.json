@@ -1,0 +1,27 @@
+{
+ "name": "02_adventure",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 8], "state": "minecraft:white_concrete"},
+  {"from": [-2, 4, 4], "to": [2, 6, 4], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "gamemode": "adventure"},
+  {
+   "tick": 20,
+   "commands": ["item replace entity @p weapon.mainhand with minecraft:stone_pickaxe[minecraft:can_break={blocks:\"minecraft:white_concrete\"}]"]
+  },
+  {"tick": 40, "commands": ["item replace entity @p weapon.mainhand with minecraft:stone_pickaxe[minecraft:can_break={blocks:\"minecraft:stone\"}]"]},
+  {
+   "tick": 60,
+   "commands": ["item replace entity @p weapon.mainhand with minecraft:stone[minecraft:can_place_on={blocks:\"minecraft:white_concrete\"}]"]
+  }
+ ],
+ "cleanup": ["gamemode survival @p", "kill @e[type=!minecraft:player]", "clear @p", "fill -6 4 -6 6 8 8 minecraft:air"],
+ "steps": [
+  {"ticks": 18, "keys": "", "screenshot": "empty"},
+  {"ticks": 20, "keys": "", "screenshot": "can_break"},
+  {"ticks": 20, "keys": "", "screenshot": "cannot"},
+  {"ticks": 20, "keys": "", "screenshot": "can_place"}
+ ]
+}
