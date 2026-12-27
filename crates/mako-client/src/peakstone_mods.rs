@@ -268,6 +268,10 @@ impl Host for GameHost {
     }
 
     fn config_set(&mut self, key: &str, value: &str) {
+        // A mod may set the same value every frame; only a change is written to disk.
+        if self.settings.get(key).is_some_and(|old| old == value) {
+            return;
+        }
         self.settings.insert(key.to_owned(), value.to_owned());
         self.settings_changed = true;
     }
