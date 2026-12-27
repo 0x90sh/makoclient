@@ -44,10 +44,12 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-more",
     "1.21.11-pvp-moving",
     "1.21.11-pvp-pushers",
+    "1.21.11-push-out",
     "1.21.11-double-tap",
     "1.21.11-sprint-hit",
 ];
 const TICK: f32 = 0.05;
+const FIRST_FREE_STATE: usize = 4000;
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
 const ENTITY_INTERACTION_RANGE: i32 = 10;
@@ -219,19 +221,25 @@ struct Game {
 
 impl Game {
     fn new(scenario: &Value, ticks: &[Value]) -> Result<Self> {
-        let blocks = BlockRegistry::from_blocks_report(
-            json!({
-                "minecraft:air": {"states": [{"id": 0, "default": true}]},
-                "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-                "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
-                "minecraft:water": {"states": [
-                    {"id": 86, "default": true, "properties": {"level": "0"}}
-                ]},
-                "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
-            })
-            .to_string()
-            .as_bytes(),
-        )?;
+        let mut report = json!({
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
+            "minecraft:water": {"states": [
+                {"id": 86, "default": true, "properties": {"level": "0"}}
+            ]},
+            "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
+        });
+        // Only the server's block updates need the real ids.
+        let known = report.as_object_mut().ok_or("block report")?;
+        for b in scenario["blocks"].as_array().ok_or("blocks")? {
+            let name = b["state"].as_str().ok_or("state")?;
+            let id = FIRST_FREE_STATE + known.len();
+            known
+                .entry(name.split('[').next().unwrap_or(name))
+                .or_insert(json!({"states": [{"id": id, "default": true}]}));
+        }
+        let blocks = BlockRegistry::from_blocks_report(report.to_string().as_bytes())?;
         let listing = items();
         let report: serde_json::Map<String, Value> = listing
             .iter()
