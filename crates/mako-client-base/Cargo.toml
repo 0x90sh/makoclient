@@ -40,6 +40,7 @@ arboard = { workspace = true, features = ["wayland-data-control"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "objc2-core-graphics"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSObjCRuntime", "NSProcessInfo", "NSString", "NSUserDefaults"] }
 
 [features]
 dev = []

@@ -3,24 +3,49 @@
 
 use std::sync::OnceLock;
 
-use winit::dpi::PhysicalPosition;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Size};
 use winit::error::ExternalError;
 use winit::event::{
     DeviceId, ElementState, Ime, KeyEvent, Modifiers, MouseButton, MouseScrollDelta, WindowEvent,
 };
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
-use winit::window::{CursorGrabMode, Window};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowAttributes};
 
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(not(target_os = "macos"))]
 mod mac {
+    pub fn start() {}
+
     pub fn mouse_counts() -> Option<(f64, f64)> {
         None
     }
 }
 
 const MAC: bool = cfg!(target_os = "macos");
+const WINDOW_SIZE: (u32, u32) = (1280, 720);
+
+/// Whether changing the video mode of the monitor is offered. On macOS a borderless window already goes straight
+/// to the display, the listed modes leave out the Retina ones, and winit aborts when the system refuses one.
+pub const EXCLUSIVE_FULLSCREEN: bool = !MAC;
+
+/// The game window. `pixels` asks for an exact size, as benchmarks need; without it the window is as large to
+/// the eye on a Retina display as on any other.
+pub fn window_attributes(title: impl Into<String>, pixels: Option<(u32, u32)>) -> WindowAttributes {
+    mac::start();
+    Window::default_attributes()
+        .with_title(title)
+        .with_inner_size(window_size(pixels, MAC))
+}
+
+fn window_size(pixels: Option<(u32, u32)>, points: bool) -> Size {
+    let (width, height) = pixels.unwrap_or(WINDOW_SIZE);
+    if pixels.is_none() && points {
+        LogicalSize::new(width, height).into()
+    } else {
+        PhysicalSize::new(width, height).into()
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct PlatformInput {
@@ -33,6 +58,7 @@ pub struct PlatformInput {
     /// The mouse event being handled already turned the view.
     moved: bool,
     counts: (f64, f64),
+    fullscreen: Option<bool>,
     last_key: Option<(DeviceId, KeyEvent)>,
 }
 
@@ -210,6 +236,37 @@ impl PlatformInput {
     }
 }
 
+impl PlatformInput {
+    /// Control + Command + F, the fullscreen shortcut of macOS. The system keeps F11 for Show Desktop.
+    pub fn fullscreen_key(&self, event: &WindowEvent) -> bool {
+        MAC && self
+            .keys
+            .contains(ModifiersState::CONTROL | ModifiersState::SUPER)
+            && matches!(event, WindowEvent::KeyboardInput { event, .. }
+                if event.state.is_pressed()
+                    && !event.repeat
+                    && event.physical_key == PhysicalKey::Code(KeyCode::KeyF))
+    }
+
+    /// The new state when the window went fullscreen or came back since the last call. On macOS the green window
+    /// button does that without the game, whose Fullscreen option then has to follow.
+    pub fn fullscreen_change(&mut self, window: &Window) -> Option<bool> {
+        if MAC {
+            self.changed_to(window.fullscreen().as_ref())
+        } else {
+            None
+        }
+    }
+
+    fn changed_to(&mut self, fullscreen: Option<&Fullscreen>) -> Option<bool> {
+        let now = fullscreen.is_some();
+        self.fullscreen
+            .replace(now)
+            .is_some_and(|before| before != now)
+            .then_some(now)
+    }
+}
+
 /// `MAKO_RAW_MOUSE=0` keeps the acceleration of macOS, for comparing the two.
 fn raw_mouse_allowed() -> bool {
     static ALLOWED: OnceLock<bool> = OnceLock::new();
@@ -325,6 +382,26 @@ mod tests {
         input.cursor_moved(|| None);
         input.cursor_moved(|| Some((1.0, 0.0)));
         assert_eq!(input.slow_motion(), None);
+    }
+
+    #[test]
+    fn only_a_change_of_the_window_is_reported() {
+        let mut input = PlatformInput::default();
+        let full = Fullscreen::Borderless(None);
+        assert_eq!(input.changed_to(None), None);
+        assert_eq!(input.changed_to(None), None);
+        assert_eq!(input.changed_to(Some(&full)), Some(true));
+        assert_eq!(input.changed_to(Some(&full)), None);
+        assert_eq!(input.changed_to(None), Some(false));
+    }
+
+    #[test]
+    fn only_an_exact_size_is_in_pixels_on_a_retina_display() {
+        let pixels = Size::from(PhysicalSize::new(1280u32, 720u32));
+        assert_eq!(window_size(None, false), pixels);
+        assert_eq!(window_size(Some((1280, 720)), true), pixels);
+        let points = Size::from(LogicalSize::new(1280u32, 720u32));
+        assert_eq!(window_size(None, true), points);
     }
 
     #[test]
