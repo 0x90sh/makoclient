@@ -2557,7 +2557,6 @@ fn draw_dialog(
             Rect::new(0.0, 0.0, size.0, d.start + d.content_h)
         }
     });
-    let view = d.laid_out.map(|size| dialog_area(d, size));
     ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
     d.events.clear();
     for (i, body) in d.body.iter().enumerate() {
@@ -2636,8 +2635,7 @@ fn draw_dialog(
                 },
             ) => {
                 label_over(ui, *rect, label);
-                // The counter under a box at the end of the list is cut off even without a bar.
-                text.draw(ui, (rect.x, rect.y), focused, caret, view);
+                text.draw(ui, (rect.x, rect.y), focused, caret, area);
                 ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
             (_, InputState::Bool { value, rect, label }) => {
