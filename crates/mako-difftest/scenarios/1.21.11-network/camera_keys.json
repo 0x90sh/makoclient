@@ -1,0 +1,808 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [],
+  "input": []
+ },
+ {
+  "name": "sprint_let_go",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "WR"
+   },
+   {
+    "tick": 50,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "jump_let_go",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "J"
+   },
+   {
+    "tick": 50,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "sprint_start",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "WR"
+   },
+   {
+    "tick": 110,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "sprint_again",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "WR"
+   },
+   {
+    "tick": 45,
+    "keys": ""
+   },
+   {
+    "tick": 55,
+    "keys": "WR"
+   },
+   {
+    "tick": 110,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "jump_start",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "J"
+   },
+   {
+    "tick": 110,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "sneak_start",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "W"
+   },
+   {
+    "tick": 40,
+    "keys": "WN"
+   },
+   {
+    "tick": 110,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "fly_toggle_creative",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 1,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 13,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "J"
+   },
+   {
+    "tick": 42,
+    "keys": ""
+   },
+   {
+    "tick": 44,
+    "keys": "J"
+   },
+   {
+    "tick": 46,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "J"
+   },
+   {
+    "tick": 122,
+    "keys": ""
+   },
+   {
+    "tick": 124,
+    "keys": "J"
+   },
+   {
+    "tick": 126,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "fly_down_creative",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 1,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 13,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -6.5,
+     4.0,
+     -6.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   },
+   {
+    "at": 120,
+    "kind": "abilities",
+    "flags": 15,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 350,
+    "kind": "teleport",
+    "id": 9,
+    "pos": [
+     0.5,
+     12.0,
+     0.5
+    ]
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "N"
+   },
+   {
+    "tick": 40,
+    "keys": ""
+   },
+   {
+    "tick": 50,
+    "keys": "J"
+   },
+   {
+    "tick": 110,
+    "keys": ""
+   }
+  ]
+ }
+]
