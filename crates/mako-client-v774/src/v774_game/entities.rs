@@ -3973,6 +3973,70 @@ mod tests {
         assert_eq!(quads, 0);
     }
 
+    /// Neither a shadow nor the eyes of an awake creaking give an invisible mob away
+    /// (`1.21.11-shots-invisible`, `04_mobs_a` to `10_mobs_g` and `35_more_eyes`).
+    #[test]
+    fn an_invisible_mob_without_gear_draws_nothing() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let kinds = ["zombie", "creaking", "horse", "wolf", "snow_golem"];
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let entries = kinds.map(|kind| RegistryEntry {
+            id: format!("minecraft:{kind}"),
+            data: None,
+        });
+        let registry = Registry {
+            id: "minecraft:entity_type".into(),
+            entries: entries.into(),
+        };
+        world.registries =
+            mako_world_v774::RegistryLookups::from_registries(&[registry], &[]).unwrap();
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut given_away = Vec::new();
+        for (kind, name) in kinds.iter().enumerate() {
+            let quads = [0x00, 0x20].map(|flags| {
+                world.entities.clear();
+                world
+                    .entities
+                    .spawn(&spawn(1, 10, kind as i32, 4.0, 64.0, 0.0));
+                let mut entries = vec![EntityDataEntry {
+                    index: 0,
+                    value: EntityDataValue::Byte(flags),
+                }];
+                if *name == "creaking" {
+                    entries.push(EntityDataEntry {
+                        index: 17,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
+                world.entities.apply_metadata(&SetEntityData {
+                    entity_id: 1,
+                    entries,
+                });
+                let scene = EntityScene {
+                    world: &world,
+                    camera: &camera,
+                    aspect: 16.0 / 9.0,
+                    dt: 0.05,
+                    local_id: 2,
+                    viewer: Viewer::default(),
+                    render_distance: 8,
+                    water: None,
+                };
+                let mut mesh = EntityMeshV774::default();
+                EntitiesV774Client::default().fill(&scene, &mut mesh);
+                mesh.quad_count()
+            });
+            // Without loaded textures a horse is its shadow alone.
+            assert!(quads[0] > 0, "{name}");
+            if quads[1] > 0 {
+                given_away.push((*name, quads[1]));
+            }
+        }
+        assert!(given_away.is_empty(), "{given_away:?}");
+    }
+
     /// What the real client shows of an invisible entity: `1.21.11-shots-invisible`.
     #[test]
     fn only_the_own_team_and_spectators_see_an_invisible_body() {
