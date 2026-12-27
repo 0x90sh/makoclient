@@ -616,6 +616,9 @@ impl State {
         };
         self.mobs
             .tick(&mut ctx, &players, self.time_of_day, &mut out);
+        let storm = self.weather.thundering();
+        self.mobs
+            .tick_lightning(&mut ctx, &players, storm, &mut out);
         self.apply_mob_output(out);
     }
 
