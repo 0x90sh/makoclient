@@ -5,7 +5,6 @@
 use glam::Vec3;
 use mako_physics_v774::outline as outline_shapes;
 use mako_render::crack::{Crack, FaceCrack};
-use mako_render::outline::MAX_OUTLINE_BOXES;
 use mako_render::v774::block_entities::{ShapeQuad, banner_of, banner_quads};
 use mako_render::v774::block_things::{bell_quads, conduit_shell_quads};
 use mako_render::v774::{ModelSetV774, V774Model};
@@ -59,8 +58,7 @@ fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32
 
 /// The boxes to outline for a block state at `at`, in block units: the real client's outline
 /// shape, the same one the crosshair hits. Air and liquids have none and a block the table does
-/// not know is the full cube. A shape of more boxes than the renderer draws becomes the one box
-/// around all of them.
+/// not know is the full cube.
 pub fn shape_boxes(registry: &BlockRegistry, state: Option<BlockState>, at: [i32; 3]) -> Vec<Box3> {
     let Some(state) = state.filter(|&state| !registry.is_air(state)) else {
         return Vec::new();
@@ -70,30 +68,12 @@ pub fn shape_boxes(registry: &BlockRegistry, state: Option<BlockState>, at: [i32
     };
     let name = registry.short_name(state).unwrap_or_default();
     let shift = outline_offset(name, at[0], at[2]);
-    let parts: Vec<Box3> = outline_shapes::boxes(shape)
+    outline_shapes::boxes(shape)
         .iter()
         .map(|part| {
             let corner =
                 |from: usize| std::array::from_fn(|axis| (part[from + axis] + shift[axis]) as f32);
             [corner(0), corner(3)]
-        })
-        .collect();
-    if parts.len() > MAX_OUTLINE_BOXES {
-        return vec![bounds(&parts)];
-    }
-    parts
-}
-
-/// The world-space outline boxes of the block under the crosshair.
-pub fn outline(block: [i32; 3], shape: &[Box3]) -> Vec<(Vec3, Vec3)> {
-    let origin = Vec3::new(block[0] as f32, block[1] as f32, block[2] as f32);
-    shape
-        .iter()
-        .map(|[min, max]| {
-            (
-                origin + Vec3::from_array(*min),
-                origin + Vec3::from_array(*max),
-            )
         })
         .collect()
 }
@@ -380,18 +360,12 @@ mod tests {
         let fx = fixture();
         assert_eq!(shape(&fx, 1), vec![CUBE]);
         assert_eq!(shape(&fx, 6), vec![CUBE]);
-        let (min, max) = outline([-3, 64, 7], &shape(&fx, 1))[0];
-        assert_eq!(min, Vec3::new(-3.0, 64.0, 7.0));
-        assert_eq!(max, Vec3::new(-2.0, 65.0, 8.0));
     }
 
     #[test]
     fn a_slab_outlines_its_half() {
         let fx = fixture();
         assert_eq!(shape(&fx, 2), vec![[[0.0; 3], [1.0, 0.5, 1.0]]]);
-        let (min, max) = outline([4, 70, 4], &shape(&fx, 2))[0];
-        assert_eq!(min, Vec3::new(4.0, 70.0, 4.0));
-        assert_eq!(max, Vec3::new(5.0, 70.5, 5.0));
     }
 
     #[test]

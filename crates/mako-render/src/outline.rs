@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 
 use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
+use crate::queue_gate::GatedQueue;
 
 pub const OUTLINE_GROW: f32 = 0.002;
 const LINE_WIDTH: f32 = 2.0;
@@ -10,6 +11,15 @@ const COLOR: [f32; 4] = [0.0, 0.0, 0.0, 0.4];
 const EDGE_VERTICES: u32 = 12 * 6;
 const FACE_VERTICES: u32 = 6 * 6;
 pub const MAX_OUTLINE_BOXES: usize = 8;
+/// More lines than the most jagged block of the game has.
+const MAX_SEGMENTS: usize = 512;
+const SEGMENT_VERTICES: u32 = 6;
+const SEGMENT_SIZE: u64 = 24;
+const SEGMENT_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: SEGMENT_SIZE,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutlineStyle {
@@ -41,12 +51,15 @@ struct OutlineUniform {
 struct Pipelines {
     edges: wgpu::RenderPipeline,
     faces: wgpu::RenderPipeline,
+    segments: wgpu::RenderPipeline,
 }
 
 pub struct OutlineRenderer {
     pipelines: Deferred<Pipelines>,
     bind_group: wgpu::BindGroup,
     boxes: u32,
+    segment_buffer: wgpu::Buffer,
+    segments: u32,
     style: OutlineStyle,
 }
 
@@ -93,6 +106,7 @@ impl OutlineRenderer {
                     &pipeline_layout,
                     &shader,
                     ("vs_main", "fs_main"),
+                    &[],
                     color_format,
                     depth_format,
                 );
@@ -101,16 +115,38 @@ impl OutlineRenderer {
                     &pipeline_layout,
                     &shader,
                     ("vs_face", "fs_fill"),
+                    &[],
                     color_format,
                     depth_format,
                 );
-                Pipelines { edges, faces }
+                let segments = Self::pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    ("vs_segment", "fs_main"),
+                    &[Some(SEGMENT_LAYOUT)],
+                    color_format,
+                    depth_format,
+                );
+                Pipelines {
+                    edges,
+                    faces,
+                    segments,
+                }
             })
         };
+        let segment_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("outline segments"),
+            size: MAX_SEGMENTS as u64 * SEGMENT_SIZE,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Self {
             pipelines,
             bind_group,
             boxes: 0,
+            segment_buffer,
+            segments: 0,
             style: OutlineStyle::default(),
         }
     }
@@ -120,6 +156,7 @@ impl OutlineRenderer {
         layout: &wgpu::PipelineLayout,
         shader: &wgpu::ShaderModule,
         (vertex, fragment): (&str, &str),
+        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
@@ -130,7 +167,7 @@ impl OutlineRenderer {
                 module: shader,
                 entry_point: Some(vertex),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers,
             },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -180,7 +217,7 @@ impl OutlineRenderer {
             boxes[slot * 2 + 1] = (*max - origin + grow).extend(0.0).to_array();
             self.boxes += 1;
         }
-        if self.boxes == 0 {
+        if self.boxes == 0 && self.segments == 0 {
             return;
         }
         let uniform = OutlineUniform {
@@ -198,11 +235,33 @@ impl OutlineRenderer {
         uniforms.set(Slot::Outline, bytemuck::bytes_of(&uniform));
     }
 
+    /// The lines to draw this frame, before [`Self::prepare`].
+    pub fn set_segments(&mut self, queue: &GatedQueue, place: Vec3, segments: &[[Vec3; 2]]) {
+        let near: Vec<[[f32; 3]; 2]> = segments
+            .iter()
+            .filter(|ends| ends.iter().all(|end| end.is_finite()))
+            .take(MAX_SEGMENTS)
+            .map(|ends| ends.map(|end| (end + place).to_array()))
+            .collect();
+        self.segments = near.len() as u32;
+        if !near.is_empty() {
+            queue.write_buffer(&self.segment_buffer, 0, bytemuck::cast_slice(&near));
+        }
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.boxes == 0 {
+        if self.boxes == 0 && self.segments == 0 {
             return;
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
+        if self.segments > 0 {
+            pass.set_pipeline(&self.pipelines.segments);
+            pass.set_vertex_buffer(0, self.segment_buffer.slice(..));
+            pass.draw(0..SEGMENT_VERTICES, 0..self.segments);
+        }
+        if self.boxes == 0 {
+            return;
+        }
         if self.style.fill.is_some() {
             pass.set_pipeline(&self.pipelines.faces);
             pass.draw(0..FACE_VERTICES, 0..self.boxes);
