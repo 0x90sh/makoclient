@@ -5,6 +5,9 @@
 //! `11_packet_shapes`, `01_packet_types`; see the checklist row and the difftest
 //! `particles_1211`). The random parts are fitted to the recorded ranges and medians.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use mako_particles::spawn::{BLOCK_DUST, HEART, WATER_SPLASH, make as make_old};
 use mako_particles::{Anim, Behaviour, Particle, Rng, Sprite};
 use mako_protocol::v774::metadata::{ParticleData, PositionSource};
@@ -82,6 +85,24 @@ const SOUL_FRAMES: i32 = 11;
 const GENERIC_FRAMES: i32 = 8;
 /// A server can ask for any duration; no particle outlives this.
 const MAX_GLIDE_TICKS: i32 = 600;
+
+/// The dust colour of every other block in its default state, for a `falling_dust` particle a
+/// server sends: read off the real client's particles, one of each block
+/// (`1.21.11-particles-dust`, run 52126191935). Blocks with a biome colour are left out.
+pub fn sent_dust_colour(block: &str) -> Option<[f32; 3]> {
+    static COLOURS: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
+    let colours = COLOURS.get_or_init(|| {
+        include_str!("v774_dust_colours.txt")
+            .lines()
+            .filter_map(|line| {
+                let (colour, blocks) = line.split_once(' ')?;
+                Some((i32::from_str_radix(colour, 16).ok()?, blocks))
+            })
+            .flat_map(|(colour, blocks)| blocks.split(' ').map(move |block| (block, colour)))
+            .collect()
+    });
+    colours.get(block).copied().map(rgb)
+}
 
 /// The dust colour of the blocks that keep their own (measured, `particles-events3/types_b`).
 pub fn dust_colour(block: &str) -> Option<[f32; 3]> {
@@ -922,6 +943,21 @@ pub fn effect_colour(name: &str) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::effect_colour;
+
+    #[test]
+    fn a_sent_dust_has_the_colour_of_its_block() {
+        assert_eq!(
+            super::sent_dust_colour("oak_log"),
+            Some(super::rgb(0x8F7748))
+        );
+        assert_eq!(
+            super::sent_dust_colour("bedrock"),
+            Some(super::rgb(0x707070))
+        );
+        assert_eq!(super::sent_dust_colour("glass"), Some([0.0; 3]));
+        assert_eq!(super::sent_dust_colour("grass_block"), None);
+        assert_eq!(super::sent_dust_colour("some_mod_block"), None);
+    }
 
     #[test]
     fn swirls_take_the_colour_of_their_own_effect() {
