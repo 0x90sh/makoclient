@@ -47,6 +47,8 @@ const SETS: &[&str] = &[
     "1.21.11-push-out",
     "1.21.11-double-tap",
     "1.21.11-sprint-hit",
+    "1.21.11-spear",
+    "1.21.11-spear-range",
 ];
 const TICK: f32 = 0.05;
 const FIRST_FREE_STATE: usize = 4000;
@@ -81,6 +83,17 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         "minecraft:equippable": {"slot": "chest"},
         "minecraft:max_damage": 432
     });
+    let spear = json!({
+        "minecraft:piercing_weapon": {},
+        "minecraft:kinetic_weapon": {},
+        "minecraft:minimum_attack_charge": 1.0,
+        "minecraft:use_effects": {"can_sprint": true, "speed_multiplier": 1.0},
+        "minecraft:attack_range": {
+            "min_reach": 2.0, "max_reach": 4.5,
+            "min_creative_reach": 2.0, "max_creative_reach": 6.5,
+            "hitbox_margin": 0.125
+        }
+    });
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     vec![
         (1, "minecraft:stone", block("stone")),
@@ -104,6 +117,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
     ]
 }

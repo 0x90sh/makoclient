@@ -330,6 +330,49 @@ pub fn pick_entity(
     best.filter(|hit| hit.distance_sq <= range * range)
 }
 
+/// The nearest entity a weapon with its own reach hits: between `min` and `max` blocks along the
+/// look ray, on its box or on the box grown by `margin`. A box around the point `min` blocks away
+/// is hit there (`1.21.11-spear-range`).
+pub fn pick_in_reach(
+    eye: [f64; 3],
+    look: [f64; 3],
+    [min, max]: [f64; 2],
+    margin: f64,
+    block_distance: Option<f64>,
+    targets: impl IntoIterator<Item = PickTarget>,
+) -> Option<EntityHit> {
+    let max = block_distance.map_or(max, |block| block.min(max));
+    let along = |distance: f64| std::array::from_fn(|axis| eye[axis] + look[axis] * distance);
+    let (start, end): ([f64; 3], [f64; 3]) = (along(min), along(max));
+    let mut best: Option<EntityHit> = None;
+    for target in targets {
+        let bounds = target.bounds;
+        let entry = |bounds: &Aabb| {
+            let distance = bounds.clip(eye, end)? * max;
+            (distance >= min).then_some(distance)
+        };
+        let distance = if bounds.contains_point(start[0], start[1], start[2]) {
+            min
+        } else {
+            let Some(distance) =
+                entry(&bounds.expand(margin, margin, margin)).or_else(|| entry(&bounds))
+            else {
+                continue;
+            };
+            distance
+        };
+        let distance_sq = distance * distance;
+        if best.is_none_or(|hit| distance_sq < hit.distance_sq) {
+            best = Some(EntityHit {
+                id: target.id,
+                distance_sq,
+                bounds,
+            });
+        }
+    }
+    best
+}
+
 /// Where the look ray from `eye` meets `bounds`, with the ray as long as vanilla's pick:
 /// the block under the crosshair's distance, else the larger of the block and entity ranges.
 /// An eye inside the box hits at the eye.

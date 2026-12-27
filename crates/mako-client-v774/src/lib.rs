@@ -54,6 +54,7 @@ pub mod v774_hud;
 pub mod v774_hud_mods;
 pub mod v774_hurt;
 pub mod v774_icons;
+pub mod v774_item_attack;
 pub mod v774_item_name;
 pub mod v774_item_use;
 pub mod v774_join;
