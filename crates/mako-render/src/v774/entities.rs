@@ -1189,7 +1189,7 @@ mod tests {
         mesh.set_glint(GlintClock::new(0.0, 0.5), 0.75);
         mesh.set_glint_sprites(&Arc::new(sprites.clone()));
         let layer = |x: f32| {
-            let corner = |dx, dy| [(x + dx) / HELD_ATLAS as f32, (1.0 + dy) / HELD_ATLAS as f32];
+            let corner = |dx: f32, dy: f32| [(x + dx) / HELD_ATLAS as f32, (1.0 + dy) / HELD_ATLAS as f32];
             let mut layer = quad(0.0);
             layer.uvs = [
                 corner(0.0, 0.0),
