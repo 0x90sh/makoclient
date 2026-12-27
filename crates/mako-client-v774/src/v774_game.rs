@@ -6220,6 +6220,7 @@ impl Game {
                     lang: self.chat.lang(),
                     style: self.tag_style,
                     scale_attribute: self.local.scale_attribute_id(),
+                    reach: &|entity, name| self.entities.draw_reach(&self.world, entity, name),
                     lighting: gfx.renderer.world().lighting(),
                 };
                 self.server_hud

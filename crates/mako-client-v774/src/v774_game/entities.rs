@@ -2299,7 +2299,7 @@ impl EntitiesV774Client {
     }
 
     /// How far away the real client still draws this entity.
-    fn draw_reach(&self, world: &World, entity: &mako_world_v774::Entity, name: &str) -> f64 {
+    pub fn draw_reach(&self, world: &World, entity: &mako_world_v774::Entity, name: &str) -> f64 {
         let scale = f64::from(self.attribute_scale(entity));
         let mean = if mako_physics_v774::pose::is_posed_player(name) {
             let size = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
