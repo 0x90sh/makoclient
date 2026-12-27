@@ -256,14 +256,14 @@ impl DroppedItems {
             let item = if kind == ITEM_ENTITY {
                 stack_of(entity).and_then(|stack| super::item_look(world, stack))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
-                thrown_item(world, entity, kind).map(Into::into)
+                thrown_item(world, entity, kind)
             } else if matches!(
                 super::hanging::kind_of(kind),
                 Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
             ) {
                 super::hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
             } else {
-                super::shot_objects::item(world, entity, kind).map(Into::into)
+                super::shot_objects::item(world, entity, kind)
             };
             if let Some(name) = item {
                 self.ensure(&name, bake);

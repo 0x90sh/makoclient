@@ -5008,8 +5008,10 @@ impl Shots {
                         )),
                     });
                 }
-                if raw_type == "minecraft:item"
-                    && let Some(at) = line.find("Item:{id:\"")
+                if matches!(
+                    raw_type,
+                    "minecraft:item" | "minecraft:splash_potion" | "minecraft:lingering_potion"
+                ) && let Some(at) = line.find("Item:{id:\"")
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
