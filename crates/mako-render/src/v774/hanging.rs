@@ -46,11 +46,13 @@ pub fn facing_vector(direction: i32) -> Vec3 {
     }
 }
 
-/// Turns a shape built facing north (-Z) to face `direction`.
+/// Turns a shape built facing north (-Z) to face `direction`. What hangs from a ceiling has its top
+/// to the south, what lies on a floor to the north (`1.21.11-shots-frame-items/04_sides`).
 pub fn facing_rotation(direction: i32) -> Mat4 {
+    let half_turn = Mat4::from_rotation_z(std::f32::consts::PI);
     match direction {
-        0 => Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2),
-        1 => Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        0 => Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2) * half_turn,
+        1 => Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2) * half_turn,
         3 => Mat4::from_rotation_y(std::f32::consts::PI),
         4 => Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2),
         5 => Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2),
@@ -257,8 +259,7 @@ pub fn frame_item_matrix(
     framed: bool,
 ) -> Mat4 {
     let lift = if framed { FRAME_ITEM_LIFT } else { -HALF_DEPTH };
-    let turn =
-        Mat4::from_rotation_z(-(rotation.rem_euclid(8) as f32) * std::f32::consts::FRAC_PI_4);
+    let turn = Mat4::from_rotation_z(rotation.rem_euclid(8) as f32 * std::f32::consts::FRAC_PI_4);
     Mat4::from_translation(center)
         * facing_rotation(direction)
         * Mat4::from_translation(Vec3::new(0.0, 0.0, -lift))
@@ -418,6 +419,22 @@ mod tests {
     }
 
     #[test]
+    fn frames_on_floors_and_ceilings_have_their_tops_north_and_south() {
+        for (direction, front, top) in [
+            (0, Vec3::NEG_Y, Vec3::Z),
+            (1, Vec3::Y, Vec3::NEG_Z),
+            (2, Vec3::NEG_Z, Vec3::Y),
+            (3, Vec3::Z, Vec3::Y),
+            (4, Vec3::NEG_X, Vec3::Y),
+            (5, Vec3::X, Vec3::Y),
+        ] {
+            let turn = facing_rotation(direction);
+            assert!((turn.transform_vector3(Vec3::NEG_Z) - front).length() < 1e-5);
+            assert!((turn.transform_vector3(Vec3::Y) - top).length() < 1e-5);
+        }
+    }
+
+    #[test]
     fn items_in_a_frame_sit_in_front_of_the_back_and_turn_by_eighths() {
         let m = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5, true);
         let c = m.transform_point3(Vec3::splat(0.5));
@@ -429,6 +446,10 @@ mod tests {
         let a = m.transform_vector3(Vec3::X);
         let b = turned.transform_vector3(Vec3::X);
         assert!((a.dot(b)).abs() < 1e-4, "two eighths is a quarter turn");
+        // Seen from the front, the right side of the item comes to the bottom.
+        let right = Vec3::NEG_X;
+        let shown = turned.transform_vector3(Vec3::X).normalize();
+        assert!((a.normalize() - right).length() < 1e-4 && (shown - Vec3::NEG_Y).length() < 1e-4);
         let wrapped = frame_item_matrix(Vec3::ZERO, 2, 8, 0.5, true);
         assert!((wrapped.transform_vector3(Vec3::X) - a).length() < 1e-5);
     }
