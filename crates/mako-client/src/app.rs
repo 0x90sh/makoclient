@@ -3767,7 +3767,7 @@ impl App {
                 }
             }
         }
-        if self.mod_menu.peakstone_visible() {
+        if self.mod_menu.peakstone_visible() || self.mod_menu.searching_peakstone() {
             self.mod_menu.peakstone_view().installed = self.peakstone.statuses();
         }
     }
@@ -6098,6 +6098,7 @@ impl App {
                     Handled::Done => return true,
                     Handled::Changed => {
                         self.apply_mod_menu_options();
+                        self.follow_mod_menu_search();
                         return true;
                     }
                     Handled::Outcome(outcome) => outcome,
@@ -6124,6 +6125,7 @@ impl App {
             None => {}
         }
         self.apply_mod_menu_options();
+        self.follow_mod_menu_search();
         if outcome.save_settings {
             self.save_settings();
         }
@@ -6131,6 +6133,29 @@ impl App {
             self.set_grab(true);
         }
         true
+    }
+
+    /// A search result for a Minecraft option leaves the mod menu for that option's screen.
+    fn follow_mod_menu_search(&mut self) {
+        let Some(spot) = self.mod_menu.take_options_request() else {
+            return;
+        };
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = self.gui_scale(width, height);
+        let size = (width as f32 / scale, height as f32 / scale);
+        self.mod_menu.finish_edit(&self.mods);
+        self.mod_menu.close();
+        if self.in_game && self.hud.screen == Screen::Playing {
+            self.open_screen(Screen::Paused);
+        }
+        self.options_menu.open(self.in_game, self.difficulty);
+        if self.survival.is_some() && self.world_save.is_some() {
+            self.options_menu.allow_difficulty_change();
+        }
+        self.options_menu.reveal(spot, size, &self.game_options);
     }
 
     fn apply_mod_menu_options(&mut self) {

@@ -6,7 +6,7 @@ use peakstone_host::Button;
 
 use super::{
     CARD_RADIUS, DANGER, GAP, Hit, ModMenu, Outcome, PRESS_A_KEY, Page, SEARCH_H, TEXT,
-    centered_text, contains_query, fit,
+    centered_text, fit, search,
 };
 use crate::catalog_icons::CatalogIcons;
 use crate::peakstone_mods::{GAME_VERSION, Status, button_label};
@@ -71,6 +71,16 @@ enum Row {
     Bind(usize, usize),
     Catalog(usize),
     Note(String),
+}
+
+impl Row {
+    fn target(&self) -> Option<search::Target> {
+        match *self {
+            Self::Installed(i) => Some(search::Target::Installed(i)),
+            Self::Catalog(i) => Some(search::Target::Catalog(i)),
+            Self::Head(..) | Self::Bind(..) | Self::Note(_) => None,
+        }
+    }
 }
 
 fn catalog_button(view: &ModView) -> Option<(&'static str, bool)> {
@@ -176,46 +186,28 @@ impl ModMenu {
     }
 
     fn peakstone_rows(&self) -> Vec<Row> {
-        let query = &self.query;
         let view = &self.peakstone;
-        let installed: Vec<usize> = (0..view.installed.len())
-            .filter(|&i| {
-                let s = &view.installed[i];
-                contains_query(&s.name, query) || contains_query(&s.id, query)
-            })
-            .collect();
-        let catalog: Vec<usize> = (0..view.catalog.len())
-            .filter(|&i| {
-                let m = &view.catalog[i];
-                contains_query(&m.name, query)
-                    || contains_query(&m.summary, query)
-                    || contains_query(&m.author, query)
-                    || m.categories.iter().any(|c| contains_query(c, query))
-            })
-            .collect();
-        let mut rows = vec![Row::Head("Installed", installed.len())];
-        if installed.is_empty() {
-            rows.push(Row::Note(if view.installed.is_empty() {
+        let installed = view.installed.len();
+        let mut rows = vec![Row::Head("Installed", installed)];
+        if installed == 0 {
+            rows.push(Row::Note(
                 "No Peakstone mods yet. Install one below, or put a .mpk file in the folder and press Reload."
-                    .to_owned()
-            } else {
-                "No installed mod matches your search.".to_owned()
-            }));
+                    .to_owned(),
+            ));
         }
-        for i in installed {
+        for i in 0..installed {
             rows.push(Row::Installed(i));
             rows.extend((0..view.installed[i].binds.len()).map(|b| Row::Bind(i, b)));
         }
-        rows.push(Row::Head("Peakstone catalog", catalog.len()));
+        rows.push(Row::Head("Peakstone catalog", view.catalog.len()));
         let note = match view.reach {
             None => Some("Loading the catalog...".to_owned()),
             Some(Reach::Unavailable) => Some("The Peakstone catalog opens soon.".to_owned()),
             Some(_) if view.catalog.is_empty() => Some("No mods in the catalog yet.".to_owned()),
-            Some(_) if catalog.is_empty() => Some("No catalog mod matches your search.".to_owned()),
             Some(_) => None,
         };
         rows.extend(note.map(Row::Note));
-        rows.extend(catalog.into_iter().map(Row::Catalog));
+        rows.extend((0..view.catalog.len()).map(Row::Catalog));
         rows
     }
 
@@ -247,6 +239,10 @@ impl ModMenu {
             );
             top += ui.line_height(5.2) + 3.0;
         }
+        if self.searching() {
+            self.draw_results(ui, Rect::new(body.x, top, body.w, body.y + body.h - top));
+            return;
+        }
         let list = Rect::new(body.x, top, body.w - 8.0, body.y + body.h - top);
         let rows = self.peakstone_rows();
         let height = |row: &Row| match row {
@@ -258,6 +254,16 @@ impl ModMenu {
         };
         let content: f32 = rows.iter().map(|r| height(r) + ROW_GAP).sum::<f32>() - ROW_GAP;
         self.list_scroll.set_max(content - list.h);
+        let wanted = self.search_target.take();
+        if let Some(found) = wanted {
+            let above: f32 = rows
+                .iter()
+                .take_while(|row| row.target() != Some(found))
+                .map(|row| height(row) + ROW_GAP)
+                .sum();
+            self.list_scroll.by(above);
+            self.list_scroll.finish();
+        }
         let mut y = list.y - self.list_scroll.offset();
         self.set_clip(ui, Some(list));
         for row in &rows {
@@ -288,6 +294,9 @@ impl ModMenu {
                     Row::Installed(i) => self.installed_row(ui, rect, *i),
                     Row::Bind(i, b) => self.bind_row(ui, rect, *i, *b),
                     Row::Catalog(i) => self.catalog_row(ui, rect, *i),
+                }
+                if let Some(target) = row.target() {
+                    self.draw_spot(ui, rect, target);
                 }
             }
             y += h + ROW_GAP;

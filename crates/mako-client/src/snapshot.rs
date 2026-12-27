@@ -318,6 +318,7 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
         "options-skin" => (Page::Skin, true),
         "options-chat" => (Page::Chat, true),
         "options-language" => (Page::Language, true),
+        "options-found" => (Page::Video, true),
         _ => return None,
     };
     let mut menu = OptionsMenu::new();
@@ -341,6 +342,13 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
         } else {
             installed
         });
+    }
+    if scene.name == Some("options-found") {
+        let options = GameOptions::default();
+        let found = OptionsMenu::search_entries(&options)
+            .into_iter()
+            .find(|found| found.name == "Particles")?;
+        menu.reveal(found.spot, (427.0, 240.0), &options);
     }
     if let Some(scroll) = scene.scroll {
         menu.set_scroll(scroll);
@@ -1100,7 +1108,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
         "peakstone-catalog" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
-        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-search" | "mods-profiles" => {
+            Some(ModPage::Mods)
+        }
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
@@ -1350,8 +1360,11 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         if let Some(section) = name.strip_prefix("settings-") {
             menu.show_section(section);
         }
+        if name == "mods-search" {
+            menu.set_search_query("sh");
+        }
         if name == "settings-search" {
-            menu.set_settings_query("shadow");
+            menu.set_search_query("shadow");
         }
         if name.starts_with("import") {
             menu.show_section("Import");

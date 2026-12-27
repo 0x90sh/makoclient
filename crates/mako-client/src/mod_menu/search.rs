@@ -1,0 +1,691 @@
+//! One search over everything the menu can reach. The index is built on the first letter of a search and every
+//! later letter only filters it.
+
+use super::{
+    BUILTIN, FILTERS, Glyph, Hit, Item, ModMenu, Page, ROW_H, Rect, SECTIONS, StoreView, TEXT, Ui,
+    Weight, centered_text, chevron_right, contains_query, glyph_icon, locker, mod_icon, outline,
+    profiles, query_offset, rgb, search_query, section_rows, shop, split_line,
+};
+use crate::options_menu::{OptionsMenu, Spot};
+use mako_inventory::text_edit::TextEdit;
+use mako_render::Color;
+
+const ICON_W: f32 = 22.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Target {
+    Place(Place),
+    Section(usize),
+    Row(usize, usize),
+    Mod(usize, Option<Item>),
+    Store(usize),
+    Collection(usize),
+    Creator(usize),
+    LockerTab(usize),
+    Installed(usize),
+    Catalog(usize),
+    Option(Spot),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Place {
+    Mods,
+    Peakstone,
+    Locker,
+    Store(StoreView),
+    EditHud,
+    Profiles,
+    Themes,
+}
+
+const PLACES: [(Place, &str, &str, &str); 11] = [
+    (Place::Mods, "Mods", "Every Mako mod", "home"),
+    (
+        Place::Peakstone,
+        "Peakstone",
+        "Mods from the Peakstone catalog",
+        "plugins install download mpk",
+    ),
+    (
+        Place::Locker,
+        "Locker",
+        "Your capes and hats",
+        "cosmetics wardrobe skin equip",
+    ),
+    (
+        Place::Store(StoreView::Home),
+        "Store",
+        "Capes and hats",
+        "shop cosmetics buy",
+    ),
+    (
+        Place::Store(StoreView::Explore),
+        "Explore the store",
+        "Every item in the store",
+        "shop cosmetics browse",
+    ),
+    (
+        Place::Store(StoreView::Collections),
+        "Collections",
+        "Store items that belong together",
+        "shop cosmetics",
+    ),
+    (
+        Place::Store(StoreView::Creators),
+        "Creators",
+        "Items made with creators",
+        "shop cosmetics youtube twitch",
+    ),
+    (
+        Place::Store(StoreView::Coins),
+        "Mako Coins",
+        "Your balance and how to earn more",
+        "shop money daily reward redeem code",
+    ),
+    (
+        Place::EditHud,
+        "Edit HUD",
+        "Move and resize what is on the screen",
+        "layout position drag widgets",
+    ),
+    (
+        Place::Profiles,
+        "Profiles",
+        "Saved sets of mods and their settings",
+        "config preset share code",
+    ),
+    (
+        Place::Themes,
+        "Themes",
+        "The look of the menus and the title screen",
+        "appearance launcher theme share code file sakura autumn winter",
+    ),
+];
+
+struct Entry {
+    target: Target,
+    name: String,
+    parent: String,
+    hint: String,
+    help: String,
+    name_low: String,
+    head_low: String,
+    body_low: String,
+}
+
+impl Entry {
+    fn score(&self, query: &str) -> Option<u8> {
+        let all = |low: &[&str]| {
+            query
+                .split(' ')
+                .all(|word| low.iter().any(|text| text.contains(word)))
+        };
+        if self.name_low.starts_with(query) {
+            Some(0)
+        } else if self
+            .name_low
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.starts_with(query))
+        {
+            Some(1)
+        } else if self.name_low.contains(query) {
+            Some(2)
+        } else if all(&[&self.head_low]) {
+            Some(3)
+        } else if self.body_low.contains(query) {
+            Some(4)
+        } else if all(&[&self.head_low, &self.body_low]) {
+            Some(5)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Default)]
+struct Index(Vec<Entry>);
+
+impl Index {
+    fn add(
+        &mut self,
+        target: Target,
+        name: &str,
+        parent: &str,
+        (hint, help): (&str, &str),
+        keywords: &str,
+    ) {
+        self.0.push(Entry {
+            target,
+            name: name.to_owned(),
+            parent: parent.to_owned(),
+            hint: hint.to_owned(),
+            help: help.to_owned(),
+            name_low: name.to_lowercase(),
+            head_low: format!("{name} {parent} {keywords}").to_lowercase(),
+            body_low: format!("{hint} {help}").to_lowercase(),
+        });
+    }
+}
+
+pub(super) struct Search {
+    pub(super) edit: TextEdit,
+    pub(super) text: String,
+    query: String,
+    index: Index,
+    results: Vec<(u8, u32)>,
+    pub(super) selected: usize,
+    view: f32,
+    /// How many installed and catalog mods the index was built from. Both can arrive while the player types.
+    peakstone: (usize, usize),
+}
+
+impl Search {
+    pub(super) fn new() -> Self {
+        Self {
+            edit: TextEdit::new(super::MAX_SEARCH_CHARS),
+            text: String::new(),
+            query: String::new(),
+            index: Index::default(),
+            results: Vec::new(),
+            selected: 0,
+            view: 0.0,
+            peakstone: (0, 0),
+        }
+    }
+
+    pub(super) fn active(&self) -> bool {
+        !self.query.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.edit.clear();
+        self.text.clear();
+        self.query.clear();
+        self.index.0.clear();
+        self.results.clear();
+        self.selected = 0;
+    }
+
+    pub(super) fn chosen(&self) -> Option<Target> {
+        let &(_, at) = self.results.get(self.selected)?;
+        Some(self.index.0[at as usize].target)
+    }
+
+    #[cfg(test)]
+    pub(super) fn found(&self) -> Vec<Target> {
+        self.results
+            .iter()
+            .map(|&(_, at)| self.index.0[at as usize].target)
+            .collect()
+    }
+
+    fn filter(&mut self) {
+        self.results.clear();
+        self.results.extend(
+            self.index
+                .0
+                .iter()
+                .zip(0u32..)
+                .filter_map(|(entry, at)| Some((entry.score(&self.query)?, at))),
+        );
+        self.results.sort_unstable();
+        self.selected = 0;
+    }
+}
+
+fn match_text(
+    ui: &mut Ui,
+    (mut x, y): (f32, f32),
+    mut text: &str,
+    query: &str,
+    size: f32,
+    weight: Weight,
+    (base, accent): (Color, Color),
+) {
+    while !query.is_empty()
+        && let Some(start) = query_offset(text, query)
+        && let Some((before, rest)) = text.split_at_checked(start)
+        && let Some((matched, after)) = rest.split_at_checked(query.len())
+    {
+        x += ui.text(x, y, before, size, weight, base);
+        x += ui.text(x, y, matched, size, weight, accent);
+        text = after;
+    }
+    ui.text(x, y, text, size, weight, base);
+}
+
+/// The part of the query to light up in `text`: all of it, or else its first word that is there.
+fn marked<'a>(text: &str, query: &'a str) -> &'a str {
+    if contains_query(text, query) {
+        return query;
+    }
+    query
+        .split(' ')
+        .find(|word| contains_query(text, word))
+        .unwrap_or("")
+}
+
+impl ModMenu {
+    pub(super) fn searching(&self) -> bool {
+        self.search.active()
+            && !self.themes_only
+            && matches!(self.page, Page::Mods | Page::Settings | Page::Peakstone)
+    }
+
+    /// The game keeps the installed Peakstone mods up to date while this is true.
+    pub fn searching_peakstone(&self) -> bool {
+        self.open && self.searching() && self.only.is_none()
+    }
+
+    pub(super) fn refresh_search(&mut self) {
+        self.search.text = self.search.edit.text();
+        self.search.query = search_query(&self.search.text);
+        self.list_scroll.reset();
+        self.picker = None;
+        self.focus = None;
+        if self.search.query.is_empty() {
+            self.search.index.0.clear();
+            self.search.results.clear();
+            self.search.selected = 0;
+            return;
+        }
+        if self.search.index.0.is_empty() {
+            self.build_index();
+        }
+        self.search.filter();
+    }
+
+    fn peakstone_counts(&self) -> (usize, usize) {
+        (self.peakstone.installed.len(), self.peakstone.catalog.len())
+    }
+
+    fn build_index(&mut self) {
+        let mut index = std::mem::take(&mut self.search.index);
+        index.0.clear();
+        let everything = self.only.is_none();
+        if everything {
+            if self.peakstone.reach.is_none() {
+                self.open_peakstone();
+            }
+            for (place, name, hint, keywords) in PLACES {
+                index.add(Target::Place(place), name, "Page", (hint, ""), keywords);
+            }
+        }
+        let offered: Vec<_> = BUILTIN
+            .iter()
+            .enumerate()
+            .filter(|(_, info)| self.offers(info.id))
+            .collect();
+        for &(at, info) in &offered {
+            index.add(
+                Target::Mod(at, None),
+                info.name,
+                "Mods",
+                (info.description, ""),
+                info.category.name(),
+            );
+        }
+        if everything {
+            self.index_settings(&mut index);
+            self.index_cosmetics(&mut index);
+            for (at, status) in self.peakstone.installed.iter().enumerate() {
+                index.add(
+                    Target::Installed(at),
+                    &status.name,
+                    "Peakstone, installed",
+                    ("", ""),
+                    &status.id,
+                );
+            }
+            for (at, view) in self.peakstone.catalog.iter().enumerate() {
+                index.add(
+                    Target::Catalog(at),
+                    &view.name,
+                    "Peakstone catalog",
+                    (&view.summary, ""),
+                    &format!("{} {}", view.author, view.categories.join(" ")),
+                );
+            }
+        }
+        for &(at, info) in &offered {
+            for item in Self::mod_items(info) {
+                let (label, hint) = match item {
+                    Item::Setting(slot) => {
+                        let def = &info.settings[slot];
+                        (def.label, def.help)
+                    }
+                    Item::Scale => ("Scale", "Size of the HUD widget"),
+                    Item::NickText => ("Name text", "Name to show when Nick hider is on"),
+                    Item::Section(_) => continue,
+                };
+                index.add(
+                    Target::Mod(at, Some(item)),
+                    label,
+                    info.name,
+                    (hint, ""),
+                    "",
+                );
+            }
+        }
+        self.search.index = index;
+        self.search.peakstone = self.peakstone_counts();
+    }
+
+    /// Mako's own settings, then the Minecraft option screens. An option both have is listed once, as Mako's.
+    fn index_settings(&self, index: &mut Index) {
+        let first = index.0.len();
+        for (at, (section, name, description, _)) in SECTIONS.into_iter().enumerate() {
+            index.add(
+                Target::Section(at),
+                name,
+                "Settings",
+                (description, ""),
+                "options",
+            );
+            for (slot, row) in section_rows(section).iter().enumerate() {
+                let (label, hint) = row.text();
+                index.add(Target::Row(at, slot), label, name, (hint, row.help()), "");
+            }
+        }
+        let own = index.0.len();
+        for found in OptionsMenu::search_entries(&self.game) {
+            let name = found.name.to_lowercase();
+            if index.0[first..own]
+                .iter()
+                .any(|entry| entry.name_low == name)
+            {
+                continue;
+            }
+            index.add(
+                Target::Option(found.spot),
+                &found.name,
+                found.screen,
+                (&found.detail, ""),
+                found.keywords,
+            );
+        }
+    }
+
+    fn index_cosmetics(&self, index: &mut Index) {
+        for (at, name, about, kind) in shop::search_items() {
+            index.add(
+                Target::Store(at),
+                &name,
+                &kind,
+                (&about, ""),
+                "store cosmetics locker",
+            );
+        }
+        for (at, collection) in crate::cosmetics::collections().iter().enumerate() {
+            index.add(
+                Target::Collection(at),
+                &collection.title,
+                "Store collection",
+                (&collection.subtitle, ""),
+                "cosmetics",
+            );
+        }
+        for (at, creator) in crate::cosmetics::creators().iter().enumerate() {
+            index.add(
+                Target::Creator(at),
+                &creator.name,
+                "Store creator",
+                ("", ""),
+                "cosmetics",
+            );
+        }
+        for (at, (name, _)) in locker::TABS.into_iter().enumerate() {
+            index.add(Target::LockerTab(at), name, "Locker", ("", ""), "cosmetics");
+        }
+    }
+
+    pub(super) fn select_result(&mut self, delta: isize) {
+        let len = self.search.results.len();
+        if len == 0 {
+            return;
+        }
+        let next = (self.search.selected as isize + delta).clamp(0, len as isize - 1) as usize;
+        self.search.selected = next;
+        self.focus = None;
+        let top = next as f32 * ROW_H;
+        self.list_scroll.reveal(top, top + ROW_H, self.search.view);
+    }
+
+    pub(super) fn go_to(&mut self, target: Target, mods: &mut crate::mods::Mods) {
+        let from = self.page;
+        match target {
+            Target::Mod(at, _) => {
+                self.show(Page::Mod(at));
+                self.crosshair_editor = false;
+                self.from_search = Some(from);
+                self.search_target = Some(target);
+            }
+            Target::Option(spot) => {
+                self.search.clear();
+                self.options_request = Some(spot);
+                return;
+            }
+            Target::Place(Place::Themes) => {
+                self.show(Page::Settings);
+                self.themes_only = true;
+                self.theme_share.reset();
+                self.from_search = Some(from);
+            }
+            _ => {
+                self.search.clear();
+                match target {
+                    Target::Place(place) => self.go_to_place(place, mods),
+                    Target::Section(section) | Target::Row(section, _) => {
+                        self.show(Page::Settings);
+                        self.select_section(section);
+                    }
+                    Target::Store(at) => {
+                        self.show_store();
+                        self.open_store_item(at);
+                    }
+                    Target::Collection(at) => {
+                        self.show_store();
+                        self.enter_store(StoreView::Collection(at));
+                    }
+                    Target::Creator(at) => {
+                        self.show_store();
+                        self.enter_store(StoreView::Creator(at));
+                    }
+                    Target::LockerTab(tab) => {
+                        self.go_to_place(Place::Locker, mods);
+                        self.set_locker_tab(tab);
+                    }
+                    Target::Installed(_) | Target::Catalog(_) => self.show(Page::Peakstone),
+                    Target::Mod(..) | Target::Option(_) => {}
+                }
+                self.search_target = Some(target);
+            }
+        }
+        self.spot = Some((target, 0.0));
+    }
+
+    fn show_store(&mut self) {
+        self.show(Page::Store);
+        self.store_from_tab = true;
+    }
+
+    fn go_to_place(&mut self, place: Place, mods: &mut crate::mods::Mods) {
+        match place {
+            Place::Mods => {
+                self.filter = FILTERS
+                    .iter()
+                    .position(|(_, label, _)| *label == "All")
+                    .unwrap_or(0);
+                self.show(Page::Mods);
+            }
+            Place::Peakstone => self.show(Page::Peakstone),
+            Place::Locker => {
+                self.locker_only = true;
+                self.show(Page::Locker);
+            }
+            Place::Store(view) => {
+                self.show_store();
+                if view != StoreView::Home {
+                    self.enter_store(view);
+                }
+            }
+            Place::EditHud => self.show(Page::HudEditor),
+            Place::Profiles => {
+                self.show(Page::Mods);
+                self.profile_action(profiles::ProfileHit::Chip, mods);
+            }
+            Place::Themes => {}
+        }
+    }
+
+    fn result_icon(&self, ui: &mut Ui, target: Target, center: (f32, f32), color: Color) {
+        let glyph = match target {
+            Target::Mod(at, _) => {
+                mod_icon(ui, BUILTIN[at].id, center, 6.0, color);
+                return;
+            }
+            Target::Section(section) | Target::Row(section, _) => SECTIONS[section].3,
+            Target::Store(_) | Target::Collection(_) | Target::Creator(_) => Glyph::Cart,
+            Target::LockerTab(_) => Glyph::Locker,
+            Target::Installed(_) | Target::Catalog(_) => Glyph::Peak,
+            Target::Option(_) => Glyph::Gear,
+            Target::Place(place) => match place {
+                Place::Mods | Place::Profiles => Glyph::All,
+                Place::Peakstone => Glyph::Peak,
+                Place::Locker => Glyph::Locker,
+                Place::Store(_) => Glyph::Cart,
+                Place::EditHud => Glyph::Hud,
+                Place::Themes => Glyph::Palette,
+            },
+        };
+        glyph_icon(ui, glyph, center, 4.8, color);
+    }
+
+    pub(super) fn draw_results(&mut self, ui: &mut Ui, list: Rect) {
+        if self.peakstone_counts() != self.search.peakstone {
+            let selected = self.search.selected;
+            self.build_index();
+            self.search.filter();
+            self.search.selected = selected.min(self.search.results.len().saturating_sub(1));
+        }
+        let total = self.search.results.len();
+        let content = total as f32 * ROW_H;
+        self.search.view = list.h;
+        self.list_scroll.set_max(content - list.h);
+        if total == 0 {
+            centered_text(
+                ui,
+                list,
+                "Nothing matches your search.",
+                6.5,
+                Weight::Regular,
+                self.palette.muted,
+            );
+            return;
+        }
+
+        let offset = self.list_scroll.offset();
+        let first = (offset / ROW_H).floor() as usize;
+        let last = (((offset + list.h) / ROW_H).ceil() as usize).min(total);
+        self.set_clip(ui, Some(list));
+        for row in first..last {
+            let at = self.search.results[row].1 as usize;
+            let target = self.search.index.0[at].target;
+            let y = list.y + row as f32 * ROW_H - offset;
+            let rect = Rect::new(list.x, y, list.w - 8.0, ROW_H);
+            let hit = Hit::SearchResult(target);
+            let hovered = self.is_hovered(hit);
+            let selected = row == self.search.selected && self.focus.is_none();
+            if hovered || selected {
+                ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.card_hover, 4.0);
+            }
+            if selected {
+                ui.rect(rect.x, y + 5.0, 1.6, ROW_H - 10.0, self.palette.accent, 0.8);
+            }
+            if self.is_focused(hit) {
+                outline(ui, rect, self.palette.accent, 4.0);
+            }
+            ui.rect(
+                rect.x,
+                y + ROW_H - 0.5,
+                rect.w,
+                0.5,
+                self.palette.divider,
+                0.0,
+            );
+            let icon_color = if hovered || selected {
+                rgb(TEXT)
+            } else {
+                self.palette.muted
+            };
+            self.result_icon(
+                ui,
+                target,
+                (rect.x + ICON_W / 2.0 + 4.0, y + ROW_H / 2.0),
+                icon_color,
+            );
+            chevron_right(
+                ui,
+                (rect.x + rect.w - 10.0, y + ROW_H / 2.0),
+                2.7,
+                self.palette.muted,
+            );
+
+            let entry = &self.search.index.0[at];
+            let query = &self.search.query;
+            let right = rect.x + rect.w - 22.0;
+            let source = ui.text_width(&entry.parent, 5.2, Weight::Regular);
+            ui.text(
+                right - source,
+                y + 4.0,
+                &entry.parent,
+                5.2,
+                Weight::Regular,
+                self.palette.muted,
+            );
+            let x = rect.x + ICON_W + 10.0;
+            let label = Rect::new(x, y, (right - source - x - 6.0).max(0.0), ROW_H);
+            let outer = ui.narrow_clip((label.x, label.y, label.w, label.h));
+            match_text(
+                ui,
+                (x, y + 3.0),
+                &entry.name,
+                marked(&entry.name, query),
+                6.2,
+                Weight::SemiBold,
+                (rgb(TEXT), self.palette.accent_text),
+            );
+            ui.restore_clip(outer);
+            let text = if marked(&entry.hint, query).is_empty() && !entry.help.is_empty() {
+                &entry.help
+            } else {
+                &entry.hint
+            };
+            let part = marked(text, query);
+            let (mut line, _) = split_line(ui, text, 5.2, right - x);
+            if !contains_query(line, part)
+                && let Some(start) = query_offset(text, part)
+                && let Some(rest) = text.get(start..)
+            {
+                (line, _) = split_line(ui, rest, 5.2, right - x);
+            }
+            match_text(
+                ui,
+                (x, y + 14.0),
+                line,
+                part,
+                5.2,
+                Weight::Regular,
+                (self.palette.muted, self.palette.accent_text),
+            );
+            self.push(rect, hit);
+        }
+        self.set_clip(ui, None);
+        self.scrollbar(
+            ui,
+            Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
+            self.list_scroll,
+            content,
+        );
+    }
+}
