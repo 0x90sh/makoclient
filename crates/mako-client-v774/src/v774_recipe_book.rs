@@ -319,12 +319,35 @@ struct Overlay {
 
 #[derive(Debug)]
 struct Ghost {
-    /// A furnace ghost: the ingredient, a fuel and the result, each in its own slot.
+    /// A furnace ghost: the ingredient and a fuel, each in its own slot.
     furnace: bool,
     width: usize,
     shapeless: bool,
-    items: Vec<Option<i32>>,
+    /// Every item each slot can take: they are shown in turn.
+    items: Vec<Vec<i32>>,
+    result: Vec<i32>,
 }
+
+/// A slot of a ghost on screen.
+struct GhostSlot<'a> {
+    /// The corner of its 16 pixel wide inside.
+    at: (f32, f32),
+    /// A crafting table's or furnace's result: its slot is 24 pixels wide.
+    large: bool,
+    items: &'a [i32],
+}
+
+impl GhostSlot<'_> {
+    fn shown(&self, turn: usize) -> Option<i32> {
+        let count = self.items.len().max(1);
+        self.items.get(turn % count).copied()
+    }
+}
+
+/// The ghost's red over the slot and white over its item: 48 of 255 each (real frames
+/// `b05_table_hover-ghost` of oracle run 52136582654: 139 turns to 161, 113, 113 around the result
+/// and to 179, 140, 140 beside an item).
+const GHOST_VEIL: f32 = 48.0 / 255.0;
 
 #[derive(Debug, Clone, Copy)]
 struct Cell {
@@ -368,7 +391,7 @@ pub struct RecipeBookUi {
     books: [(bool, bool); 4],
     page_label: String,
     ghost: Option<Ghost>,
-    ghost_icons: [SlotIcon; GRID_TABLE * GRID_TABLE],
+    ghost_icons: Vec<SlotIcon>,
     /// The open recipe overlay of a collection with several recipes.
     overlay: Option<Overlay>,
     /// The book button was the last thing clicked: it stays highlighted until another click.
@@ -448,8 +471,9 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
 /// The ghost's stand-in for "any fuel".
 const FUEL_GHOST: i32 = -1;
 
-/// A furnace's input, fuel and result slot items, from the panel's corner.
-const FURNACE_GHOST_SLOTS: [(f32, f32); 3] = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
+/// A furnace's input and fuel slot items and its result, from the panel's corner.
+const FURNACE_GHOST_SLOTS: [(f32, f32); 2] = [(56.0, 17.0), (56.0, 53.0)];
+const FURNACE_GHOST_RESULT: (f32, f32) = (116.0, 35.0);
 
 /// The corner of the slot (its border included) that shows ingredient `index` of a
 /// crafting ghost.
@@ -471,6 +495,23 @@ fn ghost_slot(
         Screen::Furnace | Screen::BlastFurnace | Screen::Smoker => {
             Some((panel.0 + 55.0, panel.1 + 16.0))
         }
+    }
+}
+
+/// Every item a display stands for, in the order the real client shows them.
+fn all_items(display: &SlotDisplay, lookups: &RegistryLookups, out: &mut Vec<i32>) {
+    match display {
+        SlotDisplay::Item(id) => out.push(*id),
+        SlotDisplay::ItemStack(slot) if !slot.is_empty() => out.push(slot.item_id),
+        SlotDisplay::Tag(tag) => out.extend(lookups.item_tag(tag).into_iter().flatten()),
+        SlotDisplay::WithRemainder { input, .. } => all_items(input, lookups, out),
+        SlotDisplay::Composite(all) => {
+            for display in all {
+                all_items(display, lookups, out);
+            }
+        }
+        SlotDisplay::AnyFuel => out.push(FUEL_GHOST),
+        _ => {}
     }
 }
 
@@ -540,7 +581,7 @@ impl RecipeBookUi {
             books: [(false, false); 4],
             page_label: String::new(),
             ghost: None,
-            ghost_icons: [SlotIcon::EMPTY; GRID_TABLE * GRID_TABLE],
+            ghost_icons: Vec::new(),
             overlay: None,
             button_focused: false,
         }
@@ -562,6 +603,7 @@ impl RecipeBookUi {
         self.select(screen);
         self.focused = self.open;
         self.ghost = None;
+        self.time = 0.0;
         self.button_focused = false;
     }
 
@@ -716,43 +758,77 @@ impl RecipeBookUi {
     }
 
     pub fn set_ghost(&mut self, packet: &PlaceGhostRecipe, lookups: &RegistryLookups) {
-        let (width, shapeless, ingredients) = match &packet.display {
+        let options = |display: &SlotDisplay| {
+            let mut items = Vec::new();
+            all_items(display, lookups, &mut items);
+            items
+        };
+        let (furnace, width, ingredients, result) = match &packet.display {
             RecipeDisplay::Shaped {
-                width, ingredients, ..
-            } => (
-                usize::try_from(*width).unwrap_or(1).max(1),
-                false,
+                width,
                 ingredients,
-            ),
-            RecipeDisplay::Shapeless { ingredients, .. } => (1, true, ingredients),
+                result,
+                ..
+            } => (false, *width, ingredients.iter().map(options).collect(), result),
+            RecipeDisplay::Shapeless {
+                ingredients,
+                result,
+                ..
+            } => (false, 0, ingredients.iter().map(options).collect(), result),
             RecipeDisplay::Furnace {
-                ingredient, result, ..
-            } => {
-                self.ghost = Some(Ghost {
-                    furnace: true,
-                    width: 1,
-                    shapeless: true,
-                    // Any fuel shows as a coal block (the real book cycles the fuels; the frame
-                    // caught a dark hexagon).
-                    items: vec![
-                        shown_item(ingredient, lookups),
-                        Some(FUEL_GHOST),
-                        shown_item(result, lookups),
-                    ],
-                });
-                return;
-            }
+                ingredient,
+                fuel,
+                result,
+                ..
+            } => (true, 0, vec![options(ingredient), options(fuel)], result),
             _ => return,
         };
         self.ghost = Some(Ghost {
-            furnace: false,
-            width,
-            shapeless,
-            items: ingredients
-                .iter()
-                .map(|display| shown_item(display, lookups))
-                .collect(),
+            furnace,
+            width: usize::try_from(width).unwrap_or(1).max(1),
+            shapeless: width == 0,
+            items: ingredients,
+            result: options(result),
         });
+    }
+
+    /// The slots of the ghost on `screen` and the turn that picks each one's item.
+    fn ghost_slots(
+        &self,
+        screen: Screen,
+        panel: (f32, f32),
+    ) -> impl Iterator<Item = GhostSlot<'_>> {
+        let inner = |(x, y): (f32, f32)| (x + 1.0, y + 1.0);
+        let from_panel = move |(x, y): (f32, f32)| (panel.0 + x, panel.1 + y);
+        self.ghost.iter().flat_map(move |ghost| {
+            let cells = ghost.items.iter().enumerate().filter_map(move |(n, items)| {
+                let at = if ghost.furnace {
+                    from_panel(*FURNACE_GHOST_SLOTS.get(n)?)
+                } else {
+                    inner(ghost_slot(ghost, n, screen, panel)?)
+                };
+                Some(GhostSlot {
+                    at,
+                    large: false,
+                    items,
+                })
+            });
+            let result = match screen {
+                _ if ghost.furnace => Some(from_panel(FURNACE_GHOST_RESULT)),
+                Screen::Table => table_slot_rect(panel, 0).map(inner),
+                Screen::Inventory => inventory_slot_rect(panel, 0).map(inner),
+                _ => None,
+            };
+            cells.chain(result.map(|at| GhostSlot {
+                at,
+                large: screen != Screen::Inventory,
+                items: &ghost.result,
+            }))
+        })
+    }
+
+    fn ghost_turn(&self) -> usize {
+        (self.time / CYCLE_TICKS).floor() as usize
     }
 
     /// The screen with the book closed.
@@ -988,25 +1064,17 @@ impl RecipeBookUi {
                 overlay.icons.push(row);
             }
         }
-        for (index, icon) in self.ghost_icons.iter_mut().enumerate() {
-            *icon = match &self.ghost {
-                Some(ghost) => {
-                    ghost
-                        .items
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map_or(SlotIcon::EMPTY, |id| {
-                            if id == FUEL_GHOST {
-                                icon_named("minecraft:coal_block", lookups, items, &mut *resolve)
-                            } else {
-                                item_icon(id, 1, lookups, items, &mut *resolve)
-                            }
-                        })
-                }
+        let mut icons = std::mem::take(&mut self.ghost_icons);
+        icons.clear();
+        let turn = self.ghost_turn();
+        icons.extend(self.ghost_slots(screen, (0.0, 0.0)).map(|slot| {
+            match slot.shown(turn) {
+                Some(FUEL_GHOST) => icon_named("minecraft:coal_block", lookups, items, &mut *resolve),
+                Some(id) => item_icon(id, 1, lookups, items, &mut *resolve),
                 None => SlotIcon::EMPTY,
-            };
-        }
+            }
+        }));
+        self.ghost_icons = icons;
     }
 
     fn panel(&self, size: (f32, f32)) -> (f32, f32) {
@@ -1555,66 +1623,32 @@ impl RecipeBookUi {
             let entry = self.entries.get(self.current(collection)? as usize)?;
             return Some((entry.result, self.selected(collection).nth(1).is_some()));
         }
-        let ghost = self.ghost.as_ref()?;
-        let panel = self.panel(size);
-        ghost.items.iter().enumerate().find_map(|(index, item)| {
-            let item = (*item)?;
-            let (x, y) = if ghost.furnace {
-                let (x, y) = *FURNACE_GHOST_SLOTS.get(index)?;
-                (panel.0 + x, panel.1 + y)
-            } else {
-                let (x, y) = ghost_slot(ghost, index, screen, panel)?;
-                (x + 1.0, y + 1.0)
-            };
-            (item != FUEL_GHOST && inside(mouse, x, y, ICON, ICON)).then_some(((item, 1), false))
+        let turn = self.ghost_turn();
+        self.ghost_slots(screen, self.panel(size)).find_map(|slot| {
+            let item = slot.shown(turn).filter(|item| *item != FUEL_GHOST)?;
+            inside(mouse, slot.at.0, slot.at.1, ICON, ICON).then_some(((item, 1), false))
         })
     }
 
     pub fn draw_ghost(&self, ui: &mut Ui, screen: Screen) {
-        let Some(ghost) = &self.ghost else {
-            return;
-        };
         let panel = self.panel(ui.size());
-        if ghost.furnace {
-            self.draw_furnace_ghost(ui, panel);
-            return;
-        }
-        for (index, icon) in self.ghost_icons.iter().enumerate().take(ghost.items.len()) {
+        let red = rgba(0xff0000, GHOST_VEIL);
+        let white = rgba(WHITE, GHOST_VEIL);
+        for (slot, icon) in self.ghost_slots(screen, panel).zip(&self.ghost_icons) {
             if icon.is_empty() {
                 continue;
             }
-            let Some((x, y)) = ghost_slot(ghost, index, screen, panel) else {
-                continue;
-            };
-            match icon.slot {
-                Some(slot) => ui.icon(x + 1.0, y + 1.0, ICON, ICON, slot, rgba(WHITE, 0.5)),
-                None => ui.rect(x + 1.0, y + 1.0, ICON, ICON, rgba(icon.rgb, 0.5), 0.0),
-            }
-        }
-    }
-}
-
-impl RecipeBookUi {
-    /// The furnace's ghost: the ingredient, fuel and result slots tinted red, each with its
-    /// item at half strength (colours measured on the real fb14 frame: a grey slot (139) goes
-    /// to 179,140,140, the result slot's shaded part (113) to 161,113,113).
-    fn draw_furnace_ghost(&self, ui: &mut Ui, panel: (f32, f32)) {
-        let light = rgba(0xff8b8b, 0.345);
-        let dark = rgba(0xff7171, 0.338);
-        ui.rect(panel.0 + 112.0, panel.1 + 31.0, 24.0, 4.0, dark, 0.0);
-        ui.rect(panel.0 + 112.0, panel.1 + 51.0, 24.0, 4.0, dark, 0.0);
-        ui.rect(panel.0 + 112.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
-        ui.rect(panel.0 + 132.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
-        for ((x, y), icon) in FURNACE_GHOST_SLOTS.into_iter().zip(&self.ghost_icons) {
-            let (x, y) = (panel.0 + x, panel.1 + y);
-            ui.rect(x, y, ICON, ICON, light, 0.0);
-            if icon.is_empty() {
-                continue;
+            let (x, y) = slot.at;
+            if slot.large {
+                ui.rect(x - 4.0, y - 4.0, ICON + 8.0, ICON + 8.0, red, 0.0);
+            } else {
+                ui.rect(x, y, ICON, ICON, red, 0.0);
             }
             match icon.slot {
-                Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgba(WHITE, 0.6)),
-                None => ui.rect(x, y, ICON, ICON, rgba(icon.rgb, 0.6), 0.0),
+                Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgb(WHITE)),
+                None => ui.rect(x, y, ICON, ICON, rgb(icon.rgb), 0.0),
             }
+            ui.rect(x, y, ICON, ICON, white, 0.0);
         }
     }
 }
@@ -2143,7 +2177,8 @@ mod tests {
             furnace: true,
             width: 1,
             shapeless: true,
-            items: vec![Some(7), Some(FUEL_GHOST), Some(9)],
+            items: vec![vec![7], vec![FUEL_GHOST]],
+            result: vec![9],
         });
         let panel = book.panel(SIZE);
         let over =
@@ -2155,7 +2190,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ghost_recipe_keeps_the_first_item_of_each_ingredient_and_any_click_clears_it() {
+    fn a_ghost_recipe_shows_its_items_in_turn_and_any_click_clears_it() {
         let mut book = book_with(Vec::new());
         book.set_ghost(
             &PlaceGhostRecipe {
@@ -2164,7 +2199,11 @@ mod tests {
                     width: 2,
                     height: 1,
                     ingredients: vec![
-                        SlotDisplay::Composite(vec![SlotDisplay::Empty, SlotDisplay::Item(8)]),
+                        SlotDisplay::Composite(vec![
+                            SlotDisplay::Empty,
+                            SlotDisplay::Item(8),
+                            SlotDisplay::Item(6),
+                        ]),
                         SlotDisplay::Item(9),
                     ],
                     result: SlotDisplay::Item(1),
@@ -2173,11 +2212,22 @@ mod tests {
             },
             &RegistryLookups::empty(),
         );
-        let ghost = book.ghost.as_ref().unwrap();
-        assert_eq!(
-            (ghost.width, ghost.items.clone()),
-            (2, vec![Some(8), Some(9)])
-        );
+        // Oracle run 52144565787: every slot moves on after 30 ticks, the result keeps its item.
+        let panel = (0.0, 0.0);
+        let shown = |book: &RecipeBookUi, screen| -> Vec<_> {
+            let turn = book.ghost_turn();
+            book.ghost_slots(screen, panel)
+                .map(|slot| (slot.shown(turn), slot.large))
+                .collect()
+        };
+        let first = [(Some(8), false), (Some(9), false), (Some(1), false)];
+        assert_eq!(shown(&book, Screen::Inventory), first);
+        assert_eq!(shown(&book, Screen::Table)[2], (Some(1), true));
+        book.open = true;
+        book.advance(30.5);
+        assert_eq!(shown(&book, Screen::Inventory)[0].0, Some(6));
+        book.advance(30.0);
+        assert_eq!(shown(&book, Screen::Inventory), first);
         press_at(
             &mut book,
             (0.0, 0.0),
