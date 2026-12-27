@@ -253,8 +253,11 @@ pub(crate) fn finish_atlas(atlas: &mut BlockAtlas, rules: &HashMap<String, MipRu
         })
         .collect();
     tiles.sort_unstable();
-    let largest = tiles.iter().map(|(_, [.., side])| *side).max().unwrap_or(1);
-    let levels = largest.trailing_zeros().min(MIP_LEVELS);
+    let levels = tiles
+        .iter()
+        .filter(|(name, _)| !name.starts_with("entity/"))
+        .map(|(_, [.., side])| side.trailing_zeros())
+        .fold(MIP_LEVELS, u32::min);
     let finished: Vec<(Vec<u8>, Vec<Vec<u8>>)> = tiles
         .par_iter()
         .map(|&(name, at)| {
@@ -471,6 +474,64 @@ mod tests {
         );
         assert_eq!(texel(&mips[0], "oak_leaves_opaque", 1), [186, 29, 93, 255]);
         assert_eq!(texel(&mips[1], "stone", 2), [9, 9, 9, 255]);
+    }
+
+    /// The number of copies of an atlas of one-coloured textures, after checking that every copy
+    /// the terrain shader may read of them is there: as many as the side can be halved.
+    fn copies(tiles: &[(&str, u32)]) -> usize {
+        const COLOUR: [u8; 4] = [200, 100, 50, 255];
+        let images = tiles
+            .iter()
+            .map(|&(name, side)| {
+                let image = Image {
+                    width: side,
+                    height: side,
+                    rgba: COLOUR.repeat((side * side) as usize),
+                };
+                (name.to_string(), image)
+            })
+            .collect();
+        let mut atlas = crate::atlas::pack_atlas_unscaled(images).unwrap();
+        finish_atlas(&mut atlas, &HashMap::new());
+        let mips = atlas.mips.as_ref().unwrap();
+        for &(name, side) in tiles {
+            let (x, y, _) = crate::animation::tile_origin(&atlas, name).unwrap();
+            for (level, mip) in (1..=side.trailing_zeros()).zip(mips) {
+                for i in 0..(side >> level).pow(2) {
+                    let (dx, dy) = (i % (side >> level), i / (side >> level));
+                    let at = ((y >> level) + dy) * mip.width + (x >> level) + dx;
+                    let texel = &mip.rgba[at as usize * 4..][..4];
+                    assert_eq!(texel, COLOUR, "{name} {side} copy {level}");
+                }
+            }
+        }
+        mips.len()
+    }
+
+    #[test]
+    fn the_texture_that_halves_least_limits_the_whole_atlas() {
+        for (sides, wanted) in [
+            (&[16, 32, 64][..], 4),
+            (&[16, 48, 96], 4),
+            (&[16, 24, 48, 64, 96], 3),
+            (&[16, 100], 2),
+            (&[16, 24, 10], 1),
+            (&[16, 2], 1),
+            (&[16, 10, 2, 1], 0),
+        ] {
+            let names: Vec<String> = sides.iter().map(|side| format!("t{side}")).collect();
+            let tiles: Vec<(&str, u32)> = names
+                .iter()
+                .map(String::as_str)
+                .zip(sides.iter().copied())
+                .collect();
+            assert_eq!(copies(&tiles), wanted, "{sides:?}");
+        }
+    }
+
+    #[test]
+    fn chests_and_beds_do_not_limit_the_blocks() {
+        assert_eq!(copies(&[("stone", 16), ("entity/chest/normal", 28)]), 4);
     }
 
     #[test]
