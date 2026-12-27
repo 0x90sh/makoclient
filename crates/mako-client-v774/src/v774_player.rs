@@ -510,11 +510,23 @@ struct DigEffects {
     mining_fatigue: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VitalSigns {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+}
+
+impl Default for VitalSigns {
+    /// What the real client shows until the server says otherwise: full hearts and hunger
+    /// (`state_reconfigure` in `scenarios/1.21.11-network`), saturation 5 (Minecraft Wiki, Hunger).
+    fn default() -> Self {
+        Self {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        }
+    }
 }
 
 /// The wire placed at `at` and the wires around it, which turn their arms to it at once.
@@ -1747,14 +1759,20 @@ impl LocalPlayer {
     }
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
+        self.leave_world();
+        self.entity_id = entity_id;
+        self.game_mode = game_mode;
+        self.hardcore = hardcore;
+    }
+
+    /// The server took the player out of the world. Like a player that never joined one, it does
+    /// nothing until the next Join Game, and nothing of the old world is left on it.
+    pub fn leave_world(&mut self) {
         let dig_data = self.dig_data.clone();
         let entity_names = std::mem::take(&mut self.entity_names);
         *self = Self::new();
         self.dig_data = dig_data;
         self.entity_names = entity_names;
-        self.entity_id = entity_id;
-        self.game_mode = game_mode;
-        self.hardcore = hardcore;
     }
 
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
