@@ -34,6 +34,10 @@ impl Renderer {
             clouds,
             cloud_ticks,
             cloud_weather,
+            starfield_ticks,
+            starfield_backdrop,
+            end_sky,
+            flash_now,
             view_bob,
             view_roll,
             view_warp,
@@ -56,6 +60,8 @@ impl Renderer {
             sky_state: _,
             weather: _,
             surface: _,
+            starfield: _,
+            end_flash: _,
             device: _,
             queue: _,
             config: _,
@@ -132,6 +138,10 @@ impl Renderer {
         clouds.set_layer(None);
         *cloud_ticks = 0.0;
         *cloud_weather = Weather::default();
+        *starfield_ticks = 0.0;
+        *starfield_backdrop = false;
+        *end_sky = false;
+        *flash_now = None;
         *view_bob = Bobbing::default();
         *view_roll = 0.0;
         *view_warp = Mat4::IDENTITY;
@@ -202,6 +212,16 @@ mod tests {
             (
                 "cloud weather",
                 format!("{:?} {}", r.cloud_weather, r.cloud_ticks),
+            ),
+            (
+                "End",
+                format!(
+                    "{} {} {} {}",
+                    r.starfield_ticks,
+                    r.starfield_backdrop,
+                    r.end_sky,
+                    r.flash_now.is_some()
+                ),
             ),
             ("overlay", format!("{:?}", r.screen_overlay.view())),
             (
@@ -284,6 +304,10 @@ mod tests {
         r.set_cloud_layer(Some(MODERN_LAYER));
         r.set_cloud_weather(1.0, 1.0);
         r.set_cloud_ticks(77.0);
+        r.set_starfield_ticks(5.0);
+        r.set_starfield_backdrop(true);
+        r.set_end_sky(true);
+        r.set_end_flash(Some((crate::v774::end_flash::EndFlash::at(100.0), 1.0)));
         r.set_screen_overlay(OverlayView {
             freeze: Some(1.0),
             nausea: Some(1.0),

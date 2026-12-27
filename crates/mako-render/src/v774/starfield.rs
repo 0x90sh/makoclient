@@ -452,6 +452,28 @@ impl Starfield {
 mod tests {
     use super::*;
 
+    /// A field too few in the shader would turn the sky without a word from the graphics card.
+    #[test]
+    fn the_shader_reads_the_view_where_it_is_written() {
+        use wgpu::naga::TypeInner;
+        let module = wgpu::naga::front::wgsl::parse_str(include_str!("starfield.wgsl")).unwrap();
+        let named = |(_, kind): &(_, &wgpu::naga::Type)| kind.name.as_deref() == Some("View");
+        let (_, view) = module.types.iter().find(named).unwrap();
+        let TypeInner::Struct { members, span } = &view.inner else {
+            panic!("no struct");
+        };
+        let offset = |name: &str| {
+            let member = members.iter().find(|m| m.name.as_deref() == Some(name));
+            member.unwrap().offset as usize
+        };
+        let fog = std::mem::offset_of!(SurfaceView, fog);
+        assert_eq!(offset("fog_color_end"), fog);
+        let last_of_fog = std::mem::size_of::<FogUniform>() - std::mem::size_of::<[f32; 4]>();
+        assert_eq!(offset("fog_edge"), fog + last_of_fog);
+        assert_eq!(offset("look"), std::mem::offset_of!(SurfaceView, look));
+        assert_eq!(*span as usize, std::mem::size_of::<SurfaceView>());
+    }
+
     /// Turn in degrees (fitted to `wave_1000`), and the texture's place at the bottom left corner at tick 1
     /// (from the waves' phases in `wave_0`), of the copies in run 52103571643. The recording machine's
     /// software renderer turns some of them by up to 0.08 degrees more or less than the law.
