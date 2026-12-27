@@ -543,7 +543,7 @@ impl<'a> Shown<'a> {
     }
 }
 
-/// `text` cut at the last space that fits `width`, and the rest (cut with `...` when it does not
+/// `text` cut at the last space that fits `width`, or between letters without one, and the rest (cut with `...` when it does not
 /// fit a second line).
 fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
     if ui.text_width(text, SIZE, Weight::Regular) <= width {
@@ -555,6 +555,15 @@ fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
             break;
         }
         cut = at;
+    }
+    if cut == 0 {
+        // Without a space a line ends after the last letter that fits (run 52133516530, `ja`).
+        for (at, _) in text.char_indices().skip(1) {
+            if ui.text_width(&text[..at], SIZE, Weight::Regular) > width {
+                break;
+            }
+            cut = at;
+        }
     }
     if cut == 0 {
         return (text, "");
