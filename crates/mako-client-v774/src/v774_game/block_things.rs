@@ -96,7 +96,8 @@ const BEAM_SPIN: f64 = -2.25;
 const BEAM_PHASE: f64 = 45.0;
 const BEAM_SCROLL: f64 = 0.2;
 /// The beam of a gateway, fitted to one frame per tick (`1.21.11-shots-gateway-beam`, run 52106562422,
-/// and `1.21.11-dimension-endsky`, run 52107836200): ticks it lasts after the gateway appeared and after something went through it.
+/// and `1.21.11-dimension-endsky`, run 52107836200): ticks it lasts after the gateway appeared and after
+/// something went through it.
 const GATEWAY_SPAWN: i64 = 200;
 const GATEWAY_COOLDOWN: i64 = 40;
 /// How far it reaches up and down in the middle of the cooldown, in blocks. A new gateway's reaches as
@@ -104,6 +105,9 @@ const GATEWAY_COOLDOWN: i64 = 40;
 const GATEWAY_COOLDOWN_REACH: f64 = 50.0;
 const GATEWAY_CORE: f32 = 0.15;
 const GATEWAY_SHELL: f32 = 0.175;
+/// Gateways whose age is counted, and beams of theirs drawn at once; further ones have none.
+const MAX_GATEWAYS: usize = 1024;
+const MAX_GATEWAY_BEAMS: usize = 64;
 /// The blocks of a beacon's pyramid.
 const PYRAMID: [&str; 5] = [
     "iron_block",
@@ -214,8 +218,11 @@ impl BlockThings {
     /// A Block Event packet: event 1 of a bell is a ring from the side `param`, and of a gateway its
     /// cooldown after something went through.
     pub fn on_event(&mut self, at: [i32; 3], name: &str, event: u8, param: u8) {
-        if name == "end_gateway" && event == 1 {
-            self.gateways.entry(at).or_default().cooldown = GATEWAY_COOLDOWN;
+        if name == "end_gateway"
+            && event == 1
+            && let Some(gateway) = self.gateways.get_mut(&at)
+        {
+            gateway.cooldown = GATEWAY_COOLDOWN;
         }
         if name == "bell" && event == 1 && (self.ringing.len() < MAX_RINGING) {
             self.ringing.insert(
@@ -481,6 +488,9 @@ impl BlockThings {
             for corners in portal_faces(true, corner) {
                 mesh.push_starfield(corners, true);
             }
+            if self.gateways.len() >= MAX_GATEWAYS && !self.gateways.contains_key(&pos) {
+                continue;
+            }
             let gateway = self.gateways.entry(pos).or_default();
             let sent = entry.data.as_ref().and_then(|data| data.get("Age"));
             let sent = sent.and_then(|age| match age {
@@ -501,10 +511,9 @@ impl BlockThings {
         let Some(slot) = self.beam_texture(GATEWAY_BEAM_CELL, "end_gateway_beam", read) else {
             return;
         };
-        for (&pos, gateway) in &self.gateways {
-            let Some((reach, swell, dye)) = gateway.beam(partial, top) else {
-                continue;
-            };
+        let gateways = self.gateways.iter();
+        let beams = gateways.filter_map(|(&pos, gateway)| Some((pos, gateway.beam(partial, top)?)));
+        for (pos, (reach, swell, dye)) in beams.take(MAX_GATEWAY_BEAMS) {
             let Some(color) = dye_color(dye) else {
                 continue;
             };
