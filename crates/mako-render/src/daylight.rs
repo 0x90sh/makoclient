@@ -1324,6 +1324,27 @@ impl Lighting {
         (b / (4.0 - 3.0 * b)) * (1.0 - self.ambient) + self.ambient
     }
 
+    /// The light of a cell as the 1.21.11 entity pass takes it: the brightness against full
+    /// daylight, so that noon keeps a texture's own colours, and the colour of the light over it.
+    pub fn against_day(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
+        let day = Self {
+            sun: 1.0,
+            flicker: 0.0,
+            night_vision: 0.0,
+            sky_light: self.sky_light.map(|_| [1.0; 3]),
+            ambient: 0.0,
+            end: false,
+            ..*self
+        };
+        let full = day.light(15, 0)[1].max(f32::EPSILON);
+        let rgb = self.light(sky, block).map(|c| (c / full).clamp(0.0, 1.0));
+        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
+        if peak <= f32::EPSILON {
+            return (0.0, [1.0; 3]);
+        }
+        (peak, rgb.map(|c| c / peak))
+    }
+
     pub fn at(&self, world: &mako_world::World, point: glam::Vec3) -> [f32; 3] {
         let (sky, block) = world.entity_light(
             point.x.floor() as i32,
@@ -1495,6 +1516,25 @@ mod lighting_tests {
             0.2,
             &[(15, 0, [139.0, 139.0, 252.4])],
         );
+    }
+
+    #[test]
+    fn a_block_entity_is_dim_at_night_and_warm_by_a_torch() {
+        let night = Lighting {
+            sky_light: Some([0.115, 0.115, 0.24]),
+            gamma: 0.5,
+            ..Lighting::FULL
+        };
+        let (moon, blue) = night.against_day(15, 0);
+        assert!((0.45..0.55).contains(&moon), "{moon}");
+        assert!(blue[0] < 0.6 && blue[2] == 1.0);
+        let (torch, warm) = night.against_day(0, 8);
+        assert!(torch < 0.65 && warm[0] == 1.0 && warm[2] < 0.6);
+        let day = Lighting {
+            sky_light: Some([1.0; 3]),
+            ..night
+        };
+        assert_eq!(day.against_day(15, 0), (1.0, [1.0; 3]));
     }
 
     #[test]

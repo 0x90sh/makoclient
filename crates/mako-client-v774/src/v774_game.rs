@@ -5520,6 +5520,8 @@ impl Game {
                     },
                 );
             }
+            let lighting = gfx.renderer.world().lighting();
+            gfx.renderer.entities_v774_mut().set_lighting(lighting);
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,

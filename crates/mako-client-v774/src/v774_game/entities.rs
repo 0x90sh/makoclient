@@ -2097,25 +2097,7 @@ impl EntitiesV774Client {
 
     /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
     fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
-        let lighting = self.lighting.0;
-        let mut day = lighting;
-        day.sun = 1.0;
-        day.flicker = 0.0;
-        day.night_vision = 0.0;
-        if day.sky_light.is_some() {
-            day.sky_light = Some([1.0; 3]);
-            day.ambient = 0.0;
-            day.end = false;
-        }
-        let full = day.light(15, 0)[1].max(f32::EPSILON);
-        let rgb = lighting
-            .light(sky, block)
-            .map(|c| (c / full).clamp(0.0, 1.0));
-        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
-        if peak <= f32::EPSILON {
-            return (0.0, [1.0; 3]);
-        }
-        (peak, rgb.map(|c| c / peak))
+        self.lighting.0.against_day(sky, block)
     }
 
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
