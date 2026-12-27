@@ -142,7 +142,7 @@ impl LocalPlayer {
         // Out of the weapon's reach a block counts before an entity the hands reach.
         let entity = weapon.or_else(|| hands().filter(|_| block.is_none()));
         let too_far = entity.is_some_and(|hit| {
-            entity_reach_distance(self.eye_array(), &hit.bounds)
+            entity_reach_distance(self.view_ray().0, &hit.bounds)
                 > self.player.attributes.entity_interaction_range
         });
         let from = weapon.map_or(0.0, |_| f64::from(self.reach(range)[0]));

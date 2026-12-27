@@ -3530,9 +3530,10 @@ impl LocalPlayer {
     ) -> Option<EntityHit> {
         let range = self.held_attack.range?;
         let own = self.entity_id;
+        let (eye, look) = self.view_ray();
         pick_in_reach(
-            self.eye_array(),
-            view_vector(self.player.yaw, self.player.pitch),
+            eye,
+            look,
             self.reach(range).map(f64::from),
             f64::from(range.margin),
             block.map(|hit| self.block_distance(hit)),
@@ -3805,11 +3806,12 @@ impl LocalPlayer {
         let Some(view) = world.dig_world() else {
             return false;
         };
+        let (eye, look) = self.view_ray();
         let hit = raycast_still_water(
             world,
             view,
-            self.eye_array(),
-            view_vector(self.player.yaw, self.player.pitch),
+            eye,
+            look,
             self.player.attributes.block_interaction_range,
             &mut self.raycast_scratch.borrow_mut(),
         );
