@@ -1442,6 +1442,15 @@ impl Default for LightingState {
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+/// The block an enderman carries.
+const META_CARRIED_BLOCK: u8 = 16;
+
+fn carried_block(name: &str, entity: &mako_world_v774::Entity) -> Option<i32> {
+    match entity.metadata.get(&META_CARRIED_BLOCK) {
+        Some(EntityDataValue::OptionalBlockState(state)) if name == "minecraft:enderman" => *state,
+        _ => None,
+    }
+}
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.
@@ -2963,7 +2972,9 @@ impl EntitiesV774Client {
         .then(|| scene.water.as_ref())
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
+        let carried_block = carried_block(name, entity);
         let mob_pose = MobPose {
+            carries_block: carried_block.is_some(),
             lying,
             spyglass,
             aggressive,
@@ -3260,6 +3271,10 @@ impl EntitiesV774Client {
         );
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
+        }
+        if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
+            let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
+            self.dropped.draw_state(state, matrix, brightness, mesh);
         }
         for (item, hand, left) in [
             (hands[0], MAIN_HAND, left_main),

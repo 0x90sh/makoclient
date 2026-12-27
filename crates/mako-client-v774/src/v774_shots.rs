@@ -4613,6 +4613,12 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                if let Some(state) = Self::state_in(blocks, line, "carriedBlockState:{Name:\"") {
+                    meta.push(EntityDataEntry {
+                        index: 16,
+                        value: EntityDataValue::OptionalBlockState(Some(state as i32)),
+                    });
+                }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {
                         index: 3,
