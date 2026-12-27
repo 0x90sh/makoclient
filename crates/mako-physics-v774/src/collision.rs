@@ -1060,28 +1060,126 @@ pub struct CollisionResult {
     pub horizontal_collision: bool,
 }
 
-fn collect_boxes(query: &Aabb, world: &impl CollisionWorld, out: &mut Vec<Aabb>) {
-    out.clear();
-    let min_x = floor_double(query.min_x - COLLISION_EPSILON) - 1;
-    let max_x = floor_double(query.max_x + COLLISION_EPSILON) + 1;
-    let min_y = floor_double(query.min_y - COLLISION_EPSILON) - 1;
-    let max_y = floor_double(query.max_y + COLLISION_EPSILON) + 1;
-    let min_z = floor_double(query.min_z - COLLISION_EPSILON) - 1;
-    let max_z = floor_double(query.max_z + COLLISION_EPSILON) + 1;
-    for y in min_y..=max_y {
-        for z in min_z..=max_z {
-            for x in min_x..=max_x {
-                world.block_boxes(x, y, z, out);
-            }
+/// How far the collision of a block may stick out of its cell: the arm of a piston head reaches a
+/// quarter of a block into the cell behind it, fences and walls half a block above their own.
+const REACH_OUT: f64 = 0.25;
+const REACH_UP: f64 = 0.5;
+
+/// A range of cells, both ends included.
+struct Cells {
+    min: [i32; 3],
+    max: [i32; 3],
+}
+
+impl Cells {
+    /// Every cell a move through `query` looks at.
+    fn around(query: &Aabb) -> Self {
+        let first = |v: f64| floor_double(v - COLLISION_EPSILON) - 1;
+        let last = |v: f64| floor_double(v + COLLISION_EPSILON) + 1;
+        Self {
+            min: [query.min_x, query.min_y, query.min_z].map(first),
+            max: [query.max_x, query.max_y, query.max_z].map(last),
         }
     }
+
+    /// The cells of `around` whose blocks may come as close to `query` as `COLLISION_EPSILON`.
+    /// `None` past the world's border, where rounding eats up that margin.
+    fn reaching(query: &Aabb) -> Option<Self> {
+        let min = [query.min_x, query.min_y, query.min_z];
+        let max = [query.max_x, query.max_y, query.max_z];
+        if !min.iter().chain(&max).all(|v| v.abs() <= 4.0e7) {
+            return None;
+        }
+        Some(Self {
+            min: [
+                floor_double(min[0] - (REACH_OUT + COLLISION_EPSILON)),
+                floor_double(min[1] - (REACH_UP + COLLISION_EPSILON)),
+                floor_double(min[2] - (REACH_OUT + COLLISION_EPSILON)),
+            ],
+            max: max.map(|v| floor_double(v + (REACH_OUT + COLLISION_EPSILON))),
+        })
+    }
+
+    /// Calls `visit` for each cell, lowest layer first, until it returns true; whether it did.
+    fn any(&self, mut visit: impl FnMut(i32, i32, i32) -> bool) -> bool {
+        for y in self.min[1]..=self.max[1] {
+            for z in self.min[2]..=self.max[2] {
+                for x in self.min[0]..=self.max[0] {
+                    if visit(x, y, z) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn collect(&self, world: &impl CollisionWorld, out: &mut Vec<Aabb>) {
+        out.clear();
+        self.any(|x, y, z| {
+            world.block_boxes(x, y, z, out);
+            false
+        });
+    }
+}
+
+/// Lends `run` an empty list that keeps its memory from one call to the next.
+pub(crate) fn with_boxes<R>(run: impl FnOnce(&mut Vec<Aabb>) -> R) -> R {
+    thread_local! {
+        static BOXES: Cell<Vec<Aabb>> = const { Cell::new(Vec::new()) };
+    }
+    let mut boxes = BOXES.take();
+    boxes.clear();
+    let result = run(&mut boxes);
+    BOXES.set(boxes);
+    result
 }
 
 pub fn has_collision(aabb: &Aabb, world: &impl CollisionWorld) -> bool {
     let deflated = aabb.deflate(COLLISION_EPSILON, COLLISION_EPSILON, COLLISION_EPSILON);
-    let mut boxes = Vec::new();
-    collect_boxes(&deflated, world, &mut boxes);
-    boxes.iter().any(|b| deflated.intersects(b))
+    let cells = Cells::reaching(&deflated).unwrap_or_else(|| Cells::around(&deflated));
+    with_boxes(|boxes| {
+        cells.any(|x, y, z| {
+            boxes.clear();
+            world.block_boxes(x, y, z, boxes);
+            boxes.iter().any(|b| deflated.intersects(b))
+        })
+    })
+}
+
+/// `collide_axes` with the blocks `aabb` could meet on its way.
+///
+/// The blocks of `Cells::around` that `Cells::reaching` leaves out lie outside the whole move, so
+/// they fail the overlap test of the other two axes and stop nothing on their own. They still
+/// count in one way: `Aabb::collide_x` and its siblings drop what is left of a move once it is
+/// below `COLLISION_EPSILON` and one more box follows, wherever that is. A move that keeps such a
+/// rest is worked out again with all of them.
+fn collide_move(
+    aabb: &Aabb,
+    [dx, dy, dz]: [f64; 3],
+    world: &impl CollisionWorld,
+    boxes: &mut Vec<Aabb>,
+) -> (f64, f64, f64) {
+    let query = aabb.expand_towards(dx, dy, dz);
+    let thick = [
+        aabb.max_x - aabb.min_x,
+        aabb.max_y - aabb.min_y,
+        aabb.max_z - aabb.min_z,
+    ]
+    .iter()
+    .all(|&size| size > 1.0e-6);
+    if thick && let Some(cells) = Cells::reaching(&query) {
+        cells.collect(world, boxes);
+        let moved = collide_axes(aabb, dx, dy, dz, boxes);
+        let rest = |wanted: f64, moved: f64| {
+            wanted != 0.0 && moved.abs() < COLLISION_EPSILON && moved.to_bits() != 0
+        };
+        if !(rest(dx, moved.0) || rest(dy, moved.1) || rest(dz, moved.2)) {
+            return moved;
+        }
+    }
+    Cells::around(&query).collect(world, boxes);
+    collide_axes(aabb, dx, dy, dz, boxes)
 }
 
 fn collide_axes(aabb: &Aabb, dx: f64, dy: f64, dz: f64, boxes: &[Aabb]) -> (f64, f64, f64) {
@@ -1126,9 +1224,7 @@ pub(crate) fn collide_with(
     world: &impl CollisionWorld,
     scratch: &mut Vec<Aabb>,
 ) -> [f64; 3] {
-    let [dx, dy, dz] = step;
-    collect_boxes(&aabb.expand_towards(dx, dy, dz), world, scratch);
-    collide_axes(aabb, dx, dy, dz, scratch).into()
+    collide_move(aabb, step, world, scratch).into()
 }
 
 pub fn collide_swept(
@@ -1140,11 +1236,18 @@ pub fn collide_swept(
     on_ground: bool,
     world: &impl CollisionWorld,
 ) -> CollisionResult {
-    let expanded = aabb.expand_towards(dx, dy, dz);
-    let mut boxes = Vec::new();
-    collect_boxes(&expanded, world, &mut boxes);
+    with_boxes(|boxes| collide_stepping(aabb, [dx, dy, dz], step_height, on_ground, world, boxes))
+}
 
-    let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, &boxes);
+fn collide_stepping(
+    aabb: &Aabb,
+    [dx, dy, dz]: [f64; 3],
+    step_height: f64,
+    on_ground: bool,
+    world: &impl CollisionWorld,
+    boxes: &mut Vec<Aabb>,
+) -> CollisionResult {
+    let (mut rx, mut ry, mut rz) = collide_move(aabb, [dx, dy, dz], world, boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;
     let collided_y = (ry - dy).abs() > COLLISION_EPSILON;
     let collided_z = (rz - dz).abs() > COLLISION_EPSILON;
@@ -1157,8 +1260,8 @@ pub fn collide_swept(
         let base_y = if landed { ry } else { 0.0 };
         let start = aabb.offset(0.0, base_y, 0.0);
         let step_expanded = start.expand_towards(dx, step_height, dz);
-        let mut step_boxes = Vec::new();
-        collect_boxes(&step_expanded, world, &mut step_boxes);
+        // All of them: every box here is a ledge to try, even one out of the way.
+        Cells::around(&step_expanded).collect(world, boxes);
 
         let base_dist = rx * rx + rz * rz;
         // The lowest ledge that gets the player further wins, not the highest in reach
@@ -1166,20 +1269,19 @@ pub fn collide_swept(
         let mut tried = 0.0;
         let mut step = None;
         while step.is_none()
-            && let Some(ledge) = step_boxes
+            && let Some(ledge) = boxes
                 .iter()
                 .map(|b| b.max_y - start.min_y)
                 .filter(|&height| height > tried && height <= step_height)
                 .min_by(f64::total_cmp)
         {
             tried = ledge;
-            let (sx, sy, sz) = collide_axes(&start, dx, ledge, dz, &step_boxes);
+            let (sx, sy, sz) = collide_axes(&start, dx, ledge, dz, boxes);
             step = (sx * sx + sz * sz > base_dist).then_some((sx, sy, sz));
         }
         if let Some((best_x, best_y, best_z)) = step {
             let down_start = start.offset(best_x, best_y, best_z);
-            let drop_y =
-                collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, &step_boxes).1;
+            let drop_y = collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, boxes).1;
             rx = best_x;
             ry = base_y + best_y + drop_y;
             rz = best_z;
@@ -1201,8 +1303,6 @@ pub fn collide_swept(
 
 #[cfg(test)]
 mod tests {
-    use rustc_hash::FxHashMap;
-
     use super::*;
 
     #[derive(Default)]
@@ -1311,6 +1411,151 @@ mod tests {
         let inner_right = stair_boxes(stairs(South, false, StairCorner::InnerRight));
         assert!(covers(&inner_right, 0.25, 0.75, 0.25));
         assert!(!covers(&inner_right, 0.75, 0.75, 0.25));
+    }
+
+    /// The physics of a block with one value for each of its named properties.
+    fn shaped(name: &str, properties: &[(&str, &'static str)]) -> BlockPhysics {
+        let kind = block_shapes::kind_of(name, false, |key| {
+            properties
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| *value)
+        });
+        BlockPhysics {
+            kind: kind.unwrap(),
+            ..BlockPhysics::SOLID
+        }
+    }
+
+    fn all_shapes() -> Vec<BlockPhysics> {
+        let of = |kind| BlockPhysics {
+            kind,
+            ..BlockPhysics::SOLID
+        };
+        let mut shapes = vec![
+            BlockPhysics::SOLID,
+            of(BlockKind::SlabBottom),
+            of(BlockKind::SlabTop),
+            of(BlockKind::Bed),
+            of(BlockKind::Honey),
+            of(BlockKind::SoulSand),
+            of(BlockKind::Farmland),
+            of(BlockKind::Fence),
+            of(BlockKind::FenceArms(15)),
+            of(BlockKind::SnowLayer(8)),
+            of(BlockKind::LadderNorth),
+            of(BlockKind::LadderSouth),
+            of(BlockKind::LadderEast),
+            of(BlockKind::LadderWest),
+            stairs(HorizontalFacing::North, false, StairCorner::InnerLeft),
+            stairs(HorizontalFacing::South, true, StairCorner::OuterRight),
+            shaped("cactus", &[]),
+            shaped("lectern", &[]),
+            shaped("sculk_shrieker", &[]),
+            shaped("pale_moss_carpet", &[]),
+            shaped("big_dripleaf", &[]),
+            shaped("bamboo", &[]),
+            shaped("oak_wall_hanging_sign", &[("facing", "east")]),
+            shaped("pitcher_crop", &[("age", "0")]),
+            shaped("pitcher_crop", &[("age", "3")]),
+            shaped("cobblestone_wall", &[("up", "true"), ("east", "tall")]),
+        ];
+        for facing in ["down", "east", "north", "south", "up", "west"] {
+            shapes.push(shaped("piston_head", &[("facing", facing)]));
+        }
+        for thickness in ["base", "frustum", "middle", "tip", "tip_merge"] {
+            shapes.push(shaped("pointed_dripstone", &[("thickness", thickness)]));
+        }
+        shapes
+    }
+
+    #[test]
+    fn no_collision_box_leaves_its_cell_further_than_the_reach() {
+        let within = |b: &Aabb, [x, y, z]: [f64; 3]| {
+            b.min_x >= x - REACH_OUT
+                && b.max_x <= x + 1.0 + REACH_OUT
+                && b.min_y >= y - REACH_OUT
+                && b.max_y <= y + 1.0 + REACH_UP
+                && b.min_z >= z - REACH_OUT
+                && b.max_z <= z + 1.0 + REACH_OUT
+        };
+        for shape in 0..=Outline::MAX {
+            for b in outline::boxes(shape) {
+                let [x0, y0, z0, x1, y1, z1] = *b;
+                let b = Aabb::new(x0, y0, z0, x1, y1, z1);
+                assert!(within(&b, [0.0; 3]), "outline {shape}: {b:?}");
+            }
+        }
+        let mut out = Vec::new();
+        for physics in all_shapes() {
+            for x in -8..8 {
+                out.clear();
+                push_block_boxes(physics, x, 0, 3 * x, &mut out);
+                assert!(!out.is_empty(), "{physics:?}");
+                let cell = [f64::from(x), 0.0, f64::from(3 * x)];
+                assert!(out.iter().all(|b| within(b, cell)), "{physics:?}: {out:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_blocks_in_reach_stop_a_move_exactly_like_all_blocks_around_it() {
+        let shapes = all_shapes();
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut random = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 33) as usize % below
+        };
+        let nudges = [
+            0.0, 0.0, 0.0, 5.0e-8, -5.0e-8, 1.0e-7, -1.0e-7, 3.0e-7, 0.01,
+        ];
+        let steps = [
+            0.0, -0.0, 4.0e-8, -9.0e-8, 1.0e-7, 0.003, -0.0784, 0.0625, 0.42, -0.28, 1.0, -3.9,
+        ];
+        let boats = [Aabb::from_feet(1.3, 0.4, 0.2, 1.375, 0.5625)];
+        let (mut near, mut all) = (Vec::new(), Vec::new());
+        let mut stopped = 0;
+        for _ in 0..200 {
+            let mut blocks = MockWorld::default();
+            for _ in 0..60 {
+                let at = |v: usize| v as i32 - 3;
+                let physics = shapes[random(shapes.len())];
+                blocks.set(at(random(7)), at(random(7)), at(random(7)), physics);
+            }
+            let world = WithEntityBoxes {
+                world: &blocks,
+                boxes: &boats[..random(2)],
+            };
+            for _ in 0..100 {
+                let mut at = |cells: usize| {
+                    random(cells * 16) as f64 / 16.0 - 1.5 + nudges[random(nudges.len())]
+                };
+                let (x, y, z) = (at(3), at(3), at(3));
+                let (width, height) =
+                    [(0.6, 1.8), (0.6, 1.5), (0.2, 0.2), (1.375, 0.5625)][random(4)];
+                let start = Aabb::from_feet(x, y, z, width, height);
+                let step = [0; 3].map(|_| steps[random(steps.len())]);
+                let [dx, dy, dz] = step;
+
+                Cells::around(&start.expand_towards(dx, dy, dz)).collect(&world, &mut all);
+                let expected = collide_axes(&start, dx, dy, dz, &all);
+                let moved = collide_move(&start, step, &world, &mut near);
+                let bits = |(x, y, z): (f64, f64, f64)| [x, y, z].map(f64::to_bits);
+                assert_eq!(bits(moved), bits(expected), "{start:?} by {step:?}");
+                stopped += usize::from(bits(moved) != step.map(f64::to_bits));
+
+                let inner = start.deflate(COLLISION_EPSILON, COLLISION_EPSILON, COLLISION_EPSILON);
+                Cells::around(&inner).collect(&world, &mut all);
+                assert_eq!(
+                    has_collision(&start, &world),
+                    all.iter().any(|b| inner.intersects(b)),
+                    "{start:?}"
+                );
+            }
+        }
+        assert!(stopped > 1000, "only {stopped} moves met a block");
     }
 
     #[test]
