@@ -5929,10 +5929,12 @@ impl Game {
                     .flatten();
                 let bake = |name: &str| {
                     let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID)
-                        .ok()?
-                        .with_packs(v774_packs::current_stack())
-                        .held_item_v774(name)
+                    let version = dir.version(VERSION_ID).ok()?;
+                    let mut version = version.with_packs(v774_packs::current_stack());
+                    match crate::v774_dynamic_icons::frame_model(name) {
+                        Some(model) => version.held_model_v774(&model),
+                        None => version.held_item_v774(name),
+                    }
                 };
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
@@ -6519,7 +6521,7 @@ impl Game {
                 [&self.spawn, &self.last_death],
             );
             let dials = &mut self.dials;
-            dials.advance(f64::from(dt) * 20.0, &dial_view);
+            dials.advance_to(self.local.screen_time(), &dial_view);
             let mut icon_slot = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);

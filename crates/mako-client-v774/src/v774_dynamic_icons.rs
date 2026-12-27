@@ -187,9 +187,24 @@ pub struct Dials {
     seed: u64,
     shown: [Option<usize>; 3],
     lodestones: Vec<Lodestone>,
+    now: Option<f32>,
+}
+
+/// The model file of a [`Dial::model`], `None` for any other item.
+pub fn frame_model(name: &str) -> Option<String> {
+    let name = name.strip_prefix("minecraft:")?;
+    let (item, frame) = name.rsplit_once('_')?;
+    ([CLOCK, COMPASS, RECOVERY].contains(&item) && frame.parse::<usize>().is_ok())
+        .then(|| format!("item/{name}"))
 }
 
 impl Dials {
+    /// The dials as of `now`, in the player's ticks.
+    pub fn advance_to(&mut self, now: f32, view: &DialView<'_>) {
+        let before = self.now.replace(now).unwrap_or(now);
+        self.advance(f64::from(now - before), view);
+    }
+
     pub fn advance(&mut self, ticks: f64, view: &DialView<'_>) {
         let ticks = ticks.clamp(0.0, 20.0);
         self.shown[0] = Some(if view.dimension == "minecraft:overworld" {
@@ -452,6 +467,21 @@ mod tests {
         let largest = frames.windows(2).map(step).max().unwrap();
         assert!((2..=5).contains(&largest), "{largest}");
         assert!((0..COMPASS_FRAMES).all(|frame| frames.contains(&frame)));
+    }
+
+    #[test]
+    fn the_hand_loads_the_frames_of_the_dials() {
+        let model = Dial {
+            item: RECOVERY,
+            frame: 7,
+        }
+        .model();
+        assert_eq!(
+            frame_model(model).as_deref(),
+            Some("item/recovery_compass_07")
+        );
+        assert_eq!(frame_model("minecraft:bow_pulling_0"), None);
+        assert_eq!(frame_model("minecraft:clock"), None);
     }
 
     /// The frames of every tick after a turn from yaw 0 to 90 and to 135 in the real client (oracle
