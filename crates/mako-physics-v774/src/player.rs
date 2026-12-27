@@ -127,6 +127,7 @@ const PUSH_STRENGTH: f64 = 0.05f32 as f64;
 /// The default of the Sprint Window option.
 const SPRINT_WINDOW: u8 = 7;
 /// How far from the middle of the body, in body widths, it looks for blocks it is stuck in.
+/// At `scale` 0.5 to 2 the reach grows with the body (`1.21.11-push-out-scale`).
 const PUSH_OUT_REACH: f64 = 0.35;
 const PUSH_OUT_SPEED: f64 = 0.1;
 const PUSH_MIN_OFFSET: f64 = 0.01;
