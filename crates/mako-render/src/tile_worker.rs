@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::Instant;
 
 use glam::IVec3;
@@ -55,7 +55,8 @@ impl TileMesher {
 
     /// Takes what a mesh around `eye` needs from the world and starts to build it, with vertices
     /// relative to `origin` or to a place near it (`StaticMesh::origin`). Does nothing while
-    /// another mesh is under way. `banner_slot` is asked at once, for every banner.
+    /// another mesh is under way. `banner_slot` is asked at once, for every banner, while the old
+    /// mesh is still drawn: a slot that is used again must get its new picture only with `finish`.
     pub fn start(
         &mut self,
         world: &World,
@@ -97,10 +98,17 @@ impl TileMesher {
     /// Takes over a mesh that is ready. `true` when `mesh` is a new one, which then has to be
     /// uploaded in the same frame. `glyph` copies a glyph of sign text into the sheet.
     pub fn finish(&mut self, mut glyph: impl FnMut(SheetRect, &Image) -> bool) -> bool {
-        let Some(built) = self.job.as_ref().and_then(|job| job.try_recv().ok()) else {
+        let Some(job) = &self.job else {
             return false;
         };
+        let built = job.try_recv();
+        if matches!(built, Err(TryRecvError::Empty)) {
+            return false;
+        }
         self.job = None;
+        let Ok(built) = built else {
+            return false;
+        };
         for (rect, image) in &built.glyphs {
             glyph(*rect, image);
         }

@@ -766,11 +766,11 @@ impl TileSnapshot {
             let shape = match tile.kind {
                 TileKind::Chest | TileKind::TrappedChest | TileKind::EnderChest => {
                     let other = partner(world, at, block);
-                    if is_second_half(at, other) {
-                        continue;
-                    }
                     if chest_animating(world, at, other) {
                         taken.open.push(at);
+                        continue;
+                    }
+                    if is_second_half(at, other) {
                         continue;
                     }
                     Shape::Chest {
@@ -2316,6 +2316,8 @@ mod tests {
         assert!(opened.has_moving(&world));
         assert_eq!(moving(&world, &opened), 72);
         world.set_block(1, 5, 8, BlockState::AIR);
+        assert_eq!(moving(&world, &opened), 72, "the half that is left");
+        world.set_block(2, 5, 8, BlockState::AIR);
         assert_eq!(moving(&world, &opened), 0);
     }
 
