@@ -99,10 +99,7 @@ pub fn budget() -> usize {
 }
 
 pub fn slot() -> Slot {
-    let slots = SLOTS.get_or_init(|| {
-        trim::start_returning_memory();
-        Slots::new(budget())
-    });
+    let slots = SLOTS.get_or_init(|| Slots::new(budget()));
     trim::before_job();
     slots.take();
     slots.jobs.fetch_add(1, Ordering::Relaxed);

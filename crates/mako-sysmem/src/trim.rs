@@ -26,9 +26,8 @@ thread_local! {
     static SEEN: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Starts the thread that returns memory; later calls do nothing. The first background job starts
-/// it too, but a call early in `main` also covers what loading the game files leaves behind.
-/// `MAKO_MEM_TRIM=0` keeps it off.
+/// Starts the thread that returns memory; later calls do nothing. Call it early in `main`, so that
+/// it also covers what loading the game files leaves behind. `MAKO_MEM_TRIM=0` keeps it off.
 pub fn start_returning_memory() {
     static START: Once = Once::new();
     START.call_once(|| {

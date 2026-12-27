@@ -189,8 +189,9 @@ pub struct SwingState {
     pub off_hand: bool,
 }
 
-/// The client's sine table (65536 steps), as in `mako-physics-v774::math` (which this crate cannot
-/// depend on): the real client turns a seat offset with it, so the positions agree bit for bit.
+/// The client's sine table (65536 steps). `mako-physics-v774::math` uses this one too: the real
+/// client turns a seat offset with the values it moves the player by, so the positions agree bit for
+/// bit.
 pub fn sine_table() -> &'static [f32; 65536] {
     static TABLE: std::sync::OnceLock<Box<[f32; 65536]>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {

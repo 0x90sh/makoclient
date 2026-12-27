@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail};
 use mako_integrated_server::{GameMode, Saves};
 use serde_json::json;
 
+use crate::debug_screen;
 use crate::framestats::Summary;
 use crate::game_options::SmoothLighting;
 use crate::screenshot;
@@ -353,9 +354,9 @@ pub fn report(run: &Run<'_>) -> serde_json::Value {
             "driver": format!("{} {}", run.adapter.driver, run.adapter.driver_info).trim().to_string(),
             "backend": format!("{:?}", run.adapter.backend),
         },
-        "cpu": cpu_name(),
+        "cpu": debug_screen::system().cpu,
         "logical_cpus": std::thread::available_parallelism().map_or(0, |n| n.get()),
-        "ram_gb": ram_bytes().map(gib),
+        "ram_gb": mako_sysmem::total_memory().map(gib),
         "refresh_hz": run.refresh_millihertz.map(hz_from_millihertz),
         "os": std::env::consts::OS,
         "present_mode": format!("{:?}", run.present_mode),
@@ -385,25 +386,11 @@ pub fn report(run: &Run<'_>) -> serde_json::Value {
 
 fn memory_json() -> serde_json::Value {
     let mib = |bytes: u64| (bytes as f64 / 1_048_576.0 * 10.0).round() / 10.0;
-    if cfg!(target_os = "linux") {
-        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        return json!({
-            "resident_mb": status_bytes(&status, "VmRSS:").map(mib),
-            "peak_resident_mb": status_bytes(&status, "VmHWM:").map(mib),
-        });
+    let mut memory = json!({ "resident_mb": mako_sysmem::process_memory().map(mib) });
+    if let Some(peak) = mako_sysmem::peak_memory() {
+        memory["peak_resident_mb"] = json!(mib(peak));
     }
-    json!({ "resident_mb": mako_sysmem::process_memory().map(mib) })
-}
-
-fn status_bytes(status: &str, key: &str) -> Option<u64> {
-    let kib: u64 = status
-        .lines()
-        .find_map(|line| line.strip_prefix(key))?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
-    kib.checked_mul(1024)
+    memory
 }
 
 fn start_json(start: Option<Report>) -> serde_json::Value {
@@ -547,12 +534,12 @@ pub fn upload(run: &Run<'_>) {
 fn upload_body(run: &Run<'_>) -> Option<serde_json::Value> {
     let gpu_ms = run.summary.gpu.as_ref()?.avg_frame_ms;
     let load_s = ms(run.start.as_ref()?.terrain?) / 1000.0;
-    let ram_gb = gib(ram_bytes()?);
+    let ram_gb = gib(mako_sysmem::total_memory()?);
     let refresh_hz = hz_from_millihertz(run.refresh_millihertz?);
     Some(json!({
         "client_version": env!("MAKO_RELEASE_VERSION"),
         "os": std::env::consts::OS,
-        "cpu_name": crate::telemetry::cap(&cpu_name(), 128),
+        "cpu_name": crate::telemetry::cap(&debug_screen::system().cpu, 128),
         "cpu_cores": std::thread::available_parallelism().map_or(0, |n| n.get()),
         "ram_gb": ram_gb,
         "gpu_name": crate::telemetry::cap(&run.adapter.name, 128),
@@ -574,14 +561,6 @@ fn upload_body(run: &Run<'_>) -> Option<serde_json::Value> {
             "load_s": load_s,
         }],
     }))
-}
-
-fn ram_bytes() -> Option<u64> {
-    if cfg!(target_os = "linux") {
-        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        return status_bytes(&info, "MemTotal:");
-    }
-    mako_sysmem::total_memory()
 }
 
 fn gib(bytes: u64) -> f64 {
@@ -608,7 +587,7 @@ pub fn print(run: &Run<'_>, path: Option<&Path>) {
         "GPU: {} ({:?}, driver {} {})",
         run.adapter.name, run.adapter.backend, run.adapter.driver, run.adapter.driver_info
     );
-    println!("CPU: {}", cpu_name());
+    println!("CPU: {}", debug_screen::system().cpu);
     println!(
         "{}x{} {}, present mode {:?}, render distance {}",
         run.size.0,
@@ -664,19 +643,6 @@ pub fn print(run: &Run<'_>, path: Option<&Path>) {
         Some(path) => println!("result saved to {}", path.display()),
         None => println!("the result file could not be written"),
     }
-}
-
-fn cpu_name() -> String {
-    if cfg!(target_os = "linux")
-        && let Ok(info) = std::fs::read_to_string("/proc/cpuinfo")
-        && let Some(name) = info
-            .lines()
-            .find_map(|line| line.strip_prefix("model name"))
-            .and_then(|rest| rest.split_once(':'))
-    {
-        return name.1.trim().to_string();
-    }
-    std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "unknown".into())
 }
 
 #[cfg(test)]
@@ -737,14 +703,6 @@ mod tests {
             gate(&WindowEvent::Resized(winit::dpi::PhysicalSize::new(1, 1))),
             Gate::Pass
         );
-    }
-
-    #[test]
-    fn proc_sizes_are_read_in_bytes() {
-        let status = "Name:\tx\nVmHWM:\t    2048 kB\nVmRSS:\t1024 kB\n";
-        assert_eq!(status_bytes(status, "VmRSS:"), Some(1024 * 1024));
-        assert_eq!(status_bytes(status, "VmHWM:"), Some(2048 * 1024));
-        assert_eq!(status_bytes(status, "VmSwap:"), None);
     }
 
     #[test]

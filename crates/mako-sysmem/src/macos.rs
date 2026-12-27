@@ -8,17 +8,22 @@ use std::ptr::null_mut;
 /// The number Activity Monitor shows as "Memory". On Apple silicon it includes the Metal buffers and
 /// textures of the process, which live in the same RAM.
 pub fn process_memory() -> Option<u64> {
+    usage().map(|usage| usage.ri_phys_footprint)
+}
+
+pub fn peak_memory() -> Option<u64> {
+    usage().map(|usage| usage.ri_lifetime_max_phys_footprint)
+}
+
+fn usage() -> Option<libc::rusage_info_v4> {
     let pid = c_int::try_from(std::process::id()).ok()?;
-    let mut usage = MaybeUninit::<libc::rusage_info_v0>::zeroed();
-    // SAFETY: `usage` is a live buffer of the type that flavor V0 stands for, and the call only
+    let mut usage = MaybeUninit::<libc::rusage_info_v4>::zeroed();
+    // SAFETY: `usage` is a live buffer of the type that flavor V4 stands for, and the call only
     // writes into it.
     let result =
-        unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V0, usage.as_mut_ptr().cast()) };
-    if result != 0 {
-        return None;
-    }
+        unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) };
     // SAFETY: the struct holds only integers, so it is valid from its zeroed start on.
-    Some(unsafe { usage.assume_init() }.ri_phys_footprint)
+    (result == 0).then(|| unsafe { usage.assume_init() })
 }
 
 pub fn total_memory() -> Option<u64> {
@@ -60,14 +65,14 @@ fn sysctl_number(name: &CStr) -> Option<u64> {
     (result == 0 && matches!(size, 4 | 8)).then_some(value)
 }
 
-pub fn system_version() -> Option<crate::SystemVersion> {
-    let mut text = [0u8; 64];
+fn sysctl_text(name: &CStr) -> Option<String> {
+    let mut text = [0u8; 128];
     let mut size = text.len();
-    // SAFETY: the name ends with a nul byte, `size` holds the exact size of `text`, and the call
+    // SAFETY: `name` ends with a nul byte, `size` holds the exact size of `text`, and the call
     // writes at most that many bytes.
     let result = unsafe {
         libc::sysctlbyname(
-            c"kern.osproductversion".as_ptr(),
+            name.as_ptr(),
             text.as_mut_ptr().cast(),
             &raw mut size,
             null_mut(),
@@ -77,7 +82,19 @@ pub fn system_version() -> Option<crate::SystemVersion> {
     if result != 0 {
         return None;
     }
-    crate::parse_version(CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?)
+    let text = CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?;
+    Some(text.trim().to_string())
+}
+
+pub fn system_version() -> Option<crate::SystemVersion> {
+    crate::parse_version(&sysctl_text(c"kern.osproductversion")?)
+}
+
+pub fn cpu() -> Option<crate::Cpu> {
+    Some(crate::Cpu {
+        name: sysctl_text(c"machdep.cpu.brand_string")?,
+        threads: usize::try_from(sysctl_number(c"hw.logicalcpu")?).ok()?,
+    })
 }
 
 /// macOS names a CPU only from version 11 on, and the number is for measuring only.

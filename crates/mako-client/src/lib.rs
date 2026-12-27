@@ -153,6 +153,8 @@ fn run_client() -> Result<()> {
     .init();
 
     crash::install();
+    // Here and nowhere else: both game versions come through this function.
+    mako_sysmem::start_returning_memory();
 
     test_panic("startup");
 

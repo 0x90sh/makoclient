@@ -5922,8 +5922,12 @@ impl Game {
                     &mut |path| files.read(path),
                 );
             }
-            self.near
-                .find(&self.world, &self.assets.block_kinds, [eye.x, eye.y, eye.z]);
+            self.near.find(
+                &self.world,
+                &self.assets.block_kinds,
+                eye.to_array(),
+                self.view_cam.eye().to_array(),
+            );
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
@@ -6050,6 +6054,7 @@ impl Game {
                 let signs = SignScene {
                     world: &self.world,
                     registry: &self.assets.registry,
+                    near: &self.near,
                     camera: &self.view_cam,
                     lang: self.chat.lang(),
                 };

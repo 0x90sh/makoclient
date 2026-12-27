@@ -62,16 +62,8 @@ pub struct GpuInfo {
 
 /// The processor line of this machine, read once (`<cores>x <model name>`).
 pub fn read_cpu() -> Option<String> {
-    let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
-    let name = info
-        .lines()
-        .find_map(|l| l.strip_prefix("model name"))?
-        .split_once(':')?
-        .1
-        .trim()
-        .to_string();
-    let cores = info.lines().filter(|l| l.starts_with("processor")).count();
-    Some(format!("{cores}x {name}"))
+    let cpu = mako_sysmem::cpu()?;
+    Some(format!("{}x {}", cpu.threads, cpu.name))
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -231,27 +223,10 @@ pub struct FpsCounter {
 /// This process's resident memory and the machine's total, in MB.
 fn read_memory() -> Option<(u64, u64)> {
     const MB: u64 = 1024 * 1024;
-    if !cfg!(target_os = "linux") {
-        return Some((
-            mako_client_base::debug_screen::process_memory()? / MB,
-            mako_client_base::debug_screen::system().ram? / MB,
-        ));
-    }
-    let pages: u64 = std::fs::read_to_string("/proc/self/statm")
-        .ok()?
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()?;
-    let total_kb: u64 = std::fs::read_to_string("/proc/meminfo")
-        .ok()?
-        .lines()
-        .find_map(|l| l.strip_prefix("MemTotal:"))?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
-    Some((pages * 4096 / (1024 * 1024), total_kb / 1024))
+    Some((
+        mako_sysmem::process_memory()? / MB,
+        mako_sysmem::total_memory()? / MB,
+    ))
 }
 
 impl FpsCounter {

@@ -152,7 +152,7 @@ The test world maps block names to physics by hand (stone, air, water, lava, cob
 
 The founder asked for a separate place for the 1.21.11 world and left the details to the agent. Chosen: option B for now.
 
-- New crate `crates/mako-world-v774` holds the 1.21.11 world: block state ids as plain `u32`, per-dimension minimum y and height, sections stored as one value when uniform, else a palette with one byte per block (or full ids past 256 states).
+- New crate `crates/mako-world-v774` holds the 1.21.11 world: block state ids as plain `u32`, per-dimension minimum y and height, sections stored as one value when uniform, else a palette with 1, 2, 4 or 8 bits per block (one byte per block until 2026-12-27), or full ids past 256 states. A light layer with one level takes one byte.
 - `mako-world`, `mako-physics` and the 1.8.9 mesher stay unchanged, so the 1.8.9 closed beta (early December 2026) carries no risk from this work.
 - Cost, as before: the renderer, physics and features that read the world will need a second path for 1.21.11. When 1.21.11 is playable, merging both worlds (old option A) is decided again with real numbers.
 

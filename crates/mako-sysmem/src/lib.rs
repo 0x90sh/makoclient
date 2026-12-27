@@ -34,9 +34,27 @@ pub fn process_memory() -> Option<u64> {
     os::process_memory()
 }
 
+/// The most this process has held in RAM at once. `None` on Windows.
+pub fn peak_memory() -> Option<u64> {
+    os::peak_memory()
+}
+
 /// The RAM of the machine that the system can use.
 pub fn total_memory() -> Option<u64> {
     os::total_memory()
+}
+
+/// The processor as its maker names it, such as `AMD Ryzen 7 5800X 8-Core Processor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cpu {
+    pub name: String,
+    /// The hardware threads the system runs, also those this process may not use.
+    pub threads: usize,
+}
+
+/// `None` on Windows, and on Linux where the kernel does not know the name (most ARM processors).
+pub fn cpu() -> Option<Cpu> {
+    os::cpu()
 }
 
 /// What Windows says about itself: the version `RtlGetVersion` reports (it is not changed by compatibility
@@ -131,6 +149,14 @@ mod tests {
         let total = total_memory().unwrap_or(0);
         assert!(used > 0);
         assert!(total > used);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_peak_is_at_least_what_was_held_before_it_was_read() {
+        let used = process_memory().unwrap_or(0);
+        // The kernel adds pages up per processor, so two readings differ by a little.
+        assert!(peak_memory().unwrap_or(0) + (8 << 20) >= used);
     }
 
     #[test]

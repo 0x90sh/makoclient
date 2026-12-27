@@ -2985,8 +2985,10 @@ impl LocalPlayer {
         )
     }
 
-    /// The entities the crosshair can meet from where the player looks now: `pick_targets`
-    /// without those out of reach, which a crowd in view mostly is.
+    /// The entities the crosshair can meet from where the player stands now, with boxes adjusted
+    /// for their metadata and attributes. Those out of reach, which a crowd in view mostly is, are
+    /// left out. The iterator is lazy: no entity is inspected unless a click or the charged-attack
+    /// indicator consumes it.
     pub fn targets_in_reach<'a>(
         &self,
         world: &'a World,
@@ -4180,19 +4182,7 @@ fn spectator_opens_entity(name: &str) -> bool {
         || name.ends_with("_chest_raft")
 }
 
-/// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
-/// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
-pub fn pick_targets(
-    world: &mako_world_v774::World,
-    scale_attribute: Option<i32>,
-) -> impl Iterator<Item = PickTarget> + '_ {
-    world
-        .entities
-        .iter()
-        .filter_map(move |entity| pick_target(world, entity, scale_attribute))
-}
-
-/// `pick_targets` without those whose box cannot come within `reach` of `at`.
+/// The entities the crosshair may target whose box can come within `reach` of `at`.
 fn targets_near(
     world: &World,
     scale_attribute: Option<i32>,

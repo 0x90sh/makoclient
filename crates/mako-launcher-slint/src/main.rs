@@ -126,12 +126,13 @@ fn run_window() -> Result<()> {
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {
         let running = launcher::lock(&launcher).is_ok_and(|mut launcher| launcher.running());
-        if !running {
-            let _ = slint::quit_event_loop();
-        }
-        #[cfg(target_os = "macos")]
         if running {
+            // Every way back is `pages::show_window`, which wakes the pollers again.
+            pages::awake::set_hidden(true);
+            #[cfg(target_os = "macos")]
             macos::hide_app();
+        } else {
+            let _ = slint::quit_event_loop();
         }
         slint::CloseRequestResponse::HideWindow
     });

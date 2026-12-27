@@ -18,6 +18,10 @@ pub fn process_memory() -> Option<u64> {
     resident.checked_mul(u64::try_from(page).ok()?)
 }
 
+pub fn peak_memory() -> Option<u64> {
+    meminfo(&fs::read_to_string("/proc/self/status").ok()?, "VmHWM")
+}
+
 pub fn total_memory() -> Option<u64> {
     meminfo(&fs::read_to_string("/proc/meminfo").ok()?, "MemTotal")
 }
@@ -52,13 +56,29 @@ pub fn use_small_pages_on_small_machines() {
     unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, on, unused, unused, unused) };
 }
 
-/// The bytes behind `name` in `/proc/meminfo`, whose values are in KiB.
+/// The bytes behind `name` in `/proc/meminfo` or `/proc/self/status`, whose sizes are in KiB.
 fn meminfo(text: &str, name: &str) -> Option<u64> {
     let value = text
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))?;
     let kib: u64 = value.trim().trim_end_matches("kB").trim().parse().ok()?;
     kib.checked_mul(1024)
+}
+
+pub fn cpu() -> Option<crate::Cpu> {
+    cpuinfo(&fs::read_to_string("/proc/cpuinfo").ok()?)
+}
+
+fn cpuinfo(text: &str) -> Option<crate::Cpu> {
+    let (_, name) = text
+        .lines()
+        .find_map(|line| line.strip_prefix("model name"))?
+        .split_once(':')?;
+    let threads = text.lines().filter(|line| line.starts_with("processor"));
+    Some(crate::Cpu {
+        name: name.trim().to_string(),
+        threads: threads.count(),
+    })
 }
 
 pub fn system_version() -> Option<crate::SystemVersion> {
@@ -320,5 +340,33 @@ mod tests {
         assert_eq!(meminfo(text, "MemAvailable"), Some(6 << 30));
         assert_eq!(meminfo(text, "Mem"), None);
         assert_eq!(meminfo("MemTotal: lots kB\n", "MemTotal"), None);
+        let text = "MemTotal:  2048 kB\nMemFree: 1 kB\n";
+        assert_eq!(meminfo(text, "MemTotal"), Some(2 << 20));
+        assert_eq!(meminfo("nothing", "MemTotal"), None);
+    }
+
+    #[test]
+    fn the_sizes_of_a_process_are_read_in_bytes() {
+        let status = "Name:\tx\nVmHWM:\t    2048 kB\nVmRSS:\t1024 kB\n";
+        assert_eq!(meminfo(status, "VmRSS"), Some(1024 * 1024));
+        assert_eq!(meminfo(status, "VmHWM"), Some(2048 * 1024));
+        assert_eq!(meminfo(status, "VmSwap"), None);
+    }
+
+    #[test]
+    fn the_processor_has_a_name_and_a_number_of_threads() {
+        let thread = |number: u32| {
+            format!(
+                "processor\t: {number}\nvendor_id\t: AuthenticAMD\n\
+                 model\t\t: 80\nmodel name\t: AMD Ryzen 5 5600U: test \nflags\t\t: fpu\n\n"
+            )
+        };
+        let text = [thread(0), thread(1)].concat();
+        let expected = crate::Cpu {
+            name: "AMD Ryzen 5 5600U: test".into(),
+            threads: 2,
+        };
+        assert_eq!(cpuinfo(&text), Some(expected));
+        assert_eq!(cpuinfo("processor\t: 0\nCPU part\t: 0xd08\n"), None);
     }
 }

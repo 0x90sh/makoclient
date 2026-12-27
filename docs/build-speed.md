@@ -162,8 +162,14 @@ Everything above is about how long a build takes. This part is about how fast th
 **Before turning PGO on for releases:** training is `--benchmark` only, which is 1.8.9 rendering and the integrated
 server. The 1.21.11 game and network decode are not in the profile, so LLVM treats them as cold. The build passes
 `-pgso=false` so that cold code is not optimised for size, but calls that never ran are still inlined less than
-without PGO. Measure 1.21.11 with and without PGO first, or add a 1.21.11 run to `--benchmark` and to
-`TRAINING_RUNS`.
+without PGO. Measure 1.21.11 with and without PGO first, or add a 1.21.11 run to `TRAINING_RUNS`.
+`--benchmark --game-version 1.21.11` exists, but two things are missing for that:
+
+- Files: the PGO jobs fetch only the 1.8.9 game. The run needs the 1.21.11 client jar
+  (`MAKO_GAME_VERSION=1.21.11 tools/fetch-minecraft-files.sh`) and `blocks.json`, `items.json` and `registries.json`
+  in `versions/1.21.11/reports`, which Mojang's data generator makes with Java 21 from the server jar. Only
+  `shot-scenarios.yml` does that today.
+- A result: the 1.21.11 run prints its frame times and writes no `--result` file, which `train()` waits for.
 
 ## Float maths
 
