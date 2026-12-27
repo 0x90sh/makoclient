@@ -3150,6 +3150,19 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.accessory_quads, glint_slot());
             }
         }
+        if only_head && body == Body::SeeThrough {
+            self.quads.retain(|quad| quad.part == "head");
+        }
+        if body != Body::Shown && !outline::leaves_out_body(entity, name) {
+            mesh.push_outline_only(&self.quads, false, slot, tex_size);
+            // The wool of an invisible sheep has its part in the outline
+            // (`1.21.11-shots-glow/18_hidden_layers`).
+            if name == "minecraft:sheep"
+                && let Some(wool) = mob_overlay_slot(index)
+            {
+                mesh.push_outline_only(&self.quads, true, wool, tex_size);
+            }
+        }
         match body {
             Body::Shown if outline::leaves_out_body(entity, name) => {
                 mesh.without_outline(|mesh| {
@@ -3160,17 +3173,12 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             }
             Body::SeeThrough => {
-                if only_head {
-                    self.quads.retain(|quad| quad.part == "head");
-                }
                 mesh.push_see_through(&self.quads, slot, tex_size, brightness);
-                mesh.push_outline_only(&self.quads, slot, tex_size);
                 if only_head {
                     return;
                 }
             }
-            Body::Hidden if outline::leaves_out_body(entity, name) => {}
-            Body::Hidden => mesh.push_outline_only(&self.quads, slot, tex_size),
+            Body::Hidden => {}
         }
         let shown = body == Body::Shown;
         if let Some(overlay) = mob_overlay_slot(index).filter(|_| shown || model.name == BREEZE) {
