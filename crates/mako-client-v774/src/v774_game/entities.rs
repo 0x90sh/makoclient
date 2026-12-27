@@ -1527,7 +1527,7 @@ impl EntitiesV774Client {
         {
             return;
         }
-        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let brightness = self.lit_by(scene.world, absolute.as_vec3(), 1.0, mesh);
         let age = mako_render::v774::crystal_age(pose.age);
         self.crystals.draw(
             entity,
@@ -2119,8 +2119,16 @@ impl EntitiesV774Client {
         (peak, rgb.map(|c| c / peak))
     }
 
+    #[cfg(test)]
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         self.light_at(world, pos, 1.0).0
+    }
+
+    /// The brightness at `pos`; what is pushed next takes the colour of the light there.
+    fn lit_by(&self, world: &World, pos: Vec3, eye: f32, mesh: &mut EntityMeshV774) -> f32 {
+        let (brightness, tint) = self.light_at(world, pos, eye);
+        mesh.set_light_tint(Some(tint));
+        brightness
     }
 
     /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
@@ -2245,6 +2253,7 @@ impl EntitiesV774Client {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
+            mesh.set_light_tint(None);
             if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
                 if entity.is_invisible() {
                     continue;
@@ -2259,7 +2268,7 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = self.brightness(world, absolute.as_vec3());
+                let brightness = self.lit_by(world, absolute.as_vec3(), 1.0, mesh);
                 if kind.is_item() {
                     if let Some(item) = thrown_item(world, entity, name) {
                         let matrix = thrown_matrix(position, eye);
@@ -2324,10 +2333,9 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                // A frame or painting is lit by the cell it hangs in (`light_at` looks one cell up,
-                // which is the ceiling for a frame on one).
-                let brightness =
-                    self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
+                // A frame or painting is lit by the cell it hangs in, not the one above it, which
+                // is the ceiling for a frame on one.
+                let brightness = self.lit_by(world, absolute.as_vec3(), 0.0, mesh);
                 match kind {
                     Kind::Painting => self
                         .hanging
@@ -2380,6 +2388,8 @@ impl EntitiesV774Client {
                         }
                     }
                     Kind::Orb => {
+                        // It shines by itself.
+                        mesh.set_light_tint(None);
                         let axes = hanging::camera_axes(camera.forward());
                         self.hanging.draw_orb(entity, position, age, axes, mesh);
                     }
@@ -2446,8 +2456,8 @@ impl EntitiesV774Client {
             self.draw_living(
                 scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
             );
-            mesh.set_light_tint(None);
         }
+        mesh.set_light_tint(None);
     }
 
     /// Draws a primed TNT or a falling block with its feet at `at`.
@@ -2556,11 +2566,12 @@ impl EntitiesV774Client {
             mesh,
         );
         let current = self.display_motion.current(entity.id, &base);
-        let brightness = match base.brightness {
-            Some((block, sky)) => self.light_levels(sky, block).0,
+        let (brightness, tint) = match base.brightness {
+            Some((block, sky)) => self.light_levels(sky, block),
             // A display is lit by the cell it is in, not the one above its feet.
-            None => self.light_at(world, absolute.as_vec3(), 0.0).0,
+            None => self.light_at(world, absolute.as_vec3(), 0.0),
         };
+        mesh.set_light_tint(Some(tint));
         let pose = Mat4::from_translation(position)
             * crate::v774_displays::billboard_rotation(
                 base.billboard,
