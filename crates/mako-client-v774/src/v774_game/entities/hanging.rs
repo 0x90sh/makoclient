@@ -126,7 +126,12 @@ pub fn map_id_of(stack: &Slot) -> Option<i32> {
 
 /// The matrix of a map in this frame, from the map's pixel space.
 pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
-    frame_map_matrix(position, facing(entity), frame_rotation(entity))
+    frame_map_matrix(
+        position,
+        facing(entity),
+        frame_rotation(entity),
+        !entity.is_invisible(),
+    )
 }
 
 /// The file with the picture of a painting, `None` for a name that is no name of a file.
@@ -372,22 +377,25 @@ impl Hanging {
         mesh: &mut EntityMeshV774,
     ) -> Mat4 {
         let direction = facing(entity);
+        let framed = !entity.is_invisible();
         let model = if holds_map && !self.map_model.is_empty() {
             &self.map_model
         } else {
             &self.model
         };
-        model.quads(position, direction, &mut self.front);
-        let cell = if glow { GLOW_CELL } else { FRAME_CELL };
-        mesh.push(
-            &self.front,
-            false,
-            cell_slot(cell),
-            FRAME_TEX_SIZE,
-            brightness,
-            false,
-        );
-        frame_item_matrix(position, direction, frame_rotation(entity), 0.5)
+        if framed {
+            model.quads(position, direction, &mut self.front);
+            let cell = if glow { GLOW_CELL } else { FRAME_CELL };
+            mesh.push(
+                &self.front,
+                false,
+                cell_slot(cell),
+                FRAME_TEX_SIZE,
+                brightness,
+                false,
+            );
+        }
+        frame_item_matrix(position, direction, frame_rotation(entity), 0.5, framed)
     }
 
     /// Draws an orb as a sprite facing the camera.
