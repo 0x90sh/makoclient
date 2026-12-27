@@ -1644,6 +1644,12 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The server took the player out of the world: nothing ticks until the next Join Game.
+    pub fn leave_world(&mut self) {
+        self.positioned = false;
+        self.riding = None;
+    }
+
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
     pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
         self.player.ultrawarm = ultrawarm;
@@ -2417,8 +2423,7 @@ impl LocalPlayer {
             // The acknowledgement is the last packet; the player is gone until the next join.
             PlayEvent::StartConfiguration => {
                 out.push(Outgoing::AcknowledgeConfiguration);
-                self.positioned = false;
-                self.riding = None;
+                self.leave_world();
                 return false;
             }
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
