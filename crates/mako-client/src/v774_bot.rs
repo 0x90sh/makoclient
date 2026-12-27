@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
-use mako_physics_v774::{BlockPhysicsTable, Input, WorldCollider};
+use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
@@ -182,7 +182,38 @@ impl Bot {
             .turn(counts(yaw_delta) * step, counts(pitch_delta) * step);
     }
 
+    /// The server's side of a dig, next to the `dig trace sent` lines.
+    fn log_blocks(&self, event: &PlayEvent) {
+        match event {
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                log::info!("dig trace recv ack {sequence}");
+            }
+            PlayEvent::BlockUpdate(update) => {
+                let at = update.location;
+                log::info!(
+                    "dig trace recv block {} {} {} is {}",
+                    at.x,
+                    at.y,
+                    at.z,
+                    update.block_state
+                );
+            }
+            PlayEvent::SectionBlocksUpdate(update) => {
+                let blocks: Vec<_> = update
+                    .records
+                    .iter()
+                    .map(|change| (change.x, change.y, change.z, change.state))
+                    .collect();
+                log::info!("dig trace recv section {:?} {blocks:?}", update.section);
+            }
+            _ => {}
+        }
+    }
+
     fn apply(&mut self, event: PlayEvent) {
+        if self.trace {
+            self.log_blocks(&event);
+        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
@@ -249,7 +280,7 @@ impl Bot {
                 let _ = self.world.apply_block_update(&update);
             }
             PlayEvent::SectionBlocksUpdate(update) => {
-                self.world.apply_section_blocks_update(&update);
+                self.local.apply_section_update(&mut self.world, &update);
             }
             PlayEvent::Chat { text, .. } => log::info!("chat: {text}"),
             PlayEvent::PlayerChat(chat) => log::info!("chat: {}", chat.plain_text()),
@@ -590,6 +621,17 @@ fn run_tick(
             && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
         {
             log::info!("mount jump sent {}", command.jump_boost);
+        }
+        if trace && let Outgoing::Interact(InteractionPacket::Action(action)) = &packet {
+            let at = action.location;
+            log::info!(
+                "dig trace sent status {} at {} {} {} sequence {} in tick {number}",
+                action.status,
+                at.x,
+                at.y,
+                at.z,
+                action.sequence
+            );
         }
         packet
             .send(sender)

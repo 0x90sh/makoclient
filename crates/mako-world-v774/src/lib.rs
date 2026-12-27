@@ -864,6 +864,15 @@ impl World {
     }
 
     pub fn apply_section_blocks_update(&mut self, update: &SectionBlocksUpdate) -> usize {
+        self.apply_section_blocks_update_unless(update, |_, _| false)
+    }
+
+    /// Applies the update except for the blocks `held` keeps for itself.
+    pub fn apply_section_blocks_update_unless(
+        &mut self,
+        update: &SectionBlocksUpdate,
+        mut held: impl FnMut([i32; 3], BlockState) -> bool,
+    ) -> usize {
         let Some(section_y_base) = update.section.y.checked_mul(16) else {
             return 0;
         };
@@ -873,12 +882,14 @@ impl World {
             return 0;
         }
         for change in &update.records {
-            self.set_block(
+            let at = [
                 update.section.x.wrapping_mul(16) + i32::from(change.x & 15),
                 section_y_base + i32::from(change.y & 15),
                 update.section.z.wrapping_mul(16) + i32::from(change.z & 15),
-                change.state,
-            );
+            ];
+            if !held(at, change.state) {
+                self.set_block(at[0], at[1], at[2], change.state);
+            }
         }
         update.records.len()
     }
