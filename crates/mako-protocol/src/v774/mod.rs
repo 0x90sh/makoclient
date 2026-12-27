@@ -14,6 +14,7 @@ pub mod known_data;
 pub mod login;
 pub mod metadata;
 pub mod nbt;
+pub mod nbt_order;
 pub mod play;
 pub mod recipe_book;
 pub mod record;
