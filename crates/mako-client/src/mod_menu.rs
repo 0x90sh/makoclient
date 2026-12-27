@@ -2248,7 +2248,7 @@ impl ModMenu {
             self.pending_save = true;
         }
         if let Some(text) = live.options {
-            self.game = GameOptions::parse(&text);
+            self.game = self.game.imported(&text);
             self.game_changed = true;
             self.pending_save = true;
         }

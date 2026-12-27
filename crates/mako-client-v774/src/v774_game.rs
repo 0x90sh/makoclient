@@ -1217,6 +1217,7 @@ impl Game {
     /// Builds the game state for a start; the window and renderer come later
     /// in `resumed`.
     fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
+        GameOptions::take_over_video(crate::wheel::options_path().as_deref());
         #[allow(unused_mut)]
         let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
         #[cfg(feature = "dev")]
@@ -6219,6 +6220,7 @@ impl Game {
                     lang: self.chat.lang(),
                     style: self.tag_style,
                     scale_attribute: self.local.scale_attribute_id(),
+                    reach: &|entity, name| self.entities.draw_reach(&self.world, entity, name),
                     lighting: gfx.renderer.world().lighting(),
                 };
                 self.server_hud
