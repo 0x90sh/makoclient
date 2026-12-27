@@ -78,7 +78,9 @@ impl Shared {
 pub struct Practice {
     terrain: Terrain,
     spawn: [f64; 3],
-    saved: ChunkStore,
+    saved: Arc<ChunkStore>,
+    /// The saved chunks as they were when the world was opened, for far terrain that is turned on later.
+    opened: Option<Arc<ChunkStore>>,
     center: (i32, i32),
     view: i32,
     full_radius: i32,
@@ -141,11 +143,16 @@ impl Practice {
     }
 
     pub fn saved_mut(&mut self) -> &mut ChunkStore {
-        &mut self.saved
+        Arc::make_mut(&mut self.saved)
+    }
+
+    /// The terrain and the saved chunks the world was opened with, given out once.
+    pub fn take_opened(&mut self) -> Option<(Terrain, Arc<ChunkStore>)> {
+        Some((self.terrain, self.opened.take()?))
     }
 
     pub fn keep_edited(&mut self, cx: i32, cz: i32, chunk: SavedChunk) {
-        self.saved.insert(cx, cz, chunk.clone());
+        self.saved_mut().insert(cx, cz, chunk.clone());
         self.evicted.push((cx, cz, chunk));
     }
 
@@ -277,9 +284,11 @@ pub fn open(
     let ram_cap = chunk_ram::cap_bytes(ram_mib, mako_sysmem::total_memory());
     shared.ram().set_cap(ram_cap);
     spawn_workers(terrain, &shared);
+    let saved = Arc::new(saved);
     let session = Practice {
         terrain,
         spawn,
+        opened: Some(Arc::clone(&saved)),
         saved,
         center: near,
         view: 12,
@@ -1057,10 +1066,27 @@ mod tests {
     }
 
     #[test]
+    fn the_chunks_the_world_was_opened_with_are_given_out_once_and_without_later_edits() {
+        let stored = |state| SavedChunk {
+            sections: vec![(4, Box::new([state; SECTION_VOLUME]))],
+        };
+        let mut saved = ChunkStore::default();
+        saved.insert(9, 9, stored(16));
+        let (mut session, _, _) = open(Terrain::new(0), saved, None);
+        session.keep_edited(9, 9, stored(32));
+        session.saved_mut().insert(8, 8, stored(32));
+        let (_, opened) = session.take_opened().unwrap();
+        assert_eq!(opened.get(9, 9), Some(&stored(16)));
+        assert_eq!(opened.len(), 1);
+        assert_eq!(session.saved.get(9, 9), Some(&stored(32)));
+        assert!(session.take_opened().is_none());
+    }
+
+    #[test]
     fn an_edited_column_comes_back_from_ram() {
         let (mut session, mut world, spawn, at) = edit_walk_away(0);
         let pos = (at[0].div_euclid(16), at[2].div_euclid(16));
-        assert!(session.saved.remove(pos.0, pos.1));
+        assert!(session.saved_mut().remove(pos.0, pos.1));
         let before = session.ram_stats();
         settle(&mut session, &mut world, spawn[0], spawn[2]);
         assert_eq!(world.block(at[0], at[1], at[2]), BlockState::new(20, 0));

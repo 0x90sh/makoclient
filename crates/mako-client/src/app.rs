@@ -309,6 +309,8 @@ pub struct App {
     world: World,
     net: Option<NetSession>,
     sandbox: Option<Practice>,
+    /// The far terrain of the open world while its saved chunks are read.
+    far_surface: Option<Receiver<Arc<WorldSurface>>>,
     survival: Option<Survival>,
     mobs: Mobs,
     block_ticks: Option<BlockTicks>,
@@ -1626,6 +1628,7 @@ impl App {
             world: World::new(),
             net: None,
             sandbox: None,
+            far_surface: None,
             survival: None,
             mobs: Mobs::default(),
             block_ticks: None,
@@ -2605,13 +2608,17 @@ impl App {
         };
         let resume = meta.player.filter(|_| !player_data.dead);
         let terrain = meta.terrain();
-        let surface = Arc::new(WorldSurface::new(terrain, &store));
         let view = self.options.benchmark.as_ref().and_then(|b| b.view);
         let start = match view {
             Some(view) => Some(benchmark_start(&terrain, view)),
             None => resume.map(|player| [player.x, player.y, player.z]),
         };
-        let (session, world, spawn) = sandbox::open(terrain, store, start);
+        let (mut session, world, spawn) = sandbox::open(terrain, store, start);
+        let surface = self
+            .game_options
+            .far_chunks()
+            .and_then(|_| session.take_opened())
+            .map(|(terrain, saved)| Arc::new(WorldSurface::new(terrain, &saved)));
         self.reset_world();
         self.difficulty = Some(meta.difficulty.id());
         self.flat_world = meta.world_type == mako_integrated_server::WorldType::Flat;
@@ -2621,7 +2628,9 @@ impl App {
                 self.mobs.set_spawning(false);
             }
         }
-        if let Some(gfx) = &mut self.gfx {
+        if let Some(surface) = surface
+            && let Some(gfx) = &mut self.gfx
+        {
             gfx.renderer.set_lod_source(Some(surface));
         }
         self.server = None;
@@ -2846,6 +2855,7 @@ impl App {
             teardown::drop_later(sandbox);
         }
         self.world_start = None;
+        self.far_surface = None;
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_lod_source(None);
         }
@@ -4481,7 +4491,41 @@ impl App {
         }
     }
 
+    /// Reads the saved chunks for far terrain that is turned on while a world is open, on a thread of its own.
+    /// It shows them as they were when the world was opened, like far terrain that was on from the start.
+    fn prepare_far_surface(&mut self) {
+        if let Some(reading) = &self.far_surface {
+            match reading.try_recv() {
+                Ok(surface) => {
+                    self.far_surface = None;
+                    if let Some(gfx) = &mut self.gfx {
+                        gfx.renderer.set_lod_source(Some(surface));
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.far_surface = None,
+            }
+        }
+        if self.game_options.far_chunks().is_none() {
+            return;
+        }
+        let Some((terrain, saved)) = self.sandbox.as_mut().and_then(Practice::take_opened) else {
+            return;
+        };
+        let (sender, receiver) = channel();
+        let reader = std::thread::Builder::new()
+            .name("mako-far-surface".into())
+            .spawn(move || {
+                let _ = sender.send(Arc::new(WorldSurface::beside_the_game(terrain, &saved)));
+            });
+        match reader {
+            Ok(_) => self.far_surface = Some(receiver),
+            Err(error) => log::warn!("cannot read the saved chunks for far terrain: {error}"),
+        }
+    }
+
     fn sync_far_distance(&mut self) {
+        self.prepare_far_surface();
         let view = self.view_chunks();
         let Some(gfx) = &mut self.gfx else {
             return;
