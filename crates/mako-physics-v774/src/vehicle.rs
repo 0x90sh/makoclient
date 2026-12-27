@@ -42,7 +42,6 @@ const PADDLE_TURN_PUSH: f32 = 0.005;
 const SPLASH_LIFT: f64 = 0.101;
 /// A move shorter than this (squared) after collision is dropped when something blocked it.
 const MIN_MOVE_SQ: f64 = 1.0e-7;
-const SMALLEST_BLOCK: f64 = 1.0e-5;
 /// How many cells up a boat that splashes into a water column looks for the surface.
 const WATER_SEARCH_LIMIT: i32 = 256;
 
@@ -559,12 +558,13 @@ impl Boat {
             self.position[1] += res.dy;
             self.position[2] += res.dz;
         }
-        // Any change counts as blocked, even a move shorter than the collision epsilon that a
-        // nearby box rounded to zero (pinned at the wall in `ride_boat_turn`).
+        // A sideways move too short for the collision is dropped, but does not count as blocked:
+        // the largest one in the recordings is 9.9e-8 (`boat_honey_drop`), the smallest that does
+        // count was cut by 6.4e-4 (`boat_snap`).
         let (blocked_x, blocked_y, blocked_z) = (
-            (res.dx - dx).abs() >= SMALLEST_BLOCK,
+            (res.dx - dx).abs() >= COLLISION_EPSILON,
             res.dy != dy,
-            (res.dz - dz).abs() >= SMALLEST_BLOCK,
+            (res.dz - dz).abs() >= COLLISION_EPSILON,
         );
         self.horizontal_collision = blocked_x || blocked_z;
         self.on_ground = blocked_y && dy < 0.0;
