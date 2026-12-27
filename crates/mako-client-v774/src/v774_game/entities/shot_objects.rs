@@ -501,7 +501,7 @@ mod tests {
         ];
         assert!(places.into_iter().all(texels));
         let area: u32 = places.iter().map(|p| p.size[0] * p.size[1]).sum();
-        let white = cells.iter().flat_map(|c| c.2.chunks_exact(4));
+        let white = cells.iter().flat_map(|c| c.2.as_chunks::<4>().0);
         assert_eq!(white.filter(|t| t[0] == 255).count(), area as usize);
         assert_eq!(shot_object_cells(|_, _| None).len(), usize::from(CELLS));
     }
