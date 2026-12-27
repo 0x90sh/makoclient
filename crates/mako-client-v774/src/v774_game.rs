@@ -4705,7 +4705,11 @@ impl Game {
             };
             let held = self.local.use_of(stack, registries);
             let [x, y, z] = entity.position;
-            let eye = [x, y + v774_spectator_view::eye_height(PLAYER, entity), z];
+            let eye = [
+                x,
+                y + crate::v774_spectator_view::eye_height(PLAYER, entity),
+                z,
+            ];
             let (yaw, pitch) = (entity.yaw, entity.pitch);
             if held.tool == Some(HeldTool::Brush) {
                 let blocks = WorldCollider::new(&self.world, &self.assets.registry)
