@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use mako_client_v774::v774_chat::{ChatOverlay, Doubt, Send};
+use mako_client_v774::v774_chat::{ChatOverlay, ClickOutcome, Doubt, Send};
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::{Commands, SystemChat};
 use mako_render::Ui;
@@ -55,6 +55,14 @@ fn tree() -> Result<(Commands, usize)> {
         .ok_or("no commands")?;
     let size = commands["wire"].as_str().ok_or("wire")?.len() / 2;
     Ok((body(commands)?, size))
+}
+
+/// Draws the chat and clicks it at GUI coordinates.
+fn click(chat: &mut ChatOverlay, now: Instant, cursor: (f32, f32)) -> ClickOutcome {
+    let mut drawn = Ui::new();
+    drawn.begin(WINDOW.0, WINDOW.1, GUI_SCALE);
+    chat.draw(&mut drawn, now, cursor);
+    chat.press(cursor, false)
 }
 
 /// A chat command's packet body: the recorded ones are short, so their length is one byte.
@@ -138,10 +146,7 @@ fn clicks_on_the_chat_do_what_the_real_client_does() -> Result {
             }
             let half = f64::from(WINDOW.0) / f64::from(GUI_SCALE) / 2.0;
             let cursor = ((half + x) as f32, y as f32);
-            let mut drawn = Ui::new();
-            drawn.begin(WINDOW.0, WINDOW.1, GUI_SCALE);
-            chat.draw(&mut drawn, now, cursor);
-            let outcome = chat.press(cursor, false);
+            let outcome = click(&mut chat, now, cursor);
             clicks += 1;
             let mut ours = Vec::new();
             match &outcome.send {
@@ -180,5 +185,71 @@ fn clicks_on_the_chat_do_what_the_real_client_does() -> Result {
         clicks > 60 && asked > 30 && dialogs > 3,
         "{clicks} {asked} {dialogs}"
     );
+    Ok(())
+}
+
+/// On a server that sends no command tree the real client asks before every command, and the
+/// fields of a clicked payload go out in its own order (`tools/net-fixture-server.py`, scenes with
+/// "steps" in `camera_more.json`, oracle run 52141803730).
+#[test]
+fn clicks_without_a_command_tree_and_with_a_payload() -> Result {
+    const NETWORK: &str = "1.21.11-network";
+    const CUSTOM_CLICK: i64 = 0x41;
+    let scenes = read(&folder("scenarios", NETWORK).join("camera_more.json"))?;
+    let trace = read(&folder("traces", NETWORK).join("camera_more.json"))?;
+    let tracks = read(&folder("traces", NETWORK).join("camera_more-tracks.json"))?;
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let (mut asked, mut payloads) = (0, 0);
+    for scene in list(&scenes) {
+        let steps = list(&scene["steps"]);
+        let Some(at) = steps.iter().find(|step| step["do"] == "click") else {
+            continue;
+        };
+        let name = scene["name"].as_str().ok_or("name")?;
+        let now = Instant::now();
+        let mut chat = ChatOverlay::new(HashMap::new());
+        chat.set_chat_session(0, true);
+        for event in list(&scene["script"]) {
+            if event["kind"] == "raw" {
+                let raw = from_hex(event["hex"].as_str().ok_or("hex")?)?;
+                let message = SystemChat::decode_body(&mut raw.as_slice())?;
+                chat.system(&message.content, message.action_bar, now);
+            }
+        }
+        chat.open("", now);
+        let place = |key: &str| at[key].as_f64().unwrap_or(0.0) as f32;
+        let outcome = click(&mut chat, now, (place("x"), place("y")));
+        let track = list(&tracks);
+        let track = track
+            .iter()
+            .find(|entry| entry["scenario"] == name && entry["label"] == "track")
+            .ok_or("no track")?;
+        let asks = list(&track["ticks"])
+            .iter()
+            .any(|tick| tick["screen"] == "ConfirmScreen");
+        assert_eq!(outcome.ask_command.is_some(), asks, "{name}");
+        assert_eq!(outcome.send, None, "{name}");
+        if let Some((doubt, _)) = outcome.ask_command {
+            assert_eq!(doubt, Doubt::Unknown, "{name}");
+            asked += 1;
+        }
+        let recorded = list(&trace["scenarios"]);
+        let recorded = recorded.iter().find(|entry| entry["name"] == name);
+        let events = list(&recorded.ok_or("no recording")?["connections"][0]["events"]);
+        let real = events
+            .iter()
+            .filter(|event| event["dir"] == "in" && event["id"] == CUSTOM_CLICK)
+            .map(|event| from_hex(event["hex"].as_str().ok_or("hex")?))
+            .collect::<Result<Vec<_>>>()?;
+        let mut ours = Vec::new();
+        if let Some(custom) = &outcome.custom {
+            let mut wire = Vec::new();
+            custom.encode_body(&mut wire)?;
+            ours.push(wire);
+            payloads += 1;
+        }
+        assert_eq!(ours, real, "{name}");
+    }
+    assert_eq!((asked, payloads), (3, 2));
     Ok(())
 }

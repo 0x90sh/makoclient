@@ -1804,8 +1804,13 @@ impl ChatOverlay {
             }
             Some(ClickEvent::RunCommand(command)) => {
                 let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                let tree = self.tree.as_ref();
-                match tree.and_then(|tree| tree.doubt(&self.known, &command)) {
+                // Without a command tree every command is an unknown one (`no_tree_*` in
+                // `scenarios/1.21.11-network/camera_more.json`).
+                let doubt = match &self.tree {
+                    Some(tree) => tree.doubt(&self.known, &command),
+                    None => Some(Doubt::Unknown),
+                };
+                match doubt {
                     Some(doubt) => outcome.ask_command = Some((doubt, command)),
                     None => outcome.send = Some(Send::Command(command)),
                 }
