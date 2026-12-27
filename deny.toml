@@ -89,6 +89,12 @@ ignore = true
 multiple-versions = "allow"
 wildcards = "allow"
 
+# Game maths must be the same in every build. glam's `fast-math` turns `a * b + c` into fused instructions when the
+# target has FMA (the x86-64-v3 client) and changes the results.
+[[bans.features]]
+crate = "glam"
+deny = ["fast-math"]
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

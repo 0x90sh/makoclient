@@ -19,6 +19,14 @@ on:
         description: Build the unsigned Windows installers and zips (x64 and ARM64). The signed x64 installer is built on the founder's PC.
         type: boolean
         default: true
+      v3:
+        description: Also ship the x86-64-v3 (AVX2) client (x86-64 only). Also on when the repository variable MAKO_RELEASE_V3 is true.
+        type: boolean
+        default: false
+      pgo:
+        description: Build the x86-64 client with profile-guided optimization. Also on when the repository variable MAKO_RELEASE_PGO is true.
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -49,6 +57,8 @@ jobs:
     env:
       TAG: ${{ inputs.tag }}
       REPO: ${{ github.repository }}
+      FAST_V3: ${{ matrix.arch == 'x86_64' && (inputs.v3 || vars.MAKO_RELEASE_V3 == 'true') }}
+      FAST_PGO: ${{ matrix.arch == 'x86_64' && (inputs.pgo || vars.MAKO_RELEASE_PGO == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,6 +74,17 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: tauri-cli@2
+      - name: Training libraries and cargo-pgo
+        if: env.FAST_PGO == 'true'
+        run: |
+          sudo apt-get install -yq --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 jq
+          rustup component add llvm-tools-preview
+          command -v cargo-pgo >/dev/null || cargo install cargo-pgo --locked
+      - name: Minecraft files (from Mojang, never committed)
+        if: env.FAST_PGO == 'true'
+        run: |
+          bash tools/fetch-minecraft-files.sh "$RUNNER_TEMP/minecraft"
+          echo "MAKO_MINECRAFT_DIR=$RUNNER_TEMP/minecraft" >> "$GITHUB_ENV"
       - name: appimagetool 1.9.1 (pinned by SHA-256)
         run: |
           set -euo pipefail
@@ -74,6 +95,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MAKO_LINUX_UPDATE_KEY }}
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+          MAKO_PGO_BACKEND: vulkan
         run: |
           set -euo pipefail
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "MAKO_LINUX_UPDATE_KEY is missing from the linux-release environment." >&2; exit 1; }
@@ -81,7 +103,13 @@ jobs:
           [ "v$version" = "${TAG:-v$version}" ] || { echo "Tag $TAG does not match version $version in tauri.conf.json." >&2; exit 1; }
           export MAKO_UPDATE_PUBKEY="$(tr -d '\r\n' < tools/linux-update.key.pub)"
           export MAKO_UPDATE_ENDPOINT="https://github.com/$REPO/releases/latest/download/latest-linux-{{arch}}.json"
-          python3 tools/package-launcher-slint.py linux --release --release-dir ".local/release/$version"
+          flags=()
+          [ "$FAST_V3" = true ] && flags+=(--v3)
+          [ "$FAST_PGO" = true ] && flags+=(--pgo)
+          # PGO training runs the client: software Vulkan (lavapipe) under Xvfb.
+          runner=()
+          [ "$FAST_PGO" = true ] && runner=(xvfb-run -a -s "-screen 0 1280x720x24")
+          "${runner[@]}" python3 tools/package-launcher-slint.py linux --release --release-dir ".local/release/$version" "${flags[@]}"
           python3 tools/release-manifest.py --version "$version" \
             --endpoint "$MAKO_UPDATE_ENDPOINT" \
             --out ".local/release/$version" --artifact ".local/release/$version/MakoClient-$version-linux-${{ matrix.arch }}.AppImage" \
@@ -128,6 +156,8 @@ jobs:
     timeout-minutes: 120
     env:
       TAG: ${{ inputs.tag }}
+      FAST_V3: ${{ matrix.arch == 'x64' && (inputs.v3 || vars.MAKO_RELEASE_V3 == 'true') }}
+      FAST_PGO: ${{ matrix.arch == 'x64' && (inputs.pgo || vars.MAKO_RELEASE_PGO == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -142,9 +172,25 @@ jobs:
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
           $nsis = "C:\Program Files (x86)\NSIS"
           if (Test-Path $nsis) { $nsis | Out-File -Append -Encoding utf8 $env:GITHUB_PATH }
+      - name: cargo-pgo
+        if: env.FAST_PGO == 'true'
+        shell: pwsh
+        run: |
+          rustup component add llvm-tools-preview
+          if (-not (Get-Command cargo-pgo -ErrorAction SilentlyContinue)) { cargo install cargo-pgo --locked }
+      - name: Minecraft files (from Mojang, never committed)
+        if: env.FAST_PGO == 'true'
+        shell: bash
+        run: |
+          bash tools/fetch-minecraft-files.sh "$RUNNER_TEMP/minecraft"
+          echo "MAKO_MINECRAFT_DIR=$RUNNER_TEMP/minecraft" >> "$GITHUB_ENV"
       - name: Build the installer and zip, unsigned (the update key stays on the founder PC)
         shell: pwsh
-        run: python tools/package-launcher-slint.py windows --arch ${{ matrix.arch }}
+        run: |
+          $flags = @()
+          if ($env:FAST_V3 -eq 'true') { $flags += '--v3' }
+          if ($env:FAST_PGO -eq 'true') { $flags += '--pgo' }
+          python tools/package-launcher-slint.py windows --arch ${{ matrix.arch }} @flags
       - name: Checksums
         shell: pwsh
         run: |
