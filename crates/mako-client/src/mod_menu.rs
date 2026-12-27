@@ -8610,10 +8610,9 @@ mod tests {
         let freelook = mako_mods::find(mako_mods::FREELOOK).unwrap();
         let query = search_query("  FrEe   ");
         assert_eq!(query, "free");
-        assert!(matches(freelook, Filter::All, &query, &mods));
-        assert!(!matches(freelook, Filter::Favorites, &query, &mods));
-        assert!(matches(freelook, Filter::All, "", &mods));
-        assert!(!matches(freelook, Filter::All, "zzz", &mods));
+        assert!(contains_query(freelook.name, &query));
+        assert!(matches(freelook, Filter::All, &mods));
+        assert!(!matches(freelook, Filter::Favorites, &mods));
         assert!(contains_query("Toggle Sprint", "sprint"));
         assert!(!contains_query("abc", "abcd"));
         let mut digits = [0u8; 4];
