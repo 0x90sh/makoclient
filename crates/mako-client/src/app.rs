@@ -1874,6 +1874,7 @@ impl App {
                 .create_window(
                     Window::default_attributes()
                         .with_title(TITLE)
+                        .with_window_icon(mako_client_base::window_icon::mako_icon())
                         .with_visible(!self.options.smoke)
                         .with_inner_size({
                             let (w, h) = self
