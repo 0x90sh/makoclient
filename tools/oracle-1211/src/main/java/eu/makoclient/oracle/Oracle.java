@@ -2113,7 +2113,7 @@ public final class Oracle {
 		o.keyPlayerList.setDown(input.tab);
 		if (input.chat && mc.screen == null) {
 			KeyMapping.click(o.keyChat.getDefaultKey());
-		} else if (!input.chat && mc.screen instanceof ChatScreen) {
+		} else if (!input.chat && !scenario.keepChat && mc.screen instanceof ChatScreen) {
 			mc.setScreen(null);
 		}
 		if (input.useClick) {
