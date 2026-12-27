@@ -254,6 +254,13 @@ impl DroppedItems {
             let Some(kind) = world.entity_name(entity.id) else {
                 continue;
             };
+            if super::holders::shows_ground_item(kind)
+                && let Some(stack) = entity.equipment.get(&MAIN_HAND)
+                && !stack.is_empty()
+                && let Some(name) = super::item_look(world, stack)
+            {
+                self.ensure(&name, bake);
+            }
             if let Some(state) = super::carried_block(kind, entity) {
                 let key = self.state_key(state);
                 self.ensure(&key, bake);
@@ -277,14 +284,14 @@ impl DroppedItems {
             let item = if kind == ITEM_ENTITY {
                 stack_of(entity).and_then(|stack| super::item_look(world, stack))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
-                thrown_item(world, entity, kind).map(Into::into)
+                thrown_item(world, entity, kind)
             } else if matches!(
                 super::hanging::kind_of(kind),
                 Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
             ) {
                 super::hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
             } else {
-                super::shot_objects::item(world, entity, kind).map(Into::into)
+                super::shot_objects::item(world, entity, kind)
             };
             if let Some(name) = item {
                 self.ensure(&name, bake);
@@ -548,6 +555,25 @@ impl DroppedItems {
         push_quads(item, matrix, &mut self.quads);
         self.textures = Arc::clone(&sprite.textures);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
+        if glint {
+            self.draw_glint(mesh);
+        }
+    }
+
+    /// Draws an item as it lies on the ground, at `place` (a mob's mouth or crossed arms).
+    pub fn draw_ground_item(
+        &mut self,
+        name: &str,
+        place: Mat4,
+        brightness: f32,
+        glint: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
+            return;
+        };
+        let matrix = place * display_matrix(&sprite.contexts.ground);
+        self.draw_sprite(name, matrix, brightness, mesh);
         if glint {
             self.draw_glint(mesh);
         }

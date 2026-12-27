@@ -4005,8 +4005,8 @@ impl Shots {
                 let value = match (index, word(3)) {
                     (_, "true") => EntityDataValue::Boolean(true),
                     (_, "false") => EntityDataValue::Boolean(false),
-                    // The flags of every entity, of a living one and of a mob.
-                    (0 | 8 | 15, value) => EntityDataValue::Byte(value.parse()?),
+                    // The flags of every entity, of a living one, of a mob and of a vex.
+                    (0 | 8 | 15 | 16, value) => EntityDataValue::Byte(value.parse()?),
                     (_, value) => EntityDataValue::Int(value.parse()?),
                 };
                 for (id, .., tags) in &self.summoned {
@@ -5108,8 +5108,10 @@ impl Shots {
                         )),
                     });
                 }
-                if raw_type == "minecraft:item"
-                    && let Some(at) = line.find("Item:{id:\"")
+                if matches!(
+                    raw_type,
+                    "minecraft:item" | "minecraft:splash_potion" | "minecraft:lingering_potion"
+                ) && let Some(at) = line.find("Item:{id:\"")
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");

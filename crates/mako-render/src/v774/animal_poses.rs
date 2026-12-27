@@ -255,6 +255,40 @@ pub fn fox(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
 }
 
 /// The haunches and forelegs of a hopping rabbit.
+/// How an allay hovers, flies and carries: its bob, the beat of its wings and the arms it holds an
+/// item out with (`1.21.11-model-mobs`, oracle run 52117287179, and `1.21.11-mob-items`, 52146212719).
+pub fn allay(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let flies = (pose.limb_amount / 0.3).min(1.0);
+    let hovers = 1.0 - flies;
+    let sway = pose.age * PI / 20.0;
+    for name in ["head", "body"] {
+        rig.with(name, |j| j.pivot.y += 0.25 * sway.cos() * hovers);
+    }
+    rig.with("body", |j| j.angles.x = FRAC_PI_4 * flies);
+    let arm = 25f32.to_radians() - 13.5f32.to_radians() * sway.sin() * hovers * (1.0 - look.holds);
+    rig.pair("arm", |j, side| {
+        j.angles = Vec3::new(
+            -PI / 3.0 * look.holds,
+            -side * 16f32.to_radians() * look.holds,
+            -side * arm,
+        );
+    });
+    let beat = (pose.age * PI / 9.0 + pose.limb_swing).cos();
+    let wing = -FRAC_PI_4 + pose.limb_amount + 27f32.to_radians() * beat;
+    rig.pair("wing", |j, side| {
+        j.angles = Vec3::new(25f32.to_radians() * hovers, -side * wing, 0.0);
+    });
+}
+
+/// A copper golem holds what it carries out in both arms.
+pub fn copper_golem(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
+    if look.holds > 0.0 {
+        rig.pair("arm", |j, side| {
+            j.angles = Vec3::new(-50.0, 6.5 * side, 3.7 * side) * PI / 180.0;
+        });
+    }
+}
+
 pub fn rabbit(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
     let hop = (look.hop * PI).sin();
     rig.pair("haunch", |j, _| j.angles.x += hop * 0.8727);

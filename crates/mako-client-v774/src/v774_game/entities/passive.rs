@@ -21,7 +21,7 @@ use mako_world_v774::flight::dragon_sits;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::visibility::Body;
-use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water};
+use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water, holders};
 use crate::v774_game::sheet::{Area, COLUMNS};
 
 /// Cells with four 64 x 64 quarters each.
@@ -788,6 +788,11 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        look.holds = mood.holds;
+        if name == "minecraft:copper_golem" {
+            let item = entity.equipment.get(&super::dropped::MAIN_HAND);
+            look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
         look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         let baby = is_baby(name, entity);
@@ -975,6 +980,15 @@ impl EntitiesV774Client {
             }
         }
         let _ = BASE;
+        if holders::has_items(entity) {
+            let part = |part: &str| model.part_index(part).map(|i| mats[i]);
+            let hold = holders::passive_hold(name, part, &pose, look.sleeping, look.holds);
+            if let Some(hold) = hold {
+                mesh.toggle_worn();
+                self.draw_passive_hold(world, entity, name, hold, brightness, mesh);
+                mesh.toggle_worn();
+            }
+        }
         if let Some(vehicle) = &vehicle
             && let Some(block) = super::vehicles::content(name, entity)
         {
