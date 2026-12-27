@@ -7,6 +7,7 @@ mod mixer;
 mod music;
 mod player;
 mod track_music;
+mod vorbis_headers;
 
 pub use catalog::{Caption, Catalog, CatalogError, Event, Picked, Variant};
 pub use category::{Category, Volumes};

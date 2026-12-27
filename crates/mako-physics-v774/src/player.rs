@@ -16,10 +16,15 @@ use crate::pose::Pose;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const VELOCITY_CUTOFF: f64 = 0.003;
+/// A move shorter than this (squared) leaves the player where they are: in `current_past_wet` a
+/// step of 1.02e-7 still counts and one of 6.9e-8 does not.
+const MIN_MOVE_SQ: f64 = 1.0e-7;
 const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
+/// The farthest move, in blocks, that a sneaking player is held back from an edge on.
+const MAX_EDGE_MOVE: f64 = 1024.0;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
 const WATER_PUSH: f64 = 0.014;
@@ -121,6 +126,12 @@ pub struct Pusher {
 
 // A float 0.05 widened to double: the recordings match it to the last bit.
 const PUSH_STRENGTH: f64 = 0.05f32 as f64;
+/// The default of the Sprint Window option.
+const SPRINT_WINDOW: u8 = 7;
+/// How far from the middle of the body, in body widths, it looks for blocks it is stuck in.
+/// At `scale` 0.5 to 2 the reach grows with the body (`1.21.11-push-out-scale`).
+const PUSH_OUT_REACH: f64 = 0.35;
+const PUSH_OUT_SPEED: f64 = 0.1;
 const PUSH_MIN_OFFSET: f64 = 0.01;
 
 pub fn movement_flags(on_ground: bool, horizontal_collision: bool) -> u8 {
@@ -210,7 +221,16 @@ pub struct Player {
     move_input: (f32, f32),
     pub vertical_collision: bool,
     pub pose: Pose,
+    /// The sprint flag, which the server's entity data overwrites.
     pub sprinting: bool,
+    /// The movement speed holds the sprint bonus. The client adds and removes it when it starts
+    /// and stops a sprint itself; the server's attributes replace it, its sprint flag does not.
+    pub sprint_speed: bool,
+    /// Ticks a second press of the forward key still starts a sprint, and what a press sets them
+    /// to (the Sprint Window option).
+    sprint_tap: u8,
+    pub sprint_window: u8,
+    forward_was_down: bool,
     pub crouching: bool,
     /// Spectator mode: always flying, through every block and fluid.
     pub spectator: bool,
@@ -262,6 +282,8 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
+    /// Where the player was before the server moved them since the last tick.
+    moved_from: Option<[f64; 3]>,
     /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
     /// and the server's value replaces it. Only the server drains it: every decrease in the
     /// recordings came with a packet.
@@ -278,6 +300,13 @@ pub struct Player {
     /// The `use_effects` of the item in use; read while `Input::using_item`.
     pub use_effects: UseEffects,
     pub sent: SentState,
+    /// The camera sits in another entity, whose eyes are this high. The body then goes on with
+    /// the last push of the keys, which fades, and the last state of the jump key. The keys still
+    /// start and end a sprint or a flight and are told to the server, but no movement is
+    /// reported (`scenarios/1.21.11-network/camera*.json`).
+    pub watched_eye: Option<f32>,
+    /// The jump key in the last tick that read the keys.
+    kept_jump: bool,
     jump_was_down: bool,
     sneak_was_down: bool,
     /// How far the last move went up or down, after collisions.
@@ -308,6 +337,10 @@ impl Player {
             vertical_collision: false,
             pose: Pose::Standing,
             sprinting: false,
+            sprint_speed: false,
+            sprint_tap: 0,
+            sprint_window: SPRINT_WINDOW,
+            forward_was_down: false,
             crouching: false,
             swimming: false,
             fall_flying: false,
@@ -335,6 +368,7 @@ impl Player {
             in_cobweb: false,
             in_powder_snow: false,
             powder_last_tick: false,
+            moved_from: None,
             ticks_frozen: 0,
             powder_touched: false,
             on_climbable: false,
@@ -346,6 +380,8 @@ impl Player {
             abilities: Abilities::default(),
             use_effects: UseEffects::DEFAULT,
             sent: SentState::at(x, y, z, yaw, pitch),
+            watched_eye: None,
+            kept_jump: false,
             jump_was_down: false,
             sneak_was_down: false,
             move_dy: 0.0,
@@ -361,7 +397,13 @@ impl Player {
     pub fn slow_after_hit(&mut self) {
         self.velocity[0] *= 0.6;
         self.velocity[2] *= 0.6;
-        self.sprinting = false;
+        self.set_sprinting(false);
+    }
+
+    /// The client starts or ends a sprint itself.
+    pub fn set_sprinting(&mut self, sprinting: bool) {
+        self.sprinting = sprinting;
+        self.sprint_speed = sprinting;
     }
 
     /// Entity pushing, fitted to the 1.21.11 recordings in
@@ -435,13 +477,19 @@ impl Player {
 
     /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
     pub fn ease_camera_eye(&mut self) {
-        self.camera_eye_old = self.camera_eye;
-        let target = self
+        let own = self
             .pose
             .scaled_dimensions(self.camera_scale as f32)
             .eye_height;
+        let target = self.watched_eye.unwrap_or(own);
+        self.camera_eye_old = self.camera_eye;
         self.camera_eye += (target - self.camera_eye) * 0.5;
         self.camera_scale = self.attributes.scale;
+    }
+
+    fn input_packet(&mut self, input: Input) -> Option<PlayerInput> {
+        let inputs = input.to_wire_bits();
+        (self.sent.inputs.replace(inputs) != Some(inputs)).then_some(PlayerInput { inputs })
     }
 
     /// Sets the camera's eye height and its value a tick earlier (a replay starts from the
@@ -464,6 +512,7 @@ impl Player {
     }
 
     pub fn apply_sync_position(&mut self, sync: &SyncPosition) {
+        self.moved_from.get_or_insert(self.position);
         let rel = sync.relative;
         let new_x = if rel & REL_X != 0 {
             self.position[0] + sync.position[0]
@@ -518,7 +567,6 @@ impl Player {
         self.position = [new_x, new_y, new_z];
         self.yaw = new_yaw;
         self.pitch = new_pitch;
-        self.fall_distance = 0.0;
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
@@ -536,16 +584,10 @@ impl Player {
         kept_dry: bool,
         world: &impl CollisionWorld,
     ) -> RideOutput {
-        let wire_bits = input.to_wire_bits();
-        let input_packet = if self.sent.inputs != Some(wire_bits) {
-            self.sent.inputs = Some(wire_bits);
-            Some(PlayerInput { inputs: wire_bits })
-        } else {
-            None
-        };
+        let input_packet = self.input_packet(input);
 
         self.velocity = [0.0; 3];
-        self.sprinting = false;
+        self.set_sprinting(false);
         self.swimming = false;
         self.fall_flying = false;
         self.crouching = false;
@@ -554,6 +596,7 @@ impl Player {
         if kept_dry {
             self.in_water = false;
         }
+        self.push_out_of_blocks(world);
         let (mut forward, mut strafe) = impulses(input);
         if forward != 0.0 || strafe != 0.0 {
             let length = sqrt_float(strafe * strafe + forward * forward);
@@ -565,7 +608,9 @@ impl Player {
             }
             (forward, strafe) = square_movement(forward, strafe);
         }
+        let start_box = self.aabb();
         self.step_travel(input, forward, strafe, world);
+        self.apply_bubble_columns(world, &start_box);
         self.position = seat;
         self.fall_distance = 0.0;
 
@@ -619,7 +664,9 @@ impl Player {
     ) -> TickOutput {
         if self.spectator {
             self.abilities.flying = true;
-            self.tick_in(input, &Void(world), pushers, spin_targets)
+            let tick = self.tick_in(input, &Void(world), pushers, spin_targets);
+            self.fall_distance = 0.0;
+            tick
         } else {
             self.tick_in(input, world, pushers, spin_targets)
         }
@@ -634,19 +681,14 @@ impl Player {
     ) -> TickOutput {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
+        let input_packet = self.input_packet(input);
+        let watching = self.watched_eye.is_some();
         self.descending = input.shift;
         if !self.spectator {
             self.update_flight_toggle(input);
         }
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
-        let wire_bits = input.to_wire_bits();
-        let input_packet = if self.sent.inputs != Some(wire_bits) {
-            self.sent.inputs = Some(wire_bits);
-            Some(PlayerInput { inputs: wire_bits })
-        } else {
-            None
-        };
 
         if !world.is_loaded(chunk_x, chunk_z) {
             self.velocity = [0.0; 3];
@@ -664,6 +706,14 @@ impl Player {
         let prev_pose = self.pose;
         self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
+        // A web or powder snow slows the first move after it, wherever the server put the player
+        // meanwhile (`1.21.11-push-out` `types`).
+        if let Some(place) = self.moved_from.take() {
+            let here = std::mem::replace(&mut self.position, place);
+            self.in_cobweb = self.touching_cobweb(world);
+            self.in_powder_snow = self.feet_in_powder_snow(world);
+            self.position = here;
+        }
         self.push_by_water(world);
         let lava_push = if self.ultrawarm {
             LAVA_PUSH_ULTRAWARM
@@ -672,6 +722,7 @@ impl Player {
         };
         self.push_by_fluid(world, true, lava_push);
         self.start_motion = self.velocity;
+        self.push_out_of_blocks(world);
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
             self.fall_distance *= 0.5;
@@ -712,7 +763,10 @@ impl Player {
         }
 
         let (mut forward, mut strafe) = impulses(input);
-        if forward != 0.0 || strafe != 0.0 {
+        if watching {
+            forward = self.move_input.1 * 0.98;
+            strafe = self.move_input.0 * 0.98;
+        } else if forward != 0.0 || strafe != 0.0 {
             let length = sqrt_float(strafe * strafe + forward * forward);
             forward /= length;
             strafe /= length;
@@ -722,7 +776,10 @@ impl Player {
                 forward *= self.use_effects.speed_multiplier;
                 strafe *= self.use_effects.speed_multiplier;
             }
-            if self.crouching || (self.pose == Pose::Swimming && !self.in_water) {
+            // A swimmer who becomes a spectator is still lying in the first tick, but flies at full
+            // speed (`switch_water_swim`).
+            let crawling = self.pose == Pose::Swimming && !self.in_water && !self.spectator;
+            if self.crouching || crawling {
                 let factor = self.attributes.sneaking_speed as f32;
                 forward *= factor;
                 strafe *= factor;
@@ -734,6 +791,10 @@ impl Player {
             self.jump_cooldown -= 1;
         }
 
+        // The sneak pull comes before the cut of small motion (`bubble_under_wet`).
+        if self.in_water && input.shift && !self.abilities.flying {
+            self.velocity[1] -= 0.03999999910593033;
+        }
         if self.velocity[0] * self.velocity[0] + self.velocity[2] * self.velocity[2]
             < VELOCITY_CUTOFF * VELOCITY_CUTOFF
         {
@@ -744,10 +805,17 @@ impl Player {
             self.velocity[1] = 0.0;
         }
 
-        if self.in_water && input.shift && !self.abilities.flying {
-            self.velocity[1] -= 0.03999999910593033;
+        if !watching {
+            self.kept_jump = input.jump;
         }
-        self.handle_jump(input, world);
+        let input = Input {
+            jump: self.kept_jump,
+            ..input
+        };
+        if watching && self.flight_toggled && self.abilities.flying && self.on_ground {
+            self.jump_off(world);
+        }
+        self.handle_jump(input.jump, world);
 
         // Slow falling while moving down resets the fall distance each tick
         // (`slow_falling_drop`), so only this tick's drop counts on landing.
@@ -816,7 +884,11 @@ impl Player {
             };
         }
 
-        let move_packet = self.build_move_packet();
+        let move_packet = if watching {
+            None
+        } else {
+            self.build_move_packet()
+        };
         TickOutput {
             input_packet,
             move_packet,
@@ -840,15 +912,18 @@ impl Player {
         let has_food = self.food_level > 6 || self.abilities.may_fly;
         let shallow = self.in_water && !under_water && !self.abilities.flying;
         let wall = self.horizontal_collision && !self.minor_horizontal_collision && !self.swimming;
-        if input.sprint
+        let blocked = self.blocks_sprint_start(input, under_water);
+        let tapped = self.tap_forward(input, blocked);
+        if !self.sprinting
+            && (input.sprint || tapped)
             && input.has_forward_impulse()
-            && !self.blocks_sprint_start(input, under_water)
+            && !blocked
             && has_food
             && !wall
             && !shallow
             && self.effects.blindness == 0
         {
-            self.sprinting = true;
+            self.set_sprinting(true);
         }
         if !self.sprinting {
             return;
@@ -866,8 +941,26 @@ impl Player {
                 || shallow
         };
         if stop {
-            self.sprinting = false;
+            self.set_sprinting(false);
         }
+    }
+
+    /// Whether the forward key went down a second time within the sprint window. Walking back,
+    /// sneaking and using an item in between start the count over (`1.21.11-double-tap`).
+    pub fn tap_forward(&mut self, input: Input, blocked: bool) -> bool {
+        let forward = input.has_forward_impulse();
+        let pressed = forward && !self.forward_was_down;
+        self.forward_was_down = forward;
+        self.sprint_tap = self.sprint_tap.saturating_sub(1);
+        if blocked || input.backward {
+            self.sprint_tap = 0;
+        }
+        if !pressed || blocked {
+            return false;
+        }
+        let tapped = self.sprint_tap > 0;
+        self.sprint_tap = if tapped { 0 } else { self.sprint_window };
+        tapped
     }
 
     fn refresh_eyes_in_water(&mut self, world: &impl CollisionWorld) {
@@ -945,15 +1038,10 @@ impl Player {
     }
 
     fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
-        matches!(
-            world
-                .block_physics(
-                    floor_double(self.position[0]),
-                    floor_double(self.position[1]),
-                    floor_double(self.position[2]),
-                )
-                .kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        world.has_water(
+            floor_double(self.position[0]),
+            floor_double(self.position[1]),
+            floor_double(self.position[2]),
         )
     }
 
@@ -979,15 +1067,10 @@ impl Player {
         for y in min_y..=max_y {
             for z in min_z..=max_z {
                 for x in min_x..=max_x {
-                    let phys = world.block_physics(x, y, z);
-                    match phys.kind {
-                        BlockKind::Water
-                        | BlockKind::BubbleColumnUp
-                        | BlockKind::BubbleColumnDown => {
-                            if water_reaches(world, x, y, z, box_now.min_y) {
-                                self.in_water = true;
-                            }
-                        }
+                    if world.has_water(x, y, z) && water_reaches(world, x, y, z, box_now.min_y) {
+                        self.in_water = true;
+                    }
+                    match world.block_physics(x, y, z).kind {
                         BlockKind::Lava => {
                             let top = f64::from(y)
                                 + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
@@ -1030,12 +1113,7 @@ impl Player {
         for y in floor_double(bounds.min_y)..=floor_double(bounds.max_y) {
             for z in floor_double(bounds.min_z)..=floor_double(bounds.max_z) {
                 for x in floor_double(bounds.min_x)..=floor_double(bounds.max_x) {
-                    let kind = world.block_physics(x, y, z).kind;
-                    if matches!(
-                        kind,
-                        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                    ) && water_reaches(world, x, y, z, bounds.min_y)
-                    {
+                    if world.has_water(x, y, z) && water_reaches(world, x, y, z, bounds.min_y) {
                         return true;
                     }
                 }
@@ -1048,6 +1126,47 @@ impl Player {
     /// each water block the box touches, weaker in shallow water, averaged. It acts at the
     /// start of each tick and, for a player who came into the water during the move, once more
     /// where the move ended.
+    /// A body stuck in blocks is pushed out sideways at 0.1 blocks a tick. Four points around
+    /// the feet look for it, one after the other; each that is in a block column no body fits in
+    /// takes the nearest side without one, and a later point overrides an earlier one on the same
+    /// axis (fitted to the 410 places of `1.21.11-push-out`).
+    fn push_out_of_blocks(&mut self, world: &impl CollisionWorld) {
+        if self.spectator {
+            return;
+        }
+        let bounds = self.aabb();
+        let reach = (bounds.max_x - bounds.min_x) * PUSH_OUT_REACH;
+        let cells = floor_double(bounds.min_y + 1.0e-7)..=floor_double(bounds.max_y - 1.0e-7);
+        let stuck = |x: i32, z: i32| cells.clone().any(|y| world.suffocates(x, y, z));
+        for (side_x, side_z) in [(-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let x = self.position[0] + side_x * reach;
+            let z = self.position[2] + side_z * reach;
+            let (cell_x, cell_z) = (floor_double(x), floor_double(z));
+            if !stuck(cell_x, cell_z) {
+                continue;
+            }
+            let (in_x, in_z) = (x - f64::from(cell_x), z - f64::from(cell_z));
+            let mut nearest = f64::MAX;
+            let mut out = None;
+            for (dx, dz, distance) in [
+                (-1, 0, in_x),
+                (1, 0, 1.0 - in_x),
+                (0, -1, in_z),
+                (0, 1, 1.0 - in_z),
+            ] {
+                if distance < nearest && !stuck(cell_x + dx, cell_z + dz) {
+                    nearest = distance;
+                    out = Some((dx, dz));
+                }
+            }
+            match out {
+                Some((0, dz)) => self.velocity[2] = PUSH_OUT_SPEED * f64::from(dz),
+                Some((dx, _)) => self.velocity[0] = PUSH_OUT_SPEED * f64::from(dx),
+                None => {}
+            }
+        }
+    }
+
     fn push_by_water(&mut self, world: &impl CollisionWorld) {
         self.water_height = self.push_by_fluid(world, false, WATER_PUSH);
     }
@@ -1118,8 +1237,8 @@ impl Player {
         height
     }
 
-    fn handle_jump(&mut self, input: Input, world: &impl CollisionWorld) {
-        if !input.jump || self.abilities.flying {
+    fn handle_jump(&mut self, jump: bool, world: &impl CollisionWorld) {
+        if !jump || self.abilities.flying {
             return;
         }
         // Standing on the bottom of shallow liquid still jumps; deeper liquid (or no ground)
@@ -1135,26 +1254,31 @@ impl Player {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
-            let boost = if self.effects.jump_boost > 0 {
-                0.1f32 * f32::from(self.effects.jump_boost)
-            } else {
-                0.0
-            };
-            let factor = self.movement_factor(world, |p| p.jump_factor);
-            let power = self.attributes.jump_strength as f32 * factor + boost;
-            // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
-            if power <= 1.0e-5 {
-                return;
-            }
-            self.velocity[1] = f64::from(power);
-            if self.sprinting {
-                let rad = self.yaw * DEG_TO_RAD;
-                self.velocity[0] -= f64::from(sin(rad)) * 0.2;
-                self.velocity[2] += f64::from(cos(rad)) * 0.2;
-            }
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 && self.jump_off(world) {
             self.jump_cooldown = 10;
         }
+    }
+
+    /// Whether the player has the power to leave the ground.
+    fn jump_off(&mut self, world: &impl CollisionWorld) -> bool {
+        let boost = if self.effects.jump_boost > 0 {
+            0.1f32 * f32::from(self.effects.jump_boost)
+        } else {
+            0.0
+        };
+        let factor = self.movement_factor(world, |p| p.jump_factor);
+        let power = self.attributes.jump_strength as f32 * factor + boost;
+        // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
+        if power <= 1.0e-5 {
+            return false;
+        }
+        self.velocity[1] = f64::from(power);
+        if self.sprinting {
+            let rad = self.yaw * DEG_TO_RAD;
+            self.velocity[0] -= f64::from(sin(rad)) * 0.2;
+            self.velocity[2] += f64::from(cos(rad)) * 0.2;
+        }
+        true
     }
 
     fn step_travel(
@@ -1178,13 +1302,21 @@ impl Player {
                 self.abilities.flying_speed
             };
             self.fall_distance = 0.0;
-            if input.jump {
+            let steered = self.watched_eye.is_none();
+            if input.jump && steered {
                 self.velocity[1] += f64::from(self.abilities.flying_speed * 3.0);
             }
-            if input.shift {
+            if input.shift && steered {
                 self.velocity[1] -= f64::from(self.abilities.flying_speed * 3.0);
             }
             let kept_y = self.velocity[1] * 0.6;
+            // Until the server ends the glide, a new spectator goes on gliding (`switch_elytra`).
+            if self.spectator && self.fall_flying {
+                self.apply_elytra_travel();
+                let _ = self.move_and_collide(world, false);
+                self.velocity[1] = kept_y;
+                return BlockKind::Air;
+            }
             self.move_relative(speed, strafe, forward);
             let res = self.move_and_collide(world, false);
             let friction = f64::from(0.91f32);
@@ -1220,17 +1352,22 @@ impl Player {
             if self.swimming {
                 let look_y = -f64::from(sin(self.pitch * DEG_TO_RAD));
                 let step = if look_y < -0.2 { 0.085 } else { 0.06 };
-                let head = world.block_physics(
+                let [hx, hy, hz] = [
                     floor_double(self.position[0]),
                     floor_double(self.position[1] + 0.9),
                     floor_double(self.position[2]),
-                );
-                if look_y <= 0.0 || input.jump || head.is_liquid() {
+                ];
+                if look_y <= 0.0
+                    || input.jump
+                    || world.has_water(hx, hy, hz)
+                    || world.block_physics(hx, hy, hz).is_liquid()
+                {
                     self.velocity[1] += (look_y - self.velocity[1]) * step;
                 }
             }
             let falling = self.velocity[1] <= 0.0;
             let res = self.move_and_collide(world, false);
+            self.slow_by_floor(world);
             if res.horizontal_collision && self.feet_climbable(world) {
                 self.velocity[1] = 0.2;
             }
@@ -1258,6 +1395,7 @@ impl Player {
             let falling = self.velocity[1] <= 0.0;
             self.move_relative(0.02, strafe, forward);
             let res = self.move_and_collide(world, false);
+            self.slow_by_floor(world);
             let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
             if self.lava_height <= threshold {
                 self.velocity[0] *= 0.5;
@@ -1362,9 +1500,7 @@ impl Player {
             self.fall_distance = 0.0;
         }
 
-        let speed_factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
-        self.velocity[0] *= speed_factor;
-        self.velocity[2] *= speed_factor;
+        self.slow_by_floor(world);
 
         // The bounce is decided by the block landed on, after the move: from above, `support`
         // still names the air the player fell through (`slime_landing`).
@@ -1415,7 +1551,7 @@ impl Player {
 
     fn effective_ground_speed(&self) -> f32 {
         let mut base = self.attributes.movement_speed;
-        if self.sprinting {
+        if self.sprint_speed {
             base *= 1.0 + SPRINT_SPEED_MODIFIER;
         }
         // Speed and slowness arrive as `movement_speed` modifiers in Update
@@ -1539,6 +1675,9 @@ impl Player {
     /// pushes the player: up or down, harder where air is above the block.
     fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let now = self.aabb();
+        if !now.union(start).is_searchable() {
+            return;
+        }
         let (min_x, max_x) = (
             floor_double(now.min_x.min(start.min_x) + 1.0e-5),
             floor_double(now.max_x.max(start.max_x) - 1.0e-5),
@@ -1593,7 +1732,7 @@ impl Player {
         for y in floor_double(shifted.min_y)..=floor_double(shifted.max_y) {
             for z in floor_double(shifted.min_z)..=floor_double(shifted.max_z) {
                 for x in floor_double(shifted.min_x)..=floor_double(shifted.max_x) {
-                    if world.block_physics(x, y, z).is_liquid() {
+                    if world.has_water(x, y, z) || world.block_physics(x, y, z).is_liquid() {
                         return false;
                     }
                 }
@@ -1641,6 +1780,14 @@ impl Player {
         None
     }
 
+    /// The speed factor of the floor, before any drag. Water and lava do not stop it
+    /// (`water_honey`, `lava_honey`), gliding does (`glide_honey`).
+    fn slow_by_floor(&mut self, world: &impl CollisionWorld) {
+        let factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
+        self.velocity[0] *= factor;
+        self.velocity[2] *= factor;
+    }
+
     fn movement_factor(
         &self,
         world: &impl CollisionWorld,
@@ -1650,7 +1797,11 @@ impl Player {
         let z = floor_double(self.position[2]);
         let here = world.block_physics(x, floor_double(self.position[1]), z);
         let factor = pick(here);
-        if factor != 1.0 || here.is_liquid() {
+        let in_water = matches!(
+            here.kind,
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        );
+        if factor != 1.0 || in_water {
             return factor;
         }
         let [bx, by, bz] = self.block_below_pos(world);
@@ -1804,9 +1955,11 @@ impl Player {
             self.on_ground,
             world,
         );
-        self.position[0] += res.dx;
-        self.position[1] += res.dy;
-        self.position[2] += res.dz;
+        if res.dx * res.dx + res.dy * res.dy + res.dz * res.dz > MIN_MOVE_SQ {
+            self.position[0] += res.dx;
+            self.position[1] += res.dy;
+            self.position[2] += res.dz;
+        }
         self.move_dy = res.dy;
         self.prev_horizontal_collision = self.horizontal_collision;
         self.horizontal_collision = res.horizontal_collision;
@@ -1860,6 +2013,10 @@ impl Player {
         mut dz: f64,
         world: &impl CollisionWorld,
     ) -> (f64, f64) {
+        // The walk back below takes a step of 0.05 at a time.
+        if !(dx.abs() <= MAX_EDGE_MOVE && dz.abs() <= MAX_EDGE_MOVE) {
+            return (dx, dz);
+        }
         // Only what is under the feet holds the player: a wall beside the body at foot level
         // does not (`1.21.11-sneak-edge`).
         let mut base = self.aabb();
@@ -2292,6 +2449,10 @@ impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
         self.inner.pick_boxes(x, y, z, out);
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.inner.suffocates(x, y, z)
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.inner.is_loaded(chunk_x, chunk_z)
     }
@@ -2351,6 +2512,26 @@ mod tests {
     }
 
     #[test]
+    fn the_sprint_window_is_the_ticks_between_two_presses() {
+        let forward = Input {
+            forward: true,
+            ..Input::default()
+        };
+        let second_press = |window: u8, gap: u32| {
+            let mut p = Player::new(0.5, 64.0, 0.5, 0.0, 0.0);
+            p.sprint_window = window;
+            assert!(!p.tap_forward(forward, false));
+            for _ in 1..gap {
+                assert!(!p.tap_forward(Input::default(), false));
+            }
+            p.tap_forward(forward, false)
+        };
+        assert!(second_press(7, 6) && !second_press(7, 7));
+        assert!(second_press(4, 3) && !second_press(4, 4));
+        assert!(!second_press(0, 2));
+    }
+
+    #[test]
     fn walk_sprint_jump_and_wire_packets() {
         let world = TestWorld::flat(0, 32);
         let mut p = Player::new(0.5, 1.0, 0.5, 0.0, 0.0);
@@ -2377,6 +2558,26 @@ mod tests {
         let _ = p.tick(jump, &world);
         assert!(!p.on_ground);
         assert!(p.position[1] > 1.0);
+    }
+
+    #[test]
+    fn a_push_of_any_size_ends_within_the_tick() {
+        let world = TestWorld::flat(0, 4);
+        let sneak = Input {
+            shift: true,
+            ..Input::default()
+        };
+        for push in [f64::NAN, f64::INFINITY, -1.0e30, 1.0e12, 1.0e6] {
+            for velocity in [[push, 0.0, 0.0], [0.0, push, 0.0], [push; 3]] {
+                let mut p = Player::new(0.5, 1.0, 0.5, 0.0, 0.0);
+                p.on_ground = true;
+                let _ = p.tick(sneak, &world);
+                p.velocity = velocity;
+                let _ = p.tick(sneak, &world);
+                let _ = p.tick(sneak, &world);
+                assert!(p.position.iter().all(|v| v.is_finite()), "{push}");
+            }
+        }
     }
 
     #[test]

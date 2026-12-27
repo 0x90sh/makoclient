@@ -1,11 +1,14 @@
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::PROTOCOL;
-use super::chat_sign::{ChatKeys, ChatSigner, LastSeenTracker, SignatureCache};
+use super::chat_sign::{ChatKeys, ChatSigner};
 use super::chunk::{ChunkBiomes, ChunkData, UnloadChunk};
+use super::chunk_rate::ChunkRate;
 use super::command_sign::signable_arguments;
 use super::configuration::clientbound::{self, ConfigPacket};
 use super::configuration::serverbound::{self, ClientInformation};
@@ -13,13 +16,15 @@ use super::configuration::{
     KnownPack, MAX_REGISTRIES, RESOURCE_PACK_DECLINED, Registry, RegistryTags,
 };
 use super::containers::clientbound as containers_cb;
+use super::debug::clientbound as debug_cb;
 use super::entities::clientbound as entity_cb;
 use super::hud::clientbound as hud_cb;
 use super::hud::serverbound as hud_sb;
-use super::hud::{FilterMask, MAX_ARGUMENT_SIGNATURES, MAX_CHAT_MESSAGE_CHARS, PackedSignature};
+use super::hud::{MAX_ARGUMENT_SIGNATURES, MAX_CHAT_MESSAGE_CHARS};
+use super::known_data::KnownDataHook;
 use super::login::{
     CookieRequest, CookieResponse, EncryptionRequest, LoginAcknowledged, LoginPluginRequest,
-    LoginPluginResponse, LoginStart, LoginSuccess, ProfileProperty,
+    LoginPluginResponse, LoginStart, LoginSuccess, ProfileProperty, TransferHandshake,
 };
 use super::metadata::clientbound as meta_cb;
 use super::nbt::Nbt;
@@ -29,6 +34,8 @@ use super::play::serverbound as play_sb;
 use super::recipe_book::clientbound as recipe_book_cb;
 use super::record::{self, send_tapped};
 use super::screens::clientbound as screens_cb;
+use super::screens::serverbound::CustomClickAction;
+use super::seen_chat::SeenChat;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
@@ -47,103 +54,54 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The real client stays in configuration as long as the server keeps talking (75 s recorded, so a
 /// slow server or a resource pack question is fine). This bound only ends a join nobody waits for.
 const CONFIGURATION_DEADLINE: Duration = Duration::from_secs(30 * 60);
-const MAX_LOGIN_PACKETS: usize = 16;
-const MAX_CONFIGURATION_PACKETS: usize = 2048;
+/// The real client has no limit of its own (24 plugin requests recorded, `login_queries` in
+/// `scenarios/1.21.11-network`): modded servers ask once per channel.
+const MAX_LOGIN_PACKETS: usize = 4096;
+/// How far from zero the lowest block of a dimension may lie. Far more than the game allows, and
+/// little enough that adding the height never overflows.
+const MAX_WORLD_DEPTH: i32 = 1 << 20;
+const MAX_CONFIGURATION_PACKETS: usize = 1 << 16;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
-const CHUNKS_PER_TICK_START: f32 = 10.0;
-const CHUNKS_PER_TICK_MAX: f32 = 64.0;
-const CHUNK_BUDGET_NANOS: f64 = 10_000_000.0;
-const CHUNK_RATE_WEIGHT: f64 = 0.3;
+/// The most packets one bundle may hold (protocol wiki, Bundle Delimiter).
+const MAX_BUNDLE: usize = 4096;
 
-#[derive(Debug, Default)]
-struct ChunkRate {
-    average_nanos: Option<f64>,
-    batch_nanos: u64,
+/// What a server asks of the player, or tells the screens, in configuration state.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConfigRequest {
+    PushPack(clientbound::AddResourcePack),
+    /// One pack, or all of them.
+    PopPack(Option<u128>),
+    /// The server waits until this text is accepted.
+    CodeOfConduct(String),
+    ShowDialog(Nbt),
+    ClearDialog,
+    ResetChat,
 }
 
-impl ChunkRate {
-    fn start_batch(&mut self) {
-        self.batch_nanos = 0;
-    }
-
-    fn add_chunk_time(&mut self, elapsed: Duration) {
-        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-        self.batch_nanos = self.batch_nanos.saturating_add(nanos);
-    }
-
-    fn finish_batch(&mut self, chunks: i32) -> f32 {
-        if chunks > 0 {
-            let sample = self.batch_nanos as f64 / f64::from(chunks);
-            self.average_nanos = Some(match self.average_nanos {
-                Some(average) => average + (sample - average) * CHUNK_RATE_WEIGHT,
-                None => sample,
-            });
-        }
-        self.batch_nanos = 0;
-        self.chunks_per_tick()
-    }
-
-    fn chunks_per_tick(&self) -> f32 {
-        match self.average_nanos {
-            Some(average) => (CHUNK_BUDGET_NANOS / average.max(1.0))
-                .clamp(1.0, f64::from(CHUNKS_PER_TICK_MAX)) as f32,
-            None => CHUNKS_PER_TICK_START,
-        }
-    }
+/// Takes the requests of the configuration state. The connection keeps reading (keep alives,
+/// pings) while the player decides; the answers go out through `PlaySender`.
+pub trait ConfigHandler: Send + Sync {
+    fn request(&self, request: ConfigRequest);
 }
 
-/// Sends Resource Pack Response packets from any thread while the connection is in
-/// configuration state.
-#[derive(Clone)]
-pub struct PackReplies {
-    writer: SharedWriter,
-    codec: FrameCodec,
-}
-
-impl PackReplies {
-    /// Returns false once the connection is gone.
-    pub fn send(&self, uuid: u128, result: i32) -> bool {
-        status::send(
-            &mut self.writer.clone(),
-            &self.codec,
-            &serverbound::ResourcePackResponse { uuid, result },
-        )
-        .is_ok()
-    }
-}
-
-/// What the client does with server resource packs offered in configuration state. The
-/// server does not finish the configuration until the packs have a final status, so the
-/// connection keeps reading (keep-alives, pings) while a handler works in the background.
-pub trait ConfigPackHandler: Send + Sync {
-    /// A pack was offered. Answers go out through `replies`, possibly later and from another
-    /// thread.
-    fn push(&self, pack: clientbound::AddResourcePack, replies: PackReplies);
-    /// The server removed one pack, or all of them (`None`).
-    fn pop(&self, uuid: Option<u128>);
-    /// A reason to leave the server now (the player refused a pack the server requires).
-    fn disconnect(&self) -> Option<String> {
-        None
-    }
-}
-
-/// The configuration-state pack handler of a connection, if the caller has one.
+/// The configuration-state handler of a connection, if the caller has one. Without one packs are
+/// declined and a code of conduct ends the join.
 #[derive(Clone, Default)]
-pub struct PackHook(pub Option<Arc<dyn ConfigPackHandler>>);
+pub struct ConfigHook(pub Option<Arc<dyn ConfigHandler>>);
 
-impl std::fmt::Debug for PackHook {
+impl std::fmt::Debug for ConfigHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.0.is_some() {
-            "PackHook(set)"
+            "ConfigHook(set)"
         } else {
-            "PackHook(none)"
+            "ConfigHook(none)"
         })
     }
 }
 
-impl PartialEq for PackHook {
+impl PartialEq for ConfigHook {
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (None, None) => true,
@@ -153,7 +111,7 @@ impl PartialEq for PackHook {
     }
 }
 
-impl Eq for PackHook {}
+impl Eq for ConfigHook {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectOptions {
@@ -161,8 +119,58 @@ pub struct ConnectOptions {
     pub brand: String,
     pub accept_code_of_conduct: bool,
     pub chat_keys: Option<ChatKeys>,
-    pub packs: PackHook,
+    pub known_data: KnownDataHook,
+    /// The server's name in the handshake, when it is not the one to connect to
+    /// (`address::Address`).
+    pub announced: Option<String>,
+    pub requests: ConfigHook,
+    /// What servers stored; it goes along when one of them sends the client to another.
+    pub cookies: Cookies,
+    /// Another server sent the client here.
+    pub transferred: bool,
 }
+
+/// How many cookies one connection may keep. The real client has no limit.
+const MAX_COOKIES: usize = 1024;
+
+/// The cookies of a connection and of the ones it is transferred to.
+#[derive(Clone, Default)]
+pub struct Cookies(Arc<Mutex<HashMap<String, Vec<u8>>>>);
+
+impl Cookies {
+    fn jar(&self) -> MutexGuard<'_, HashMap<String, Vec<u8>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn store(&self, key: String, value: Vec<u8>) {
+        let mut jar = self.jar();
+        if jar.len() < MAX_COOKIES || jar.contains_key(&key) {
+            jar.insert(key, value);
+        }
+    }
+
+    fn answer(&self, request: CookieRequest) -> CookieResponse {
+        CookieResponse {
+            value: self.jar().get(&request.key).cloned(),
+            key: request.key,
+        }
+    }
+}
+
+impl std::fmt::Debug for Cookies {
+    /// The values are secrets between the player and the servers.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cookies({})", self.jar().len())
+    }
+}
+
+impl PartialEq for Cookies {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Cookies {}
 
 impl Default for ConnectOptions {
     fn default() -> Self {
@@ -172,7 +180,11 @@ impl Default for ConnectOptions {
             brand: "vanilla".into(),
             accept_code_of_conduct: false,
             chat_keys: None,
-            packs: PackHook::default(),
+            known_data: KnownDataHook::default(),
+            announced: None,
+            requests: ConfigHook::default(),
+            cookies: Cookies::default(),
+            transferred: false,
         }
     }
 }
@@ -184,16 +196,40 @@ pub struct GameProfile {
     pub properties: Vec<ProfileProperty>,
 }
 
+struct Shared {
+    writer: Mutex<Writer>,
+    /// The client is in configuration state: nothing of the play state may go out. Changed only
+    /// while the writer is held.
+    configuring: AtomicBool,
+    stream: TcpStream,
+}
+
 #[derive(Clone)]
-pub struct SharedWriter(Arc<Mutex<Writer>>);
+pub struct SharedWriter(Arc<Shared>);
 
 impl SharedWriter {
-    fn new(writer: Writer) -> Self {
-        Self(Arc::new(Mutex::new(writer)))
+    fn new(writer: Writer, stream: TcpStream) -> Self {
+        Self(Arc::new(Shared {
+            writer: Mutex::new(writer),
+            configuring: AtomicBool::new(false),
+            stream,
+        }))
     }
 
     fn lock(&self) -> MutexGuard<'_, Writer> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.writer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn configuring(&self) -> bool {
+        self.0.configuring.load(Ordering::SeqCst)
+    }
+
+    /// Sends the last packet of one state and enters the other before anyone else can write.
+    fn switch<P: Packet>(&self, codec: &FrameCodec, packet: &P, configuring: bool) -> Result<()> {
+        let mut writer = self.lock();
+        status::send(&mut *writer, codec, packet)?;
+        self.0.configuring.store(configuring, Ordering::SeqCst);
+        Ok(())
     }
 }
 
@@ -220,13 +256,55 @@ pub struct PlaySender {
 }
 
 impl PlaySender {
+    /// Sends a packet of the play state; in configuration state it is dropped, as the real client
+    /// has no world then to send it for.
     pub fn send<P: Packet>(&self, packet: &P) -> Result<()> {
-        send_tapped(
-            self.tap.as_ref(),
-            &mut self.writer.clone(),
-            &self.codec,
-            packet,
+        let mut writer = self.writer.lock();
+        if self.writer.configuring() {
+            return Ok(());
+        }
+        send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, packet)
+    }
+
+    fn send_either<P: Packet, C: Packet>(&self, play: &P, configuration: &C) -> Result<()> {
+        let mut writer = self.writer.lock();
+        if self.writer.configuring() {
+            status::send(&mut *writer, &self.codec, configuration)
+        } else {
+            send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, play)
+        }
+    }
+
+    /// Answers Start Configuration: the last packet of the play state.
+    pub fn acknowledge_configuration(&self) -> Result<()> {
+        self.writer
+            .switch(&self.codec, &play_sb::AcknowledgeConfiguration, true)
+    }
+
+    /// A Resource Pack Response, in play or configuration state.
+    pub fn reply_pack(&self, uuid: u128, result: i32) -> Result<()> {
+        self.send_either(
+            &play_sb::ResourcePackResponse { uuid, result },
+            &serverbound::ResourcePackResponse { uuid, result },
         )
+    }
+
+    /// A click of a dialog, in play or configuration state.
+    pub fn send_click(&self, click: &CustomClickAction) -> Result<()> {
+        self.send_either(click, &serverbound::ConfigurationClick(click.clone()))
+    }
+
+    pub fn accept_code_of_conduct(&self) -> Result<()> {
+        let mut writer = self.writer.lock();
+        if !self.writer.configuring() {
+            return Ok(());
+        }
+        status::send(&mut *writer, &self.codec, &serverbound::AcceptCodeOfConduct)
+    }
+
+    /// Ends the connection now, also while its reader waits for the server.
+    pub fn close(&self) {
+        let _ = self.writer.0.stream.shutdown(Shutdown::Both);
     }
 
     pub fn has_chat_signing(&self) -> bool {
@@ -234,11 +312,17 @@ impl PlaySender {
     }
 
     pub fn send_chat(&self, message: &str) -> Result<()> {
+        if self.writer.configuring() {
+            return Ok(());
+        }
         let mut chat = self.chat.lock();
         write_chat(&mut self.writer.clone(), &self.codec, &mut chat, message)
     }
 
     pub fn send_command(&self, command: &str) -> Result<()> {
+        if self.writer.configuring() {
+            return Ok(());
+        }
         let mut chat = self.chat.lock();
         write_command(&mut self.writer.clone(), &self.codec, &mut chat, command)
     }
@@ -261,10 +345,10 @@ fn write_chat(
     let salt = ChatSigner::random_salt()?;
     let packet = match chat.signer.as_mut() {
         Some(signer) if !signer.is_expired_at(timestamp) => {
-            signer.sign_message(message, timestamp, salt, &mut chat.last_seen)?
+            signer.sign_message(message, timestamp, salt, &mut chat.seen.tracker)?
         }
         _ => {
-            let (last_seen, _) = chat.last_seen.build_update();
+            let (last_seen, _) = chat.seen.tracker.build_update();
             hud_sb::ChatMessage {
                 message: message.into(),
                 timestamp,
@@ -327,11 +411,15 @@ fn write_command_signed(
     let timestamp = now_ms()?;
     let salt = ChatSigner::random_salt()?;
     let packet = match chat.signer.as_mut() {
-        Some(signer) if !signer.is_expired_at(timestamp) => {
-            signer.sign_command(command, signed_args, timestamp, salt, &mut chat.last_seen)?
-        }
+        Some(signer) if !signer.is_expired_at(timestamp) => signer.sign_command(
+            command,
+            signed_args,
+            timestamp,
+            salt,
+            &mut chat.seen.tracker,
+        )?,
         _ => {
-            let (last_seen, _) = chat.last_seen.build_update();
+            let (last_seen, _) = chat.seen.tracker.build_update();
             hud_sb::ChatCommandSigned {
                 command: command.into(),
                 timestamp,
@@ -364,7 +452,36 @@ pub struct ConfiguredSession {
     io: SessionIo,
 }
 
+/// The lowest block and the height of a dimension type.
+fn height_range(data: &Nbt) -> Option<(i32, u32)> {
+    let min_y = match data.get("min_y")? {
+        Nbt::Int(y) => *y,
+        _ => return None,
+    };
+    let height = match data.get("height")? {
+        Nbt::Int(h) => *h,
+        _ => return None,
+    };
+    if min_y.rem_euclid(16) != 0
+        || !(-MAX_WORLD_DEPTH..=MAX_WORLD_DEPTH).contains(&min_y)
+        || height <= 0
+        || height % 16 != 0
+    {
+        return None;
+    }
+    let sections = usize::try_from(height / 16).ok()?;
+    if sections > super::chunk::MAX_SECTIONS {
+        return None;
+    }
+    Some((min_y, height as u32))
+}
+
 impl ConfiguredSession {
+    /// The certificates the chat is signed with now.
+    pub fn chat_keys(&self) -> Option<&ChatKeys> {
+        self.chat_keys.as_ref()
+    }
+
     pub fn registry(&self, id: &str) -> Option<&Registry> {
         self.registries.iter().find(|r| r.id == id)
     }
@@ -382,23 +499,7 @@ impl ConfiguredSession {
             .registry("minecraft:dimension_type")?
             .entries
             .get(usize::try_from(dimension_type).ok()?)?;
-        let data = entry.data.as_ref()?;
-        let min_y = match data.get("min_y")? {
-            super::nbt::Nbt::Int(y) => *y,
-            _ => return None,
-        };
-        let height = match data.get("height")? {
-            super::nbt::Nbt::Int(h) => *h,
-            _ => return None,
-        };
-        if min_y.rem_euclid(16) != 0 || height <= 0 || height % 16 != 0 {
-            return None;
-        }
-        let sections = usize::try_from(height / 16).ok()?;
-        if sections > super::chunk::MAX_SECTIONS {
-            return None;
-        }
-        Some((min_y, height as u32))
+        height_range(entry.data.as_ref()?)
     }
 
     /// Whether the dimension type is ultra warm (lava flows faster and farther, as in the Nether):
@@ -438,9 +539,48 @@ impl ConfiguredSession {
         }
     }
 
+    /// What the registry data of the dimension type says about its light. Whatever the server
+    /// left out is `None`; the name tells which vanilla dimension type to fall back to.
+    pub fn dimension_light(&self, dimension_type: i32) -> DimensionLightData {
+        let Some(entry) = self
+            .registry("minecraft:dimension_type")
+            .zip(usize::try_from(dimension_type).ok())
+            .and_then(|(registry, index)| registry.entries.get(index))
+        else {
+            return DimensionLightData::default();
+        };
+        let data = entry.data.as_ref();
+        let get = |key: &str| data.and_then(|data| data.get(key));
+        let attribute = |key: &str| get("attributes").and_then(|all| all.get(key));
+        let number = |tag: &super::nbt::Nbt| {
+            tag.as_f64()
+                .map(|v| v as f32)
+                .filter(|value| value.is_finite())
+        };
+        DimensionLightData {
+            name: entry.id.clone(),
+            ambient: get("ambient_light").and_then(number),
+            sky_factor: attribute("minecraft:visual/sky_light_factor").and_then(number),
+            sky_color: attribute("minecraft:visual/sky_light_color").and_then(nbt_color),
+            day_cycle: get("timelines").map(runs_the_day),
+            end_sky: get("skybox")
+                .and_then(super::nbt::Nbt::as_str)
+                .map(|skybox| skybox == "end"),
+        }
+    }
+
     pub fn dimension_sections(&self, dimension_type: i32) -> Option<usize> {
         self.dimension_info(dimension_type)
             .map(|(_, height)| (height / 16) as usize)
+    }
+
+    /// A session whose configuration has not run yet: the first `next_event` runs it, so the
+    /// caller can already answer the requests of the configuration state.
+    pub fn play_from_login(self) -> Result<PlaySession> {
+        self.io.writer.0.configuring.store(true, Ordering::SeqCst);
+        let mut play = self.play()?;
+        play.ahead = Some(Configuration::First);
+        Ok(play)
     }
 
     pub fn play(self) -> Result<PlaySession> {
@@ -451,16 +591,18 @@ impl ConfiguredSession {
         };
         Ok(PlaySession {
             recorder: None,
+            ahead: None,
             session: self,
             positioned: false,
             caller_replies: false,
             loaded: false,
-            chunk_rate: ChunkRate::default(),
+            chunk_rate: ChunkRate::new(Instant::now()),
+            bundle_open: false,
+            bundled: VecDeque::new(),
             links_due: None,
             chat: SharedChat::new(ChatState {
                 signer,
-                last_seen: LastSeenTracker::new(),
-                signatures: SignatureCache::new(),
+                seen: SeenChat::default(),
                 commands: None,
             }),
         })
@@ -506,6 +648,7 @@ pub enum PlayEvent {
     SyncEntityPosition(entity_cb::SyncEntityPosition),
     TeleportEntity(entity_cb::TeleportEntity),
     EntityMotion(entity_cb::SetEntityMotion),
+    ProjectilePower(debug_cb::ProjectilePower),
     EntityEvent(entity_cb::EntityEvent),
     HurtAnimation(entity_cb::HurtAnimation),
     Passengers(entity_cb::SetPassengers),
@@ -599,6 +742,11 @@ pub enum PlayEvent {
     PlayerLookAt(play_cb::PlayerLookAt),
     TrackedWaypoint(Box<play_cb::TrackedWaypoint>),
     MapItemData(Box<play_cb::MapItemData>),
+    /// The server wants a new configuration (only after `reply_from_caller`): the caller sends what
+    /// it still has to, then `PlaySender::acknowledge_configuration`. The next event is
+    /// `Reconfigured`.
+    StartConfiguration,
+    /// A configuration is over, also the first one of a `play_from_login` session.
     Reconfigured,
     /// A Ping the caller must answer with a Pong, in order with its other packets (only
     /// after `reply_from_caller`).
@@ -608,8 +756,7 @@ pub enum PlayEvent {
 
 struct ChatState {
     signer: Option<ChatSigner>,
-    last_seen: LastSeenTracker,
-    signatures: SignatureCache,
+    seen: SeenChat,
     commands: Option<Arc<play_cb::Commands>>,
 }
 
@@ -626,22 +773,24 @@ impl SharedChat {
     }
 }
 
-impl ChatState {
-    fn track(&mut self, chat: &hud_cb::PlayerChat) {
-        if let Some(signature) = chat.signature.as_deref() {
-            self.last_seen
-                .add_pending(*signature, chat.filter_mask == FilterMask::PassThrough);
-        }
-        self.signatures
-            .push_message(&chat.previous_messages, chat.signature.as_deref());
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Configuration {
+    /// Right after the login: the client introduces itself first.
+    First,
+    Again,
 }
 
 pub struct PlaySession {
     session: ConfiguredSession,
+    /// The configuration that runs before the next event.
+    ahead: Option<Configuration>,
     positioned: bool,
     loaded: bool,
     chunk_rate: ChunkRate,
+    /// Between two Bundle Delimiters: the events wait until the bundle is closed. A new
+    /// configuration ends it as well.
+    bundle_open: bool,
+    bundled: VecDeque<PlayEvent>,
     /// Configuration-state links, handed to the game right after the Joined event.
     links_due: Option<screens_cb::ServerLinks>,
     /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
@@ -715,8 +864,8 @@ impl PlaySession {
             None
         } else {
             let signer = keys.signer(self.session.profile.uuid)?;
-            let io = &mut self.session.io;
-            status::send(&mut io.writer, &io.codec, &signer.session_update_packet())?;
+            // While the server configures the client this is dropped; the Login after it repeats it.
+            self.sender().send(&signer.session_update_packet())?;
             Some(signer)
         };
         chat.signer = signer;
@@ -747,9 +896,46 @@ impl PlaySession {
         write_command_signed(&mut io.writer, &io.codec, &mut chat, command, signed_args)
     }
 
+    /// The next thing the server says. The packets of a bundle come once all of them are there:
+    /// the real client answers a ping in an open bundle only when it is closed (`bundles` in
+    /// `scenarios/1.21.11-network`).
     pub fn next_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
+        loop {
+            if !self.bundle_open
+                && let Some(event) = self.bundled.pop_front()
+            {
+                return Ok(event);
+            }
+            let event = self.read_event(options)?;
+            if matches!(event, PlayEvent::Other(play_cb::BundleDelimiter::ID)) {
+                self.bundle_open = !self.bundle_open;
+            } else if !self.bundle_open && self.bundled.is_empty() {
+                return Ok(event);
+            } else if self.bundled.len() >= MAX_BUNDLE {
+                return Err(Error::TooManyEntries {
+                    len: self.bundled.len() + 1,
+                    max: MAX_BUNDLE,
+                });
+            } else {
+                self.bundled.push_back(event);
+            }
+        }
+    }
+
+    fn read_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
         if let Some(links) = self.links_due.take() {
             return Ok(PlayEvent::ServerLinks(Box::new(links)));
+        }
+        if let Some(configuration) = self.ahead.take() {
+            let stream = &self.session.io.stream;
+            stream.set_read_timeout(Some(READ_TIMEOUT))?;
+            match configuration {
+                Configuration::First => configure(&mut self.session, options)?,
+                Configuration::Again => configuration_loop(&mut self.session, options)?,
+            }
+            let stream = &self.session.io.stream;
+            stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
+            return Ok(PlayEvent::Reconfigured);
         }
         let io = &mut self.session.io;
         let payload = io.codec.read_frame(&mut io.reader)?;
@@ -758,17 +944,12 @@ impl PlaySession {
         if let Some(sink) = tap {
             record::incoming(sink, &payload);
         }
-        let decode_started = Instant::now();
         let packet = play_cb::decode(&payload)?;
-        if matches!(packet, PlayPacket::ChunkData(_)) {
-            self.chunk_rate.add_chunk_time(decode_started.elapsed());
-        }
         Ok(match packet {
             PlayPacket::Login(login) => {
                 self.links_due = self.session.server_links.take();
                 let mut chat = self.chat.lock();
-                chat.last_seen.reset();
-                chat.signatures.clear();
+                chat.seen.join(login.enforces_secure_chat);
                 if let Some(signer) = &chat.signer
                     && !signer.is_expired_at(now_ms()?)
                 {
@@ -816,7 +997,7 @@ impl PlaySession {
                 action_bar: chat.action_bar,
             },
             PlayPacket::ChunkBatchFinished(batch) => {
-                let chunks_per_tick = self.chunk_rate.finish_batch(batch.size);
+                let chunks_per_tick = self.chunk_rate.finish_batch(batch.size, Instant::now());
                 send_tapped(
                     tap,
                     &mut io.writer,
@@ -832,16 +1013,26 @@ impl PlaySession {
                 PlayEvent::ChunkBatch(batch.size)
             }
             PlayPacket::StartConfiguration => {
-                send_tapped(
-                    tap,
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::AcknowledgeConfiguration,
-                )?;
-                self.session.registries.clear();
-                self.session.tags.clear();
-                configuration_loop(&mut self.session, options)?;
-                PlayEvent::Reconfigured
+                self.ahead = Some(Configuration::Again);
+                self.positioned = false;
+                self.loaded = false;
+                // A second Login alone keeps the rate (`rejoin_chunks`).
+                self.chunk_rate = ChunkRate::new(Instant::now());
+                self.bundle_open = false;
+                // What was seen and not said yet goes out first (`seen_reconfigure`).
+                let ack = {
+                    let mut chat = self.chat.lock();
+                    chat.seen.leave();
+                    chat.seen.tracker.flush_ack()
+                };
+                if let Some(ack) = ack {
+                    send_tapped(tap, &mut io.writer, &io.codec, &ack)?;
+                }
+                if !self.caller_replies {
+                    self.sender().acknowledge_configuration()?;
+                    return self.next_event(options);
+                }
+                PlayEvent::StartConfiguration
             }
             PlayPacket::ChunkData(chunk) => PlayEvent::Chunk(chunk),
             PlayPacket::UnloadChunk(unload) => PlayEvent::Unload(unload),
@@ -872,14 +1063,21 @@ impl PlaySession {
             PlayPacket::SyncEntityPosition(p) => PlayEvent::SyncEntityPosition(p),
             PlayPacket::TeleportEntity(t) => PlayEvent::TeleportEntity(t),
             PlayPacket::SetEntityMotion(m) => PlayEvent::EntityMotion(m),
+            PlayPacket::ProjectilePower(p) => PlayEvent::ProjectilePower(p),
             PlayPacket::EntityEvent(e) => PlayEvent::EntityEvent(e),
             PlayPacket::HurtAnimation(h) => PlayEvent::HurtAnimation(h),
             PlayPacket::SetPassengers(p) => PlayEvent::Passengers(p),
             PlayPacket::UpdateAttributes(a) => PlayEvent::Attributes(a),
             PlayPacket::UpdateMobEffect(e) => PlayEvent::MobEffect(e),
             PlayPacket::RemoveMobEffect(e) => PlayEvent::RemoveMobEffect(e),
-            PlayPacket::PlayerInfoUpdate(p) => PlayEvent::PlayerInfoUpdate(p),
-            PlayPacket::PlayerInfoRemove(p) => PlayEvent::PlayerInfoRemove(p),
+            PlayPacket::PlayerInfoUpdate(p) => {
+                self.chat.lock().seen.players(&p);
+                PlayEvent::PlayerInfoUpdate(p)
+            }
+            PlayPacket::PlayerInfoRemove(p) => {
+                self.chat.lock().seen.players_gone(&p);
+                PlayEvent::PlayerInfoRemove(p)
+            }
             PlayPacket::OpenScreen(s) => PlayEvent::OpenScreen(s),
             PlayPacket::OpenHorseScreen(s) => PlayEvent::OpenHorseScreen(s),
             PlayPacket::CloseContainer(c) => PlayEvent::CloseContainer(c),
@@ -908,9 +1106,7 @@ impl PlaySession {
             PlayPacket::RecipeBookSettings(r) => PlayEvent::RecipeBookSettings(r),
             PlayPacket::PlaceGhostRecipe(r) => PlayEvent::PlaceGhostRecipe(r),
             PlayPacket::DeleteChat(mut d) => {
-                if let Some(sig) = self.chat.lock().signatures.resolve(&d.signature) {
-                    d.signature = PackedSignature::Full(Box::new(sig));
-                }
+                self.chat.lock().seen.delete(&mut d)?;
                 PlayEvent::DeleteChat(d)
             }
             PlayPacket::DisguisedChat(d) => PlayEvent::DisguisedChat(d),
@@ -919,8 +1115,8 @@ impl PlaySession {
             PlayPacket::PongResponse(p) => PlayEvent::PongResponse(p.payload),
             PlayPacket::PlayerChat(c) => {
                 let mut chat = self.chat.lock();
-                chat.track(&c);
-                if let Some(ack) = chat.last_seen.take_ack() {
+                chat.seen.message(&c)?;
+                if let Some(ack) = chat.seen.tracker.take_ack() {
                     send_tapped(tap, &mut io.writer, &io.codec, &ack)?;
                 }
                 PlayEvent::PlayerChat(c)
@@ -972,14 +1168,14 @@ impl PlaySession {
                     tap,
                     &mut io.writer,
                     &io.codec,
-                    &play_sb::CookieResponse(CookieResponse {
-                        key: request.0.key.clone(),
-                        value: None,
-                    }),
+                    &play_sb::CookieResponse(options.cookies.answer(request.0.clone())),
                 )?;
                 PlayEvent::CookieRequest(request.0.key)
             }
-            PlayPacket::StoreCookie(c) => PlayEvent::StoreCookie(c),
+            PlayPacket::StoreCookie(c) => {
+                options.cookies.store(c.0.key.clone(), c.0.value.clone());
+                PlayEvent::StoreCookie(c)
+            }
             PlayPacket::ResourcePackPush(p) => PlayEvent::ResourcePackPush(p),
             PlayPacket::ResourcePackPop(p) => PlayEvent::ResourcePackPop(p),
             PlayPacket::Transfer(t) => PlayEvent::Transfer(t),
@@ -992,7 +1188,7 @@ impl PlaySession {
             PlayPacket::TrackedWaypoint(w) => PlayEvent::TrackedWaypoint(w),
             PlayPacket::MapItemData(m) => PlayEvent::MapItemData(m),
             PlayPacket::ChunkBatchStart => {
-                self.chunk_rate.start_batch();
+                self.chunk_rate.start_batch(Instant::now());
                 PlayEvent::Other(play_cb::ChunkBatchStart::ID)
             }
             PlayPacket::BundleDelimiter => PlayEvent::Other(play_cb::BundleDelimiter::ID),
@@ -1005,7 +1201,6 @@ impl PlaySession {
             PlayPacket::GameTestHighlightPos(_) => PlayEvent::Other(0x27),
             PlayPacket::TagQuery(_) => PlayEvent::Other(0x79),
             PlayPacket::TestInstanceBlockStatus(_) => PlayEvent::Other(0x7c),
-            PlayPacket::ProjectilePower(_) => PlayEvent::Other(0x85),
             PlayPacket::CustomReportDetails(_) => PlayEvent::Other(0x86),
             PlayPacket::Other(id) => PlayEvent::Other(id),
         })
@@ -1030,6 +1225,20 @@ pub fn connect(
     join: Option<SessionJoin<'_>>,
     options: &ConnectOptions,
 ) -> Result<ConfiguredSession> {
+    let mut session = log_in(host, port, username, uuid, join, options)?;
+    configure(&mut session, options)?;
+    Ok(session)
+}
+
+/// Connects and logs in; the server waits in configuration state afterwards.
+pub fn log_in(
+    host: &str,
+    port: u16,
+    username: &str,
+    uuid: u128,
+    join: Option<SessionJoin<'_>>,
+    options: &ConnectOptions,
+) -> Result<ConfiguredSession> {
     let stream = status::connect(host, port, CONNECT_TIMEOUT)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
@@ -1039,16 +1248,17 @@ pub fn connect(
     let mut writer = CipherWriter::new(stream.try_clone()?);
     let mut codec = FrameCodec::new();
 
-    status::send(
-        &mut writer,
-        &codec,
-        &Handshake {
-            protocol_version: PROTOCOL,
-            server_address: host.to_owned(),
-            server_port: port,
-            next_state: NextState::Login,
-        },
-    )?;
+    let handshake = Handshake {
+        protocol_version: PROTOCOL,
+        server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
+        server_port: port,
+        next_state: NextState::Login,
+    };
+    if options.transferred {
+        status::send(&mut writer, &codec, &TransferHandshake(handshake))?;
+    } else {
+        status::send(&mut writer, &codec, &handshake)?;
+    }
     status::send(
         &mut writer,
         &codec,
@@ -1058,7 +1268,7 @@ pub fn connect(
         },
     )?;
 
-    let success = login(&mut reader, &mut writer, &mut codec, join)?;
+    let success = login(&mut reader, &mut writer, &mut codec, join, options)?;
     status::send(&mut writer, &codec, &LoginAcknowledged)?;
 
     let profile = GameProfile {
@@ -1066,7 +1276,8 @@ pub fn connect(
         name: success.name,
         properties: success.properties,
     };
-    let mut session = ConfiguredSession {
+    let shutdown = stream.try_clone()?;
+    Ok(ConfiguredSession {
         profile,
         registries: Vec::new(),
         tags: Vec::new(),
@@ -1077,13 +1288,11 @@ pub fn connect(
         chat_keys: options.chat_keys.clone(),
         io: SessionIo {
             reader,
-            writer: SharedWriter::new(writer),
+            writer: SharedWriter::new(writer, shutdown),
             codec,
             stream,
         },
-    };
-    configure(&mut session, options)?;
-    Ok(session)
+    })
 }
 
 fn login(
@@ -1091,6 +1300,7 @@ fn login(
     writer: &mut Writer,
     codec: &mut FrameCodec,
     join: Option<SessionJoin<'_>>,
+    options: &ConnectOptions,
 ) -> Result<LoginSuccess> {
     for _ in 0..MAX_LOGIN_PACKETS {
         let payload = codec.read_frame(reader)?;
@@ -1136,14 +1346,7 @@ fn login(
             }
             <CookieRequest as Packet>::ID => {
                 let request = CookieRequest::decode(&payload)?;
-                status::send(
-                    writer,
-                    codec,
-                    &CookieResponse {
-                        key: request.key,
-                        value: None,
-                    },
-                )?;
+                status::send(writer, codec, &options.cookies.answer(request))?;
             }
             LoginSuccess::ID => return LoginSuccess::decode(&payload),
             other => {
@@ -1173,43 +1376,57 @@ fn configure(session: &mut ConfiguredSession, options: &ConnectOptions) -> Resul
     configuration_loop(session, options)
 }
 
+fn tell(handler: Option<&dyn ConfigHandler>, request: ConfigRequest) {
+    if let Some(handler) = handler {
+        handler.request(request);
+    }
+}
+
 fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
     let started = Instant::now();
     let io = &mut session.io;
+    let handler = options.requests.0.as_deref();
+    let mut registries: Vec<Registry> = Vec::new();
     for _ in 0..MAX_CONFIGURATION_PACKETS {
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
         }
-        let read = io.codec.read_frame(&mut io.reader);
-        if let Some(reason) = options
-            .packs
-            .0
-            .as_ref()
-            .and_then(|handler| handler.disconnect())
-        {
-            return Err(Error::LoginDisconnected(reason));
-        }
-        let payload = read?;
+        let payload = io.codec.read_frame(&mut io.reader)?;
         match clientbound::decode(&payload)? {
             ConfigPacket::FinishConfiguration => {
-                status::send(
-                    &mut io.writer,
+                // A registry the server does not send again stays as it was
+                // (`reconfigure_new_packs`).
+                for registry in registries {
+                    match session.registries.iter_mut().find(|r| r.id == registry.id) {
+                        Some(old) => *old = registry,
+                        None => session.registries.push(registry),
+                    }
+                }
+                io.writer.switch(
                     &io.codec,
                     &serverbound::AcknowledgeFinishConfiguration,
+                    false,
                 )?;
+                options.known_data.fill(&mut session.registries);
                 return Ok(());
             }
             ConfigPacket::Disconnect(d) => {
                 return Err(Error::LoginDisconnected(d.reason.plain_text()));
             }
             ConfigPacket::Transfer(t) => {
-                return Err(Error::TransferUnsupported(format!("{}:{}", t.host, t.port)));
+                return Err(Error::Transferred {
+                    host: t.host,
+                    port: t.port,
+                });
             }
             ConfigPacket::CodeOfConduct(c) => {
-                if !options.accept_code_of_conduct {
+                if options.accept_code_of_conduct {
+                    status::send(&mut io.writer, &io.codec, &serverbound::AcceptCodeOfConduct)?;
+                } else if let Some(handler) = handler {
+                    handler.request(ConfigRequest::CodeOfConduct(c.text));
+                } else {
                     return Err(Error::CodeOfConductRequired(c.text));
                 }
-                status::send(&mut io.writer, &io.codec, &serverbound::AcceptCodeOfConduct)?;
             }
             ConfigPacket::KeepAlive(k) => {
                 status::send(
@@ -1225,10 +1442,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 status::send(
                     &mut io.writer,
                     &io.codec,
-                    &serverbound::CookieResponse(CookieResponse {
-                        key: c.0.key,
-                        value: None,
-                    }),
+                    &serverbound::CookieResponse(options.cookies.answer(c.0)),
                 )?;
             }
             ConfigPacket::PluginMessage(m) => {
@@ -1239,32 +1453,28 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
-                session.server_known_packs = k.packs;
                 status::send(
                     &mut io.writer,
                     &io.codec,
-                    &serverbound::KnownPacks { packs: Vec::new() },
+                    &serverbound::KnownPacks {
+                        packs: options.known_data.answer(&k.packs),
+                    },
                 )?;
+                session.server_known_packs = k.packs;
             }
             ConfigPacket::RegistryData(r) => {
-                if session.registries.len() >= MAX_REGISTRIES {
+                if registries.len() >= MAX_REGISTRIES {
                     return Err(Error::TooManyEntries {
-                        len: session.registries.len() + 1,
+                        len: registries.len() + 1,
                         max: MAX_REGISTRIES,
                     });
                 }
-                session.registries.push(r.registry);
+                registries.push(r.registry);
             }
             ConfigPacket::UpdateTags(t) => session.tags = t.registries,
             ConfigPacket::FeatureFlags(f) => session.feature_flags = f.features,
-            ConfigPacket::AddResourcePack(p) => match &options.packs.0 {
-                Some(handler) => handler.push(
-                    p,
-                    PackReplies {
-                        writer: io.writer.clone(),
-                        codec: io.codec,
-                    },
-                ),
+            ConfigPacket::AddResourcePack(p) => match handler {
+                Some(handler) => handler.request(ConfigRequest::PushPack(p)),
                 None => {
                     status::send(
                         &mut io.writer,
@@ -1276,19 +1486,52 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     )?;
                 }
             },
-            ConfigPacket::RemoveResourcePack(r) => {
-                if let Some(handler) = &options.packs.0 {
-                    handler.pop(r.uuid);
-                }
-            }
-            ConfigPacket::StoreCookie(_)
-            | ConfigPacket::ResetChat
-            | ConfigPacket::ClearDialog
-            | ConfigPacket::ShowDialog
-            | ConfigPacket::Ignored(_) => {}
+            ConfigPacket::RemoveResourcePack(p) => tell(handler, ConfigRequest::PopPack(p.uuid)),
+            ConfigPacket::ShowDialog(dialog) => tell(handler, ConfigRequest::ShowDialog(dialog)),
+            ConfigPacket::ClearDialog => tell(handler, ConfigRequest::ClearDialog),
+            ConfigPacket::ResetChat => tell(handler, ConfigRequest::ResetChat),
+            ConfigPacket::StoreCookie(c) => options.cookies.store(c.key, c.value),
+            ConfigPacket::Ignored(_) => {}
         }
     }
     Err(Error::ConfigurationTooLong)
+}
+
+/// The light of a dimension type as the server sent it (`dimension_light`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DimensionLightData {
+    pub name: String,
+    pub ambient: Option<f32>,
+    pub sky_factor: Option<f32>,
+    pub sky_color: Option<[f32; 3]>,
+    /// Whether the timeline of the day runs there.
+    pub day_cycle: Option<bool>,
+    pub end_sky: Option<bool>,
+}
+
+/// A colour written as `#rrggbb` or as a number.
+fn nbt_color(tag: &super::nbt::Nbt) -> Option<[f32; 3]> {
+    let rgb = match tag.as_str() {
+        Some(text) => {
+            let digits = text.strip_prefix('#').filter(|d| d.len() == 6)?;
+            u32::from_str_radix(digits, 16).ok()?
+        }
+        None => tag.as_f64()? as i64 as u32,
+    };
+    Some([16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF) as f32 / 255.0))
+}
+
+/// Whether a dimension type's `timelines` (a tag, a timeline or a list of them) has the day.
+fn runs_the_day(tag: &super::nbt::Nbt) -> bool {
+    match tag {
+        super::nbt::Nbt::String(name) => {
+            matches!(name.as_str(), "#minecraft:in_overworld" | "minecraft:day")
+        }
+        super::nbt::Nbt::List(names) => names
+            .iter()
+            .any(|name| name.as_str() == Some("minecraft:day")),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -1296,10 +1539,13 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::Mutex;
 
-    use super::super::chat_sign::{DEFAULT_ACK_THRESHOLD, compute_last_seen_checksum};
+    use super::super::chat_sign::{
+        DEFAULT_ACK_THRESHOLD, LastSeenTracker, compute_last_seen_checksum,
+    };
     use super::super::configuration::clientbound as cb;
     use super::super::configuration::{RegistryEntry, TagSet};
-    use super::super::hud::SIGNATURE_LEN;
+    use super::super::entities::clientbound::{ACTION_ADD_PLAYER, ACTION_INITIALIZE_CHAT};
+    use super::super::hud::{FilterMask, SIGNATURE_LEN};
     use super::super::nbt::Nbt;
     use super::*;
     use crate::crypto;
@@ -1307,52 +1553,33 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(5);
 
     #[test]
-    fn chunk_rate_starts_at_ten() {
-        assert_eq!(ChunkRate::default().chunks_per_tick(), 10.0);
+    fn a_dimension_whose_top_would_overflow_is_refused() {
+        let range = |min_y, height| {
+            height_range(&Nbt::Compound(vec![
+                ("min_y".into(), Nbt::Int(min_y)),
+                ("height".into(), Nbt::Int(height)),
+            ]))
+        };
+        assert_eq!(range(-64, 384), Some((-64, 384)));
+        assert_eq!(range(-2032, 4064), Some((-2032, 4064)));
+        assert_eq!(range(i32::MAX - 15, 256), None);
+        assert_eq!(range(i32::MIN, 256), None);
+        assert_eq!(range(0, 0), None);
     }
 
     #[test]
-    fn chunk_rate_fast_chunks_reach_the_cap() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        rate.add_chunk_time(Duration::from_micros(100));
-        assert_eq!(rate.finish_batch(10), 64.0);
+    fn colours_and_timelines_of_a_dimension_type_are_read() {
+        let text = |value: &str| Nbt::String(value.into());
+        assert_eq!(nbt_color(&text("#ff8000")), Some([1.0, 128.0 / 255.0, 0.0]));
+        assert_eq!(nbt_color(&Nbt::Int(-1)), Some([1.0; 3]));
+        assert_eq!(nbt_color(&text("#ff80")), None);
+        assert_eq!(nbt_color(&text("#\u{e9}\u{e9}\u{e9}")), None);
+        assert!(runs_the_day(&text("#minecraft:in_overworld")));
+        assert!(runs_the_day(&Nbt::List(vec![text("minecraft:day")])));
+        assert!(!runs_the_day(&text("#minecraft:in_nether")));
+        assert!(!runs_the_day(&Nbt::Int(3)));
     }
 
-    #[test]
-    fn chunk_rate_slow_chunks_stay_above_one() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        rate.add_chunk_time(Duration::from_millis(50));
-        let slow = rate.finish_batch(5);
-        assert!((1.0..10.0).contains(&slow));
-        for _ in 0..50 {
-            rate.start_batch();
-            rate.add_chunk_time(Duration::from_secs(5));
-            rate.finish_batch(1);
-        }
-        assert_eq!(rate.chunks_per_tick(), 1.0);
-    }
-
-    #[test]
-    fn chunk_rate_empty_batch_keeps_the_value() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        assert_eq!(rate.finish_batch(0), 10.0);
-        rate.add_chunk_time(Duration::from_millis(1));
-        assert_eq!(rate.finish_batch(-3), 10.0);
-    }
-
-    #[test]
-    fn chunk_rate_smooths_between_batches() {
-        let mut rate = ChunkRate::default();
-        rate.start_batch();
-        rate.add_chunk_time(Duration::from_millis(1));
-        assert_eq!(rate.finish_batch(1), 10.0);
-        rate.add_chunk_time(Duration::from_millis(2));
-        let next = rate.finish_batch(1);
-        assert!(next < 10.0 && next > 5.0);
-    }
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
     struct ServerSide {
@@ -1453,6 +1680,71 @@ mod tests {
                 ])),
             }],
         }
+    }
+
+    #[test]
+    fn a_new_configuration_ends_an_open_bundle() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let line = |text: &str| pcb::SystemChat {
+            content: Nbt::String(text.into()),
+            action_bar: false,
+        };
+        let (port, server) = after_login(move |s| {
+            s.finish();
+            s.send(&pcb::BundleDelimiter);
+            s.send(&line("in the bundle"));
+            s.send(&pcb::StartConfiguration);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            s.send(&line("after it"));
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        let mut seen = Vec::new();
+        while let Ok(event) = play.next_event(&options) {
+            seen.push(match event {
+                PlayEvent::Chat { text, .. } => text,
+                PlayEvent::Reconfigured => "configured".into(),
+                other => panic!("{other:?}"),
+            });
+        }
+        assert_eq!(seen, ["in the bundle", "configured", "after it"]);
+        server.join().unwrap();
+    }
+
+    /// `bundles` in `scenarios/1.21.11-network`.
+    #[test]
+    fn the_packets_of_a_bundle_come_when_it_is_closed() {
+        use super::super::play::clientbound as pcb;
+        let (more, wait) = std::sync::mpsc::channel::<()>();
+        let (port, server) = after_login(move |s| {
+            s.finish();
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::Ping { id: 1 });
+            s.send(&pcb::Ping { id: 2 });
+            wait.recv().unwrap();
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::BundleDelimiter);
+            s.send(&pcb::Ping { id: 3 });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        play.reply_from_caller();
+        let (events, arrived) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            while let Ok(event) = play.next_event(&options) {
+                events.send(event).unwrap();
+            }
+        });
+        assert!(arrived.recv_timeout(Duration::from_millis(200)).is_err());
+        more.send(()).unwrap();
+        for id in 1..=3 {
+            assert_eq!(arrived.recv_timeout(WAIT).unwrap(), PlayEvent::Ping(id));
+        }
+        reader.join().unwrap();
+        server.join().unwrap();
     }
 
     #[test]
@@ -1595,35 +1887,36 @@ mod tests {
         }
     }
 
-    #[test]
-    fn chat_track_ignores_sender_previous_messages_for_last_seen() {
-        let mut state = ChatState {
-            signer: None,
-            last_seen: LastSeenTracker::new(),
-            signatures: SignatureCache::new(),
-            commands: None,
+    /// A player with a chat session and its first message.
+    fn peer() -> (entity_cb::PlayerInfoUpdate, hud_cb::PlayerChat) {
+        let mut chat = player_chat(0, [0; SIGNATURE_LEN]);
+        let mut signer = chat_keys().0.signer(chat.sender).unwrap();
+        let session = signer.session_update_packet();
+        let signed = signer
+            .sign_message(
+                &chat.plain_message,
+                chat.timestamp,
+                chat.salt,
+                &mut LastSeenTracker::new(),
+            )
+            .unwrap();
+        chat.signature = signed.signature;
+        let entry = entity_cb::PlayerInfoEntry {
+            uuid: chat.sender,
+            name: Some("Steve".into()),
+            chat_session: Some(Some(entity_cb::ChatSessionData {
+                uuid: session.session_id,
+                expire_time: session.expires_at,
+                key_bytes: session.public_key,
+                key_signature: session.key_signature,
+            })),
+            ..Default::default()
         };
-        let old_a = [0xa1; SIGNATURE_LEN];
-        let old_b = [0xb2; SIGNATURE_LEN];
-        state.track(&player_chat(0, old_a));
-        state.track(&player_chat(1, old_b));
-        assert_eq!(state.last_seen.pending_offset(), 2);
-
-        let current = [0xc3; SIGNATURE_LEN];
-        let mut chat = player_chat(2, current);
-        chat.previous_messages = vec![PackedSignature::Id(1), PackedSignature::Id(0)];
-        state.track(&chat);
-
-        assert_eq!(state.last_seen.pending_offset(), 3);
-        let (update, signatures) = state.last_seen.preview_update();
-        assert_eq!(update.offset, 3);
-        assert_eq!(update.acknowledged, [0, 0, 0b0000_1110]);
-        assert_eq!(signatures, vec![old_a, old_b, current]);
-        assert_eq!(update.checksum, compute_last_seen_checksum(&signatures));
-        assert_eq!(
-            state.signatures.resolve(&PackedSignature::Id(0)),
-            Some(current)
-        );
+        let players = entity_cb::PlayerInfoUpdate {
+            actions: ACTION_ADD_PLAYER | ACTION_INITIALIZE_CHAT,
+            entries: vec![entry],
+        };
+        (players, chat)
     }
 
     fn encrypted_server(should_authenticate: bool) -> (u16, std::thread::JoinHandle<String>) {
@@ -1971,6 +2264,104 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// `reconfigure` in `scenarios/1.21.11-network`: after the acknowledgement the real client sends
+    /// nothing of the play state until the configuration is over.
+    #[test]
+    fn nothing_of_the_play_state_goes_out_while_the_server_configures() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (acknowledged, may_go_on) = std::sync::mpsc::channel::<()>();
+        let (port, server) = after_login(move |s| {
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            s.send(&pcb::Ping { id: 3 });
+            s.send(&pcb::StartConfiguration);
+            assert_eq!(psb::Pong::decode(&s.read()).unwrap().id, 3);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            may_go_on.recv().unwrap();
+            s.send(&cb::Ping { id: 4 });
+            assert_eq!(serverbound::Pong::decode(&s.read()).unwrap().id, 4);
+            s.finish();
+            psb::ClientTickEnd::decode(&s.read()).unwrap();
+            s.send(&pcb::Disconnect {
+                reason: Nbt::String("Bye".into()),
+            });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        play.reply_from_caller();
+        let sender = play.sender();
+        assert!(matches!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::Joined(_)
+        ));
+        assert_eq!(play.next_event(&options).unwrap(), PlayEvent::Ping(3));
+        assert_eq!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::StartConfiguration
+        );
+        sender.send(&psb::Pong { id: 3 }).unwrap();
+        sender.acknowledge_configuration().unwrap();
+        sender.send(&psb::ClientTickEnd).unwrap();
+        sender.send_chat("lost").unwrap();
+        acknowledged.send(()).unwrap();
+        assert_eq!(play.next_event(&options).unwrap(), PlayEvent::Reconfigured);
+        sender.send(&psb::ClientTickEnd).unwrap();
+        assert!(matches!(play.next_event(&options), Err(Error::Kicked(_))));
+        server.join().unwrap();
+    }
+
+    /// `seen_reconfigure`: forty messages, then Start Configuration. The real client says "seen 40"
+    /// (0x28) and then acknowledges.
+    #[test]
+    fn seen_messages_are_acknowledged_before_a_new_configuration() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (port, server) = after_login(|s| {
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            for index in 0..40 {
+                s.send(&player_chat(index, [index as u8 + 1; SIGNATURE_LEN]));
+            }
+            s.send(&pcb::StartConfiguration);
+            assert_eq!(hud_sb::ChatAck::decode(&s.read()).unwrap().offset, 40);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            s.send(&pcb::StartConfiguration);
+            // Nothing new was seen.
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        while play.next_event(&options).is_ok() {}
+        server.join().unwrap();
+    }
+
+    /// `reconfigure_new_packs`: a server may leave out what has not changed.
+    #[test]
+    fn registries_a_new_configuration_does_not_repeat_stay() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        let (port, server) = after_login(|s| {
+            s.send(&cb::RegistryData {
+                registry: dimension_registry(),
+            });
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            s.send(&pcb::StartConfiguration);
+            psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            s.send(&pcb::Disconnect {
+                reason: Nbt::String("Bye".into()),
+            });
+        });
+        let options = ConnectOptions::default();
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        while play.next_event(&options).is_ok() {}
+        assert_eq!(play.configured().dimension_info(0), Some((-64, 384)));
+        server.join().unwrap();
+    }
+
     #[test]
     fn play_session_sends_packets_and_receives_world_updates() {
         use super::super::chunk::{LIGHT_ARRAY_BYTES, LightData};
@@ -2117,11 +2508,8 @@ mod tests {
         let (keys, public_der) = chat_keys();
         let expires_at = keys.expires_at_ms;
         let key_signature = keys.key_signature.clone();
-        let peer_sig = {
-            let mut sig = [0x77u8; SIGNATURE_LEN];
-            sig[0] = 9;
-            sig
-        };
+        let (peer, peer_chat) = peer();
+        let peer_sig = *peer_chat.signature.clone().unwrap();
         let (port, server) = after_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
@@ -2148,7 +2536,8 @@ mod tests {
                 .unwrap()
             );
 
-            s.send(&player_chat(0, peer_sig));
+            s.send(&peer);
+            s.send(&peer_chat);
 
             let second = hsb::ChatMessage::decode(&s.read()).unwrap();
             assert_eq!(second.message, "ack");
@@ -2213,6 +2602,10 @@ mod tests {
             PlayEvent::Joined(_)
         ));
         play.send_chat("hello secure world").unwrap();
+        assert!(matches!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::PlayerInfoUpdate(_)
+        ));
         assert!(matches!(
             play.next_event(&options).unwrap(),
             PlayEvent::PlayerChat(_)
@@ -2290,17 +2683,15 @@ mod tests {
         use super::super::play::serverbound as psb;
 
         let (keys, _) = chat_keys();
-        let peer_sig = {
-            let mut sig = [0x55u8; SIGNATURE_LEN];
-            sig[0] = 3;
-            sig
-        };
+        let (peer, peer_chat) = peer();
+        let peer_sig = *peer_chat.signature.clone().unwrap();
         let (port, server) = after_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
             let update = hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
             s.send(&say_tree());
-            s.send(&player_chat(0, peer_sig));
+            s.send(&peer);
+            s.send(&peer_chat);
 
             let msg = hsb::ChatMessage::decode(&s.read()).unwrap();
             assert_eq!(msg.message, "from the sender");
@@ -2363,6 +2754,10 @@ mod tests {
         assert!(matches!(
             play.next_event(&options).unwrap(),
             PlayEvent::Commands(_)
+        ));
+        assert!(matches!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::PlayerInfoUpdate(_)
         ));
         assert!(matches!(
             play.next_event(&options).unwrap(),
@@ -2671,7 +3066,7 @@ mod tests {
     }
 
     #[test]
-    fn transfer_is_reported_not_followed() {
+    fn a_transfer_in_configuration_names_the_next_server() {
         let (port, server) = after_login(|s| {
             s.send(&cb::Transfer {
                 host: "other.example".into(),
@@ -2679,7 +3074,9 @@ mod tests {
             });
         });
         let err = connect_local(port).unwrap_err();
-        assert!(matches!(err, Error::TransferUnsupported(ref m) if m == "other.example:25570"));
+        assert!(
+            matches!(err, Error::Transferred { ref host, port: 25570 } if host == "other.example")
+        );
         server.join().unwrap();
     }
 

@@ -431,6 +431,24 @@ fn platform() -> World {
 }
 
 #[test]
+fn a_push_of_any_size_ends_within_the_tick() {
+    let world = flat_world();
+    let sneak = Input {
+        sneak: true,
+        ..Input::default()
+    };
+    for push in [f64::NAN, f64::INFINITY, -1.0e30, 1.0e12, 1.0e6] {
+        for [x, y, z] in [[push, 0.0, 0.0], [0.0, push, 0.0], [push; 3]] {
+            let mut p = settled(&world);
+            p.tick(&world, &sneak);
+            (p.motion_x, p.motion_y, p.motion_z) = (x, y, z);
+            run(&mut p, &world, &sneak, 2);
+            assert!((p.x + p.y + p.z).is_finite(), "{push}");
+        }
+    }
+}
+
+#[test]
 fn sneaking_stops_at_the_edge_and_walking_falls_off() {
     let world = platform();
     let mut p = settled(&world);

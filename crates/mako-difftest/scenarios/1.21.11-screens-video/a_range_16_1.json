@@ -1,0 +1,1 @@
+{"name":"a_range_16_1","start":{"x":0.5,"y":4.0,"z":0.5,"yaw":0.0,"pitch":0.0},"blocks":[{"from":[-8,3,-8],"to":[8,3,8],"state":"minecraft:stone"}],"events":[],"steps":[{"ticks":40,"keys":""},{"ticks":10,"keys":"","screenshot":"view"}],"entity_range":true,"options":{"renderDistance":16.0,"entityDistanceScaling":1.0}}

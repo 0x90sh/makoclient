@@ -1,0 +1,30 @@
+{
+ "name": "35_more_eyes",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 6.0},
+ "blocks": [
+  {"from": [-14, 3, -8], "to": [14, 3, 14], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 14], "to": [14, 14, 14], "state": "minecraft:light_blue_concrete"},
+  {"from": [-14, 13, -8], "to": [14, 13, 13], "state": "minecraft:sea_lantern"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:creaking -4.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"on\"],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}",
+    "summon minecraft:creaking -2.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}",
+    "summon minecraft:creaking -0.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Tags:[\"on\"]}",
+    "summon minecraft:cave_spider 1.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}",
+    "summon minecraft:illusioner 3.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f]}",
+    "summon minecraft:warden 5.5 4 5.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}"
+   ]
+  },
+  {"tick": 20, "entity_data": [{"tag": "on", "index": 17, "value": "true"}]}
+ ],
+ "steps": [{"ticks": 50, "keys": "", "screenshot": "s"}],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -14 4 -8 14 6 13 minecraft:air"]
+}

@@ -1,0 +1,68 @@
+{
+ "name": "13_hidden_and_glint",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:zombie 2.9 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:9999,show_particles:0b}],equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:zombie 1.3 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],equipment:{chest:{id:\"minecraft:elytra\",count:1,components:{\"minecraft:enchantment_glint_override\":true}}}}",
+    "summon minecraft:mannequin -0.3 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],hide_description:1b,equipment:{chest:{id:\"minecraft:elytra\",count:1,components:{\"minecraft:enchantment_glint_override\":true}}}}",
+    "summon minecraft:mannequin -1.9 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],hide_description:1b,Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:9999,show_particles:0b}],equipment:{chest:{id:\"minecraft:elytra\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

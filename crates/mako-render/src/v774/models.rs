@@ -1,15 +1,27 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
+use glam::Vec3;
+use mako_assets::{
+    BakedModel, BlockAtlas, Blockstate, Dir, ModelJsonCache, Variant, bake_variants_cached,
+    blockstate_path,
+};
+use mako_physics_v774::classify_block;
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
-use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
+use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, registry};
+use rustc_hash::FxHashMap;
 
 use super::block_entities;
+use super::prebake::{Pick, Prebaked, prebake};
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
-use crate::vertex::{MODEL_BIAS, MODEL_FRACTION_BITS, MODEL_NO_SHADE, POS_SCALE};
+use crate::player_model::entity_shade;
+use crate::vertex::{
+    ENTITY_SHADE_STEPS, MODEL_BIAS, MODEL_ENTITY_SHADE, MODEL_FRACTION_BITS, MODEL_NO_SHADE,
+    POS_SCALE,
+};
 
-pub const MAX_V774_TILES: usize = 4096;
+/// The last entry of the renderer's table is not a tile (see `terrain.wgsl`).
+pub const MAX_V774_TILES: usize = 4095;
 pub const NO_CULL: u8 = 6;
 const NO_MODEL: u32 = u32::MAX;
 const UNITS_PER_STEP: f32 = 8.0;
@@ -31,6 +43,15 @@ pub enum TintKind {
     LilyPad,
 }
 
+/// Which sides of a see-through block are not drawn against the same block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joined {
+    None,
+    /// The top and the bottom.
+    Stacked,
+    All,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V774Quad {
     pub corners: [[u16; 3]; 4],
@@ -40,6 +61,8 @@ pub struct V774Quad {
     pub cull: u8,
     pub shade: u8,
     pub normal: u8,
+    /// The light on a block entity's quad (`MODEL_ENTITY_SHADE`), 0 on any other.
+    pub entity_shade: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,11 +76,14 @@ pub struct V774Model {
     pub occludes: bool,
     /// Every face of the model is hidden when all six neighbours occlude.
     pub enclosed: bool,
+    /// The sides (one bit each, in face order) that solid faces cover completely.
+    pub covered: u8,
     pub is_leaves: bool,
     /// Whether a cell of this block darkens the corners next to it.
     pub shades: bool,
     pub is_liquid: bool,
     pub is_translucent: bool,
+    pub joined: Joined,
     pub tint_kind: TintKind,
     pub particle: u16,
 }
@@ -137,10 +163,12 @@ pub struct ModelSetV774 {
     textures: Vec<String>,
     /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
     fluids: Vec<u8>,
-    /// Per state: `EMITS` and `EMISSIVE`.
-    lights: Vec<u8>,
+    /// Per state: `EMITS`, `EMISSIVE`, `HOLDS_FLUID_UP` and `STILLS_WATER`.
+    flags: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
+    /// The tile of water's side behind glass and leaves.
+    water_overlay: u16,
 }
 
 impl Default for ModelSetV774 {
@@ -163,12 +191,30 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: Vec::new(),
-            lights: Vec::new(),
+            flags: Vec::new(),
             fluid_tiles: [[0; 2]; 2],
+            water_overlay: 0,
         }
     }
 
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
+        Self::assemble(registry, read, Prebaked::default())
+    }
+
+    /// Like `build`, but on all cores. `reader` makes a reader of the game's files for each.
+    pub fn build_parallel<R>(registry: &BlockRegistry, reader: impl Fn() -> R + Sync) -> Self
+    where
+        R: FnMut(&str) -> Option<Vec<u8>>,
+    {
+        let prebaked = prebake(registry, &reader);
+        Self::assemble(registry, &mut reader(), prebaked)
+    }
+
+    fn assemble(
+        registry: &BlockRegistry,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        prebaked: Prebaked,
+    ) -> Self {
         let mut set = Self {
             placed: Vec::new(),
             state_to_placed: vec![NOT_PLACED; registry.state_count()],
@@ -181,15 +227,19 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: vec![0; registry.state_count()],
-            lights: vec![0; registry.state_count()],
+            flags: vec![0; registry.state_count()],
             fluid_tiles: [[0; 2]; 2],
+            water_overlay: 0,
         };
         let mut builder = Builder {
             states: HashMap::new(),
-            baked: HashMap::new(),
+            picks: prebaked.picks,
+            models: prebaked.models,
+            baked: FxHashMap::default(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
-            clear_pixels: HashMap::new(),
+            clear_pixels: prebaked.clear_pixels,
+            json: ModelJsonCache::default(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -202,7 +252,18 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
-            set.lights[state_id as usize] = light_flags(&entry.short_name, &info.properties);
+            set.flags[state_id as usize] = light_flags(&entry.short_name, &info.properties)
+                | if holds_fluid_up(registry, state_id, &entry.short_name) {
+                    HOLDS_FLUID_UP
+                } else {
+                    0
+                }
+                | if stills_water(&entry.short_name) {
+                    STILLS_WATER
+                } else {
+                    0
+                };
+            let mut placed = None;
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -216,39 +277,62 @@ impl ModelSetV774 {
             } else if let Some(shape) =
                 block_entities::shape_of(&entry.short_name, &info.properties)
             {
-                builder.entity_model(&mut set, &entry.short_name, &info.properties, shape)
-            } else {
-                builder.block_model(
+                let drawn =
+                    builder.entity_model(&mut set, &entry.short_name, &info.properties, shape);
+                // Its block model has no faces but names what the block breaks into: planks for a
+                // chest.
+                let named = builder
+                    .pick(read, state_id, &entry.short_name, info)
+                    .and_then(|pick| {
+                        builder.bake(
+                            &mut set,
+                            read,
+                            &entry.short_name,
+                            entry.render_class,
+                            pick.models,
+                        )
+                    });
+                if let (Some(drawn), Some(named)) = (drawn, named) {
+                    let particle = set.models[named as usize].particle;
+                    if particle != 0 {
+                        set.models[drawn as usize].particle = particle;
+                    }
+                }
+                drawn
+            } else if let Some(pick) = builder.pick(read, state_id, &entry.short_name, info) {
+                if let Some(parts) = pick.parts {
+                    placed = Some((pick.multipart, parts));
+                }
+                builder.bake(
                     &mut set,
                     read,
                     &entry.short_name,
                     entry.render_class,
-                    &info.properties,
+                    pick.models,
                 )
+            } else {
+                None
             };
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
             set.shifted[state_id as usize] = block_offset(&entry.short_name, 0, 0) != [0.0; 3];
-            if let Some(placed) = builder.placed_model(
-                &mut set,
-                read,
-                &entry.short_name,
-                entry.render_class,
-                &info.properties,
-            ) {
+            if let Some((reseed, parts)) = placed {
+                let placed = Placed {
+                    reseed,
+                    parts: builder.choices(
+                        &mut set,
+                        read,
+                        &entry.short_name,
+                        entry.render_class,
+                        parts,
+                    ),
+                };
                 set.state_to_placed[state_id as usize] = set.placed.len() as u32;
                 set.placed.push(placed);
             }
-            // Waterlogged blocks and the plants that always grow in water hold a water source.
             let holds_water = entry.render_class != BlockRenderClass::Liquid
-                && (matches!(
-                    entry.short_name.as_str(),
-                    "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
-                ) || info
-                    .properties
-                    .iter()
-                    .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true"));
+                && registry::holds_water(&entry.short_name, &info.properties);
             if holds_water && let Some(water) = builder.liquid(&mut set, "water", "0") {
                 set.state_to_water[state_id as usize] = water;
             }
@@ -267,6 +351,7 @@ impl ModelSetV774 {
         {
             set.fluid_tiles[slot / 2][slot % 2] = builder.tile(&mut set, name).unwrap_or(0);
         }
+        set.water_overlay = builder.tile(&mut set, "water_overlay").unwrap_or(0);
         set
     }
 
@@ -288,6 +373,10 @@ impl ModelSetV774 {
         self.fluid_tiles[usize::from(lava)]
     }
 
+    pub fn water_overlay(&self) -> u16 {
+        self.water_overlay
+    }
+
     /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
     pub fn water_model(&self, state: BlockState) -> Option<&V774Model> {
         let slot = *self.state_to_water.get(state as usize)?;
@@ -304,16 +393,26 @@ impl ModelSetV774 {
 
     /// Whether the block gives off light: such blocks are lit flat, without corner shading.
     pub fn emits(&self, state: BlockState) -> bool {
-        self.light_flags(state) & EMITS != 0
+        self.flags(state) & EMITS != 0
     }
 
     /// Whether the block is drawn at full brightness whatever the light around it.
     pub fn emissive(&self, state: BlockState) -> bool {
-        self.light_flags(state) & EMISSIVE != 0
+        self.flags(state) & EMISSIVE != 0
     }
 
-    fn light_flags(&self, state: BlockState) -> u8 {
-        self.lights.get(state as usize).copied().unwrap_or(0)
+    /// Whether water and lava stay as high beside the block as they are, instead of sloping down.
+    pub fn holds_fluid_up(&self, state: BlockState) -> bool {
+        self.flags(state) & HOLDS_FLUID_UP != 0
+    }
+
+    /// Whether the side of water behind the block shows the still overlay, from outside only.
+    pub fn stills_water(&self, state: BlockState) -> bool {
+        self.flags(state) & STILLS_WATER != 0
+    }
+
+    fn flags(&self, state: BlockState) -> u8 {
+        self.flags.get(state as usize).copied().unwrap_or(0)
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
@@ -416,8 +515,44 @@ impl ModelSetV774 {
     }
 }
 
+/// The blocks that stop a player, except where the real client's water shows otherwise.
+fn holds_fluid_up(registry: &BlockRegistry, state: BlockState, short_name: &str) -> bool {
+    let ends = |suffixes: &[&str]| suffixes.iter().any(|end| short_name.ends_with(end));
+    if matches!(short_name, "candle" | "sea_pickle" | "heavy_core")
+        || ends(&["_candle", "copper_golem_statue"])
+    {
+        return false;
+    }
+    if matches!(short_name, "pointed_dripstone" | "amethyst_cluster")
+        || ends(&["_amethyst_bud"])
+        || short_name.starts_with("dead_") && ends(&["_coral", "_coral_fan", "_coral_wall_fan"])
+    {
+        return true;
+    }
+    classify_block(registry, state).is_solid_support()
+}
+
+fn stills_water(short_name: &str) -> bool {
+    short_name.ends_with("glass")
+        || short_name.ends_with("_leaves")
+        || short_name.ends_with("copper_grate")
+        || matches!(
+            short_name,
+            "ice" | "frosted_ice" | "slime_block" | "honey_block"
+        )
+}
+
 const EMITS: u8 = 1;
 const EMISSIVE: u8 = 2;
+const HOLDS_FLUID_UP: u8 = 4;
+const STILLS_WATER: u8 = 8;
+
+/// How bright the two lamps of the entity pass light a quad with these corners.
+fn quad_shade(corners: &[[f32; 3]; 4]) -> u8 {
+    let [a, b, c, d] = corners.map(Vec3::from_array);
+    let normal = (c - a).cross(d - b);
+    (entity_shade(normal) * ENTITY_SHADE_STEPS).round() as u8
+}
 
 /// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
 fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
@@ -506,11 +641,15 @@ struct BakeKey {
 
 struct Builder {
     states: HashMap<String, Option<Blockstate>>,
-    baked: HashMap<BakeKey, Option<u32>>,
+    /// Picked and baked ahead.
+    picks: FxHashMap<BlockState, Pick>,
+    models: FxHashMap<Vec<Variant>, Option<BakedModel>>,
+    baked: FxHashMap<BakeKey, Option<u32>>,
     tile_map: HashMap<String, u16>,
     entity_models: HashMap<String, u32>,
     /// Whether a block texture (animation strips included) has fully clear pixels.
     clear_pixels: HashMap<String, bool>,
+    json: ModelJsonCache,
 }
 
 impl Builder {
@@ -525,9 +664,7 @@ impl Builder {
         if let Some(&known) = self.clear_pixels.get(name) {
             return known;
         }
-        let clear = read(&format!("assets/minecraft/textures/block/{name}.png"))
-            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-            .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0));
+        let clear = has_clear_pixels(read, name);
         self.clear_pixels.insert(name.to_string(), clear);
         clear
     }
@@ -560,8 +697,9 @@ impl Builder {
                 tile,
                 tint_index: -1,
                 cull: NO_CULL,
-                shade: quad.direction,
+                shade: MODEL_ENTITY_SHADE as u8,
                 normal: quad.direction,
+                entity_shade: quad_shade(&quad.corners),
             });
         }
         let box_start = set.boxes.len() as u32;
@@ -581,10 +719,12 @@ impl Builder {
             pass: PASS_CUTOUT as u8,
             occludes: false,
             enclosed: false,
+            covered: 0,
             is_leaves: false,
-            shades: false,
+            shades: block_entities::is_shulker(short_name),
             is_liquid: false,
             is_translucent: false,
+            joined: Joined::None,
             tint_kind: TintKind::None,
             particle: tile,
         });
@@ -675,6 +815,7 @@ impl Builder {
                 cull: shade,
                 shade,
                 normal: shade,
+                entity_shade: 0,
             });
         }
         // The surface of water also shows from below (the real client draws its back face), seen
@@ -695,6 +836,7 @@ impl Builder {
                 cull: shade,
                 shade,
                 normal: Dir::Down.index() as u8,
+                entity_shade: 0,
             });
         }
         let index = set.models.len() as u32;
@@ -711,10 +853,12 @@ impl Builder {
             },
             occludes: false,
             enclosed: false,
+            covered: 0,
             is_leaves: false,
             shades: false,
             is_liquid: true,
             is_translucent: is_water,
+            joined: Joined::None,
             tint_kind: if is_water {
                 TintKind::Water
             } else {
@@ -726,25 +870,18 @@ impl Builder {
         Some(index)
     }
 
-    fn block_model(
+    /// Which models the state shows, picked ahead or from its blockstate file.
+    fn pick(
         &mut self,
-        set: &mut ModelSetV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        state: BlockState,
         short_name: &str,
-        render_class: BlockRenderClass,
-        properties: &[(Box<str>, Box<str>)],
-    ) -> Option<u32> {
-        let blockstate = self.blockstate(read, short_name)?;
-        let prop_refs: Vec<(&str, &str)> = properties
-            .iter()
-            .map(|(k, v)| (k.as_ref(), v.as_ref()))
-            .collect();
-        let resolved: Vec<Variant> = blockstate
-            .resolve(&prop_refs)
-            .into_iter()
-            .cloned()
-            .collect();
-        self.bake(set, read, short_name, render_class, resolved)
+        info: &BlockStateInfo,
+    ) -> Option<Pick> {
+        if let Some(pick) = self.picks.remove(&state) {
+            return Some(pick);
+        }
+        Some(Pick::new(self.blockstate(read, short_name)?, info))
     }
 
     fn blockstate(
@@ -764,30 +901,16 @@ impl Builder {
             .as_ref()
     }
 
-    /// The choices of a state whose blockstate lists more than one model for a part.
-    fn placed_model(
+    /// The models a block's position picks between, for each part.
+    fn choices(
         &mut self,
         set: &mut ModelSetV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
         short_name: &str,
         render_class: BlockRenderClass,
-        properties: &[(Box<str>, Box<str>)],
-    ) -> Option<Placed> {
-        if render_class == BlockRenderClass::Liquid {
-            return None;
-        }
-        let blockstate = self.states.get(short_name)?.as_ref()?;
-        let prop_refs: Vec<(&str, &str)> = properties
-            .iter()
-            .map(|(k, v)| (k.as_ref(), v.as_ref()))
-            .collect();
-        let reseed = blockstate.is_multipart();
-        let choices: Vec<Vec<(u32, Variant)>> = blockstate
-            .choices(&prop_refs)?
-            .into_iter()
-            .map(|part| part.into_iter().map(|(w, v)| (w, v.clone())).collect())
-            .collect();
-        let parts = choices
+        parts: Vec<Vec<(u32, Variant)>>,
+    ) -> Box<[Choice]> {
+        parts
             .into_iter()
             .map(|part| {
                 let mut total = 0i32;
@@ -802,8 +925,7 @@ impl Builder {
                     .collect();
                 Choice { upto }
             })
-            .collect();
-        Some(Placed { reseed, parts })
+            .collect()
     }
 
     fn bake(
@@ -825,8 +947,11 @@ impl Builder {
         if let Some(found) = self.baked.get(&key) {
             return *found;
         }
-        let resolved: Vec<&Variant> = key.variants.iter().collect();
-        let baked = bake_variants(read, &resolved);
+        let ahead = self.models.get(&key.variants).cloned();
+        let baked = ahead.unwrap_or_else(|| {
+            let resolved: Vec<&Variant> = key.variants.iter().collect();
+            bake_variants_cached(read, &resolved, &mut self.json)
+        });
         let built = baked.map(|baked_model| {
             let start = set.quads.len() as u32;
             for quad in &baked_model.quads {
@@ -845,6 +970,7 @@ impl Builder {
                         MODEL_NO_SHADE as u8
                     },
                     normal: quad.normal.index() as u8,
+                    entity_shade: 0,
                 });
             }
             let box_start = set.boxes.len() as u32;
@@ -886,6 +1012,11 @@ impl Builder {
             let index = set.models.len() as u32;
             set.models.push(V774Model {
                 enclosed,
+                covered: if render_class == BlockRenderClass::Opaque && !clear {
+                    covered_sides(&baked_model.quads)
+                } else {
+                    0
+                },
                 start,
                 len: set.quads.len() as u32 - start,
                 box_start,
@@ -899,6 +1030,7 @@ impl Builder {
                     || shades_though_clear(short_name),
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
+                joined: joined(short_name),
                 tint_kind: classify_tint(short_name),
                 particle,
             });
@@ -907,6 +1039,24 @@ impl Builder {
         self.baked.insert(key, built);
         built
     }
+}
+
+/// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470)
+/// and in a wall of mangrove roots (oracle run 52105137377).
+fn joined(name: &str) -> Joined {
+    match name {
+        "mangrove_roots" => Joined::Stacked,
+        "glass" => Joined::All,
+        _ if name.ends_with("copper_grate") => Joined::All,
+        _ => Joined::None,
+    }
+}
+
+/// Whether a block texture has a fully clear pixel.
+pub(super) fn has_clear_pixels(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, name: &str) -> bool {
+    read(&format!("assets/minecraft/textures/block/{name}.png"))
+        .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+        .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0))
 }
 
 fn covers_all_faces(quads: &[mako_assets::BakedQuad]) -> bool {
@@ -942,6 +1092,27 @@ fn covers_all_faces(quads: &[mako_assets::BakedQuad]) -> bool {
             span(t1) && span(t2)
         })
     })
+}
+
+/// The sides that the culled faces cover, however many of them share a side (stairs have two).
+fn covered_sides(quads: &[mako_assets::BakedQuad]) -> u8 {
+    let mut area = [0.0f32; 6];
+    for quad in quads {
+        let Some(dir) = quad.cull else { continue };
+        let span = |axis: usize| {
+            let at = quad.positions.iter().map(|p| p[axis]);
+            at.clone().fold(f32::MIN, f32::max) - at.fold(f32::MAX, f32::min)
+        };
+        let [x, y, z] = [span(0), span(1), span(2)];
+        area[dir.index()] += match dir {
+            Dir::Up | Dir::Down => x * z,
+            Dir::North | Dir::South => x * y,
+            Dir::East | Dir::West => y * z,
+        };
+    }
+    (0..6)
+        .filter(|&side| area[side] >= 255.9)
+        .fold(0, |mask, side| mask | 1 << side)
 }
 
 fn classify_tint(short_name: &str) -> TintKind {
@@ -1086,6 +1257,37 @@ mod tests {
         files
     }
 
+    /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
+    /// colour, those toward east and west about half (`1.21.11-shots-be-close`).
+    #[test]
+    fn block_entities_are_shaded_by_the_two_lamps() {
+        let shade = |corners| f32::from(quad_shade(&corners)) / ENTITY_SHADE_STEPS;
+        let top = [
+            [0.0, 1.0, 0.0],
+            [0.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 0.0],
+        ];
+        let south = [
+            [0.0, 1.0, 1.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ];
+        let east = [
+            [1.0, 1.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ];
+        assert_eq!(shade(top), 1.0);
+        assert!((shade(south) - 0.74).abs() < 0.01);
+        assert!((shade(east) - 0.5).abs() < 0.01);
+        let mut bottom = top;
+        bottom.reverse();
+        assert!((shade(bottom) - 0.4).abs() < 0.01);
+    }
+
     #[test]
     fn every_leaf_block_has_its_real_tint() {
         for biome in ["oak", "jungle", "acacia", "dark_oak", "mangrove"] {
@@ -1111,10 +1313,35 @@ mod tests {
     }
 
     #[test]
+    fn the_two_halves_of_a_stair_back_cover_its_side() {
+        let half = |cull, bottom: f32| mako_assets::BakedQuad {
+            positions: [
+                [16.0, bottom, 0.0],
+                [16.0, bottom, 16.0],
+                [16.0, bottom + 8.0, 16.0],
+                [16.0, bottom + 8.0, 0.0],
+            ],
+            uvs: [[0.0; 2]; 4],
+            texture: String::new(),
+            tint_index: -1,
+            cull: Some(cull),
+            shade: true,
+            normal: cull,
+        };
+        let back = [half(Dir::East, 0.0), half(Dir::East, 8.0)];
+        assert_eq!(covered_sides(&back), 1 << Dir::East.index());
+        assert_eq!(covered_sides(&back[..1]), 0);
+        assert_eq!(covered_sides(&[]), 0);
+    }
+
+    #[test]
     fn bakes_cube_stairs_multipart_leaves_and_water() {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
         let assets = sample_assets();
         let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+
+        let parallel = ModelSetV774::build_parallel(&reg, || |p: &str| assets.get(p).cloned());
+        assert_eq!(format!("{set:?}"), format!("{parallel:?}"));
 
         assert!(set.model(0).is_none());
 

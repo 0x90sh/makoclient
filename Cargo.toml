@@ -16,6 +16,7 @@ mako-auth = { path = "crates/mako-auth" }
 mako-client = { path = "crates/mako-client" }
 mako-client-base = { path = "crates/mako-client-base" }
 mako-client-cosmetics = { path = "crates/mako-client-cosmetics" }
+mako-rawinput = { path = "crates/mako-rawinput" }
 mako-client-v774 = { path = "crates/mako-client-v774" }
 mako-client-survival = { path = "crates/mako-client-survival" }
 mako-import = { path = "crates/mako-import" }
@@ -50,6 +51,7 @@ log = "0.4"
 lewton = "0.10"
 mimalloc = { version = "0.1", default-features = false }
 libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
+ogg = "0.8"
 png = "0.18"
 pollster = "0.4"
 profiling = "1"

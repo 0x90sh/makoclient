@@ -1100,7 +1100,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
         "peakstone-catalog" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
-        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-slide-0" | "mods-slide-50"
+        | "mods-slide-100" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
@@ -1343,6 +1344,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             peakstone_scene_menu(&mut menu);
         }
         menu.pin_sidebar(name == "mods-sidebar");
+        if let Some(percent) = name.strip_prefix("mods-slide-") {
+            menu.hold_sidebar(percent.parse().unwrap_or(0.0) / 100.0);
+        }
         menu.set_crosshair_editor(name == "crosshair-editor");
         if help {
             menu.show_help_now();
@@ -1372,7 +1376,7 @@ fn load_wallpaper(
     let picture = crate::wallpaper::decode_wanted(crate::wallpaper::Wanted { key, blurred })?;
     renderer
         .set_theme_image(picture.size, &picture.rgba)
-        .then(|| (picture.size.0 as f32 / picture.size.1 as f32, 1.0))
+        .then_some((picture.size.0 as f32 / picture.size.1 as f32, 1.0))
 }
 
 const OUTLINE_LOOK: (f32, f32) = (-20.0, 35.0);

@@ -1,0 +1,138 @@
+{
+ "name": "15_own_crouch",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "armor": [
+  {
+   "slot": 2,
+   "item": "minecraft:elytra"
+  }
+ ],
+ "camera_eye": true,
+ "frame_times": true,
+ "shot_after_frame": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "stand"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "screenshot": "down1"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "screenshot": "down2"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "screenshot": "down3"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "screenshot": "down4"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "screenshot": "down5"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "screenshot": "down6"
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "screenshot": "sneak"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "up1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "up2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "up3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "up4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "up5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "up6"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

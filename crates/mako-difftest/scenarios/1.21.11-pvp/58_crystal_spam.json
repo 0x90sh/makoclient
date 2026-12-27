@@ -1,0 +1,42 @@
+{
+ "name": "crystal_spam",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 38.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [0, 3, 2], "to": [0, 3, 2], "state": "minecraft:obsidian"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:end_crystal", "count": 64},
+  {"slot": 1, "item": "minecraft:diamond_sword"}
+ ],
+ "offhand": {"slot": 0, "item": "minecraft:totem_of_undying"},
+ "events": [
+  {"tick": 0, "commands": ["effect give @p minecraft:resistance 1000 4 true"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 24, "keys": "CV"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 20, "keys": "CU"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 1, "keys": "C", "hotbar_keys": [2]},
+  {"ticks": 1, "keys": "V", "hotbar_keys": [1]},
+  {"ticks": 1, "keys": "C", "hotbar_keys": [2]},
+  {"ticks": 1, "keys": "V", "hotbar_keys": [1]},
+  {"ticks": 1, "keys": "C", "hotbar_keys": [2]},
+  {"ticks": 12, "keys": ""}
+ ]
+}

@@ -1,0 +1,1654 @@
+{
+ "name": "cf_near",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    384,
+    60,
+    0
+   ],
+   "to": [
+    463,
+    60,
+    127
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    424,
+    63,
+    -12
+   ],
+   "to": [
+    424,
+    63,
+    -12
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    424,
+    63,
+    -14
+   ],
+   "to": [
+    424,
+    63,
+    -14
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    424,
+    63,
+    -17
+   ],
+   "to": [
+    424,
+    63,
+    -17
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    424,
+    63,
+    -19
+   ],
+   "to": [
+    424,
+    63,
+    -19
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    424,
+    63,
+    -21
+   ],
+   "to": [
+    424,
+    63,
+    -21
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    0,
+    3,
+    0
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 424.0 64 -11.5"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "tp @p 424.0 64 -13.5"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "tp @p 424.0 64 -16.5"
+   ]
+  },
+  {
+   "tick": 540,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 700,
+   "commands": [
+    "tp @p 424.0 64 -18.5"
+   ]
+  },
+  {
+   "tick": 740,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 900,
+   "commands": [
+    "tp @p 424.0 64 -20.5"
+   ]
+  },
+  {
+   "tick": 940,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 1100,
+   "commands": [
+    "tp @p 424.0 64 -11.5"
+   ]
+  },
+  {
+   "tick": 1200,
+   "commands": [
+    "setblock 424 82 44 minecraft:red_concrete"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "pitch": 25.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_00",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_01",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_02",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_03",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_04",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_05",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_06",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_07",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_08",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_09",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_10",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_11",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_12",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_13",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_14",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_15",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_16",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_17",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_18",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_19",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_20",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_21",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_22",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_23",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_24",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_25",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_26",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_27",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_28",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_29",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_30",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_31",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_32",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_33",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z12_34",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_00",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_01",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_02",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_03",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_04",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_05",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_06",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_07",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_08",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_09",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_10",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_11",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_12",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_13",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_14",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_15",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_16",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_17",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_18",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_19",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_20",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_21",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_22",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_23",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_24",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_25",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_26",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_27",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_28",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_29",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_30",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_31",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_32",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_33",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z14_34",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_00",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_01",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_02",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_03",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_04",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_05",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_06",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_07",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_08",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_09",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_10",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_11",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_12",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_13",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_14",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_15",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_16",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_17",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_18",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_19",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_20",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_21",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_22",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_23",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_24",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_25",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_26",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_27",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_28",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_29",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_30",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_31",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_32",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_33",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z17_34",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_00",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_01",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_02",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_03",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_04",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_05",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_06",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_07",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_08",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_09",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_10",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_11",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_12",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_13",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_14",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_15",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_16",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_17",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_18",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_19",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_20",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_21",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_22",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_23",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_24",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_25",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_26",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_27",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_28",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_29",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_30",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_31",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_32",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_33",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z19_34",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_00",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_01",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_02",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_03",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_04",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_05",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_06",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_07",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_08",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_09",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_10",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_11",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_12",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_13",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_14",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_15",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_16",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_17",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_18",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_19",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_20",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_21",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_22",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_23",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_24",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_25",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_26",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_27",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_28",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_29",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_30",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_31",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_32",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_33",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z21_34",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n00",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n01",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n02",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n03",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n04",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n05",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n06",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n07",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n08",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n09",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n10",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n11",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n12",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n13",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n14",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n15",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n16",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n17",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n18",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n19",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n20",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n21",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n22",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "n23",
+   "yaw": 0.0,
+   "pitch": 25.0
+  }
+ ]
+}

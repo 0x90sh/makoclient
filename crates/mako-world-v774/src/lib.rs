@@ -5,6 +5,7 @@ pub mod component_hash;
 pub mod display;
 pub mod entities;
 pub mod environment;
+pub mod flight;
 pub mod inventory;
 pub mod lectern_ui;
 pub mod lid;
@@ -14,9 +15,11 @@ pub mod menu_click;
 pub mod menu_pointer;
 pub mod menus;
 pub mod merchant_ui;
+pub mod moods;
 pub mod motion;
 pub mod position;
 pub mod registry;
+mod rider;
 mod section_decode;
 pub mod sizes;
 pub mod tool;
@@ -48,9 +51,10 @@ pub use motion::{
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
-    EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
-    SoundEventRegistry, placed_block_name,
+    EntityTypeRegistry, ItemEntry, ItemRegistry, JukeboxSong, RegistryError, RegistryLookups,
+    ReportNames, SoundEventRegistry, placed_block_name,
 };
+pub use rider::rider_body_yaw;
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
     BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
@@ -588,6 +592,15 @@ impl World {
         self.inventory.open_container = None;
     }
 
+    /// The player left the server, or the server configures the client again: the players, the
+    /// scoreboard, the boss bars, the border and the inventory are gone (`state_reconfigure`,
+    /// `state_transfer` in `scenarios/1.21.11-network`). The registries stay.
+    pub fn leave_server(&mut self) {
+        self.players.clear();
+        self.ui.clear();
+        self.inventory = InventoryState::default();
+    }
+
     pub fn load_chunk(&mut self, chunk: &ChunkData) -> Result<(), WorldError> {
         let proto_sections = chunk
             .sections(self.dimension.sections())
@@ -864,6 +877,15 @@ impl World {
     }
 
     pub fn apply_section_blocks_update(&mut self, update: &SectionBlocksUpdate) -> usize {
+        self.apply_section_blocks_update_unless(update, |_, _| false)
+    }
+
+    /// Applies the update except for the blocks `held` keeps for itself.
+    pub fn apply_section_blocks_update_unless(
+        &mut self,
+        update: &SectionBlocksUpdate,
+        mut held: impl FnMut([i32; 3], BlockState) -> bool,
+    ) -> usize {
         let Some(section_y_base) = update.section.y.checked_mul(16) else {
             return 0;
         };
@@ -873,12 +895,14 @@ impl World {
             return 0;
         }
         for change in &update.records {
-            self.set_block(
+            let at = [
                 update.section.x.wrapping_mul(16) + i32::from(change.x & 15),
                 section_y_base + i32::from(change.y & 15),
                 update.section.z.wrapping_mul(16) + i32::from(change.z & 15),
-                change.state,
-            );
+            ];
+            if !held(at, change.state) {
+                self.set_block(at[0], at[1], at[2], change.state);
+            }
         }
         update.records.len()
     }
