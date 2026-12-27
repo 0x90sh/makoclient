@@ -268,7 +268,7 @@ TAGS = {
     "bamboo_plantable_on": "gold_block", "big_dripleaf_placeable": "iron_block",
     "small_dripleaf_placeable": "diamond_block", "dry_vegetation_may_place_on": "emerald_block",
     "snow_layer_can_survive_on": "oak_fence", "snow_layer_cannot_survive_on": "lapis_block",
-    "jungle_logs": "coal_block", "leaves": "oak_fence_gate",
+    "jungle_logs": "coal_block", "leaves": "glass_pane",
 }
 TAG_SCENES = [
     scene("support_tags_a", "floor", [
@@ -279,11 +279,11 @@ TAG_SCENES = [
         ("cactus", "sand")]),
     scene("support_tags_b", "floor", [
         ("bamboo", "gold_block"), ("bamboo", "stone"), ("dead_bush", "emerald_block"), ("dead_bush", "stone"),
-        ("snow", "oak_fence"), ("snow", "lapis_block"), ("snow", "oak_fence_gate"), ("bamboo", "gravel"),
+        ("snow", "oak_fence"), ("snow", "lapis_block"), ("snow", "glass_pane"), ("bamboo", "gravel"),
         ("sweet_berries", "stone"), ("snow", "ice"), ("wither_rose", "stone"), ("big_dripleaf", "stone")]),
     scene("support_tags_c", "wall", [
-        ("cocoa_beans", "coal_block"), ("cocoa_beans", "jungle_log"), ("vine", "oak_fence_gate"),
-        ("glow_lichen", "oak_fence_gate"), ("vine", "oak_leaves"), ("vine", "oak_fence")]),
+        ("cocoa_beans", "coal_block"), ("cocoa_beans", "jungle_log"), ("vine", "glass_pane"),
+        ("glow_lichen", "glass_pane"), ("vine", "oak_leaves"), ("vine", "oak_fence")]),
 ]
 
 

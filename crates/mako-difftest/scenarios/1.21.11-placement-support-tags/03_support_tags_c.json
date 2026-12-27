@@ -65,7 +65,7 @@
     5,
     3
    ],
-   "state": "minecraft:oak_fence_gate"
+   "state": "minecraft:glass_pane"
   },
   {
    "from": [
@@ -78,7 +78,7 @@
     5,
     0
    ],
-   "state": "minecraft:oak_fence_gate"
+   "state": "minecraft:glass_pane"
   },
   {
    "from": [
@@ -262,40 +262,40 @@
   {
    "ticks": 2,
    "keys": "",
-   "yaw": 46.2189,
-   "pitch": 1.6542,
+   "yaw": 45.6031,
+   "pitch": 1.6371,
    "slot": 1
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": 46.2189,
-   "pitch": 1.6542
+   "yaw": 45.6031,
+   "pitch": 1.6371
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": 46.2189,
-   "pitch": 1.6542
+   "yaw": 45.6031,
+   "pitch": 1.6371
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": -90.0,
-   "pitch": 2.7481,
+   "pitch": 2.3393,
    "slot": 2
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -90.0,
-   "pitch": 2.7481
+   "pitch": 2.3393
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -90.0,
-   "pitch": 2.7481
+   "pitch": 2.3393
   },
   {
    "ticks": 2,
