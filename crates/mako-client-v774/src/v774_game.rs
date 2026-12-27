@@ -111,7 +111,7 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{KEEP_METADATA, LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
@@ -125,6 +125,7 @@ use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
+use crate::v774_world_change::{far_columns, opens_new_world};
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -2211,6 +2212,7 @@ pub fn spawn_network(
         .name("v774-net".into())
         .spawn(move || {
             let mut chat_order = ChatOrder::default();
+            let mut world_name = None;
             let reason = loop {
                 v774_join::apply_refresh(&mut play, signing.as_mut());
                 let event = match play.next_event(&options) {
@@ -2275,7 +2277,8 @@ pub fn spawn_network(
                         .configured()
                         .dimension_info(kind)
                         .and_then(|(min_y, height)| Dimension::from_min_y_height(min_y, height));
-                    if let Some(dimension) = dimension
+                    if opens_new_world(&mut world_name, &event)
+                        && let Some(dimension) = dimension
                         && tx.send(NetMessage::Dimension(dimension)).is_err()
                     {
                         break "window closed".to_string();
@@ -3367,6 +3370,7 @@ impl Game {
                 self.maps.apply(&packet);
             }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
+            PlayEvent::ChunkCenter { x, z } => self.drop_far_columns(x, z),
             PlayEvent::Time(time) => {
                 // Keep our own count unless the server's is off by more than a few ticks.
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
@@ -3468,7 +3472,6 @@ impl Game {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
-                self.dirty.clear();
                 self.particles.clear();
                 self.effects.clear();
                 self.level_events.clear();
@@ -3483,6 +3486,13 @@ impl Game {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                if respawn.copy_metadata & KEEP_METADATA == 0 {
+                    let world = WorldCollider::new(&self.world, &self.assets.registry)
+                        .with_table(&self.assets.physics);
+                    let dimension = &self.world.dimension;
+                    let top = dimension.min_y + dimension.height as i32;
+                    self.local.rise_from_blocks(&world, top);
+                }
                 (self.seen_mode, self.previous_mode) =
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
@@ -4516,6 +4526,15 @@ impl Game {
         }
     }
 
+    fn drop_far_columns(&mut self, x: i32, z: i32) {
+        let columns = self.world.column_positions();
+        for (cx, cz) in far_columns(columns, (x, z), self.server_distance) {
+            if self.world.unload(cx, cz) {
+                self.drop_column(cx, cz);
+            }
+        }
+    }
+
     fn drop_column(&mut self, chunk_x: i32, chunk_z: i32) {
         self.dirty
             .retain(|pos| pos.x != chunk_x || pos.z != chunk_z);
@@ -4809,7 +4828,7 @@ impl Game {
         }
         let effects = self.options.modern.get(Setting::FovEffectScale);
         self.local.set_fov_effects(effects);
-        if self.local.is_positioned() {
+        if self.local.in_world() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
             self.camera.pitch = (-self.local.pitch())
@@ -4859,7 +4878,7 @@ impl Game {
             .is_some_and(|shots| shots.holds_loading());
         #[cfg(not(feature = "dev"))]
         let held = false;
-        let ready = !held && self.local.is_positioned() && {
+        let ready = !held && self.local.in_world() && {
             let at = self.local.position();
             let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
             let bottom = f64::from(self.world.dimension.min_y);

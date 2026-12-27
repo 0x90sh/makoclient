@@ -5,8 +5,9 @@ use std::sync::Arc;
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
-use mako_physics_v774::collision::push_block_boxes;
+use mako_physics_v774::collision::{has_collision, push_block_boxes};
 use mako_physics_v774::dig::{self, DigBlock, DigState};
+use mako_physics_v774::dropped::Dropped;
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
@@ -46,6 +47,7 @@ use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
+use crate::v774_own_teleport::OwnTeleport;
 use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
@@ -502,7 +504,7 @@ const BODY_TICKS: u8 = 20;
 
 /// Respawn data-kept mask bits (protocol wiki, Respawn).
 const KEEP_ATTRIBUTES: u8 = 0x01;
-const KEEP_METADATA: u8 = 0x02;
+pub const KEEP_METADATA: u8 = 0x02;
 
 /// The armour slots in the order of the menu's slots 5 to 8.
 const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
@@ -565,7 +567,14 @@ pub struct LocalPlayer {
     player: Player,
     previous: [f64; 3],
     positioned: bool,
-    chunk_ack: ChunkAck,
+    /// Join Game has come: ticks run. The server may place the player later than that.
+    in_world: bool,
+    /// The server took the player's own entity away: nothing but Client Tick End goes out.
+    removed: bool,
+    own_teleport: OwnTeleport,
+    /// The dropped item without a stack the player sat on last.
+    vanished: Option<i32>,
+    skips_tick: bool,
     /// Time since the last tick in whole microseconds: a float clock rounds 0.05 s steps so
     /// that some calls run no tick and the next two.
     clock: TickClock,
@@ -646,6 +655,10 @@ pub struct LocalPlayer {
     motion_sounds: Vec<MotionSound>,
     eat_crumbs: Vec<EatCrumbs>,
     tick_count: u64,
+    /// Ticks the world ran, also while the player does not move, and at which of them each
+    /// entity came.
+    world_ticks: i64,
+    spawned: BTreeMap<i32, i64>,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
     /// The block the last placement check expects to set, for its sound.
@@ -667,6 +680,15 @@ pub struct LocalPlayer {
 const EQUIPMENT_BODY: u8 = 6;
 /// Entity data index: a happy ghast told to stay.
 const GHAST_STAYS_STILL: u8 = 18;
+/// The look of a player the server has not placed yet (`join_late_position` in `1.21.11-network`).
+const START_YAW: f32 = -180.0;
+const DROPPED_ITEM: &str = "minecraft:item";
+/// Entity data index: what a dropped item is.
+const DROPPED_STACK: u8 = 8;
+/// Entity data index: the entity does not fall.
+const NO_GRAVITY: u8 = 5;
+/// How many entities have their age counted.
+const MAX_AGES: usize = 16_384;
 /// A teleported vehicle walks to its new place in this many ticks.
 const TELEPORT_STEPS: u32 = 3;
 
@@ -688,9 +710,10 @@ fn passive_seat(mount: &Mount<'_>) -> (f64, f64, f64) {
     if let Some(seat) = mob_seat(mount.name, mount.index, mount.count) {
         return seat;
     }
-    // Boats and minecarts are pinned by traces; anything else sits the rider near the top.
+    // Boats and minecarts are pinned by traces; anything else seats the rider on its top
+    // (an armor stand and a dropped item, `ride_*` in `1.21.11-network`).
     let up = passenger_attachment(mount.name).unwrap_or_else(|| {
-        sizes::entity_size(mount.name).map_or(0.0, |size| f64::from(size.height) * 0.75)
+        sizes::entity_size(mount.name).map_or(0.0, |size| f64::from(size.height))
     });
     (up, 0.0, 0.0)
 }
@@ -741,6 +764,17 @@ struct PassiveRide {
     rear: Rear,
     last_standing: bool,
     boat: bool,
+    dropped: Option<DroppedRide>,
+}
+
+/// A dropped item under the player, which falls on its own (`ride_item`).
+#[derive(Debug, Clone, PartialEq)]
+struct DroppedRide {
+    item: Dropped,
+    motions: u32,
+    teleports: u32,
+    /// A move without a motion: the item is there at the end of its next tick.
+    moved_to: Option<[f64; 3]>,
 }
 
 impl PassiveRide {
@@ -770,12 +804,41 @@ impl PassiveRide {
             rear: waiting.map_or_else(Rear::default, Waiting::rear),
             last_standing: mount.standing,
             boat: vehicle::is_boat(mount.name),
+            dropped: (mount.name == DROPPED_ITEM).then_some(DroppedRide {
+                item: Dropped {
+                    id: mount.id,
+                    age: mount.age,
+                    on_ground: mount.on_ground,
+                    position: mount.position,
+                    velocity: mount.velocity,
+                    no_gravity: mount.no_gravity,
+                },
+                motions: mount.motions,
+                teleports: mount.teleports,
+                moved_to: None,
+            }),
         }
     }
 
     /// Takes the server's latest numbers for the vehicle.
     fn follow(&mut self, mount: &Mount<'_>) {
         let seen = (mount.position, mount.yaw, mount.places);
+        if let Some(dropped) = &mut self.dropped {
+            dropped.item.no_gravity = mount.no_gravity;
+            if dropped.motions != mount.motions {
+                dropped.motions = mount.motions;
+                dropped.item.velocity = mount.velocity;
+            }
+            if dropped.teleports != mount.teleports {
+                dropped.teleports = mount.teleports;
+                dropped.item.position = mount.position;
+                dropped.item.on_ground = mount.on_ground;
+                dropped.moved_to = None;
+            } else if seen != self.seen {
+                dropped.moved_to = Some(mount.position);
+                dropped.item.on_ground = mount.on_ground;
+            }
+        }
         if seen != self.seen {
             self.seen = seen;
             self.glide = Glide::new(mount.position, WALK_STEPS).turning(mount.yaw);
@@ -797,8 +860,16 @@ impl PassiveRide {
     }
 
     /// One game tick: the rider's feet afterwards.
-    fn tick(&mut self) -> [f64; 3] {
-        self.glide.step(&mut self.at, &mut self.yaw);
+    fn tick(&mut self, world: &impl CollisionWorld) -> [f64; 3] {
+        if let Some(dropped) = &mut self.dropped {
+            dropped.item.tick(world, &mut Vec::new());
+            if let Some(to) = dropped.moved_to.take() {
+                dropped.item.position = to;
+            }
+            self.at = dropped.item.position;
+        } else {
+            self.glide.step(&mut self.at, &mut self.yaw);
+        }
         let (mut up, mut forward, side) = self.seat;
         self.rear.tick();
         let (lift, back) = self.rear.seat();
@@ -935,6 +1006,12 @@ struct Mount<'a> {
     /// The motion the server last gave the vehicle and how many times it has.
     velocity: [f64; 3],
     motions: u32,
+    on_ground: bool,
+    /// The ticks since the entity came into the world.
+    age: i64,
+    no_gravity: bool,
+    /// A dropped item without a stack, which the real client takes away on its next tick.
+    vanishes: bool,
     pitch: f32,
     head_yaw: f32,
     /// A camel's last change of posture: negative while it sits.
@@ -1056,6 +1133,16 @@ impl LocalPlayer {
                     drive: self.drive_of(world, entity, name),
                     velocity: entity.velocity,
                     motions: entity.motions,
+                    on_ground: entity.on_ground,
+                    age: self
+                        .spawned
+                        .get(&entity.id)
+                        .map_or(0, |at| self.world_ticks - at),
+                    no_gravity: entity.metadata.get(&NO_GRAVITY)
+                        == Some(&EntityDataValue::Boolean(true)),
+                    vanishes: name == DROPPED_ITEM
+                        && !matches!(entity.metadata.get(&DROPPED_STACK),
+                            Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()),
                     pitch: entity.pitch,
                     head_yaw: entity.head_yaw,
                     pose: camel_pose(entity),
@@ -1071,13 +1158,19 @@ impl LocalPlayer {
                     count: entity.passengers.len(),
                 })
             });
-        self.update_mount(mount);
+        // The tick the item goes away is lost to its rider (`ride_in_limbo`).
+        if let Some(gone) = mount.as_ref().filter(|mount| mount.vanishes)
+            && self.vanished.replace(gone.id) != Some(gone.id)
+        {
+            self.skips_tick = true;
+        }
+        self.update_mount(mount.filter(|mount| !mount.vanishes));
         self.entity_names = names;
         if self.riding.is_some() {
             self.gather_obstacles(world);
             return;
         }
-        if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned {
+        if self.game_mode == GAME_MODE_SPECTATOR || !self.in_world {
             return;
         }
         let [px, _, pz] = self.player.position;
@@ -1420,6 +1513,10 @@ impl LocalPlayer {
 
     /// Remove Entities: a removed vehicle drops its rider.
     pub fn entities_removed(&mut self, ids: &[i32]) {
+        self.removed |= ids.contains(&self.entity_id);
+        for id in ids {
+            self.spawned.remove(id);
+        }
         if self.vehicle_id().is_some_and(|id| ids.contains(&id)) {
             self.riding = None;
         }
@@ -1564,7 +1661,11 @@ impl LocalPlayer {
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
-            chunk_ack: ChunkAck::Idle,
+            in_world: false,
+            removed: false,
+            own_teleport: OwnTeleport::NONE,
+            vanished: None,
+            skips_tick: false,
             clock: TickClock::default(),
             interactor: Interactor::new(),
             interaction_scratch: Vec::new(),
@@ -1623,6 +1724,8 @@ impl LocalPlayer {
             motion_sounds: Vec::new(),
             eat_crumbs: Vec::new(),
             tick_count: 0,
+            world_ticks: 0,
+            spawned: BTreeMap::new(),
             loading: false,
             placed: Cell::new(None),
             tool_use: None,
@@ -1637,6 +1740,10 @@ impl LocalPlayer {
         self.leave_world();
         self.entity_id = entity_id;
         self.game_mode = game_mode;
+        self.in_world = true;
+        // Where the real client's player stands until the server places it
+        // (`join_late_position`); the last sent look stays 0.
+        self.player.yaw = START_YAW;
         self.hardcore = hardcore;
     }
 
@@ -1653,6 +1760,23 @@ impl LocalPlayer {
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
     pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
         self.player.ultrawarm = ultrawarm;
+    }
+
+    /// Join Game has come and the player ticks, placed by the server or not.
+    pub fn in_world(&self) -> bool {
+        self.in_world
+    }
+
+    /// After a Respawn that keeps no entity data the real client looks for room: it goes up from
+    /// height 0 block by block until its player touches nothing (`respawn_late_teleport`).
+    pub fn rise_from_blocks(&mut self, world: &impl CollisionWorld, top: i32) {
+        for y in 0..top {
+            self.player.position[1] = f64::from(y);
+            if !has_collision(&self.player.aabb(), world) {
+                break;
+            }
+        }
+        self.previous = self.player.position;
     }
 
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
@@ -1697,6 +1821,7 @@ impl LocalPlayer {
         });
         let data = (kept & KEEP_METADATA != 0).then_some({
             (
+                (self.player.yaw, self.player.pitch, self.player.velocity),
                 self.vitals.health,
                 self.absorption,
                 self.air,
@@ -1706,7 +1831,11 @@ impl LocalPlayer {
             )
         });
         let bases = std::mem::take(&mut self.attribute_bases);
+        let world_ticks = self.world_ticks;
+        let spawned = std::mem::take(&mut self.spawned);
         self.join(entity_id, game_mode, hardcore);
+        self.world_ticks = world_ticks;
+        self.spawned = spawned;
         self.apply_attributes(&UpdateAttributes {
             entity_id,
             attributes: bases
@@ -1728,7 +1857,8 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+        if let Some((look, health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+            (self.player.yaw, self.player.pitch, self.player.velocity) = look;
             self.vitals.health = health;
             self.absorption = absorption;
             self.air = air;
@@ -2015,7 +2145,8 @@ impl LocalPlayer {
         abilities.invulnerable = flags & ABILITY_INVULNERABLE != 0;
         abilities.may_fly = flags & ABILITY_MAY_FLY != 0;
         abilities.instabuild = flags & ABILITY_INSTABUILD != 0;
-        abilities.flying = abilities.may_fly && flags & ABILITY_FLYING != 0;
+        // A server can make a player fly who may not (`speeds` in `1.21.11-network`).
+        abilities.flying = flags & ABILITY_FLYING != 0;
         abilities.flying_speed = flying_speed;
         abilities.walking_speed = walking_speed;
     }
@@ -2414,11 +2545,12 @@ impl LocalPlayer {
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
-            PlayEvent::Ping(id) => {
-                if matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)) {
-                    self.chunk_ack = ChunkAck::Idle;
+            PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
+            PlayEvent::SpawnEntity(spawn) => {
+                if self.spawned.len() < MAX_AGES || self.spawned.contains_key(&spawn.entity_id) {
+                    self.spawned.insert(spawn.entity_id, self.world_ticks);
                 }
-                out.push(Outgoing::Pong(Pong { id: *id }));
+                return false;
             }
             // The acknowledgement is the last packet; the player is gone until the next join.
             PlayEvent::StartConfiguration => {
@@ -2449,6 +2581,9 @@ impl LocalPlayer {
             }
             PlayEvent::SetEntityData(packet) if packet.entity_id == self.entity_id => {
                 self.apply_metadata(packet)
+            }
+            PlayEvent::TeleportEntity(packet) if packet.entity_id == self.entity_id => {
+                self.own_teleport.apply(&mut self.player, packet)
             }
             PlayEvent::GameEvent(event) if event.reason == GAME_EVENT_CHANGE_GAME_MODE => {
                 self.game_mode = event.value as i8;
@@ -3610,7 +3745,7 @@ impl LocalPlayer {
         world: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        if !self.positioned {
+        if !self.in_world {
             return;
         }
         self.eyes_in_water = self.eye_in_water(world);
@@ -3628,22 +3763,9 @@ impl LocalPlayer {
         // the real client; the owner of the world commits them after this call.
         let cells = std::sync::Arc::clone(&self.predicted_cells);
         for _ in 0..ticks {
-            let [px, _, pz] = self.player.position;
-            let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
-            self.chunk_ack = match (self.chunk_ack, here) {
-                (_, false) => ChunkAck::Unloaded,
-                (ChunkAck::Unloaded, true) => ChunkAck::WaitingForPing(0),
-                // A server without an anticheat sends no ping: stop waiting anyway.
-                (ChunkAck::WaitingForPing(n), true) if n + 1 >= CHUNK_PING_WAIT_TICKS => {
-                    ChunkAck::Idle
-                }
-                (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
-                (state, true) => state,
-            };
             let shown = PredictedCells {
                 world,
                 cells: &cells,
-                hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
             };
             let moving = WithEntityBoxes {
                 world: &shown,
@@ -3695,6 +3817,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.world_ticks += 1;
         self.tick_fov();
         self.tick_distortion(world);
         self.dead_ticks = if self.dead {
@@ -3705,6 +3828,11 @@ impl LocalPlayer {
         if self.dead_ticks > BODY_TICKS {
             // The real client stops moving a dead player once its body is taken away: no more
             // position packets until the respawn (`1.21.11-death-screen` traces).
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
+        if self.removed || std::mem::take(&mut self.skips_tick) {
+            self.player.sent.ticks_since_position += 1;
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -3822,6 +3950,7 @@ impl LocalPlayer {
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
         self.player.start_motion = self.player.velocity;
         let (start_ground, start_swimming) = (self.player.on_ground, self.player.swimming);
+        self.own_teleport.step(&mut self.player);
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
         } else {
@@ -3913,7 +4042,7 @@ impl LocalPlayer {
                 (tick, Some(packet))
             }
             RideKind::Passive(ride) => {
-                let seat = ride.tick();
+                let seat = ride.tick(moving);
                 let tick = self.player.ride(input, seat, false, moving);
                 if let Some(yaw) = ride.boat_yaw() {
                     self.player.yaw = clamp_to_boat(self.player.yaw, yaw);
@@ -4194,22 +4323,6 @@ pub fn pick_targets(
 struct PredictedCells<'a, W> {
     world: &'a W,
     cells: &'a std::sync::Mutex<Vec<[i32; 3]>>,
-    /// The chunk under the player arrived but the server's next ping is still unanswered.
-    hold_chunk: bool,
-}
-
-/// Most ticks the player waits for that ping.
-const CHUNK_PING_WAIT_TICKS: u8 = 2;
-
-/// Where the player stands in loading the chunk under it. An anticheat counts the chunk as
-/// loaded only once the client has answered the ping that follows it, so the player waits for
-/// the first ping after the chunk shows up instead of falling into it a tick earlier.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ChunkAck {
-    Idle,
-    Unloaded,
-    /// Ticks already spent waiting.
-    WaitingForPing(u8),
 }
 
 impl<W> PredictedCells<'_, W> {
@@ -4246,7 +4359,7 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
-        !self.hold_chunk && self.world.is_loaded(chunk_x, chunk_z)
+        self.world.is_loaded(chunk_x, chunk_z)
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
@@ -4663,6 +4776,10 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            on_ground: false,
+            age: 0,
+            no_gravity: false,
+            vanishes: false,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
@@ -4717,6 +4834,10 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            on_ground: false,
+            age: 0,
+            no_gravity: false,
+            vanishes: false,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
@@ -4798,6 +4919,10 @@ mod tests {
             }),
             velocity: [0.0; 3],
             motions: 0,
+            on_ground: false,
+            age: 0,
+            no_gravity: false,
+            vanishes: false,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
@@ -4887,6 +5012,10 @@ mod tests {
                 }),
                 velocity: [0.0; 3],
                 motions: 0,
+                on_ground: false,
+                age: 0,
+                no_gravity: false,
+                vanishes: false,
                 pitch: 0.0,
                 head_yaw: 0.0,
                 pose: None,
@@ -5213,59 +5342,19 @@ mod tests {
     }
 
     #[test]
-    fn unloaded_chunk_freezes_the_player() {
+    fn a_missing_chunk_is_air_to_the_player() {
         let (mut local, _) = joined();
         let mut out = Vec::new();
-        let frozen = Flat {
-            top: 64,
+        let missing = Flat {
+            top: -64,
             loaded: false,
         };
-        local.advance(0.05, Input::default(), &frozen, &mut out);
-        assert_eq!(move_packets(&out), 0);
-        assert_eq!(local.player().velocity, [0.0; 3]);
-    }
-
-    #[test]
-    fn a_new_chunk_holds_the_player_until_the_next_ping_is_answered() {
-        let (mut local, _) = joined();
-        let mut out = Vec::new();
-        let unloaded = Flat {
-            top: 64,
-            loaded: false,
-        };
-        let loaded = Flat {
-            top: 64,
-            loaded: true,
-        };
-        local.advance(0.05, Input::default(), &unloaded, &mut out);
-        // The chunk shows up, but its ping has not come yet: the player stays put.
-        local.advance(0.05, Input::default(), &loaded, &mut out);
-        assert_eq!(move_packets(&out), 0);
-        assert_eq!(local.player().velocity, [0.0; 3]);
-        local.apply_event(&PlayEvent::Ping(5), &mut out);
-        local.advance(0.05, Input::default(), &loaded, &mut out);
-        assert_ne!(local.player().velocity, [0.0; 3]);
-    }
-
-    #[test]
-    fn the_wait_for_a_ping_ends_when_no_ping_ever_comes() {
-        let (mut local, _) = joined();
-        let mut out = Vec::new();
-        let unloaded = Flat {
-            top: 64,
-            loaded: false,
-        };
-        let loaded = Flat {
-            top: 64,
-            loaded: true,
-        };
-        local.advance(0.05, Input::default(), &unloaded, &mut out);
-        for _ in 0..CHUNK_PING_WAIT_TICKS {
-            local.advance(0.05, Input::default(), &loaded, &mut out);
+        let from = local.player().position[1];
+        for _ in 0..3 {
+            local.advance(0.05, Input::default(), &missing, &mut out);
         }
-        assert_eq!(local.player().velocity, [0.0; 3]);
-        local.advance(0.05, Input::default(), &loaded, &mut out);
-        assert_ne!(local.player().velocity, [0.0; 3]);
+        assert_eq!(move_packets(&out), 3);
+        assert!(local.player().position[1] < from);
     }
 
     #[test]
@@ -5323,7 +5412,26 @@ mod tests {
         assert_eq!(abilities.flying_speed, 0.1);
         assert_eq!(abilities.walking_speed, 0.2);
         local.apply_abilities(ABILITY_FLYING, 0.05, 0.1);
-        assert!(!local.player().abilities.flying);
+        // The real client flies without the permission (`speeds` in `1.21.11-network`).
+        assert!(local.player().abilities.flying);
+    }
+
+    /// No packet, not even a Client Tick End, before the first Join Game or between two worlds.
+    #[test]
+    fn a_player_outside_of_any_world_does_nothing() {
+        let (mut local, mut out) = joined();
+        let world = world();
+        local.advance(0.05, Input::default(), &world, &mut out);
+        out.clear();
+        local.leave_world();
+        for _ in 0..40 {
+            local.advance(0.05, Input::default(), &world, &mut out);
+        }
+        assert!(out.is_empty(), "{out:?}");
+        assert!(!local.in_world());
+        local.join(1, 0, false);
+        local.advance(0.05, Input::default(), &world, &mut out);
+        assert!(matches!(out.last(), Some(Outgoing::TickEnd(_))));
     }
 
     #[test]
