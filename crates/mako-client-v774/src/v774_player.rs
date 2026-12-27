@@ -653,6 +653,10 @@ pub struct LocalPlayer {
     motion_sounds: Vec<MotionSound>,
     eat_crumbs: Vec<EatCrumbs>,
     tick_count: u64,
+    /// Ticks the world ran, also while the player does not move, and at which of them each
+    /// entity came.
+    world_ticks: i64,
+    spawned: BTreeMap<i32, i64>,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
     /// The block the last placement check expects to set, for its sound.
@@ -681,6 +685,8 @@ const DROPPED_ITEM: &str = "minecraft:item";
 const DROPPED_STACK: u8 = 8;
 /// Entity data index: the entity does not fall.
 const NO_GRAVITY: u8 = 5;
+/// How many entities have their age counted.
+const MAX_AGES: usize = 16_384;
 /// A teleported vehicle walks to its new place in this many ticks.
 const TELEPORT_STEPS: u32 = 3;
 
@@ -798,6 +804,9 @@ impl PassiveRide {
             boat: vehicle::is_boat(mount.name),
             dropped: (mount.name == DROPPED_ITEM).then_some(DroppedRide {
                 item: Dropped {
+                    id: mount.id,
+                    age: mount.age,
+                    on_ground: mount.on_ground,
                     position: mount.position,
                     velocity: mount.velocity,
                     no_gravity: mount.no_gravity,
@@ -821,9 +830,11 @@ impl PassiveRide {
             if dropped.teleports != mount.teleports {
                 dropped.teleports = mount.teleports;
                 dropped.item.position = mount.position;
+                dropped.item.on_ground = mount.on_ground;
                 dropped.moved_to = None;
             } else if seen != self.seen {
                 dropped.moved_to = Some(mount.position);
+                dropped.item.on_ground = mount.on_ground;
             }
         }
         if seen != self.seen {
@@ -993,6 +1004,9 @@ struct Mount<'a> {
     /// The motion the server last gave the vehicle and how many times it has.
     velocity: [f64; 3],
     motions: u32,
+    on_ground: bool,
+    /// The ticks since the entity came into the world.
+    age: i64,
     no_gravity: bool,
     /// A dropped item without a stack, which the real client takes away on its next tick.
     vanishes: bool,
@@ -1117,6 +1131,11 @@ impl LocalPlayer {
                     drive: self.drive_of(world, entity, name),
                     velocity: entity.velocity,
                     motions: entity.motions,
+                    on_ground: entity.on_ground,
+                    age: self
+                        .spawned
+                        .get(&entity.id)
+                        .map_or(0, |at| self.world_ticks - at),
                     no_gravity: entity.metadata.get(&NO_GRAVITY)
                         == Some(&EntityDataValue::Boolean(true)),
                     vanishes: name == DROPPED_ITEM
@@ -1493,6 +1512,9 @@ impl LocalPlayer {
     /// Remove Entities: a removed vehicle drops its rider.
     pub fn entities_removed(&mut self, ids: &[i32]) {
         self.removed |= ids.contains(&self.entity_id);
+        for id in ids {
+            self.spawned.remove(id);
+        }
         if self.vehicle_id().is_some_and(|id| ids.contains(&id)) {
             self.riding = None;
         }
@@ -1700,6 +1722,8 @@ impl LocalPlayer {
             motion_sounds: Vec::new(),
             eat_crumbs: Vec::new(),
             tick_count: 0,
+            world_ticks: 0,
+            spawned: BTreeMap::new(),
             loading: false,
             placed: Cell::new(None),
             tool_use: None,
@@ -1799,7 +1823,11 @@ impl LocalPlayer {
             )
         });
         let bases = std::mem::take(&mut self.attribute_bases);
+        let world_ticks = self.world_ticks;
+        let spawned = std::mem::take(&mut self.spawned);
         self.join(entity_id, game_mode, hardcore);
+        self.world_ticks = world_ticks;
+        self.spawned = spawned;
         self.apply_attributes(&UpdateAttributes {
             entity_id,
             attributes: bases
@@ -2510,6 +2538,12 @@ impl LocalPlayer {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
             PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
+            PlayEvent::SpawnEntity(spawn) => {
+                if self.spawned.len() < MAX_AGES || self.spawned.contains_key(&spawn.entity_id) {
+                    self.spawned.insert(spawn.entity_id, self.world_ticks);
+                }
+                return false;
+            }
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
             PlayEvent::Abilities(abilities) => self.apply_abilities(
                 abilities.flags,
@@ -3769,6 +3803,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.world_ticks += 1;
         self.tick_fov();
         self.tick_distortion(world);
         self.dead_ticks = if self.dead {
@@ -4727,6 +4762,8 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            on_ground: false,
+            age: 0,
             no_gravity: false,
             vanishes: false,
             pitch: 0.0,
@@ -4783,6 +4820,8 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            on_ground: false,
+            age: 0,
             no_gravity: false,
             vanishes: false,
             pitch: 0.0,
@@ -4866,6 +4905,8 @@ mod tests {
             }),
             velocity: [0.0; 3],
             motions: 0,
+            on_ground: false,
+            age: 0,
             no_gravity: false,
             vanishes: false,
             pitch: 0.0,
@@ -4957,6 +4998,8 @@ mod tests {
                 }),
                 velocity: [0.0; 3],
                 motions: 0,
+                on_ground: false,
+                age: 0,
                 no_gravity: false,
                 vanishes: false,
                 pitch: 0.0,

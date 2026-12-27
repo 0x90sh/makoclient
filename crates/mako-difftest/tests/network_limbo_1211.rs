@@ -1,7 +1,8 @@
 //! The player on servers that do unusual things to it: no chunks, teleports in the void, speeds
 //! of 0, rides on dropped items, Teleport Entity for the player itself, respawns without a
 //! position. Recorded with the real client against `tools/net-fixture-server.py` (Oracle traces
-//! runs 52113181929, 52113185383, 52114080323 and 52115459359, scenes in `scenarios/1.21.11-network`).
+//! runs 52113181929, 52113185383, 52114080323, 52115459359, 52133057656 and 52133703124, scenes in
+//! `scenarios/1.21.11-network`).
 //!
 //! Each packet of the recorded server is given to our player where the recording has it, one tick
 //! runs per recorded Client Tick End, and everything our player sends has to be what the real
@@ -14,6 +15,7 @@ mod network_fixture;
 use std::collections::HashSet;
 
 use mako_client_v774::v774_player::{KEEP_METADATA, LocalPlayer, Outgoing};
+use mako_client_v774::v774_world_change::opens_new_world;
 use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, MovePacket};
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::PlayEvent;
@@ -21,9 +23,9 @@ use mako_protocol::v774::entities::clientbound::{
     RemoveEntities, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
 };
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_protocol::v774::play::clientbound::{PlayerAbilities, SyncPosition};
+use mako_protocol::v774::play::clientbound::{Login, PlayerAbilities, Respawn, SyncPosition};
 use mako_world_v774::{Dimension, World};
-use network_fixture::{connections, hex, unhex};
+use network_fixture::{connections, hex, json, unhex};
 use serde_json::Value;
 
 const OWN_ID: i32 = 1;
@@ -61,7 +63,40 @@ struct Client {
     local: LocalPlayer,
     world: World,
     chunks: Chunks,
+    dimension: Option<String>,
     out: Vec<Outgoing>,
+}
+
+/// The Respawn the fixture server makes of an event; sent together with chunks it is too long for
+/// the log.
+fn respawn_wire(event: &Value) -> Vec<u8> {
+    let mut wire = vec![0, 19];
+    wire.extend(b"minecraft:overworld");
+    wire.extend([0; 8]);
+    wire.extend([0, 255, 0, 0, 0, 0, 63]);
+    wire.push(event["keep"].as_u64().unwrap_or(0) as u8);
+    if event["frames"].is_string() {
+        assert_eq!(packets(event, 0x50), [wire.clone()]);
+    }
+    wire
+}
+
+/// The bodies of the recorded packets with this id.
+fn packets(event: &Value, wanted: u8) -> Vec<Vec<u8>> {
+    let mut rest = unhex(event["frames"].as_str().unwrap());
+    let mut found = Vec::new();
+    while !rest.is_empty() {
+        let digits = 1 + rest.iter().position(|byte| byte & 0x80 == 0).unwrap();
+        let length = rest[..digits]
+            .iter()
+            .rev()
+            .fold(0, |sum, byte| sum << 7 | usize::from(byte & 0x7f));
+        let packet: Vec<u8> = rest.drain(..digits + length).skip(digits).collect();
+        if packet[0] == wanted {
+            found.push(packet[1..].to_vec());
+        }
+    }
+    found
 }
 
 fn triple(value: &Value) -> [f64; 3] {
@@ -87,20 +122,35 @@ fn ints(value: &Value) -> Vec<i32> {
 }
 
 impl Client {
-    fn joined() -> Self {
+    fn new() -> Self {
         let mut local = LocalPlayer::new();
         let mut names = vec![String::new(); 160];
         names[ITEM] = "minecraft:item".into();
         names[ARMOR_STAND] = "minecraft:armor_stand".into();
         local.set_entity_names(names);
-        local.join(OWN_ID, 0, false);
-        local.begin_loading();
         Self {
             local,
             world: World::new(Dimension::OVERWORLD),
             chunks: Chunks::default(),
+            dimension: None,
             out: Vec::new(),
         }
+    }
+
+    /// Empties the world when our client does.
+    fn change_world(&mut self, event: &PlayEvent) {
+        if opens_new_world(&mut self.dimension, event) {
+            self.chunks.floor.clear();
+            self.world.reset(Dimension::OVERWORLD);
+        }
+    }
+
+    fn join(&mut self, event: &Value) {
+        let login = Login::decode_body(&mut packets(event, 0x30)[0].as_slice()).unwrap();
+        self.local
+            .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+        self.change_world(&PlayEvent::Joined(Box::new(login)));
+        self.local.begin_loading();
     }
 
     fn take(&mut self, event: PlayEvent) {
@@ -131,20 +181,16 @@ impl Client {
         }
     }
 
-    fn respawn(&mut self, dimension_stays: bool, kept: u8, event: &Value) {
-        if !dimension_stays {
-            self.chunks.floor.clear();
-            self.world.reset(Dimension::OVERWORLD);
-        }
-        self.local.respawn(OWN_ID, 0, false, kept);
+    fn respawn(&mut self, wire: &[u8]) {
+        let respawn = Respawn::decode_body(&mut &wire[..]).unwrap();
+        let kept = respawn.copy_metadata;
+        let mode = respawn.spawn.game_mode;
+        self.change_world(&PlayEvent::Respawn(Box::new(respawn)));
+        self.local.respawn(OWN_ID, mode, false, kept);
         if kept & KEEP_METADATA == 0 {
             self.local.rise_from_blocks(&self.chunks, 320);
         }
         self.local.begin_loading();
-        if event["kind"] == "respawn" && event["no_position"] != true {
-            let y = event["y"].as_f64().unwrap_or(4.0);
-            self.teleport(1, [0.5, y, 0.5], &Value::Null);
-        }
     }
 
     fn teleport(&mut self, id: i32, position: [f64; 3], event: &Value) {
@@ -173,6 +219,11 @@ impl Client {
                         self.chunks.floor.insert((at[0], at[1]));
                     }
                 }
+            }
+            "one_chunk" => {
+                assert_eq!(event["floor"], true);
+                let at = (int(&event["x"]), int(&event["z"]));
+                self.chunks.floor.insert(at);
             }
             "teleport" => self.teleport(int(&event["id"]), triple(&event["pos"]), event),
             "ping" => self.take(PlayEvent::Ping(int(&event["id"]))),
@@ -222,15 +273,19 @@ impl Client {
             "remove" => self.take(PlayEvent::RemoveEntities(RemoveEntities {
                 entity_ids: ints(&event["ids"]),
             })),
-            "respawn" => self.respawn(true, event["keep"].as_u64().unwrap_or(0) as u8, event),
+            "respawn" => {
+                self.respawn(&respawn_wire(event));
+                if event["no_position"] != true {
+                    let y = event["y"].as_f64().unwrap_or(4.0);
+                    self.teleport(1, [0.5, y, 0.5], &Value::Null);
+                }
+            }
+            "join" => self.join(event),
             "raw" => match (
                 event["id"].as_i64().unwrap(),
                 event["hex"].as_str().unwrap(),
             ) {
-                (0x50, wire) => {
-                    let to = String::from_utf8_lossy(&unhex(wire)).into_owned();
-                    self.respawn(to.contains("minecraft:overworld"), 0, event);
-                }
+                (0x50, wire) => self.respawn(&unhex(wire)),
                 (0x61, wire) => {
                     let data = SetEntityData::decode_body(&mut unhex(wire).as_slice()).unwrap();
                     self.take(PlayEvent::SetEntityData(data));
@@ -238,7 +293,9 @@ impl Client {
                 (0x5f, _) => {}
                 (id, _) => panic!("raw packet {id:#x}"),
             },
-            "join" | "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" => {}
+            // The camera goes to nobody and back to the player: the player goes on as before.
+            "camera" => {}
+            "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" => {}
             // The player's own entity is not among the others: nothing moves.
             "move_entity" | "rotate_entity" => assert_eq!(int(&event["id"]), OWN_ID),
             other => panic!("event {other}"),
@@ -280,17 +337,28 @@ const PLAYER_LOADED: i64 = 0x2b;
 const NOT_THE_PLAYERS: [i64; 4] = [0x0a, 0x0d, 0x1b, PONG];
 const PONG: i64 = 0x2c;
 
-/// A tick in which our player sent something else than the real one, and the server packets that
+/// A tick in which our player did something else than the real one, and the server packets that
 /// were given to it in this tick and the one before (a changed motion shows one tick later).
 struct Mismatch {
     message: String,
     given: Vec<usize>,
 }
 
+/// Where the real player was after each tick of its world, as bits, and how many ticks that count
+/// is ahead of the ticks in the log.
+struct Track {
+    places: Vec<[u64; 3]>,
+    ahead: usize,
+}
+
 /// Replays a scene; `late` are the server packets (by their place in the log) that the real
 /// client took one tick later than the log has them.
-fn replay(events: &[Value], late: &HashSet<usize>) -> Result<usize, Mismatch> {
-    let mut client = Client::joined();
+fn replay(
+    events: &[Value],
+    late: &HashSet<usize>,
+    track: Option<&Track>,
+) -> Result<usize, Mismatch> {
+    let mut client = Client::new();
     let mut expected: Vec<(i64, String)> = Vec::new();
     let mut given = Vec::new();
     let mut before = Vec::new();
@@ -325,9 +393,19 @@ fn replay(events: &[Value], late: &HashSet<usize>) -> Result<usize, Mismatch> {
                 .map(|p| wire(&p))
                 .filter(|(id, _)| *id != PONG)
                 .collect();
-            if sent != expected {
+            let place = client.local.player().position;
+            let real_place = track.and_then(|track| track.places.get(ticks + track.ahead));
+            let message = if sent != expected {
+                Some(format!("sent {sent:?}, the real client {expected:?}"))
+            } else if real_place.is_some_and(|real| *real != place.map(f64::to_bits)) {
+                let real = real_place.unwrap().map(f64::from_bits);
+                Some(format!("is at {place:?}, the real client at {real:?}"))
+            } else {
+                None
+            };
+            if let Some(message) = message {
                 return Err(Mismatch {
-                    message: format!("tick {ticks}: sent {sent:?}, the real client {expected:?}"),
+                    message: format!("tick {ticks}: {message}"),
                     given: before.into_iter().chain(given).collect(),
                 });
             }
@@ -342,31 +420,90 @@ fn replay(events: &[Value], late: &HashSet<usize>) -> Result<usize, Mismatch> {
     Ok(ticks)
 }
 
-/// Our player has to send what the real one sent. The log is written on the server's side, so a
-/// packet sent just before a tick may have reached the real client after it: where the ticks
-/// differ, the packets given just before may move by one tick, once.
-fn check(file: &str, scenario: &str) {
-    let recorded = connections(file, scenario).remove(0);
-    let events = recorded["events"].as_array().unwrap();
-    let start = events
+/// How long before the end of a tick, in the server's log, a packet may still have missed it.
+const MISSED_BY_MS: u64 = 50;
+
+/// How long after the packet at `place` the next tick ended.
+fn ahead_of_tick(events: &[Value], place: usize) -> u64 {
+    let ends = events[place..]
         .iter()
-        .position(|e| e["kind"] == "join")
-        .unwrap_or_else(|| panic!("{scenario} never joined"));
+        .find(|e| e["id"] == TICK_END && e["dir"] == "in");
+    let at = |event: &Value| event["ms"].as_u64().unwrap();
+    ends.map_or(u64::MAX, |end| at(end).saturating_sub(at(&events[place])))
+}
+
+/// Our player has to do what the real one did. The log is written on the server's side, so a
+/// packet sent just before the end of a tick may have reached the real client after it. Only such
+/// a packet may move, by one tick, and the scene says how many do.
+fn matches(events: &[Value], track: Option<&Track>) -> Result<(usize, Vec<u64>), String> {
     let mut late = HashSet::new();
     loop {
-        match replay(&events[start..], &late) {
+        match replay(events, &late, track) {
             Ok(ticks) => {
-                assert!(ticks > 30, "{scenario} has only {ticks} ticks");
-                return;
+                let missed = late.iter().map(|at| ahead_of_tick(events, *at)).collect();
+                return Ok((ticks, missed));
             }
             Err(mismatch) => {
-                let Some(last) = mismatch.given.into_iter().rfind(|at| !late.contains(at)) else {
-                    panic!("{scenario}, {}", mismatch.message);
+                let last = mismatch
+                    .given
+                    .into_iter()
+                    .rfind(|at| !late.contains(at) && ahead_of_tick(events, *at) <= MISSED_BY_MS);
+                let Some(last) = last else {
+                    return Err(mismatch.message);
                 };
                 late.insert(last);
             }
         }
     }
+}
+
+fn scene(file: &str, scenario: &str) -> Vec<Value> {
+    let recorded = connections(file, scenario).remove(0);
+    let mut events = recorded["events"].as_array().unwrap().clone();
+    let start = events
+        .iter()
+        .position(|e| e["kind"] == "join")
+        .unwrap_or_else(|| panic!("{scenario} never joined"));
+    events.drain(..start);
+    events
+}
+
+fn check(file: &str, scenario: &str) {
+    let (ticks, missed) = matches(&scene(file, scenario), None)
+        .unwrap_or_else(|message| panic!("{scenario}, {message}"));
+    assert!(ticks > 30, "{scenario} has only {ticks} ticks");
+    eprintln!("LATE {scenario} {ticks} {missed:?}");
+}
+
+/// The same with the place of the player after every tick, which its packets do not tell while it
+/// rides (`tracks.json`: what the recorder wrote down in the client itself).
+fn check_places(file: &str, scenario: &str) {
+    let tracks = json("traces/1.21.11-network/tracks.json");
+    let places: Vec<[u64; 3]> = tracks[scenario]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|place| {
+            [0, 1, 2].map(|i| u64::from_str_radix(place[i].as_str().unwrap(), 16).unwrap())
+        })
+        .collect();
+    let events = scene(file, scenario);
+    let mut messages = Vec::new();
+    for ahead in 0..4 {
+        let track = Track {
+            places: places.clone(),
+            ahead,
+        };
+        match matches(&events, Some(&track)) {
+            Ok((ticks, missed)) => {
+                assert!(ticks > 30, "{scenario} has only {ticks} ticks");
+                eprintln!("LATE {scenario} {ticks} ahead {ahead} {missed:?}");
+                return;
+            }
+            Err(message) => messages.push(message),
+        }
+    }
+    panic!("{scenario}: {messages:#?}");
 }
 
 #[test]
@@ -377,6 +514,15 @@ fn the_void_is_air_and_teleports_in_it_are_answered() {
     check("limbo", "falling_no_event");
     check("limbo", "teleport_flags");
     check("limbo-last", "into_missing_chunk");
+}
+
+/// A chunk comes under a falling player: with the next ping at once, 400 ms later or never. The real
+/// client falls on in all three as if nothing had happened, so there is no wait for that ping.
+#[test]
+fn a_new_chunk_does_not_hold_a_falling_player() {
+    check("state", "late_chunk_ping");
+    check("state", "late_chunk_late_ping");
+    check("state", "late_chunk_no_ping");
 }
 
 #[test]
@@ -392,6 +538,36 @@ fn riders_of_armor_stands_and_dropped_items_say_where_the_seat_is() {
     check("limbo-more", "ride_item");
     check("limbo-more", "ride_item_still");
     check("limbo-last", "ride_item_moved");
+}
+
+#[test]
+fn a_dropped_item_bounces_rests_and_slides_under_its_rider_like_the_real_one() {
+    check_places("limbo-last", "ride_item_floor");
+    check_places("limbo-last", "ride_item_moved");
+    check_places("limbo-again", "ride_item_slide");
+    for scenario in [
+        "bounce_speeds",
+        "bounce_id_50",
+        "bounce_id_51",
+        "bounce_id_52",
+        "bounce_id_53",
+        "bounce_id_50_later",
+        "slide_speeds",
+    ] {
+        check_places("bounce", scenario);
+    }
+}
+
+#[test]
+fn a_join_or_another_dimension_empties_the_world() {
+    check("limbo-again", "respawn_other_name_and_back");
+    check("limbo-again", "rejoin_same_world");
+}
+
+#[test]
+fn a_camera_on_nobody_and_a_spectator_in_the_void_change_nothing() {
+    check("limbo", "camera_nobody");
+    check("limbo", "spectator_void");
 }
 
 #[test]
