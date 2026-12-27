@@ -40,13 +40,24 @@ const SIGN_TEXT_COLORS: [u32; 16] = [
     0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
 ];
 
+/// A corner of a block entity face. Four in a row make one face, drawn with a shared index list.
+/// Colour and light are fractions of 65,535, which the vertex layout turns back into 0 to 1.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct TileVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
-    pub color: [f32; 4],
-    pub light: [f32; 2],
+    pub color: [u16; 4],
+    pub light: [u16; 2],
+}
+
+fn unorm(value: f32) -> u16 {
+    (value.clamp(0.0, 1.0) * 65_535.0 + 0.5) as u16
+}
+
+/// A light level from 0 to 15; its fifteenth is an exact fraction of 65,535.
+fn unorm_level(level: u8) -> u16 {
+    u16::from(level.min(15)) * (u16::MAX / 15)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,7 +66,7 @@ pub struct BannerCloth {
     pub model: Mat4,
     pub base: u8,
     pub texture: Option<SheetRect>,
-    pub light: [f32; 2],
+    pub light: [u16; 2],
 }
 
 #[derive(Debug, Default)]
@@ -383,7 +394,7 @@ pub fn beam_segments(world: &World, at: [i32; 3]) -> Vec<BeamSegment> {
 
 struct Painter<'a> {
     out: &'a mut Vec<TileVertex>,
-    light: [f32; 2],
+    light: [u16; 2],
     tint: [f32; 4],
     sheet: SheetRect,
     texture: (f32, f32),
@@ -403,15 +414,16 @@ impl Painter<'_> {
             self.tint[1] * shade,
             self.tint[2] * shade,
             self.tint[3],
-        ];
-        for index in [0, 1, 2, 0, 2, 3] {
-            self.out.push(TileVertex {
+        ]
+        .map(unorm);
+        let light = self.light;
+        self.out
+            .extend(std::array::from_fn::<_, 4, _>(|index| TileVertex {
                 position: corners[index].to_array(),
                 uv: uvs[index],
                 color,
-                light: self.light,
-            });
-        }
+                light,
+            }));
     }
 
     fn region(
@@ -523,10 +535,10 @@ pub fn in_range(at: [i32; 3], eye: [f32; 3]) -> bool {
     dx * dx + dz * dz <= TILE_RANGE * TILE_RANGE
 }
 
-fn light_at(world: &World, at: [i32; 3]) -> [f32; 2] {
+fn light_at(world: &World, at: [i32; 3]) -> [u16; 2] {
     [
-        f32::from(world.sky_light_at(at[0], at[1], at[2])) / 15.0,
-        f32::from(world.block_light_at(at[0], at[1], at[2])) / 15.0,
+        unorm_level(world.sky_light_at(at[0], at[1], at[2])),
+        unorm_level(world.block_light_at(at[0], at[1], at[2])),
     ]
 }
 
@@ -659,7 +671,7 @@ impl TileBuilder {
         &self,
         out: &'a mut Vec<TileVertex>,
         name: &str,
-        light: [f32; 2],
+        light: [u16; 2],
         tint: [f32; 4],
     ) -> Option<Painter<'a>> {
         let sheet = self.rect(name)?;
@@ -835,7 +847,7 @@ impl TileBuilder {
         (at, place): ([i32; 3], [i32; 3]),
         block: BlockState,
         angle: f32,
-        light: [f32; 2],
+        light: [u16; 2],
         out: &mut Vec<TileVertex>,
     ) {
         let Some(kind) = mako_world::tiles::kind_of(block.id()) else {
@@ -890,7 +902,7 @@ impl TileBuilder {
         at: [i32; 3],
         block: BlockState,
         lines: &[String; 4],
-        light: [f32; 2],
+        light: [u16; 2],
         out: &mut Vec<TileVertex>,
         font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
     ) {
@@ -938,7 +950,7 @@ impl TileBuilder {
         &self,
         matrix: &Mat4,
         lines: &[String; 4],
-        light: [f32; 2],
+        light: [u16; 2],
         out: &mut Vec<TileVertex>,
         font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
     ) {
@@ -998,7 +1010,7 @@ impl TileBuilder {
                         uv(src[2], src[3]),
                         uv(0.0, src[3]),
                     ];
-                    let [r, g, b] = style.color;
+                    let [r, g, b] = style.color.map(unorm);
                     let echo = [0.0, bold_offset(glyph)];
                     let shifts: &[f32] = if style.bold { &echo } else { &echo[..1] };
                     for shift in shifts {
@@ -1011,14 +1023,12 @@ impl TileBuilder {
                             Vec3::new(x, y + h, 0.0),
                         ]
                         .map(|corner| matrix.transform_point3(corner));
-                        for index in [0, 1, 2, 0, 2, 3] {
-                            out.push(TileVertex {
-                                position: corners[index].to_array(),
-                                uv: uvs[index],
-                                color: [r, g, b, 1.0],
-                                light,
-                            });
-                        }
+                        out.extend(std::array::from_fn::<_, 4, _>(|index| TileVertex {
+                            position: corners[index].to_array(),
+                            uv: uvs[index],
+                            color: [r, g, b, u16::MAX],
+                            light,
+                        }));
                     }
                 }
                 pen += glyph_advance(glyph, widths, unicode, style.bold);
@@ -1026,7 +1036,7 @@ impl TileBuilder {
         }
     }
 
-    fn skull(&self, matrix: &Mat4, kind: u8, light: [f32; 2], out: &mut Vec<TileVertex>) {
+    fn skull(&self, matrix: &Mat4, kind: u8, light: [u16; 2], out: &mut Vec<TileVertex>) {
         let name = match kind {
             1 => "skull/wither",
             2 => "skull/zombie",
@@ -1053,7 +1063,7 @@ impl TileBuilder {
         &self,
         model: &Mat4,
         standing: bool,
-        light: [f32; 2],
+        light: [u16; 2],
         out: &mut Vec<TileVertex>,
     ) {
         let Some(mut painter) = self.painter(out, "banner_base", light, [1.0; 4]) else {
@@ -1077,7 +1087,7 @@ impl TileBuilder {
         );
     }
 
-    fn table(&self, at: [i32; 3], light: [f32; 2], out: &mut Vec<TileVertex>) {
+    fn table(&self, at: [i32; 3], light: [u16; 2], out: &mut Vec<TileVertex>) {
         let (x, y, z) = (at[0] as f32, at[1] as f32, at[2] as f32);
         let top = 0.75;
         let faces: [(&str, [Vec3; 4], f32); 6] = [
@@ -1170,7 +1180,7 @@ impl TileBuilder {
     }
 
     fn portal(&self, at: [i32; 3], place: [i32; 3], out: &mut Vec<TileVertex>) {
-        let Some(mut painter) = self.painter(out, "end_sky", [1.0, 1.0], [0.35, 0.55, 0.5, 1.0])
+        let Some(mut painter) = self.painter(out, "end_sky", [u16::MAX; 2], [0.35, 0.55, 0.5, 1.0])
         else {
             return;
         };
@@ -1203,8 +1213,11 @@ impl TileBuilder {
         };
         let u0 = rect.x as f32 / SHEET_W;
         let u1 = (rect.x + rect.width) as f32 / SHEET_W;
-        let v_origin = rect.y as f32 / SHEET_H;
-        let v_size = rect.height as f32 / SHEET_H;
+        // The beam shader reads its strip of the sheet from here: rounded inwards, so that it never
+        // reaches the row above or below.
+        let v_start = (rect.y as f32 / SHEET_H * 65_535.0).ceil();
+        let v_end = ((rect.y + rect.height) as f32 / SHEET_H * 65_535.0).floor();
+        let strip = [v_start as u16, (v_end - v_start) as u16];
         let place = placed(at, origin);
         let center = Vec3::new(place[0] as f32 + 0.5, 0.0, place[2] as f32 + 0.5);
         for segment in beam_segments(world, at) {
@@ -1215,35 +1228,32 @@ impl TileBuilder {
             let height = y1 - y0;
             let layers: [(f32, f32, f32); 2] = [(0.2, 0.0, 0.9), (0.25, FRAC_PI_2 / 2.0, 0.125)];
             for (radius, turn, alpha) in layers {
-                let corners: Vec<Vec3> = (0..4)
-                    .map(|i| {
-                        let angle = turn + FRAC_PI_2 * i as f32 + FRAC_PI_2 / 2.0;
-                        center
-                            + Vec3::new(
-                                angle.cos() * radius * 1.414,
-                                0.0,
-                                angle.sin() * radius * 1.414,
-                            )
-                    })
-                    .collect();
+                let corners: [Vec3; 4] = std::array::from_fn(|i| {
+                    let angle = turn + FRAC_PI_2 * i as f32 + FRAC_PI_2 / 2.0;
+                    center
+                        + Vec3::new(
+                            angle.cos() * radius * 1.414,
+                            0.0,
+                            angle.sin() * radius * 1.414,
+                        )
+                });
+                let [r, g, b] = segment.color.map(unorm);
+                let color = [r, g, b, unorm(alpha)];
                 for i in 0..4 {
                     let a = corners[i];
                     let b = corners[(i + 1) % 4];
                     let vertex = |p: Vec3, y: f32, u: f32, v: f32| TileVertex {
                         position: [p.x, y, p.z],
                         uv: [u, v],
-                        color: [segment.color[0], segment.color[1], segment.color[2], alpha],
-                        light: [v_origin, v_size],
+                        color,
+                        light: strip,
                     };
-                    let quad = [
+                    out.extend([
                         vertex(a, y0, u0, height),
                         vertex(b, y0, u1, height),
                         vertex(b, y1, u1, 0.0),
                         vertex(a, y1, u0, 0.0),
-                    ];
-                    for index in [0, 1, 2, 0, 2, 3] {
-                        out.push(quad[index]);
-                    }
+                    ]);
                 }
             }
         }
@@ -1253,7 +1263,7 @@ impl TileBuilder {
 fn painter_on(
     out: &mut Vec<TileVertex>,
     sheet: SheetRect,
-    light: [f32; 2],
+    light: [u16; 2],
     tint: [f32; 4],
 ) -> Painter<'_> {
     Painter {
@@ -1576,7 +1586,7 @@ mod tests {
         builder.build_dynamic(&world, &mesh, 0.0, 0.0, far, &mut out);
         assert!(out.is_empty());
         builder.build_dynamic(&world, &mesh, 0.0, 0.0, [4.0, 5.0, 4.0], &mut out);
-        assert_eq!(out.len(), 36);
+        assert_eq!(out.len(), 24);
     }
 
     #[test]
@@ -1606,7 +1616,7 @@ mod tests {
         );
         asked.sort_unstable();
         assert_eq!(asked, vec![(0, 0), (1, 1)]);
-        assert_eq!(mesh.opaque.len(), 36 * 3);
+        assert_eq!(mesh.opaque.len(), 24 * 3);
         let standing = mesh.banners.iter().find(|c| c.at == [2, 5, 2]).unwrap();
         assert_eq!(standing.texture, tile_banner_rect(7));
         let wall = mesh.banners.iter().find(|c| c.at == [3, 5, 2]).unwrap();
@@ -1614,7 +1624,7 @@ mod tests {
         let (mut a, mut b) = (Vec::new(), Vec::new());
         builder.build_dynamic(&world, &mesh, 0.0, 0.0, [2.0, 5.0, 2.0], &mut a);
         builder.build_dynamic(&world, &mesh, 0.0, 25.0, [2.0, 5.0, 2.0], &mut b);
-        assert_eq!(a.len(), 72);
+        assert_eq!(a.len(), 48);
         assert_ne!(a[0].position, b[0].position);
         let slot = tile_banner_rect(7).unwrap();
         let u = |v: &TileVertex| v.uv[0] * SHEET_W;
@@ -1743,7 +1753,7 @@ mod tests {
                 no_slots,
             );
             // Two S with caron, a, the zhe and the sheet A: the emoji draws nothing.
-            assert_eq!(mesh.opaque.len(), 6 * 5);
+            assert_eq!(mesh.opaque.len(), 4 * 5);
         }
         assert_eq!(
             uploads.len(),
@@ -1756,7 +1766,7 @@ mod tests {
             .iter()
             .filter(|v| v.uv[1] >= strip - 1e-6)
             .count();
-        assert_eq!(from_strip, 6 * 3);
+        assert_eq!(from_strip, 4 * 3);
     }
 
     #[test]
@@ -1820,10 +1830,10 @@ mod tests {
             no_font(),
             no_slots,
         );
-        assert_eq!(mesh.opaque.len(), 6 * 4);
-        let colors: Vec<[f32; 4]> = mesh.opaque.chunks(6).map(|q| q[0].color).collect();
-        assert_eq!(colors[0], [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(colors[1], [170.0 / 255.0, 0.0, 0.0, 1.0]);
+        assert_eq!(mesh.opaque.len(), 4 * 4);
+        let colors: Vec<[u16; 4]> = mesh.opaque.chunks(4).map(|q| q[0].color).collect();
+        assert_eq!(colors[0], [0, 0, 0, u16::MAX]);
+        assert_eq!(colors[1], [170 * 257, 0, 0, u16::MAX]);
         assert_eq!(colors[2], colors[3]);
     }
 
@@ -1859,8 +1869,54 @@ mod tests {
         );
         assert_eq!(mesh.heads.len(), 1);
         assert_eq!(mesh.heads[0].0, [1, 5, 1]);
-        assert_eq!(mesh.opaque.len(), 72);
+        assert_eq!(mesh.opaque.len(), 48);
     }
+
+    #[test]
+    fn packed_light_and_colour_keep_their_value() {
+        for level in 0..=15u8 {
+            let unpacked = f32::from(unorm_level(level)) / 65_535.0;
+            assert_eq!(unpacked, f32::from(level) / 15.0, "{level}");
+        }
+        for byte in 0..=255u16 {
+            assert_eq!(unorm(f32::from(byte) / 255.0), byte * 257);
+        }
+        assert_eq!((unorm(-1.0), unorm(2.0)), (0, u16::MAX));
+        assert_eq!(std::mem::size_of::<TileVertex>(), 32);
+    }
+
+    #[test]
+    fn beams_stay_inside_their_strip_of_the_sheet() {
+        let mut world = world_with_column();
+        world.set_block(1, 10, 1, BlockState::new(138, 0));
+        pyramid(&mut world, [1, 10, 1], 1, 42);
+        let mut sheet = sheet_with(&["font", "beam"]);
+        sheet.rects.insert(
+            "beam".into(),
+            SheetRect {
+                x: 0,
+                y: 195,
+                width: 16,
+                height: 16,
+            },
+        );
+        let builder = TileBuilder::new(sheet);
+        let mut mesh = StaticMesh::default();
+        builder.build_static(
+            &world,
+            &mut mesh,
+            ([1.0, 10.0, 1.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
+        assert_eq!(mesh.beams.len(), 4 * 8);
+        for vertex in &mesh.beams {
+            let [start, size] = vertex.light.map(|v| f32::from(v) / 65_535.0 * SHEET_H);
+            assert!((195.0..195.05).contains(&start), "{start}");
+            assert!((210.95..=211.0).contains(&(start + size)), "{size}");
+        }
+    }
+
     #[test]
     fn walls_and_signs_are_recognised() {
         assert!(is_wall_block(68));

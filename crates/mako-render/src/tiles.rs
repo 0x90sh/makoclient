@@ -1,8 +1,10 @@
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4};
 use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, tile_banner_rect};
+use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
@@ -11,6 +13,12 @@ use crate::queue_gate::GatedQueue;
 use crate::tile_mesh::TileVertex;
 
 const VERTEX_SIZE: u64 = std::mem::size_of::<TileVertex>() as u64;
+const QUAD_SIZE: u64 = 4 * VERTEX_SIZE;
+/// The most quads one draw can hold with 16-bit indices. Index 65,535 stays unused: Metal reads it
+/// as the end of a primitive.
+const MAX_DRAW_QUADS: u32 = 16_383;
+const MIN_INDEX_QUADS: u32 = 256;
+const MIN_STREAM_BYTES: u64 = 16 * 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -21,21 +29,71 @@ struct FrameUniform {
     origin: [f32; 4],
 }
 
+/// The shared index list, two triangles per quad.
+#[derive(Default)]
+struct Indices {
+    buffer: Option<wgpu::Buffer>,
+    quads: u32,
+}
+
+fn quad_indices(quads: u32) -> Vec<u16> {
+    (0..quads)
+        .flat_map(|quad| [0, 1, 2, 0, 2, 3].map(|corner| (quad * 4 + corner) as u16))
+        .collect()
+}
+
+impl Indices {
+    fn reserve(&mut self, device: &wgpu::Device, quads: u32) {
+        if quads == 0 || quads.min(MAX_DRAW_QUADS) <= self.quads {
+            return;
+        }
+        let quads = quads
+            .min(MAX_DRAW_QUADS)
+            .next_power_of_two()
+            .clamp(MIN_INDEX_QUADS, MAX_DRAW_QUADS);
+        self.buffer = Some(
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("tile quad indices"),
+                contents: bytemuck::cast_slice(&quad_indices(quads)),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
+        );
+        self.quads = quads;
+    }
+}
+
+/// Splits a run of quads into draws that 16-bit indices can reach: the first quad and how many.
+fn draws(run: Range<u32>) -> impl Iterator<Item = (u32, u32)> {
+    let end = run.end;
+    run.step_by(MAX_DRAW_QUADS as usize)
+        .map(move |first| (first, (end - first).min(MAX_DRAW_QUADS)))
+}
+
+fn draw_quads(pass: &mut wgpu::RenderPass<'_>, run: Range<u32>) {
+    for (first, quads) in draws(run) {
+        pass.draw_indexed(0..quads * 6, (first * 4) as i32, 0..1);
+    }
+}
+
+#[derive(Default)]
 struct Stream {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
-    count: u32,
+    quads: u32,
+}
+
+/// The size of the buffer for `len` bytes: the present one while it fits and is not mostly empty.
+fn stream_capacity(present: u64, len: u64) -> u64 {
+    let roomy = (4 * len).max(2 * MIN_STREAM_BYTES);
+    if (len..=roomy).contains(&present) {
+        return present;
+    }
+    (len + len / 4)
+        .next_multiple_of(QUAD_SIZE)
+        .max(MIN_STREAM_BYTES)
 }
 
 impl Stream {
-    const fn new() -> Self {
-        Self {
-            buffer: None,
-            capacity: 0,
-            count: 0,
-        }
-    }
-
     fn upload(
         &mut self,
         device: &wgpu::Device,
@@ -43,15 +101,13 @@ impl Stream {
         label: &str,
         vertices: &[TileVertex],
     ) {
-        self.count = vertices.len() as u32;
+        self.quads = (vertices.len() / 4) as u32;
         if vertices.is_empty() {
             return;
         }
         let bytes = bytemuck::cast_slice::<_, u8>(vertices);
-        if self.buffer.is_none() || bytes.len() as u64 > self.capacity {
-            let capacity = (bytes.len() as u64)
-                .next_power_of_two()
-                .max(VERTEX_SIZE * 1024);
+        let capacity = stream_capacity(self.capacity, bytes.len() as u64);
+        if self.buffer.is_none() || capacity != self.capacity {
             self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: capacity,
@@ -66,9 +122,9 @@ impl Stream {
     }
 
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let (Some(buffer), true) = (&self.buffer, self.count > 0) {
-            pass.set_vertex_buffer(0, buffer.slice(..self.count as u64 * VERTEX_SIZE));
-            pass.draw(0..self.count, 0..1);
+        if let (Some(buffer), true) = (&self.buffer, self.quads > 0) {
+            pass.set_vertex_buffer(0, buffer.slice(..u64::from(self.quads) * QUAD_SIZE));
+            draw_quads(pass, 0..self.quads);
         }
     }
 }
@@ -92,6 +148,7 @@ pub struct TileRenderer {
     sheet: OnceLock<Sheet>,
     uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
+    indices: Indices,
     statics: Stream,
     dynamics: Stream,
     beams: Stream,
@@ -166,7 +223,7 @@ impl TileRenderer {
                                 array_stride: VERTEX_SIZE,
                                 step_mode: wgpu::VertexStepMode::Vertex,
                                 attributes: &wgpu::vertex_attr_array![
-                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+                                    0 => Float32x3, 1 => Float32x2, 2 => Unorm16x4, 3 => Unorm16x2
                                 ],
                             })],
                         },
@@ -211,9 +268,10 @@ impl TileRenderer {
             sheet: OnceLock::new(),
             uniforms: uniforms.buffer().clone(),
             fog,
-            statics: Stream::new(),
-            dynamics: Stream::new(),
-            beams: Stream::new(),
+            indices: Indices::default(),
+            statics: Stream::default(),
+            dynamics: Stream::default(),
+            beams: Stream::default(),
             origin: IVec3::ZERO,
         }
     }
@@ -352,6 +410,8 @@ impl TileRenderer {
         self.origin = origin;
         self.statics.upload(device, queue, "tile entities", opaque);
         self.beams.upload(device, queue, "beacon beams", beams);
+        self.indices
+            .reserve(device, self.statics.quads.max(self.beams.quads));
     }
 
     pub fn upload_dynamic(
@@ -362,6 +422,7 @@ impl TileRenderer {
     ) {
         self.dynamics
             .upload(device, queue, "animated tile entities", vertices);
+        self.indices.reserve(device, self.dynamics.quads);
     }
 
     pub fn prepare(
@@ -371,7 +432,7 @@ impl TileRenderer {
         light: [f32; 4],
         extra: [f32; 4],
     ) {
-        if self.statics.count == 0 && self.dynamics.count == 0 && self.beams.count == 0 {
+        if self.statics.quads == 0 && self.dynamics.quads == 0 && self.beams.quads == 0 {
             return;
         }
         let uniform = FrameUniform {
@@ -384,27 +445,73 @@ impl TileRenderer {
     }
 
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.statics.count == 0 && self.dynamics.count == 0 {
+        if self.statics.quads == 0 && self.dynamics.quads == 0 {
             return;
         }
-        let Some(sheet) = self.sheet.get() else {
+        let (Some(sheet), Some(indices)) = (self.sheet.get(), &self.indices.buffer) else {
             return;
         };
         pass.set_pipeline(&self.pipelines.opaque);
         pass.set_bind_group(0, &sheet.bind_group, &[]);
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
         self.statics.draw(pass);
         self.dynamics.draw(pass);
     }
 
     pub fn draw_beams(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.beams.count == 0 {
+        if self.beams.quads == 0 {
             return;
         }
-        let Some(sheet) = self.sheet.get() else {
+        let (Some(sheet), Some(indices)) = (self.sheet.get(), &self.indices.buffer) else {
             return;
         };
         pass.set_pipeline(&self.pipelines.beams);
         pass.set_bind_group(0, &sheet.bind_group, &[]);
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
         self.beams.draw(pass);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quads_share_one_index_list() {
+        assert_eq!(quad_indices(2), [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+        let all = quad_indices(MAX_DRAW_QUADS);
+        assert!(all.iter().all(|&index| index < u16::MAX));
+        assert_eq!(all.len(), MAX_DRAW_QUADS as usize * 6);
+    }
+
+    #[test]
+    fn long_runs_are_split_into_draws() {
+        let split = |run| draws(run).collect::<Vec<_>>();
+        assert!(split(5..5).is_empty());
+        assert_eq!(split(3..10), [(3, 7)]);
+        let max = MAX_DRAW_QUADS;
+        assert_eq!(split(1..max + 1), [(1, max)]);
+        assert_eq!(
+            split(1..2 * max + 6),
+            [(1, max), (max + 1, max), (2 * max + 1, 5)]
+        );
+    }
+
+    #[test]
+    fn buffers_grow_with_room_and_shrink_when_mostly_empty() {
+        assert_eq!(stream_capacity(0, QUAD_SIZE), MIN_STREAM_BYTES);
+        assert_eq!(
+            stream_capacity(MIN_STREAM_BYTES, QUAD_SIZE),
+            MIN_STREAM_BYTES
+        );
+        let len = 1000 * QUAD_SIZE;
+        let big = stream_capacity(MIN_STREAM_BYTES, len);
+        assert_eq!(big, 1250 * QUAD_SIZE);
+        assert_eq!(stream_capacity(big, len + QUAD_SIZE), big);
+        assert_eq!(stream_capacity(big, len / 2), big);
+        assert_eq!(
+            stream_capacity(big, 100 * QUAD_SIZE),
+            stream_capacity(0, 100 * QUAD_SIZE)
+        );
     }
 }
