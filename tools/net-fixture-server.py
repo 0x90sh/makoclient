@@ -28,7 +28,9 @@ import json
 import os
 import socket
 import struct
+import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +40,12 @@ SPEC.loader.exec_module(base)
 frame, varint, string = base.frame, base.varint, base.string
 
 LONGEST_LOGGED = 600
+# Logged whatever their length: the signatures are made while the server runs.
+CHAT_KINDS = ("player_chat", "player_info", "delete_chat")
+# The chat signatures of this connection by their number in the scenario, and the sessions of the senders.
+SIGNATURES = {}
+SESSIONS = {}
+KEYS = {}
 
 
 class Closed(Exception):
@@ -85,7 +93,9 @@ class Connection:
 
     def send(self, data, note):
         entry = {"ms": self.ms(), "state": self.state, "dir": "out", **note}
-        if len(data) <= LONGEST_LOGGED:
+        if len(data) <= LONGEST_LOGGED or note.get("kind") in CHAT_KINDS or any(
+            inner["kind"] in CHAT_KINDS for inner in note.get("events", [])
+        ):
             entry["frames"] = data.hex()
         self.log["events"].append(entry)
         try:
@@ -180,16 +190,42 @@ def sender_id(event):
     return bytes([event.get("sender", 0)]) + bytes(range(1, 16))
 
 
+def signature(number):
+    return SIGNATURES.get(number, bytes([number % 256]) * 256)
+
+
 def packed_signature(which):
-    """A signature by its byte, or {"id": n} for a place in the client's cache."""
-    return varint(which["id"] + 1) if isinstance(which, dict) else b"\x00" + bytes([which]) * 256
+    """A signature by its number, or {"id": n} for a place in the client's cache."""
+    return varint(which["id"] + 1) if isinstance(which, dict) else b"\x00" + signature(which)
+
+
+def private_key(which):
+    if which not in KEYS:
+        path = os.path.join(tempfile.mkdtemp(), "key.pem")
+        subprocess.run(["openssl", "genrsa", "-out", path, "2048"], check=True, capture_output=True)
+        KEYS[which] = path
+    return KEYS[which]
 
 
 def chat_key(player):
-    """A chat session with a real public key but a certificate nobody signed."""
-    key = bytes.fromhex(player["key"])
-    expires = struct.pack(">q", int(time.time() * 1000) + 3_600_000)
+    """A chat session: a new key each time the server runs, with a certificate nobody signed (the recorder
+    takes it, see ProfilePublicKeyMixin)."""
+    der = ["openssl", "rsa", "-in", private_key(player.get("which", 0)), "-pubout", "-outform", "DER"]
+    key = subprocess.run(der, check=True, capture_output=True).stdout
+    expires = struct.pack(">q", int(time.time() * 1000) + player.get("expires", 3_600_000))
     return expires + varint(len(key)) + key + varint(512) + bytes(512)
+
+
+def sign(event, sent):
+    """Signs a message as the protocol wiki describes (Signed Chat)."""
+    session, which = SESSIONS[event.get("sender", 0)]
+    text = event["text"].encode()
+    seen = [signature(number) for number in event.get("seen", [])]
+    body = struct.pack(">i", 1) + sender_id(event) + bytes([session]) * 16
+    body += struct.pack(">iqq", event.get("link", event["index"]), 0, sent // 1000)
+    body += struct.pack(">i", len(text)) + text + struct.pack(">i", len(seen)) + b"".join(seen)
+    command = ["openssl", "dgst", "-sha256", "-sign", private_key(which)]
+    SIGNATURES[event["signature"]] = subprocess.run(command, input=body, check=True, capture_output=True).stdout
 
 
 def event_bytes(event, state, extra):
@@ -232,9 +268,12 @@ def event_bytes(event, state, extra):
     if kind == "teleport":
         return frame(0x46, teleport(event))
     if kind == "player_chat":
-        body = varint(event["global"]) + sender_id(event) + varint(event["index"])
-        body += b"\x01" + bytes([event["signature"]]) * 256 if "signature" in event else b"\x00"
         sent = int(time.time() * 1000) if event.get("time") == "now" else 1700000000000
+        sent += event.get("later", 0)
+        if event.get("signed"):
+            sign(event, sent)
+        body = varint(event["global"]) + sender_id(event) + varint(event["index"])
+        body += b"\x01" + signature(event["signature"]) if "signature" in event else b"\x00"
         body += string(event["text"]) + struct.pack(">qq", sent, 0)
         previous = event.get("previous", [])
         body += varint(len(previous)) + b"".join(map(packed_signature, previous))
@@ -247,6 +286,7 @@ def event_bytes(event, state, extra):
         for player in event["players"]:
             body += sender_id(player) + string(player["name"]) + varint(0)
             session = player.get("session")
+            SESSIONS[player.get("sender", 0)] = (session, player.get("which", 0))
             body += b"\x00" if session is None else b"\x01" + bytes([session]) * 16 + chat_key(player)
             body += b"\x01"
         return frame(0x44, body)
@@ -416,6 +456,8 @@ def accept(listeners, seconds):
 def connection(sock, port, spec, recorded, extra):
     log = {"port": port, "events": []}
     conn = Connection(sock, log)
+    SIGNATURES.clear()
+    SESSIONS.clear()
     try:
         log["handshake"] = handshake(conn)
         login(conn, spec)

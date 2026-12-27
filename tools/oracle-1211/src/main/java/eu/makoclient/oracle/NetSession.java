@@ -19,7 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
 /** What {@link PackSession} needs for the network scenarios (`tools/net-fixture-server.py`). */
-final class NetSession {
+public final class NetSession {
 	private static final List<Map<String, Object>> TRACK = new ArrayList<>();
 	private static ServerData lastServer;
 	private static Screen answered;
@@ -27,6 +27,12 @@ final class NetSession {
 	private static int nextAnswer;
 
 	private NetSession() {
+	}
+
+	/** Whether the game talks to the fixture server on this machine and to nobody else. */
+	public static boolean takesFixtureKeys() {
+		String address = System.getProperty("mako.oracle.packserver", "");
+		return PackSession.active() && (address.startsWith("127.0.0.1") || address.startsWith("localhost"));
 	}
 
 	static ServerData server(Map<String, Object> scenario, String address) {
