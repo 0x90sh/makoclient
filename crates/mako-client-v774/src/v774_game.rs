@@ -4717,7 +4717,7 @@ impl Game {
                     strokes.push(BrushStroke {
                         hit,
                         yaw,
-                        offhand: hand != 0,
+                        left_arm: (hand != 0) != entities::left_handed(entity),
                     });
                 }
             } else if !held.drink
