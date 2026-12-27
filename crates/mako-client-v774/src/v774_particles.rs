@@ -5,7 +5,9 @@
 
 use mako_particles::Rng;
 use mako_physics_v774::InteractionPacket;
-use mako_physics_v774::{Aabb, CollisionWorld, collide_swept};
+use mako_physics_v774::aabb::COLLISION_EPSILON;
+use mako_physics_v774::math::floor_double;
+use mako_physics_v774::{Aabb, CollisionWorld};
 use mako_render::{ParticleBatch, ParticleInstance};
 
 use crate::v774_player::Outgoing;
@@ -108,6 +110,56 @@ pub fn tint_of(short_name: &str, mesher_rgb: Option<u32>) -> [f32; 3] {
     }
 }
 
+/// How far `aabb` gets along `step`: `collide_swept` without stepping up, into a kept buffer.
+/// The shared call makes a new list of boxes each time, here once per particle and tick.
+fn sweep(
+    aabb: &Aabb,
+    step: [f64; 3],
+    world: &impl CollisionWorld,
+    boxes: &mut Vec<Aabb>,
+) -> [f64; 3] {
+    let [mut x, mut y, mut z] = step;
+    let query = aabb.expand_towards(x, y, z);
+    let low =
+        [query.min_x, query.min_y, query.min_z].map(|v| floor_double(v - COLLISION_EPSILON) - 1);
+    let high =
+        [query.max_x, query.max_y, query.max_z].map(|v| floor_double(v + COLLISION_EPSILON) + 1);
+    boxes.clear();
+    for by in low[1]..=high[1] {
+        for bz in low[2]..=high[2] {
+            for bx in low[0]..=high[0] {
+                world.block_boxes(bx, by, bz, boxes);
+            }
+        }
+    }
+    let mut moved = *aabb;
+    if y != 0.0 {
+        for other in boxes.iter() {
+            y = other.collide_y(&moved, y);
+        }
+        moved = moved.offset(0.0, y, 0.0);
+    }
+    let z_first = z.abs() > x.abs();
+    if z_first && z != 0.0 {
+        for other in boxes.iter() {
+            z = other.collide_z(&moved, z);
+        }
+        moved = moved.offset(0.0, 0.0, z);
+    }
+    if x != 0.0 {
+        for other in boxes.iter() {
+            x = other.collide_x(&moved, x);
+        }
+        moved = moved.offset(x, 0.0, 0.0);
+    }
+    if !z_first && z != 0.0 {
+        for other in boxes.iter() {
+            z = other.collide_z(&moved, z);
+        }
+    }
+    [x, y, z]
+}
+
 impl Particle {
     fn new(rng: &mut Rng, pos: [f64; 3], push: [f64; 3], texture: Texture) -> Self {
         let mut kick = push.map(|v| v + rng.signed() * 0.4);
@@ -147,33 +199,18 @@ impl Particle {
 
     /// One game tick: age, gravity, collision, drag and friction. `false`
     /// once the particle has lived its time.
-    fn step(&mut self, world: &impl CollisionWorld) -> bool {
+    fn step(&mut self, world: &impl CollisionWorld, boxes: &mut Vec<Aabb>) -> bool {
         self.prev = self.pos;
         if self.age >= self.max_age {
             return false;
         }
         self.age += 1;
         self.vel[1] -= GRAVITY;
-        let moved = collide_swept(
-            &self.bounds(),
-            self.vel[0],
-            self.vel[1],
-            self.vel[2],
-            0.0,
-            false,
-            world,
-        );
-        self.pos = [
-            self.pos[0] + moved.dx,
-            self.pos[1] + moved.dy,
-            self.pos[2] + moved.dz,
-        ];
-        self.on_ground = moved.collided_y && self.vel[1] < 0.0;
-        for (velocity, collided) in
-            self.vel
-                .iter_mut()
-                .zip([moved.collided_x, moved.collided_y, moved.collided_z])
-        {
+        let moved = sweep(&self.bounds(), self.vel, world, boxes);
+        let collided = [0, 1, 2].map(|i| (moved[i] - self.vel[i]).abs() > COLLISION_EPSILON);
+        self.pos = [0, 1, 2].map(|i| self.pos[i] + moved[i]);
+        self.on_ground = collided[1] && self.vel[1] < 0.0;
+        for (velocity, collided) in self.vel.iter_mut().zip(collided) {
             if collided {
                 *velocity = 0.0;
             }
@@ -189,6 +226,7 @@ impl Particle {
 
 pub struct BlockParticles {
     items: Vec<Particle>,
+    boxes: Vec<Aabb>,
     cursor: usize,
     rng: Rng,
 }
@@ -197,6 +235,7 @@ impl BlockParticles {
     pub fn new(seed: u64) -> Self {
         Self {
             items: Vec::new(),
+            boxes: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
         }
@@ -262,8 +301,9 @@ impl BlockParticles {
     /// Advances every particle one game tick. `light` gives the sky and block
     /// light at a block position.
     pub fn tick(&mut self, world: &impl CollisionWorld, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
+        let boxes = &mut self.boxes;
         self.items.retain_mut(|particle| {
-            let alive = particle.step(world);
+            let alive = particle.step(world, boxes);
             if alive {
                 let [x, y, z] = particle.pos.map(|v| v.floor() as i32);
                 particle.light = light(x, y, z);
@@ -498,10 +538,30 @@ mod tests {
     }
 
     #[test]
+    fn the_kept_buffer_sweep_moves_like_the_shared_collision() {
+        let world = Floor { top: 5 };
+        let mut rng = Rng::new(17);
+        let mut boxes = Vec::new();
+        for _ in 0..500 {
+            let mut p = Particle::new(&mut rng, [0.5, 5.0, 0.5], [0.0; 3], STONE);
+            p.pos[1] += rng.unit() * 0.5;
+            let vel = [rng.signed(), rng.signed(), rng.signed()];
+            let bounds = p.bounds();
+            let shared = mako_physics_v774::collide_swept(
+                &bounds, vel[0], vel[1], vel[2], 0.0, false, &world,
+            );
+            assert_eq!(
+                sweep(&bounds, vel, &world, &mut boxes),
+                [shared.dx, shared.dy, shared.dz]
+            );
+        }
+    }
+
+    #[test]
     fn a_tick_applies_gravity_then_drag() {
         let mut p = Particle::new(&mut Rng::new(1), [0.5, 10.0, 0.5], [0.0; 3], STONE);
         p.vel = [0.1, 0.2, 0.0];
-        assert!(p.step(&Floor { top: 0 }));
+        assert!(p.step(&Floor { top: 0 }, &mut Vec::new()));
         assert!((p.vel[1] - (0.2 - 0.04) * 0.98).abs() < 1e-12);
         assert!((p.vel[0] - 0.1 * 0.98).abs() < 1e-12);
         assert!((p.pos[1] - (10.0 + 0.2 - 0.04)).abs() < 1e-9);
@@ -516,15 +576,16 @@ mod tests {
         let mut p = Particle::new(&mut Rng::new(1), [0.5, 5.3, 0.5], [0.0; 3], STONE);
         p.vel = [0.1, 0.0, 0.0];
         p.max_age = 12;
+        let mut boxes = Vec::new();
         for _ in 0..8 {
-            assert!(p.step(&world));
+            assert!(p.step(&world, &mut boxes));
         }
         assert!(p.on_ground);
         assert!((p.pos[1] - 5.0).abs() < 1e-9, "{}", p.pos[1]);
         let before = p.vel[0];
-        assert!(p.step(&world));
+        assert!(p.step(&world, &mut boxes));
         assert!((p.vel[0] - before * 0.98 * 0.7).abs() < 1e-12);
-        while p.step(&world) {}
+        while p.step(&world, &mut boxes) {}
         assert_eq!(p.age, 12);
     }
 
