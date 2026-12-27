@@ -215,6 +215,9 @@ pub struct Renderer {
     drew_frame: bool,
     adapter_info: wgpu::AdapterInfo,
     pacing: Option<Pacing>,
+    drawable_ahead: metal::DrawableAhead,
+    /// The surface texture of the next frame, and whether the surface wants to be configured again.
+    acquired: Option<(wgpu::SurfaceTexture, bool)>,
     offscreen: Option<Offscreen>,
     capture_requested: bool,
     screenshot: Option<Screenshot>,
@@ -241,6 +244,7 @@ pub struct Renderer {
 impl Drop for Renderer {
     fn drop(&mut self) {
         self.worker = None;
+        self.acquired = None;
         crate::deferred::renderer_closed();
     }
 }
@@ -974,6 +978,10 @@ impl Renderer {
             multi_draw,
         } = gpu;
         crate::deferred::renderer_opened(adapter_info.backend);
+        let drawable_ahead = metal::DrawableAhead::new(
+            adapter_info.backend,
+            std::env::var_os("MAKO_EARLY_DRAWABLE"),
+        );
         let gpu_timer = GpuTimer::new(&device, queue.get_timestamp_period());
         let gate = Arc::new(Gate::default());
         let queue = GatedQueue::new(queue, gate.clone());
@@ -1152,6 +1160,8 @@ impl Renderer {
             drew_frame: false,
             adapter_info,
             pacing,
+            drawable_ahead,
+            acquired: None,
             offscreen: None,
             capture_requested: false,
             screenshot: None,
@@ -1958,6 +1968,7 @@ impl Renderer {
     fn reconfigure(&mut self) {
         self.gate.wait_idle();
         self.queue.flush_deferred();
+        self.acquired = None;
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, &self.config);
         }
@@ -2707,6 +2718,8 @@ impl Renderer {
         let t0 = Instant::now();
         let (frame, suboptimal) = if skip_present {
             (None, false)
+        } else if let Some((frame, suboptimal)) = self.acquired.take() {
+            (Some(frame), suboptimal)
         } else {
             let slept = match &self.worker {
                 Some(worker) => worker.presenting.wait_idle(),
@@ -2715,7 +2728,14 @@ impl Renderer {
             if slept {
                 threads::slept(FrameThread::Main);
             }
-            match surface.get_current_texture() {
+            let asked = Instant::now();
+            let texture = surface.get_current_texture();
+            let timings = &self.last_timings;
+            self.drawable_ahead.waited(
+                asked.elapsed(),
+                timings.finish + timings.submit + timings.present,
+            );
+            match texture {
                 wgpu::CurrentSurfaceTexture::Success(frame) => (Some(frame), false),
                 wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (Some(frame), true),
                 wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -2775,6 +2795,7 @@ impl Renderer {
             if suboptimal {
                 self.reconfigure();
             }
+            self.acquire_ahead();
             return true;
         }
         let commands = encoder.finish();
@@ -2822,6 +2843,29 @@ impl Renderer {
             self.reconfigure();
         }
         true
+    }
+
+    /// Waits for the next frame's drawable now, so that frame reads the input after the wait.
+    fn acquire_ahead(&mut self) {
+        let (Some(surface), Some(worker)) = (&self.surface, &self.worker) else {
+            return;
+        };
+        if self.pacing.is_some() || !self.drawable_ahead.ahead() {
+            return;
+        }
+        let begun = Instant::now();
+        if worker.presenting.wait_idle() {
+            threads::slept(FrameThread::Main);
+        }
+        let asked = Instant::now();
+        let texture = surface.get_current_texture();
+        self.drawable_ahead.waited(asked.elapsed(), Duration::ZERO);
+        self.last_timings.acquire += begun.elapsed();
+        self.acquired = match texture {
+            wgpu::CurrentSurfaceTexture::Success(frame) => Some((frame, false)),
+            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some((frame, true)),
+            _ => None,
+        };
     }
 
     fn render_offscreen(&mut self, camera: &Camera) {
