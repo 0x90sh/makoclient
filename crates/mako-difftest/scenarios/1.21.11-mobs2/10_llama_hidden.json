@@ -1,0 +1,73 @@
+{
+ "name": "10_llama_hidden",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:trader_llama -3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}]}",
+    "summon minecraft:trader_llama 0 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f]}",
+    "summon minecraft:llama 3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{body:{id:\"minecraft:red_carpet\",count:1}}}",
+    "summon minecraft:trader_llama -3 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],Age:-24000}",
+    "summon minecraft:trader_llama 0 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],equipment:{body:{id:\"minecraft:blue_carpet\",count:1}}}",
+    "summon minecraft:trader_llama 3 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],equipment:{body:{id:\"minecraft:blue_carpet\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

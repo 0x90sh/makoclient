@@ -25,6 +25,7 @@ import net.minecraft.util.Util;
 import net.minecraft.client.renderer.block.MovingBlockRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 
@@ -68,6 +69,25 @@ public final class ModelRecorder {
 			out.put("light", light);
 			out.put("overlay", overlay);
 			submitted("block", out, pose);
+		}
+	}
+
+	/** Where an item is drawn, its own display transform included. */
+	public static void item(ItemDisplayContext context, PoseStack pose) {
+		if (on) {
+			Map<String, Object> out = new TreeMap<>();
+			out.put("context", context.name());
+			submitted("item", out, pose);
+		}
+	}
+
+	/** Where a small model without an entity of its own is drawn: an arrow or a sting in a body. */
+	public static void stuck(Model<?> model, PoseStack pose) {
+		String name = on ? model.getClass().getSimpleName() : "";
+		if (name.contains("Arrow") || name.contains("Sting") || name.contains("Trident") || name.contains("Shield")) {
+			Map<String, Object> out = new TreeMap<>();
+			out.put("model", name);
+			submitted("model", out, pose);
 		}
 	}
 

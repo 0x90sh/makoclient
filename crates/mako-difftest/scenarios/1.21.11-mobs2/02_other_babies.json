@@ -1,0 +1,81 @@
+{
+ "name": "02_other_babies",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:allay -15.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:bat -10.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:camel_husk -5.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:cave_spider 0.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:cod 5.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:creaking 10.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:elder_guardian 15.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:endermite -15.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:frog -10.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:iron_golem -5.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:parrot 0.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:phantom 5.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:ravager 10.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:salmon 15.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:shulker -15.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:silverfish -10.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:spider -5.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:tadpole 0.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:tropical_fish 5.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:vex 10.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:warden 15.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:husk -15.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:drowned -10.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:zombified_piglin -5.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:zombie_villager 0.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:happy_ghast 5.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:nautilus 10.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:zombie_nautilus 15.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
