@@ -2,7 +2,7 @@
 //! rockets between two server updates.
 //!
 //! Every number is measured on the real 1.21.11 client, whose entities `shots_1211` replays from
-//! the packets of oracle runs 51203850660, 51205283107 and 51206407406.
+//! the packets of oracle runs 51203850660, 51205283107, 51206407406 and 52104676347.
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
@@ -10,7 +10,7 @@ use mako_world_v774::sizes::entity_size;
 
 use crate::aabb::Aabb;
 use crate::collision::{CollisionWorld, collide_with};
-use crate::projectile::{unwrap_towards, water_touch};
+use crate::projectile::{FLOW_PUSH, unwrap_towards, water_touch};
 use crate::raycast::raycast_block_in;
 
 const PUSH: f64 = 0.1;
@@ -215,9 +215,7 @@ impl Shot {
                 self.push(drag);
                 self.advance(world, scratch);
                 self.turn(TURN);
-                let [x, y, z] = self.pos;
-                let size = self.kind.size();
-                self.wet = water_touch(world, &Aabb::from_feet(x, y, z, size, size)).0;
+                self.float(world);
             }
             ShotKind::WindCharge => {
                 if self.driven {
@@ -225,12 +223,17 @@ impl Shot {
                 }
                 self.advance(world, scratch);
                 self.turn(TURN);
+                self.float(world);
             }
             ShotKind::ShulkerBullet => {
+                self.float(world);
                 self.advance(world, scratch);
                 self.turn(BULLET_TURN);
             }
-            ShotKind::EyeOfEnder => self.pos = [0, 1, 2].map(|i| self.pos[i] + self.velocity[i]),
+            ShotKind::EyeOfEnder => {
+                self.float(world);
+                self.pos = [0, 1, 2].map(|i| self.pos[i] + self.velocity[i]);
+            }
             ShotKind::LlamaSpit => {
                 self.advance(world, scratch);
                 self.turn(TURN);
@@ -238,6 +241,7 @@ impl Shot {
                 self.velocity[1] -= SPIT_GRAVITY;
             }
             ShotKind::Rocket => {
+                self.float(world);
                 if !flag(entity, ANGLED_INDEX) {
                     self.velocity[0] *= ROCKET_SPREAD;
                     self.velocity[2] *= ROCKET_SPREAD;
@@ -246,6 +250,18 @@ impl Shot {
                 self.collide(world, scratch);
                 self.turn(TURN);
             }
+        }
+    }
+
+    /// Whether it is in water, and the push of water that flows. What pushes itself and the wind
+    /// charges meet the water after their move, the others before it.
+    fn float(&mut self, world: &impl CollisionWorld) {
+        let [x, y, z] = self.pos;
+        let size = self.kind.size();
+        let (wet, flow) = water_touch(world, &Aabb::from_feet(x, y, z, size, size));
+        self.wet = wet;
+        for (v, flow) in self.velocity.iter_mut().zip(flow) {
+            *v += flow * FLOW_PUSH;
         }
     }
 

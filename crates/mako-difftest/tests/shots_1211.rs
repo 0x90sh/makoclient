@@ -5,8 +5,8 @@
 //! and entity store, our [`Shot`] runs the ticks between them, and both ends of every tick must be
 //! where the real entity had them. The scenarios are in
 //! `crates/mako-difftest/scenarios/1.21.11-shots-thrown-more` (`c_fly`, oracle run 51203850660),
-//! `-line` (`a_rockets`, `b_water`, run 51205283107) and `-edge` (`b_wall`, `c_water`, run
-//! 51206407406).
+//! `-line` (`a_rockets`, `b_water`, run 51205283107), `-edge` (`b_wall`, `c_water`, run
+//! 51206407406) and `-long` (run 52104676347).
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -87,7 +87,15 @@ impl CollisionWorld for Arena {
         if self.at([x, y, z]) == Some(true) {
             FluidState::SOURCE
         } else {
-            FluidState::NONE
+            // The channel of `c_flow`: its one source, at x 7, runs seven blocks to the west.
+            let level = (1..=7).find(|level| {
+                self.0.iter().any(|(at, to, water)| {
+                    *water && at == to && [at[0] - level, at[1], at[2]] == [x, y, z]
+                })
+            });
+            level.map_or(FluidState::NONE, |level| {
+                FluidState::from_level(level as u8)
+            })
         }
     }
 }
