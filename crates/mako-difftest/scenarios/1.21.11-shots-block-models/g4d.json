@@ -1,0 +1,580 @@
+{
+ "name": "g4d",
+ "start": {
+  "x": 4.5,
+  "y": 7.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    6,
+    4
+   ],
+   "to": [
+    4,
+    6,
+    4
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_fence[east=true,west=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    4,
+    2
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,west=low,up=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:glass_pane[east=true,west=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    2
+   ],
+   "to": [
+    7,
+    4,
+    2
+   ],
+   "state": "minecraft:iron_bars[east=true,west=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:nether_brick_fence[east=true,west=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:mud_brick_wall[east=tall,west=tall,up=false]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_bars[east=true,west=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:redstone_wire[east=side,west=side]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    -7,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_stairs[facing=south]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_stairs[facing=east]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    -3,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_stairs[facing=west]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_stairs[facing=north,shape=outer_left]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:sandstone_stairs[facing=east,shape=inner_left]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:quartz_stairs[half=top,facing=south]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_fence_gate[open=true,facing=east]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    6
+   ],
+   "to": [
+    7,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_trapdoor[open=true,facing=south]"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    8
+   ],
+   "to": [
+    -7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    8
+   ],
+   "to": [
+    -7,
+    4,
+    8
+   ],
+   "state": "minecraft:oak_door[half=lower,open=true,hinge=right]"
+  },
+  {
+   "from": [
+    -7,
+    5,
+    8
+   ],
+   "to": [
+    -7,
+    5,
+    8
+   ],
+   "state": "minecraft:oak_door[half=upper,open=true,hinge=right]"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    8
+   ],
+   "to": [
+    -5,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:copper_door[half=lower]"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    8
+   ],
+   "to": [
+    -5,
+    5,
+    8
+   ],
+   "state": "minecraft:copper_door[half=upper]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:iron_trapdoor[open=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=ascending_east]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=south_east]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:bamboo_trapdoor"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:spruce_fence_gate[in_wall=true]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:lantern[hanging=true]"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    10
+   ],
+   "to": [
+    -7,
+    3,
+    10
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:torchflower_crop[age=1]"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    10
+   ],
+   "to": [
+    -5,
+    3,
+    10
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    10
+   ],
+   "to": [
+    -5,
+    4,
+    10
+   ],
+   "state": "minecraft:pitcher_crop[age=2,half=lower]"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    10
+   ],
+   "to": [
+    -3,
+    3,
+    10
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:melon_stem[age=7]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:cocoa[age=2,facing=north]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:spore_blossom"
+  },
+  {
+   "from": [
+    3,
+    4,
+    10
+   ],
+   "to": [
+    3,
+    4,
+    10
+   ],
+   "state": "minecraft:hanging_roots"
+  },
+  {
+   "from": [
+    5,
+    3,
+    10
+   ],
+   "to": [
+    5,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:frogspawn"
+  },
+  {
+   "from": [
+    7,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:heavy_core"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "survival"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
+  }
+ ],
+ "loose": true
+}
