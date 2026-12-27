@@ -7,6 +7,7 @@ mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod hanging;
+mod kinds;
 mod passive;
 pub(crate) mod projectiles;
 mod trims;
@@ -34,7 +35,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
-    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    VILLAGER_TEX_SIZE, flame_quads, glide, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -46,8 +47,9 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
-use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
-use hanging::{Hanging, Kind};
+use dropped::{DroppedItems, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
+use hanging::Hanging;
+use kinds::{ById, Kind, Role};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
@@ -79,6 +81,8 @@ const PROJECTILE_CULL: f32 = 2.0;
 /// Half the size of the box that culls a painting, frame or orb: a 4 x 4
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
+/// The ground shadow of a primed TNT and of a falling block.
+const FALLING_SHADOW: f32 = 0.5;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
 /// Margin of the box that culls a crystal, its plate and the top of its beam.
 const CRYSTAL_CULL: f32 = 3.0;
@@ -1463,6 +1467,7 @@ struct OwnPlayer {
 
 #[derive(Default)]
 pub struct EntitiesV774Client {
+    kinds: ById<Kind>,
     own: OwnPlayer,
     passive: passive::Passive,
     pub motions: Motions,
@@ -1840,6 +1845,9 @@ impl EntitiesV774Client {
     ) {
         self.trims.next_frame();
         let near = world.entities.iter().filter(|entity| {
+            if entity.equipment.is_empty() {
+                return false;
+            }
             let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
             square(0) + square(1) + square(2) <= range * range
         });
@@ -2303,10 +2311,14 @@ impl EntitiesV774Client {
             if entity.id == scene.local_id {
                 continue;
             }
-            let Some(name) = world.entity_name(entity.id) else {
+            let type_name = || world.entity_kind_name(entity.kind);
+            let Some(kind) = self.kinds.get(entity.kind, type_name, Kind::of) else {
                 continue;
             };
-            if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
+            if let Role::Projectile(_) = kind.role {
+                let Some((kind, pose)) = self.projectiles.sample(entity.id) else {
+                    continue;
+                };
                 if entity.is_invisible() {
                     continue;
                 }
@@ -2320,6 +2332,9 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
+                let Some(name) = type_name() else {
+                    continue;
+                };
                 let brightness = self.brightness(world, absolute.as_vec3());
                 if kind.is_item() {
                     if let Some(item) = thrown_item(world, entity, name) {
@@ -2340,34 +2355,27 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
-            if let Some((at, look)) = self.falling.sample(entity) {
-                if !entity.is_invisible() {
-                    self.draw_falling(
-                        scene,
-                        entity.id,
-                        name,
-                        at,
-                        look,
-                        &frustum,
-                        max_distance,
-                        mesh,
-                    );
+            if let Role::Falling(_) = kind.role {
+                if let Some((at, look)) = self.falling.sample(entity)
+                    && !entity.is_invisible()
+                {
+                    self.draw_falling(scene, entity.id, at, look, &frustum, max_distance, mesh);
                 }
                 continue;
             }
-            if let Some(kind) = display::kind_of(name) {
+            if let Role::Display(kind) = kind.role {
                 // Text displays are drawn with the labels (`v774_displays`).
                 if kind != display::Kind::Text {
                     self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
                 }
                 continue;
             }
-            if name == END_CRYSTAL {
+            if let Role::Crystal = kind.role {
                 self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
                 continue;
             }
-            if let Some(kind) = hanging::kind_of(name) {
-                let (absolute, age) = if kind == Kind::Orb {
+            if let Role::Hanging(kind) = kind.role {
+                let (absolute, age) = if kind == hanging::Kind::Orb {
                     match self.motions.sample(entity.id) {
                         Some(pose) => (DVec3::from_array(pose.position), pose.age),
                         None => continue,
@@ -2390,10 +2398,10 @@ impl EntitiesV774Client {
                 let brightness =
                     self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
                 match kind {
-                    Kind::Painting => self
+                    hanging::Kind::Painting => self
                         .hanging
                         .draw_painting(world, entity, position, brightness, mesh),
-                    Kind::ItemFrame | Kind::GlowItemFrame => {
+                    hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame => {
                         let stack = hanging::frame_stack(entity);
                         let map_id = stack
                             .filter(|stack| {
@@ -2403,7 +2411,7 @@ impl EntitiesV774Client {
                             .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
-                            kind == Kind::GlowItemFrame,
+                            kind == hanging::Kind::GlowItemFrame,
                             position,
                             brightness,
                             map_id.is_some(),
@@ -2440,25 +2448,14 @@ impl EntitiesV774Client {
                             }
                         }
                     }
-                    Kind::Orb => {
+                    hanging::Kind::Orb => {
                         let axes = hanging::camera_axes(camera.forward());
                         self.hanging.draw_orb(entity, position, age, axes, mesh);
                     }
                 }
                 continue;
             }
-            let is_item = name == ITEM_ENTITY;
-            let passive = if is_item {
-                None
-            } else {
-                passive::model_of(name)
-            };
-            let model = if passive.is_some() {
-                None
-            } else {
-                mob_model(name)
-            };
-            if model.is_none() && passive.is_none() && !is_item {
+            if let Role::Other = kind.role {
                 continue;
             }
             let Some(mut pose) = self.motions.sample(entity.id) else {
@@ -2472,7 +2469,7 @@ impl EntitiesV774Client {
                 let yaw = f64::from(mount_pose.body_yaw).to_radians();
                 pose.position = [
                     mount_pose.position[0] - yaw.sin() * forward,
-                    mount_pose.position[1] + height - passive::rider_drop(name),
+                    mount_pose.position[1] + height - type_name().map_or(0.0, passive::rider_drop),
                     mount_pose.position[2] + yaw.cos() * forward,
                 ];
                 // A rider keeps its own body yaw but cannot turn further than `RIDER_YAW_LIMIT` from
@@ -2494,6 +2491,9 @@ impl EntitiesV774Client {
             ) {
                 continue;
             }
+            let Some(name) = type_name() else {
+                continue;
+            };
             // A spectator is not drawn for players of other game modes (spectators do not burn).
             let hidden_spectator = name == "minecraft:player"
                 && world
@@ -2504,9 +2504,7 @@ impl EntitiesV774Client {
             if hidden_spectator {
                 continue;
             }
-            self.draw_living(
-                scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
-            );
+            self.draw_living(scene, entity, name, &kind, &pose, absolute, position, mesh);
             mesh.set_light_tint(None);
         }
     }
@@ -2517,7 +2515,6 @@ impl EntitiesV774Client {
         &mut self,
         scene: &EntityScene<'_>,
         id: i32,
-        name: &str,
         at: [f64; 3],
         look: falling::Look,
         frustum: &Frustum,
@@ -2561,7 +2558,7 @@ impl EntitiesV774Client {
         }
         let shadow = Shadow {
             feet: absolute,
-            radius: shadow_radius(name, false, 0),
+            radius: FALLING_SHADOW,
             strength: 1.0,
         };
         push_shadow(
@@ -2702,9 +2699,7 @@ impl EntitiesV774Client {
                 scene,
                 entity,
                 "minecraft:player",
-                mob_model("minecraft:player"),
-                None,
-                false,
+                &Kind::of("minecraft:player"),
                 &pose,
                 absolute,
                 position,
@@ -2723,9 +2718,7 @@ impl EntitiesV774Client {
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         name: &str,
-        model: Option<&'static MobModel>,
-        passive: Option<&'static mako_render::v774::passive_models::PModel>,
-        is_item: bool,
+        kind: &Kind,
         pose: &mako_world_v774::EntityPose,
         absolute: DVec3,
         position: Vec3,
@@ -2734,15 +2727,15 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         let burning = self.flames
-            && !is_item
+            && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
-            && !fire_immune(name);
+            && !kind.fire_immune;
         let (brightness, tint) = if burning {
             (1.0, None)
         } else {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
-            let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
+            let eye = 0.85 * kind.height(name, entity) as f32;
             let (brightness, tint) = self.light_at(world, absolute.as_vec3(), eye);
             (brightness, Some(tint))
         };
@@ -2754,7 +2747,7 @@ impl EntitiesV774Client {
             }
             return;
         }
-        if is_item {
+        if let Role::Item = kind.role {
             if let Some(stack) = stack_of(entity)
                 && let Some(item) = world.item_name(stack.item_id)
             {
@@ -2765,13 +2758,13 @@ impl EntitiesV774Client {
                     age: pose.age,
                     brightness,
                 };
-                if let Some((kind, _)) = self.dropped.skull(item) {
+                if let Some((skull, _)) = self.dropped.skull(item) {
                     for copy in 0..5 {
                         let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
                             break;
                         };
                         self.draw_skull_item(
-                            kind,
+                            skull,
                             matrix,
                             entity.uuid,
                             Some(stack),
@@ -2801,7 +2794,7 @@ impl EntitiesV774Client {
             }
             return;
         }
-        if let Some(passive) = passive {
+        if let Role::Passive(passive) = kind.role {
             self.draw_passive(
                 scene, entity, name, passive, pose, position, brightness, mesh,
             );
@@ -2810,10 +2803,10 @@ impl EntitiesV774Client {
             }
             return;
         }
-        let Some(model) = model else {
+        let Role::Mob(index) = kind.role else {
             return;
         };
-        let index = Self::model_index(model);
+        let model = &MODELS[index];
         let mut slim = false;
         // The cape and elytra textures a player or mannequin carries: a cape URL to download or
         // the name of a texture already in the entity sheet.
@@ -2908,12 +2901,7 @@ impl EntitiesV774Client {
                 .water
                 .as_ref()
                 .is_some_and(|blocks| entity_in_water(blocks, pose.position));
-        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
-            matches!(
-                entity.metadata.get(&idx),
-                Some(EntityDataValue::Boolean(true))
-            )
-        });
+        let baby = kind.is_baby(entity);
         let slime_size = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
             match entity.metadata.get(&16) {
                 Some(EntityDataValue::Int(size)) => (*size).max(1),
@@ -2955,7 +2943,7 @@ impl EntitiesV774Client {
         let scale = scale * self.attribute_scale(entity);
         let upside_down = upside_down(world, entity, name);
         let flip = if upside_down {
-            crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+            kind.height(name, entity) as f32 + 0.1
         } else {
             0.0
         };

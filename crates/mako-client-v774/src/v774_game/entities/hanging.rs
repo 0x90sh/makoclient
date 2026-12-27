@@ -17,6 +17,7 @@ use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
+use super::kinds::ById;
 use super::projectile_end;
 
 pub const PAINTING: &str = "minecraft:painting";
@@ -217,6 +218,7 @@ fn side_by_side(left: &Image, right: &Image) -> Image {
 
 #[derive(Default)]
 pub struct Hanging {
+    kinds: ById<Option<Kind>>,
     /// The fixed assets were tried once (found or not).
     loaded: bool,
     model: FrameModel,
@@ -285,8 +287,10 @@ impl Hanging {
     ) {
         debug_assert!(usize::from(hanging_start() + CELLS) <= usize::from(SHEET_SLOTS));
         self.frame += 1;
+        self.kinds.begin();
         for entity in world.entities.iter() {
-            let Some(kind) = world.entity_name(entity.id).and_then(kind_of) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(kind)) = self.kinds.get(entity.kind, name, kind_of) else {
                 continue;
             };
             let distance: f64 = entity

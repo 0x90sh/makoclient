@@ -4,7 +4,6 @@
 
 use glam::{Mat3, Mat4, Vec3};
 use mako_assets::{HELD_ATLAS, HeldSprite, Image, ItemDisplay};
-use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
@@ -13,6 +12,8 @@ use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
+use super::hanging;
+use super::kinds::{ById, Kind, Role};
 use super::projectiles::thrown_item;
 use super::{glint_slot, held_item_slot};
 use crate::v774_hand::hand_model;
@@ -169,6 +170,7 @@ pub struct ItemLook {
 
 #[derive(Default)]
 pub struct DroppedItems {
+    kinds: ById<Kind>,
     baked: FxHashMap<String, Option<HeldSprite>>,
     resident: FxHashMap<String, u16>,
     ring: [Option<(String, u64)>; ITEM_RING_SLOTS],
@@ -190,6 +192,7 @@ impl DroppedItems {
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.frame += 1;
+        self.kinds.begin();
         for entity in world.entities.iter() {
             let distance: f64 = entity
                 .position
@@ -219,55 +222,56 @@ impl DroppedItems {
                     self.ensure(name, bake);
                 }
             }
-            let Some(kind) = world.entity_name(entity.id) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(kind) = self.kinds.get(entity.kind, name, Kind::of) else {
                 continue;
             };
-            if let Some(model) = super::vehicles::content(kind, entity) {
+            if kind.cart
+                && let Some(model) = name().and_then(|name| super::vehicles::content(name, entity))
+            {
                 self.ensure(&model, bake);
             }
-            match super::falling::block_of(kind, entity) {
-                Some(None) => self.ensure(super::vehicles::TNT, bake),
-                Some(Some(state)) => {
-                    let key = self.state_key(state);
-                    self.ensure(&key, bake);
-                    self.key = key;
+            let item = match kind.role {
+                Role::Item => stack_of(entity).and_then(|stack| world.item_name(stack.item_id)),
+                Role::Projectile(kind) if kind.is_item() => {
+                    name().and_then(|name| thrown_item(world, entity, name))
                 }
-                None => {}
-            }
-            let item = if kind == ITEM_ENTITY {
-                stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
-            } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
-                thrown_item(world, entity, kind)
-            } else if matches!(
-                super::hanging::kind_of(kind),
-                Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
-            ) {
-                super::hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
-            } else {
-                None
+                Role::Hanging(hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame) => {
+                    hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
+                }
+                Role::Display(display::Kind::Item) => {
+                    let name =
+                        display::item(entity).and_then(|(stack, _)| world.item_name(stack.item_id));
+                    if let Some(name) = name {
+                        self.ensure(name, bake);
+                    }
+                    name.map(hand_model)
+                }
+                Role::Falling(kind) => {
+                    match super::falling::block_of(kind, entity) {
+                        Some(state) => self.ensure_state(state, bake),
+                        None => self.ensure(super::vehicles::TNT, bake),
+                    }
+                    None
+                }
+                Role::Display(display::Kind::Block) => {
+                    if let Some(state) = display::block_state(entity) {
+                        self.ensure_state(state, bake);
+                    }
+                    None
+                }
+                _ => None,
             };
             if let Some(name) = item {
                 self.ensure(name, bake);
             }
-            match display::kind_of(kind) {
-                Some(display::Kind::Item) => {
-                    if let Some((stack, _)) = display::item(entity)
-                        && let Some(name) = world.item_name(stack.item_id)
-                    {
-                        self.ensure(name, bake);
-                        self.ensure(hand_model(name), bake);
-                    }
-                }
-                Some(display::Kind::Block) => {
-                    if let Some(state) = display::block_state(entity) {
-                        let key = self.state_key(state);
-                        self.ensure(&key, bake);
-                        self.key = key;
-                    }
-                }
-                _ => {}
-            }
         }
+    }
+
+    fn ensure_state(&mut self, state: i32, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
+        let key = self.state_key(state);
+        self.ensure(&key, bake);
+        self.key = key;
     }
 
     /// The `state:<id>` key of a block, built in the scratch string (taken: give it back).

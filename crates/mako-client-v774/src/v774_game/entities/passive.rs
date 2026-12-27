@@ -15,6 +15,7 @@ use mako_world_v774::Entity;
 use mako_world_v774::World;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::kinds::ById;
 use super::{EntitiesV774Client, EntityScene, entity_in_water};
 use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
 
@@ -313,8 +314,9 @@ fn rail_lean(view: Option<&mako_physics_v774::WorldCollider<'_>>, at: [f64; 3], 
 pub struct Passive {
     rowing: FxHashMap<i32, Rowing>,
     textures: Textures,
-    /// (rider, mount) pairs of this frame.
-    riders: Vec<(i32, i32)>,
+    models: ById<Option<&'static PModel>>,
+    /// The mount of each rider this frame.
+    riders: FxHashMap<i32, i32>,
     quads: Vec<MobQuad>,
     mats: Option<Box<[Mat4; MAX_PARTS]>>,
 }
@@ -325,17 +327,14 @@ impl Passive {
         self.riders.clear();
         for entity in world.entities.iter() {
             for &rider in &entity.passengers {
-                self.riders.push((rider, entity.id));
+                self.riders.entry(rider).or_insert(entity.id);
             }
         }
     }
 
     /// The mount of `rider`, when it has one this frame.
     pub fn mount_of(&self, rider: i32) -> Option<i32> {
-        self.riders
-            .iter()
-            .find(|(r, _)| *r == rider)
-            .map(|&(_, vehicle)| vehicle)
+        self.riders.get(&rider).copied()
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
@@ -581,11 +580,10 @@ impl EntitiesV774Client {
             return;
         }
         self.passive.textures.begin();
+        self.passive.models.begin();
         for entity in world.entities.iter() {
-            let Some(name) = world.entity_name(entity.id) else {
-                continue;
-            };
-            let Some(model) = model_of(name) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;
             };
             let distance: f64 = entity
@@ -597,6 +595,9 @@ impl EntitiesV774Client {
             if distance > range * range {
                 continue;
             }
+            let Some(name) = name() else {
+                continue;
+            };
             let look = look_of(name, world, entity);
             for layer in model.layers_of(&look).as_slice() {
                 let _ = self.passive.textures.ensure(layer.path, read);
