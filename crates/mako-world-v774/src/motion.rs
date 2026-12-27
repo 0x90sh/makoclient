@@ -944,6 +944,8 @@ pub struct Motion {
     body_locked: bool,
     exact: bool,
     flight: bool,
+    /// The last tick ended in a swimming pose.
+    swam: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -994,6 +996,7 @@ impl Motion {
             hurt_time: 0,
             death_time: 0,
             age: 0,
+            swam: false,
             swim: 0.0,
             prev_swim: 0.0,
             gliding: None,
@@ -1189,7 +1192,11 @@ impl Motion {
             Some(EntityDataValue::Pose(POSE_FALL_FLYING)) => !flying,
             _ => false,
         };
-        self.swim = if swimming {
+        // The own player leans by the pose its last tick ended with
+        // (`1.21.11-model-own/02_own_swim`, Oracle run 52144153204).
+        let swam = std::mem::replace(&mut self.swam, swimming);
+        let leaning = if self.exact { swam } else { swimming };
+        self.swim = if leaning {
             (self.swim + SWIM_LEAN_STEP).min(1.0)
         } else {
             (self.swim - SWIM_LEAN_STEP).max(0.0)

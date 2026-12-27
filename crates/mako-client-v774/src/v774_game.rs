@@ -5924,8 +5924,9 @@ impl Game {
             self.entities.set_own_ride_yaw(boat_yaw);
             // A sleeper sees their own body lying in the bed (real frames, `1.21.11-shots-sleep`).
             let own_shown = third_person || in_bed;
-            self.entities.set_own(own_shown.then(|| {
-                Self::own_view(
+            self.entities.set_own(entities::OwnView {
+                shown: own_shown,
+                ..Self::own_view(
                     &self.local,
                     &self.world,
                     own_uuid,
@@ -5933,7 +5934,7 @@ impl Game {
                     self.options.modern.int(Setting::MainHand) == 0,
                     self.options.skin_parts_byte(),
                 )
-            }));
+            });
             let draw_range = crate::v774_draw_range::DrawRange::new(
                 self.render_distance,
                 self.options.modern.get(Setting::EntityDistance),
@@ -7740,6 +7741,7 @@ impl Game {
         entities::OwnView {
             id: local.entity_id(),
             uuid,
+            shown: true,
             feet: local.feet(),
             yaw: local.yaw(),
             pitch: local.pitch(),
