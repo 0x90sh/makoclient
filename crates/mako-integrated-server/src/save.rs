@@ -526,7 +526,12 @@ impl ChunkStore {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut raw = Vec::new();
+        let size: usize = self
+            .chunks
+            .values()
+            .map(|chunk| 9 + chunk.sections.len() * (1 + 2 * SECTION_BLOCKS))
+            .sum();
+        let mut raw = Vec::with_capacity(4 + size);
         raw.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
         for ((cx, cz), chunk) in &self.chunks {
             raw.extend_from_slice(&cx.to_le_bytes());
@@ -534,15 +539,19 @@ impl ChunkStore {
             raw.push(chunk.sections.len() as u8);
             for (y, blocks) in &chunk.sections {
                 raw.push(*y);
-                for state in blocks.iter() {
-                    raw.extend_from_slice(&state.to_le_bytes());
+                let at = raw.len();
+                raw.resize(at + 2 * SECTION_BLOCKS, 0);
+                for (pair, state) in raw[at..].chunks_exact_mut(2).zip(blocks.iter()) {
+                    pair.copy_from_slice(&state.to_le_bytes());
                 }
             }
         }
-        let mut out = Vec::with_capacity(raw.len() / 4 + 8);
+        let packed = lz4_flex::block::compress_prepend_size(&raw);
+        drop(raw);
+        let mut out = Vec::with_capacity(packed.len() + 6);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(FORMAT_VERSION as u16).to_le_bytes());
-        out.extend_from_slice(&lz4_flex::block::compress_prepend_size(&raw));
+        out.extend_from_slice(&packed);
         out
     }
 
@@ -601,8 +610,8 @@ impl ChunkStore {
                 previous = Some(y);
                 let data = cursor.take(SECTION_BLOCKS * 2)?;
                 let mut blocks = Box::new([0u16; SECTION_BLOCKS]);
-                for (i, slot) in blocks.iter_mut().enumerate() {
-                    *slot = u16::from_le_bytes([data[2 * i], data[2 * i + 1]]);
+                for (slot, pair) in blocks.iter_mut().zip(data.chunks_exact(2)) {
+                    *slot = u16::from_le_bytes([pair[0], pair[1]]);
                 }
                 sections.push((y, blocks));
             }
