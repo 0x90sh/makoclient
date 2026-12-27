@@ -1699,6 +1699,7 @@ impl LocalPlayer {
                 self.air,
                 self.player.ticks_frozen,
                 self.on_fire,
+                self.stuck,
                 self.player.fall_flying,
             )
         });
@@ -1725,12 +1726,13 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+        if let Some((health, absorption, air, frozen_ticks, on_fire, stuck, fall_flying)) = data {
             self.vitals.health = health;
             self.absorption = absorption;
             self.air = air;
             self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
+            self.stuck = stuck;
             self.player.fall_flying = fall_flying;
         }
     }
