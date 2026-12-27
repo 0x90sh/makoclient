@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 
 use mako_client_v774::ride_ready::Waiting;
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, Boat, BoatStatus, CollisionWorld, FluidState, Input, Mount, MountKind,
-    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, WithEntityBoxes,
-    movement_flags, passenger_attachment, rider_keys, turn_with_boat, vehicle,
+    Aabb, BlockKind, BlockPhysics, Boat, BoatStatus, CollisionWorld, FluidState, Input, Mount,
+    MountKind, MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput,
+    WithEntityBoxes, movement_flags, passenger_attachment, rider_keys, turn_with_boat, vehicle,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
