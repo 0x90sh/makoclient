@@ -31,6 +31,7 @@ struct View {
     fog_color_end: vec4<f32>,
     fog_eye_start: vec4<f32>,
     fog_hit: vec4<f32>,
+    fog_edge: vec4<f32>,
     look: mat4x4<f32>,
 };
 
@@ -53,11 +54,12 @@ fn vs_surface(@location(0) pos: vec3<f32>, @location(1) count: u32) -> Surface {
 @fragment
 fn fs_surface(v: Surface) -> @location(0) vec4<f32> {
     let color = starfield(v.screen.xy / v.screen.z * 0.5 + 0.5, v.count);
-    let distance = length(v.rel);
+    // As `fog_at` in shader.wgsl; the fog here is always that of 1.21.11.
     let start = view.fog_eye_start.w;
-    let end = view.fog_color_end.w;
-    let linear = clamp((distance - start) / (end - start), 0.0, 1.0);
-    let fog = select(linear, 1.0 - exp(-end * distance), start < 0.0);
+    let air = (length(v.rel) - start) / (view.fog_color_end.w - start);
+    let across = max(length(v.rel.xz), abs(v.rel.y));
+    let far = (across - view.fog_edge.x) / (view.fog_edge.y - view.fog_edge.x);
+    let fog = clamp(max(air, far), 0.0, 1.0);
     return vec4<f32>(mix(color, view.fog_color_end.rgb, fog), 1.0);
 }
 

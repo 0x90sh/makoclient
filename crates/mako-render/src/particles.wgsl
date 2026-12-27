@@ -39,7 +39,7 @@ fn light_curve(level: f32) -> f32 {
 fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
     let blue = floor(frame.light.x / 4096.0);
     let green = frame.light.x - blue * 4096.0;
-    let sky_color = vec3<f32>(frame.extra.w - 1.0, green / 4095.0, blue / 4095.0);
+    let sky_color = vec3<f32>(frame.extra.w - 1.0, green / 2047.5, blue / 2047.5);
     let b = light_curve(block) * (flicker * 0.1 + 1.5);
     let torch = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     let ambient = select(vec3<f32>(1.0), vec3<f32>(1.001, 1.132, 1.012), frame.extra.x > 0.5);
