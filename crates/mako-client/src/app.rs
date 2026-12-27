@@ -444,6 +444,7 @@ pub struct App {
     block_info: crate::block_info::BlockInfo,
     f3_held: bool,
     last_frame: Instant,
+    late_input: crate::late_input::LateInput,
     last_logic: Instant,
     fps_since: Instant,
     frames: u32,
@@ -1755,6 +1756,7 @@ impl App {
             fps_frames: 0,
             fps_presented: 0,
             last_frame: now,
+            late_input: crate::late_input::LateInput::from_env(),
             last_logic: now,
             fps_since: now,
             frames: 0,
@@ -9078,6 +9080,7 @@ impl App {
         profiling::finish_frame!();
         profiling::scope!("frame");
         let now = Instant::now();
+        self.late_input.begin(now);
         self.peakstone_page();
         self.map_slots.begin_frame();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32();
@@ -9941,6 +9944,10 @@ impl App {
             return;
         }
         let timings = gfx.renderer.last_timings();
+        self.late_input.drawn(match gfx.renderer.vsync() {
+            true => timings.acquire,
+            false => Duration::ZERO,
+        });
         self.session_stats.parts(crate::telemetry::FrameParts {
             acquire: timings.acquire,
             gpu_wait: timings.wait,
@@ -10695,6 +10702,12 @@ impl ApplicationHandler for App {
         if std::mem::take(&mut self.background) {
             self.limiter.reset();
             self.logic_limiter.reset();
+        }
+        if self.background_pacing_allowed()
+            && let Some(start) = self.late_input.wait_until(now)
+        {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(start));
+            return;
         }
         match self.limiter.wait_until(now, limit) {
             Some(wake) => match wake.checked_sub(LIMITER_SPIN).filter(|&at| at > now) {
