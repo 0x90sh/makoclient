@@ -11,9 +11,9 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::{EntityMeshV774, MobPose};
 use mako_world_v774::{Entity, World};
 
+use super::EntitiesV774Client;
 use super::dropped::{MAIN_HAND, OFF_HAND};
-use super::{EntitiesV774Client, item_look};
-use crate::v774_hand::{hand_model, split_colour};
+use crate::v774_hand::hand_model;
 
 /// The kinds that show the item as it lies on the ground, in their main hand's place.
 pub fn shows_ground_item(name: &str) -> bool {
@@ -58,11 +58,6 @@ pub fn under_nose(nose: Mat4) -> Mat4 {
     nose * at(0.0625, 0.25, 0.0)
         * Mat4::from_rotation_x(40f32.to_radians())
         * Mat4::from_rotation_z(170f32.to_radians())
-}
-
-/// Whether a witch drinks what is in her hand instead of holding it.
-pub fn is_drunk(item: Option<&str>) -> bool {
-    item.is_some_and(|item| split_colour(item).0 == "minecraft:potion")
 }
 
 /// A vex's fist. `left`: its left one.
@@ -180,10 +175,9 @@ impl EntitiesV774Client {
         else {
             return;
         };
-        let Some(item) = item_look(world, stack) else {
+        let Some(item) = world.item_name(stack.item_id) else {
             return;
         };
-        let item = item.as_ref();
         let glint = crate::v774_hud::glints(stack, &world.registries);
         let skull = self.dropped.skull(item).map(|(kind, _)| kind);
         match (hold, skull) {
