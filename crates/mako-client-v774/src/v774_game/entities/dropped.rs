@@ -220,7 +220,14 @@ pub struct DroppedItems {
 impl DroppedItems {
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
-    pub fn prepare(&mut self, world: &World, center: [f64; 3], range: f64, bake: Baker<'_>) {
+    pub fn prepare(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        variant: &dyn Fn(i32) -> usize,
+        bake: Baker<'_>,
+    ) {
         self.frame += 1;
         for entity in world.entities.iter() {
             let distance: f64 = entity
@@ -268,7 +275,7 @@ impl DroppedItems {
             match super::falling::block_of(kind, entity) {
                 Some(None) => self.ensure(super::vehicles::TNT, bake),
                 Some(Some(state)) => {
-                    let key = self.state_key(state);
+                    let key = self.choice_key(state, variant(entity.id));
                     self.ensure(&key, bake);
                     self.key = key;
                 }
@@ -319,6 +326,16 @@ impl DroppedItems {
         key
     }
 
+    /// The key of a block with the `choice`th of the models its position picks between.
+    fn choice_key(&mut self, state: i32, choice: usize) -> String {
+        use std::fmt::Write;
+        let mut key = self.state_key(state);
+        if choice > 0 {
+            let _ = write!(key, "@{choice}");
+        }
+        key
+    }
+
     /// Draws a block display's model: the block's 1x1x1 model under `pose`.
     pub fn draw_state(
         &mut self,
@@ -365,13 +382,14 @@ impl DroppedItems {
     pub fn draw_falling(
         &mut self,
         state: i32,
+        choice: usize,
         corner: Vec3,
         eye: Vec3,
         sides: &mako_render::v774::SideLights,
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = self.state_key(state);
+        let key = self.choice_key(state, choice);
         self.quads.clear();
         if let Some(item) = shown(&self.items, &key) {
             let slot = item_ring_start();
@@ -385,6 +403,7 @@ impl DroppedItems {
                     quad.normal,
                     sides,
                     lighting,
+                    mesh.nether(),
                 );
                 quad.corners = quad.corners.map(|c| c + corner);
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);

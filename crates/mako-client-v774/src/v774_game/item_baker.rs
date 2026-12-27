@@ -12,21 +12,22 @@ pub enum Source {
     Item,
     /// A block model by its path (`block/hopper`).
     Model(String),
-    /// A block state: its short name and properties.
-    State(String, Box<[(Box<str>, Box<str>)]>),
+    /// A block state: its short name and properties, and which of the models its position picks
+    /// between.
+    State(String, Box<[(Box<str>, Box<str>)]>, usize),
 }
 
 pub fn bake(jar: &mut VersionJar, name: &str, source: &Source) -> Option<HeldSprite> {
     match source {
         Source::Item => jar.held_item_v774(name),
         Source::Model(model) => jar.held_model_v774(model),
-        Source::State(short, properties) => {
+        Source::State(short, properties, choice) => {
             let pairs: Vec<(&str, &str)> = properties
                 .iter()
                 .map(|(key, value)| (key.as_ref(), value.as_ref()))
                 .collect();
             super::block_entity_sprite(jar, short, properties)
-                .or_else(|| jar.held_state_v774(short, &pairs))
+                .or_else(|| jar.held_choice_v774(short, &pairs, *choice))
                 .or_else(|| jar.held_model_v774(&format!("block/{short}")))
         }
     }
