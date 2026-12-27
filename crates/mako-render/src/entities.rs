@@ -199,16 +199,19 @@ pub(crate) struct EntityVertex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layer {
     Model = 0,
-    Translucent = 1,
-    SeeThrough = 2,
-    DepthOnly = 3,
-    Label = 4,
-    Glint = 5,
-    Emissive = 6,
-    Border = 7,
+    /// Drawn like `Model` and right after it. A mesh that sends boxes as records keeps its other
+    /// quads here, so that what a crowd holds does not cut the run of boxes.
+    Detail = 1,
+    Translucent = 2,
+    SeeThrough = 3,
+    DepthOnly = 4,
+    Label = 5,
+    Glint = 6,
+    Emissive = 7,
+    Border = 8,
 }
 
-const LAYERS: usize = 8;
+const LAYERS: usize = 9;
 const INITIAL_ENTITY_QUADS: u32 = 16_384;
 /// Atlas texels per glint tile on 1.8.9 items: a 16 pixel icon shows a quarter of the picture.
 pub(crate) const GLINT_TEXELS_PER_TILE: f32 = 64.0;
@@ -311,8 +314,8 @@ impl Batch {
     }
 
     /// Called before quads are added. A short run of boxes before them is written as vertices
-    /// instead, as `vs_box` would make them, so a crowd that holds things does not cost a draw
-    /// call or two for each of its mobs.
+    /// instead, as `vs_box` would make them, so slimes among other translucent things do not cost
+    /// a draw call or two each.
     #[inline]
     fn before_quads(&mut self) {
         if let Some(&cut) = self.cuts[self.sealed..].last()
@@ -635,15 +638,6 @@ impl EntityMesh {
         }
     }
 
-    /// Draws something that has quads between its boxes. Its boxes are written as vertices at
-    /// once: its runs of records would be too short to be worth a draw call.
-    pub(crate) fn between_quads(&mut self, holds: bool, draw: impl FnOnce(&mut Self)) {
-        let records = self.box_instances;
-        self.box_instances &= !holds;
-        draw(self);
-        self.box_instances = records;
-    }
-
     pub fn lamp_rgb(&self) -> [f32; 3] {
         self.lamp
     }
@@ -797,10 +791,12 @@ impl EntityMesh {
         self.batches.iter().any(|batch| !batch.boxes.is_empty())
     }
 
+    /// `box_instances`: compared with a mesh that sends boxes as records.
     #[cfg(test)]
-    pub(crate) fn reference() -> Self {
+    pub(crate) fn reference(box_instances: bool) -> Self {
         Self {
             reference: true,
+            box_instances,
             ..Self::default()
         }
     }
@@ -1035,6 +1031,23 @@ impl EntityMesh {
         color: Color,
         extra: [f32; 2],
     ) {
+        let layer = if self.box_instances && layer == Layer::Model {
+            Layer::Detail
+        } else {
+            layer
+        };
+        self.face(layer, corners, uv, color, extra);
+    }
+
+    /// Adds a quad to exactly this layer.
+    fn face(
+        &mut self,
+        layer: Layer,
+        corners: [Vec3; 4],
+        uv: [[f32; 2]; 4],
+        color: Color,
+        extra: [f32; 2],
+    ) {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
@@ -1176,9 +1189,7 @@ impl EntityMesh {
         self.mesh_here = self.eye.is_none_or(|eye| {
             eye.distance_squared(feet) <= crate::skin_mesh::MESH_DISTANCE.powi(2)
         });
-        self.between_quads(held.is_some() || head.is_some(), |mesh| {
-            mesh.model(player, root, cape_root, Mat3::IDENTITY, held, head);
-        });
+        self.model(player, root, cape_root, Mat3::IDENTITY, held, head);
         self.mesh_here = true;
     }
 
@@ -1634,7 +1645,7 @@ impl EntityMesh {
         }
         let points = box_points(b);
         let corners = points.map(|c| m.transform_point3(c * PIXEL));
-        // A box with a corner that is not finite goes face by face through `quad`, which drops the bad ones.
+        // A box with a corner that is not finite goes through `face`, which drops the bad ones.
         let whole = corners.iter().all(|c| c.is_finite());
         // Opposite faces share their normal up to the sign, so each axis is worked out once.
         let [(x, neg_x), (y, neg_y), (z, neg_z)] = [Vec3::X, Vec3::Y, Vec3::Z]
@@ -1676,7 +1687,7 @@ impl EntityMesh {
             if whole {
                 self.push_quad(layer, at, uv, color, extra);
             } else {
-                self.quad(layer, at, uv, color, extra);
+                self.face(layer, at, uv, color, extra);
             }
             if self.glint_on {
                 let [u0, v0, u1, v1] = rect;
@@ -1709,7 +1720,7 @@ impl EntityMesh {
                 sheet_uv(origin, u1, v1),
                 sheet_uv(origin, u0, v1),
             ];
-            self.quad(layer, corners, uv, color, extra);
+            self.face(layer, corners, uv, color, extra);
             if self.glint_on {
                 let [u0, v0, u1, v1] = face.uv;
                 self.armour_glint(corners, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
@@ -2664,7 +2675,7 @@ impl Stream {
                     // The first six quads of the index buffer are the faces of one box.
                     pass.draw_indexed(0..QUADS_PER_BOX * 6, 0, instances);
                 } else {
-                    pass.set_pipeline(&pipelines[layer]);
+                    pass.set_pipeline(&pipelines[quad_pipeline(layer)]);
                     pass.draw_indexed(0..draw.count / 4 * 6, draw.first as i32, 0..1);
                 }
             }
@@ -2673,11 +2684,17 @@ impl Stream {
     }
 }
 
-/// The pipelines of the layers, then those that draw boxes in the model and translucent layers.
-const PIPELINES: usize = LAYERS + 2;
+/// The pipelines that draw quads, then those that draw boxes in the model and translucent layers.
+const PIPELINES: usize = QUAD_PIPELINES + 2;
+/// The model and detail layers share theirs.
+const QUAD_PIPELINES: usize = LAYERS - 1;
+
+fn quad_pipeline(layer: usize) -> usize {
+    layer.saturating_sub(1)
+}
 
 fn box_pipeline(layer: usize) -> usize {
-    LAYERS + usize::from(layer == Layer::Translucent as usize)
+    QUAD_PIPELINES + usize::from(layer == Layer::Translucent as usize)
 }
 
 pub struct EntityRenderer {

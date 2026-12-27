@@ -54,16 +54,6 @@ impl MobDraw<'_> {
     }
 
     fn draw(&self, mesh: &mut EntityMesh) {
-        let holds = self.held.is_some()
-            || self.rose.is_some()
-            || self.mushrooms.is_some()
-            || self.crown.is_some()
-            || self.carried.is_some()
-            || self.beam.is_some();
-        mesh.between_quads(holds, |mesh| self.draw_parts(mesh));
-    }
-
-    fn draw_parts(&self, mesh: &mut EntityMesh) {
         let p = &self.mob;
         let posed = Posed::new(p);
         if self.body {
@@ -366,7 +356,7 @@ mod tests {
         let mobs = crowd(held);
         assert!(mobs.len() >= PARALLEL_FROM);
         for (threads, boxes) in [(1, false), (4, false), (1, true), (4, true)] {
-            let mut plain = EntityMesh::reference();
+            let mut plain = EntityMesh::reference(boxes);
             let mut fast = if boxes {
                 EntityMesh::with_box_instances()
             } else {
