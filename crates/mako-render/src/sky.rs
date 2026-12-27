@@ -181,7 +181,7 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
         } else {
             [env.fog[0], env.fog[1], env.fog[2], 1.0]
         },
-        params: [stars, env.far, env.body_alpha(), env.void_drop],
+        params: [stars, env.sky_far, env.body_alpha(), env.void_drop],
     }
 }
 

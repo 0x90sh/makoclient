@@ -50,6 +50,12 @@ impl Camera {
         Vec3::new(-sin_yaw * cos_pitch, sin_pitch, -cos_yaw * cos_pitch)
     }
 
+    /// The directions right and up on the screen.
+    pub fn sideways(&self) -> [Vec3; 2] {
+        let right = self.flat_right();
+        [right, right.cross(self.forward())]
+    }
+
     fn flat_forward(&self) -> Vec3 {
         let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
         Vec3::new(-sin_yaw, 0.0, -cos_yaw)
@@ -254,6 +260,15 @@ mod tests {
         for (a, b) in actual.to_cols_array().iter().zip(expected.to_cols_array()) {
             assert!((a - b).abs() < 1e-4, "{actual} != {expected}");
         }
+    }
+
+    #[test]
+    fn sideways_is_right_and_up_on_the_screen() {
+        let camera = Camera::new(Vec3::ZERO, 0.7, -0.4);
+        let [right, up] = camera.sideways();
+        let point = ndc(&camera, camera.forward() * 5.0 + right + up);
+        assert!(point.x > 0.0 && point.y > 0.0);
+        assert!((right.cross(up) + camera.forward()).length() < 1e-5);
     }
 
     #[test]

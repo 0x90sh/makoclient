@@ -1,0 +1,337 @@
+{
+ "name": "wr_range",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000"
+ ],
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 24 28 minecraft:desert",
+    "weather clear 1000000",
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 56"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 60"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 62"
+   ]
+  },
+  {
+   "tick": 370,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 63"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 64"
+   ]
+  },
+  {
+   "tick": 430,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 65"
+   ]
+  },
+  {
+   "tick": 460,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 66"
+   ]
+  },
+  {
+   "tick": 490,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 68"
+   ]
+  },
+  {
+   "tick": 520,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 72"
+   ]
+  },
+  {
+   "tick": 550,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 80"
+   ]
+  },
+  {
+   "tick": 580,
+   "commands": [
+    "summon minecraft:lightning_bolt 0 6 90"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 280,
+   "keys": "",
+   "f1": true,
+   "pitch": -10.0,
+   "screenshot": "pre",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z56_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z56_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z60_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z60_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z62_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z62_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z63_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z63_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z64_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z64_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z65_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z65_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z66_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z66_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z68_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z68_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z72_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z72_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z80_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z80_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "z90_0",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "z90_1",
+   "yaw": 0.0,
+   "pitch": -10.0
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -10.0
+  }
+ ]
+}
