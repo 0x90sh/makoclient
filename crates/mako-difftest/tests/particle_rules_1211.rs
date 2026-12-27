@@ -8,7 +8,8 @@ use mako_client_v774::v774_entity_events::{self, Body};
 use mako_client_v774::v774_particles::Texture;
 use mako_particles::{Particle, Setting};
 use mako_protocol::v774::hud::SoundHolder;
-use mako_protocol::v774::metadata::{Particle as WireParticle, ParticleData};
+use mako_protocol::v774::metadata::{Particle as WireParticle, ParticleData, PositionSource};
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{Explosion, ExplosionParticle, LevelParticles};
 use mako_protocol::v774::slot::FireworkExplosion;
 
@@ -293,10 +294,9 @@ fn set_paths_match_vanilla_1_21_11() {
     };
     let p = flown(49, trail, [-1.5, 5.0, 6.5], [0.0; 3], 13);
     at(&p, [-0.3333, 5.3333, 7.6667], 0.001);
-    let target = ParticleData::Trail {
-        target: [4.5, 6.5, 10.5],
-        color: 0,
-        duration: 30,
+    let target = ParticleData::Vibration {
+        source: PositionSource::Block(BlockPos { x: 4, y: 6, z: 10 }),
+        ticks: 30,
     };
     let p = flown(48, target, [-3.5, 5.0, 6.5], [0.0; 3], 11);
     at(&p, [-0.4655, 5.569, 8.0172], 0.001);

@@ -148,6 +148,8 @@ pub struct ParticleSystem {
     pub spark_cell: Option<i32>,
     /// Firework sparks ignore the Particles option (1.21.11).
     pub sparks_always: bool,
+    /// Ticks since the start, for the picture of the vibrations.
+    clock: i32,
     boxes: Vec<Aabb>,
     requests: Vec<SpawnRequest>,
     emitters: Vec<Emitter>,
@@ -166,6 +168,7 @@ impl ParticleSystem {
             sheet_rows: 16,
             spark_cell: None,
             sparks_always: false,
+            clock: 0,
             boxes: Vec::with_capacity(16),
             requests: Vec::with_capacity(32),
             emitters: Vec::new(),
@@ -283,6 +286,21 @@ impl ParticleSystem {
         count.clamp(0, MAX_PER_PACKET) as usize
     }
 
+    /// Turns the vibrations on their way to an entity to its eyes; `at` finds its feet.
+    pub fn aim_signals(&mut self, mut at: impl FnMut(i32) -> Option<[f64; 3]>) {
+        for p in &mut self.items {
+            if let Behaviour::Signal {
+                target,
+                entity: Some((entity, eyes)),
+                ..
+            } = &mut p.behaviour
+                && let Some([x, y, z]) = at(*entity)
+            {
+                *target = [x, y + f64::from(*eyes), z];
+            }
+        }
+    }
+
     pub fn tick(&mut self, world: &World) {
         self.run(world, None, None);
     }
@@ -304,6 +322,7 @@ impl ParticleSystem {
         water: Option<&dyn Fn(i32, i32, i32) -> bool>,
     ) {
         profiling::scope!("particles tick");
+        self.clock = (self.clock + 1) % spec::SIGNAL_FRAMES;
         self.tick_emitters();
         self.tick_pending();
         let mut i = 0;
@@ -361,6 +380,12 @@ impl ParticleSystem {
             } else {
                 ParticleInstance::lit(p.light[0], p.light[1])
             };
+            if let Behaviour::Signal { target, .. } = p.behaviour {
+                let way: [f32; 3] =
+                    std::array::from_fn(|i| (target[i] - origin[i]) as f32 - position[i]);
+                let roll = p.prev_roll + (p.roll - p.prev_roll) * t as f32;
+                light = ParticleInstance::along(way, roll);
+            }
             let mut alpha = p.alpha;
             let (uv, layer) = match p.sprite {
                 Sprite::Sheet { mut cell } => {
@@ -368,6 +393,10 @@ impl ParticleSystem {
                         && matches!(p.behaviour, Behaviour::Burst { .. })
                     {
                         let index = first + cell[1] * 16 + cell[0] - 160;
+                        cell = [index % 16, index / 16];
+                    }
+                    if let Behaviour::Signal { cell: first, .. } = p.behaviour {
+                        let index = first + self.clock;
                         cell = [index % 16, index / 16];
                     }
                     (sheet_uv_rows(cell, self.sheet_rows), &mut batch.sheet)
@@ -567,5 +596,36 @@ mod fill_tests {
             frames: 200,
         };
         assert!(footprint_alpha(&old, 0.0) < 0.2 * 0.2);
+    }
+
+    #[test]
+    fn a_vibration_lies_along_its_way_and_turns_to_a_moving_target() {
+        let mut system = ParticleSystem::new(1);
+        let mut rng = Rng::new(1);
+        let mut p = make(spawn::HEART, [0.0; 3], [0.0; 3], None, &mut rng).unwrap();
+        p.max_age = 40;
+        p.behaviour = Behaviour::Signal {
+            target: [0.0; 3],
+            entity: Some((7, 1.5)),
+            cell: 386,
+        };
+        system.push(p);
+        let batch_of = |system: &ParticleSystem| {
+            let mut batch = ParticleBatch::default();
+            system.fill(&mut batch, 1.0);
+            batch.sheet[0]
+        };
+        let world = World::default();
+        system.aim_signals(|id| (id == 7).then_some([0.0, 0.0, 10.0]));
+        system.tick(&world);
+        let ahead = batch_of(&system);
+        assert!((129..255).contains(&ahead.light[2]));
+        assert_eq!(ahead.light[0], 0);
+        assert!(ahead.light[1] > 127);
+        system.aim_signals(|_| Some([10.0, -1.5, 0.0]));
+        system.tick(&world);
+        let aside = batch_of(&system);
+        assert!((62..=65).contains(&aside.light[0]), "{:?}", aside.light);
+        assert_ne!(ahead.uv, aside.uv);
     }
 }
