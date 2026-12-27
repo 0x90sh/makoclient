@@ -1664,6 +1664,14 @@ impl ChatOverlay {
         self.suggest(false);
     }
 
+    /// Closes the box when nothing is typed in it.
+    pub fn close_empty(&mut self) {
+        let empty = |input: &InputState| input.edit.text().is_empty();
+        if self.input.as_ref().is_some_and(empty) {
+            let _ = self.key(KeyCode::Escape, None, false, false, false);
+        }
+    }
+
     /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
     pub fn wheel(&mut self, notches: i32, shift: bool) {
         if let Some(rect) = self.list_rect
@@ -2818,6 +2826,18 @@ mod tests {
         let mut bare = open_overlay();
         type_text(&mut bare, "/");
         assert_eq!(press(&mut bare, KeyCode::Enter).send, None);
+    }
+
+    #[test]
+    fn only_an_empty_box_closes_when_the_sleeper_gets_up() {
+        let mut overlay = open_overlay();
+        type_text(&mut overlay, "two");
+        overlay.close_empty();
+        assert!(overlay.is_open());
+        press(&mut overlay, KeyCode::Enter);
+        overlay.open("", Instant::now());
+        overlay.close_empty();
+        assert!(!overlay.is_open());
     }
 
     #[test]
