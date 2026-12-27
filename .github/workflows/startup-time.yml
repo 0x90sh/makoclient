@@ -32,19 +32,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-run-w
+          ref: tmp/ci-run-x
           path: hooks
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-w-before
-          path: before
-      - uses: actions/checkout@v7
-        with:
-          ref: tmp/ci-w-old
+          ref: tmp/ci-x-old
           path: old
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-w-new
+          ref: tmp/ci-x-new
           path: new
       - name: System libraries
         run: |
@@ -53,13 +49,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: |
-          for b in before old new; do
-            # the checkouts share the target folder: make this one's files newer than what is built
+          set -euo pipefail
+          for b in old new; do
             find $b/crates $b/Cargo.toml -type f -exec touch {} +
-            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
+            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo test --profile release-fast -p mako-client-v774 --lib --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "mako_client_v774") | .executable' > $RUNNER_TEMP/exe.txt && cp "$(tail -n1 $RUNNER_TEMP/exe.txt)" $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
           done
-          find hooks/crates -type f -exec touch {} +
-          (cd hooks && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --profile release-fast -p mako-client-v774 --example serve && cp $RUNNER_TEMP/target/release-fast/examples/serve $RUNNER_TEMP/serve)
       - name: Minecraft files (from Mojang, never committed)
         run: |
           set -euo pipefail
@@ -121,5 +115,5 @@ jobs:
         run: |
           set -euo pipefail
           nproc; grep -m1 'model name' /proc/cpuinfo
-          xvfb-run -a -s "-screen 0 1280x720x24" python3 hooks/tools/join-time.py "${{ inputs.runs }}" $RUNNER_TEMP/serve before=$RUNNER_TEMP/before old=$RUNNER_TEMP/old new=$RUNNER_TEMP/new | tee out.txt
+          python3 hooks/tools/stall-time.py "${{ inputs.runs }}" | tee out.txt
           grep '^@@' out.txt | cut -c4- >> "$GITHUB_STEP_SUMMARY"
