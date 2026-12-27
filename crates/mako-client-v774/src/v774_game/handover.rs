@@ -9,7 +9,7 @@ pub fn take_over(
     tiles: Vec<[f32; 4]>,
     atlas: &BlockAtlas,
 ) -> Result<(), RenderError> {
-    renderer.forget_mods();
+
     // The 1.21.11 tile table first, so the atlas swap does not build
     // (and warn about) a 1.8.9 table that is replaced right away.
     renderer.world_mut().set_tile_table(tiles);
