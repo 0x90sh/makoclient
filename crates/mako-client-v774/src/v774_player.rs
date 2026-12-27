@@ -798,7 +798,7 @@ impl PassiveRide {
             rear: waiting.map_or_else(Rear::default, Waiting::rear),
             last_standing: mount.standing,
             boat: vehicle::is_boat(mount.name),
-            dropped: (mount.name == DROPPED_ITEM).then(|| DroppedRide {
+            dropped: (mount.name == DROPPED_ITEM).then_some(DroppedRide {
                 item: Dropped {
                     position: mount.position,
                     velocity: mount.velocity,
@@ -4744,6 +4744,8 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            no_gravity: false,
+            vanishes: false,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
@@ -4798,6 +4800,8 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            no_gravity: false,
+            vanishes: false,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
@@ -4879,6 +4883,8 @@ mod tests {
             }),
             velocity: [0.0; 3],
             motions: 0,
+            no_gravity: false,
+            vanishes: false,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
@@ -4968,6 +4974,8 @@ mod tests {
                 }),
                 velocity: [0.0; 3],
                 motions: 0,
+                no_gravity: false,
+                vanishes: false,
                 pitch: 0.0,
                 head_yaw: 0.0,
                 pose: None,
@@ -5332,7 +5340,8 @@ mod tests {
         assert_eq!(abilities.flying_speed, 0.1);
         assert_eq!(abilities.walking_speed, 0.2);
         local.apply_abilities(ABILITY_FLYING, 0.05, 0.1);
-        assert!(!local.player().abilities.flying);
+        // The real client flies without the permission (`speeds` in `1.21.11-network`).
+        assert!(local.player().abilities.flying);
     }
 
     #[test]
