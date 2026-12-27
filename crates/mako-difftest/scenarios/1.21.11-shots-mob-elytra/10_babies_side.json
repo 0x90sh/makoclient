@@ -1,0 +1,67 @@
+{
+ "name": "10_babies_side",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:zombie 2.1 4 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[90f,0f],IsBaby:1b,equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:piglin 0.5 4 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[130f,0f],IsBaby:1b,IsImmuneToZombification:1b,equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:armor_stand -1.1 4 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[90f,0f],Small:1b,equipment:{chest:{id:\"minecraft:elytra\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

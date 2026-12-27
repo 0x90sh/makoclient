@@ -2,8 +2,12 @@
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
+use std::sync::Arc;
+pub(crate) mod glow;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
+use mako_assets::{HELD_ATLAS, HeldTexture};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
@@ -14,7 +18,10 @@ use crate::player_model::entity_shade;
 use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
+use super::glint_sprites::{GlintSprites, SpritePlace};
 use super::mob_models::MobQuad;
+use super::starfield::{SurfaceVertex, surface};
+use crate::daylight::Lighting;
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
@@ -51,10 +58,32 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
-    let shade = entity_shade(normal) * brightness;
+/// The shade of a face under the entity pass's two lamps. In the Nether the second one shines from
+/// below: tops are 0.87 to 0.89 of the overworld's there and the sides the same (a pot's lid, a
+/// skull, a bed and a shulker box of `1.21.11-dimension-block-entities`, run 52142095607).
+fn lamps(normal: Vec3, nether: bool) -> f32 {
+    if !nether {
+        return entity_shade(normal);
+    }
+    const AMBIENT: f32 = 0.4;
+    const DIFFUSE: f32 = 0.6;
+    let normal = normal.normalize_or_zero();
+    let sum: f32 = [Vec3::new(0.2, 1.0, -0.7), Vec3::new(-0.2, -1.0, 0.7)]
+        .map(|lamp| normal.dot(lamp.normalize()).max(0.0))
+        .iter()
+        .sum();
+    (AMBIENT + DIFFUSE * sum).min(1.0)
+}
+
+fn vertex_color(shade: f32, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
+    let shade = shade * brightness;
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
+
+/// How much of an invisible entity's body its own team and spectators see: 0.145 to 0.167 where a
+/// zombie's legs stand before a plain floor, next to a visible one (`1.21.11-shots-invisible`,
+/// `16_team_names`).
+const SEE_THROUGH: f32 = 0.15;
 
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
 const WHITE_MARK: u8 = 128;
@@ -92,9 +121,8 @@ const GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
 /// Tiles of the glint per texture of an armour layer and of an entity.
 const ARMOUR_GLINT_SCALE: f32 = 0.16;
 const ENTITY_GLINT_SCALE: f32 = 0.5;
-/// Tiles of the glint per texture of the item atlas, and that atlas's size in the unchanged game.
+/// Tiles of the glint per item or block atlas.
 const ITEM_GLINT_SCALE: f32 = 8.0;
-const ITEM_ATLAS: [f32; 2] = [1024.0, 512.0];
 
 /// How far the glint has moved: along -u and +v, in tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,12 +149,11 @@ impl GlintClock {
         ]
     }
 
-    /// [`Self::uv`] for a texel of an item's texture, which lies in the item atlas.
-    pub fn item_uv(self, [x, y]: [f32; 2]) -> [f32; 2] {
-        self.uv([
-            x * ITEM_GLINT_SCALE / ITEM_ATLAS[0],
-            y * ITEM_GLINT_SCALE / ITEM_ATLAS[1],
-        ])
+    /// [`Self::uv`] for a point of an item's texture (0 to 1 over the texture), which lies at
+    /// `place` in its atlas.
+    pub fn item_uv(self, place: &SpritePlace, point: [f32; 2]) -> [f32; 2] {
+        self.uv([0, 1]
+            .map(|i| (place.at[i] + point[i] * place.size[i]) * ITEM_GLINT_SCALE / place.atlas[i]))
     }
 }
 
@@ -146,6 +173,15 @@ impl Default for Glint {
     }
 }
 
+/// The texture of a held item's atlas that `quad` shows.
+fn texture_of(quad: &MobQuad, textures: &[HeldTexture]) -> Option<usize> {
+    let middle = [0, 1].map(|i| quad.uvs.iter().map(|uv| uv[i]).sum::<f32>() / 4.0);
+    let texel = middle.map(|c| c * HELD_ATLAS as f32);
+    textures.iter().position(|texture| {
+        (0..2).all(|i| (0.0..=texture.span).contains(&(texel[i] - texture.at[i])))
+    })
+}
+
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
     vertices: Vec<EntityVertex>,
@@ -154,14 +190,25 @@ pub struct EntityMeshV774 {
     translucent_indices: Vec<u32>,
     layer_vertices: Vec<EntityVertex>,
     layer_indices: Vec<u32>,
+    see_through_vertices: Vec<EntityVertex>,
+    see_through_indices: Vec<u32>,
+    worn_vertices: Vec<EntityVertex>,
+    worn_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
+    charge_vertices: Vec<EntityVertex>,
+    charge_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
     mask_indices: Vec<u32>,
+    starfield: Vec<SurfaceVertex>,
     glint: Glint,
+    sprites: Arc<GlintSprites>,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
+    lighting: Option<Lighting>,
+    nether: bool,
     shadows_hidden: bool,
+    glow: glow::GlowMesh,
 }
 
 impl EntityMeshV774 {
@@ -182,8 +229,32 @@ impl EntityMeshV774 {
 
     /// The colour of the light the next quads are lit with, on top of their brightness (the warm
     /// tint of block light); `None` is white. Glowing layers ignore it.
+    /// Whether the world is lit by the Nether's lamps.
+    pub fn set_nether(&mut self, nether: bool) {
+        self.nether = nether;
+    }
+
     pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
         self.light_tint = tint;
+    }
+
+    /// The light map that [`Self::push_in_cell`] lights with.
+    pub fn set_lighting(&mut self, lighting: Lighting) {
+        self.lighting = Some(lighting);
+    }
+
+    /// A part of a block entity in a cell with these sky and block light levels.
+    pub fn push_in_cell(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        [sky, block]: [u8; 2],
+    ) {
+        let (brightness, tint) = self
+            .lighting
+            .map_or((1.0, [1.0; 3]), |lighting| lighting.against_day(sky, block));
+        self.push_tinted(quads, false, slot, tex_size, brightness, false, tint);
     }
 
     pub fn clear(&mut self) {
@@ -193,18 +264,30 @@ impl EntityMeshV774 {
         self.translucent_indices.clear();
         self.layer_vertices.clear();
         self.layer_indices.clear();
+        self.see_through_vertices.clear();
+        self.see_through_indices.clear();
+        self.worn_vertices.clear();
+        self.worn_indices.clear();
         self.glint_vertices.clear();
         self.glint_indices.clear();
+        self.charge_vertices.clear();
+        self.charge_indices.clear();
         self.mask_vertices.clear();
         self.mask_indices.clear();
+        self.starfield.clear();
+        self.glow.clear();
     }
 
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
             && self.translucent_indices.is_empty()
             && self.layer_indices.is_empty()
+            && self.see_through_indices.is_empty()
+            && self.worn_indices.is_empty()
             && self.glint_indices.is_empty()
+            && self.charge_indices.is_empty()
             && self.mask_indices.is_empty()
+            && self.glow.indices.is_empty()
     }
 
     /// The moment and the options the next glint is drawn with; [`Self::clear`] keeps them.
@@ -219,13 +302,40 @@ impl EntityMeshV774 {
         };
     }
 
-    /// Lays the item glint over `quads` (already pushed) of an item texture `tex_size` texels
-    /// wide and high, with the glint textures in sheet cell `slot`.
-    pub fn push_item_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
+    /// Where the textures of the items the glint is laid over lie in the game's atlases.
+    pub fn set_glint_sprites(&mut self, sprites: &Arc<GlintSprites>) {
+        if !Arc::ptr_eq(&self.sprites, sprites) {
+            self.sprites = Arc::clone(sprites);
+        }
+    }
+
+    /// Lays the item glint over `quads` (already pushed) of a held item, whose atlas holds
+    /// `textures`, with the glint textures in sheet cell `slot`.
+    pub fn push_item_glint(&mut self, quads: &[MobQuad], textures: &[HeldTexture], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, 0, |uv| {
-            clock.item_uv([0, 1].map(|i| uv[i] * tex_size[i] as f32))
-        });
+        let sprites = Arc::clone(&self.sprites);
+        // An entity's texture in the atlas starts at its corner.
+        let whole = HeldTexture {
+            name: String::new(),
+            at: [0.0; 2],
+            span: SpritePlace::default().size[0],
+        };
+        let mut from = 0;
+        while from < quads.len() {
+            let texture = texture_of(&quads[from], textures);
+            let run = quads[from..]
+                .iter()
+                .take_while(|quad| texture_of(quad, textures) == texture)
+                .count();
+            let texture = texture.map_or(&whole, |index| &textures[index]);
+            let place = sprites.place(&texture.name).unwrap_or_default();
+            self.push_glint(&quads[from..from + run], slot, 0, |uv| {
+                let point =
+                    [0, 1].map(|i| (uv[i] * HELD_ATLAS as f32 - texture.at[i]) / texture.span);
+                clock.item_uv(&place, point)
+            });
+            from += run;
+        }
     }
 
     /// Lays the armour glint over armour `quads`.
@@ -284,6 +394,36 @@ impl EntityMeshV774 {
         }
     }
 
+    /// The charge around a creeper, half of its texture added onto what is behind it, front and
+    /// back faces alike and as bright by night. `shift` moves the texture, in textures.
+    /// Measured over a blue wall in `1.21.11-shots-charge/06_charge` (oracle run 52144153204): a
+    /// texel of (0, 76, 156) adds (1, 39, 79).
+    pub fn push_charge(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], shift: f32) {
+        let [ox, oy] = cell_origin(slot);
+        let origin_and_size = [
+            ox as f32 / SHEET_SIZE as f32,
+            oy as f32 / SHEET_HEIGHT as f32,
+            tex_size[0] as f32 / SHEET_SIZE as f32,
+            tex_size[1] as f32 / SHEET_HEIGHT as f32,
+        ];
+        for quad in quads {
+            if !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = self.charge_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.charge_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: uv.map(|c| c + shift),
+                    color: origin_and_size,
+                    hurt: [0; 4],
+                });
+            }
+            self.charge_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
+        }
+    }
+
     /// A face that is never seen but keeps the translucent world behind it from being drawn:
     /// the water inside a boat's hull.
     pub fn push_water_mask(&mut self, corners: [Vec3; 4]) {
@@ -302,8 +442,38 @@ impl EntityMeshV774 {
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
+    /// A face of an End portal or a gateway, which shows the starfield.
+    pub fn push_starfield(&mut self, corners: [Vec3; 4], gateway: bool) {
+        if corners.iter().all(|c| c.is_finite()) {
+            self.starfield.extend(surface(corners, gateway));
+        }
+    }
+
+    pub fn starfield(&self) -> &[SurfaceVertex] {
+        &self.starfield
+    }
+
     pub fn quad_count(&self) -> usize {
-        (self.indices.len() + self.translucent_indices.len() + self.layer_indices.len()) / 6
+        [
+            &self.indices,
+            &self.worn_indices,
+            &self.see_through_indices,
+            &self.translucent_indices,
+            &self.layer_indices,
+        ]
+        .map(Vec::len)
+        .iter()
+        .sum::<usize>()
+            / 6
+    }
+
+    /// Between two calls, what is pushed is something an entity wears or holds. That is drawn after
+    /// the see-through bodies, which hide whatever of it is behind (`1.21.11-shots-invisible`,
+    /// `39_team_behind`); the other bodies are drawn before and show through.
+    pub fn toggle_worn(&mut self) {
+        std::mem::swap(&mut self.vertices, &mut self.worn_vertices);
+        std::mem::swap(&mut self.indices, &mut self.worn_indices);
+        self.glow.toggle_worn();
     }
 
     pub fn push(
@@ -358,7 +528,7 @@ impl EntityMeshV774 {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, tint, alpha);
+            let color = vertex_color(lamps(quad.normal, self.nether), brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -380,6 +550,40 @@ impl EntityMeshV774 {
         }
     }
 
+    /// The body of an invisible entity for its own team and for spectators. The hurt flash does not
+    /// colour it.
+    pub fn push_see_through(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+    ) {
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        for quad in quads {
+            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let color = vertex_color(
+                lamps(quad.normal, self.nether),
+                brightness,
+                light,
+                SEE_THROUGH,
+            );
+            let base = self.see_through_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.see_through_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                    hurt: [0; 4],
+                });
+            }
+            self.see_through_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
+        }
+    }
+
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
@@ -387,7 +591,12 @@ impl EntityMeshV774 {
             if !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
+            let color = vertex_color(
+                lamps(quad.normal, self.nether),
+                1.0,
+                [1.0; 3],
+                LAYER_ALPHA + alpha,
+            );
             let base = self.layer_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.layer_vertices.push(EntityVertex {
@@ -419,7 +628,7 @@ impl EntityMeshV774 {
             [0; 4]
         };
         for quad in quads {
-            let shade = entity_shade(quad.normal);
+            let shade = lamps(quad.normal, self.nether);
             let color = light.map(|c| c * shade);
             self.push_corners(quad, slot, tex_size, [color; 4], mark);
         }
@@ -461,7 +670,7 @@ impl EntityMeshV774 {
             .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
     }
 
-    /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
+    /// Quads drawn in one colour without face shading (a beacon beam); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
         let (vertices, indices) = if color[3] < 1.0 {
@@ -491,21 +700,23 @@ impl EntityMeshV774 {
 
     /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
     pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
-        for triangle in triangles {
-            if !triangle.iter().all(|v| v.pos.is_finite()) {
-                continue;
+        self.without_outline(|mesh| {
+            for triangle in triangles {
+                if !triangle.iter().all(|v| v.pos.is_finite()) {
+                    continue;
+                }
+                let base = mesh.vertices.len() as u32;
+                for v in triangle {
+                    mesh.vertices.push(EntityVertex {
+                        pos: v.pos.to_array(),
+                        uv: sheet_uv(slot, tex_size, v.uv),
+                        color: [v.shade, v.shade, v.shade, 1.0],
+                        hurt: [0; 4],
+                    });
+                }
+                mesh.indices.extend_from_slice(&[base, base + 1, base + 2]);
             }
-            let base = self.vertices.len() as u32;
-            for v in triangle {
-                self.vertices.push(EntityVertex {
-                    pos: v.pos.to_array(),
-                    uv: sheet_uv(slot, tex_size, v.uv),
-                    color: [v.shade, v.shade, v.shade, 1.0],
-                    hurt: [0; 4],
-                });
-            }
-            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
-        }
+        });
     }
 
     /// A glowing layer (the eyes of a spider, enderman or phantom): the model's base quads again
@@ -567,11 +778,13 @@ impl EntityMeshV774 {
         if self.shadows_hidden {
             return;
         }
-        let first = self.translucent_vertices.len();
-        self.push_glow(quads, slot, tex_size, alpha);
-        for vertex in &mut self.translucent_vertices[first..] {
-            vertex.color[..3].fill(0.0);
-        }
+        self.without_outline(|mesh| {
+            let first = mesh.translucent_vertices.len();
+            mesh.push_glow(quads, slot, tex_size, alpha);
+            for vertex in &mut mesh.translucent_vertices[first..] {
+                vertex.color[..3].fill(0.0);
+            }
+        });
     }
 
     #[cfg(test)]
@@ -625,10 +838,13 @@ impl Batch {
 
 struct Pipelines {
     opaque: wgpu::RenderPipeline,
+    see_through: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
     hand: wgpu::RenderPipeline,
     glint: wgpu::RenderPipeline,
+    charge: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
+    glowing: wgpu::RenderPipeline,
 }
 
 pub struct EntitiesV774 {
@@ -640,12 +856,16 @@ pub struct EntitiesV774 {
     gui_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     world: Batch,
+    see_through: Batch,
+    worn: Batch,
     translucent: Batch,
     layers: Batch,
     glint: Batch,
+    charge: Batch,
     hand_glint: Batch,
     hand: Batch,
     gui: Batch,
+    glowing: Batch,
 }
 
 impl EntitiesV774 {
@@ -763,12 +983,14 @@ impl EntitiesV774 {
             let device = device.clone();
             Deferred::after_first_frame(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-                let pipeline = |cull_mode: Option<wgpu::Face>,
-                                depth_write: bool,
-                                fragment: &'static str,
-                                blend: wgpu::BlendState,
-                                write_mask: wgpu::ColorWrites| {
-                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                let pipeline_onto =
+                    |color_format: wgpu::TextureFormat,
+                     cull_mode: Option<wgpu::Face>,
+                     depth_write: bool,
+                     fragment: &'static str,
+                     blend: wgpu::BlendState,
+                     write_mask: wgpu::ColorWrites| {
+                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("v774 entities"),
                         layout: Some(&pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -813,6 +1035,9 @@ impl EntitiesV774 {
                         multiview_mask: None,
                         cache: None,
                     })
+                    };
+                let pipeline = |cull, depth_write, fragment, blend, write_mask| {
+                    pipeline_onto(color_format, cull, depth_write, fragment, blend, write_mask)
                 };
                 let alpha = wgpu::BlendState::ALPHA_BLENDING;
                 let all = wgpu::ColorWrites::ALL;
@@ -821,21 +1046,26 @@ impl EntitiesV774 {
                     dst_factor: wgpu::BlendFactor::One,
                     operation: wgpu::BlendOperation::Add,
                 };
+                let adding = wgpu::BlendState {
+                    color: add,
+                    alpha: add,
+                };
                 Pipelines {
                     opaque: pipeline(None, true, "fs_main", alpha, all),
+                    see_through: pipeline(Some(wgpu::Face::Back), true, "fs_main", alpha, all),
                     translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
                     hand: pipeline(None, true, "fs_main", alpha, all),
-                    glint: pipeline(
+                    glint: pipeline(None, false, "fs_glint", adding, all),
+                    charge: pipeline(None, false, "fs_charge", adding, all),
+                    mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
+                    glowing: pipeline_onto(
+                        glow::MASK_FORMAT,
                         None,
-                        false,
-                        "fs_glint",
-                        wgpu::BlendState {
-                            color: add,
-                            alpha: add,
-                        },
+                        true,
+                        "fs_glowing",
+                        wgpu::BlendState::REPLACE,
                         all,
                     ),
-                    mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
                 }
             })
         };
@@ -843,6 +1073,7 @@ impl EntitiesV774 {
             pipelines,
             mask: Batch::EMPTY,
             glint: Batch::EMPTY,
+            charge: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
             sheet,
             bind_group,
@@ -850,10 +1081,13 @@ impl EntitiesV774 {
             gui_bind_group,
             fog,
             world: Batch::EMPTY,
+            see_through: Batch::EMPTY,
+            worn: Batch::EMPTY,
             translucent: Batch::EMPTY,
             layers: Batch::EMPTY,
             hand: Batch::EMPTY,
             gui: Batch::EMPTY,
+            glowing: Batch::EMPTY,
         }
     }
 
@@ -913,10 +1147,14 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.world = Batch::EMPTY;
+        self.see_through = Batch::EMPTY;
+        self.worn = Batch::EMPTY;
         self.translucent = Batch::EMPTY;
         self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
+        self.charge = Batch::EMPTY;
         self.mask = Batch::EMPTY;
+        self.glowing = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
@@ -926,12 +1164,19 @@ impl EntitiesV774 {
             uniforms.offset(mesh.origin()),
         );
         self.world.prepare(arena, &mesh.vertices, &mesh.indices);
+        self.glowing = mesh.glow.batch(arena);
+        self.see_through
+            .prepare(arena, &mesh.see_through_vertices, &mesh.see_through_indices);
+        self.worn
+            .prepare(arena, &mesh.worn_vertices, &mesh.worn_indices);
         self.translucent
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
         self.layers
             .prepare(arena, &mesh.layer_vertices, &mesh.layer_indices);
         self.glint
             .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
+        self.charge
+            .prepare(arena, &mesh.charge_vertices, &mesh.charge_indices);
         self.mask
             .prepare(arena, &mesh.mask_vertices, &mesh.mask_indices);
     }
@@ -994,9 +1239,12 @@ impl EntitiesV774 {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.world.index_count == 0
+            && self.see_through.index_count == 0
+            && self.worn.index_count == 0
             && self.translucent.index_count == 0
             && self.layers.index_count == 0
             && self.glint.index_count == 0
+            && self.charge.index_count == 0
         {
             return;
         }
@@ -1005,6 +1253,14 @@ impl EntitiesV774 {
             pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
         }
+        if self.see_through.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.see_through);
+            self.see_through.draw(pass);
+        }
+        if self.worn.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.opaque);
+            self.worn.draw(pass);
+        }
         if self.translucent.index_count > 0 {
             pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
@@ -1012,6 +1268,10 @@ impl EntitiesV774 {
         if self.glint.index_count > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
+        }
+        if self.charge.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.charge);
+            self.charge.draw(pass);
         }
         // After the glints: they lie on the depth of their models, which these would cover.
         if self.layers.index_count > 0 {
@@ -1046,10 +1306,40 @@ impl EntitiesV774 {
 }
 
 #[cfg(test)]
+pub(super) fn noop_device() -> (wgpu::Device, wgpu::Queue) {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::NOOP,
+        backend_options: wgpu::BackendOptions {
+            noop: wgpu::NoopBackendOptions {
+                enable: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    pollster::block_on(adapter.request_device(&Default::default())).unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     /// The clock, the speed option and the translation of the real client's glint matrix.
+    #[test]
+    fn the_nether_lights_tops_and_undersides_alike() {
+        for (normal, overworld, nether) in [
+            (Vec3::Y, 1.0, 0.885),
+            (Vec3::NEG_Y, 0.4, 0.885),
+            (Vec3::NEG_Z, 0.74, 0.74),
+            (Vec3::X, 0.497, 0.497),
+        ] {
+            assert!((lamps(normal, false) - overworld).abs() < 1e-3);
+            assert!((lamps(normal, true) - nether).abs() < 1e-3);
+        }
+    }
+
     #[test]
     fn the_glint_clock_matches_the_recorded_matrices() {
         let real: [(f64, f32, f32, f32); 6] = [
@@ -1112,17 +1402,37 @@ mod tests {
         let mut mesh = EntityMeshV774::default();
         let mut bad = quad(0.0);
         bad.corners[0].x = f32::NAN;
-        mesh.push_item_glint(&[quad(0.0), bad], [16, 16], 7);
+        mesh.push_item_glint(&[quad(0.0), bad], &[], 7);
         assert_eq!(mesh.glint_vertices.len(), 4);
         assert_eq!(mesh.glint_indices.len(), 6);
         mesh.clear();
         mesh.set_glint(GlintClock::new(1.0, 0.5), 0.0);
-        mesh.push_item_glint(&[quad(0.0)], [16, 16], 7);
+        mesh.push_item_glint(&[quad(0.0)], &[], 7);
         assert!(mesh.is_empty());
     }
 
     /// Quad coordinates run 0 to 1 over their texture: a 16 texel item covers 16 atlas texels of
     /// glint, and an armour layer 0.16 of a tile.
+    #[test]
+    fn a_charge_repeats_its_texture_and_stays_out_of_the_other_batches() {
+        let mut mesh = EntityMeshV774::default();
+        assert!(mesh.is_empty());
+        let mut bad = quad(0.0);
+        bad.corners[0].x = f32::NAN;
+        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], 0.9);
+        assert_eq!(
+            (mesh.charge_vertices.len(), mesh.charge_indices.len()),
+            (4, 6)
+        );
+        assert!(!mesh.is_empty() && mesh.quad_count() == 0);
+        let [x, y] = sheet_uv(17, [64, 32], [0.0, 0.0]);
+        let vertex = mesh.charge_vertices[0];
+        assert_eq!(vertex.color[..2], [x, y]);
+        assert_eq!(vertex.uv, quad(0.0).uvs[0].map(|c| c + 0.9));
+        mesh.clear();
+        assert!(mesh.is_empty());
+    }
+
     #[test]
     fn glint_coordinates_cover_the_recorded_part_of_the_texture() {
         let mut mesh = EntityMeshV774::default();
@@ -1134,28 +1444,51 @@ mod tests {
                 .fold(0.0, f32::max)
         };
         let mut whole = quad(0.0);
-        whole.uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        mesh.push_item_glint(std::slice::from_ref(&whole), [16, 16], 7);
+        let side = 16.0 / HELD_ATLAS as f32;
+        whole.uvs = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]];
+        mesh.push_item_glint(std::slice::from_ref(&whole), &[], 7);
         assert!((span(&mesh) - 0.125f32.hypot(0.25)).abs() < 1e-6);
+        whole.uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         mesh.clear();
         mesh.push_armour_glint(&[whole], 7);
         assert!((span(&mesh) - 0.16f32.hypot(0.16)).abs() < 1e-6);
     }
 
-    fn noop_device() -> (wgpu::Device, wgpu::Queue) {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::NOOP,
-            backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions {
-                    enable: true,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
+    /// Each layer of an item shows the part of the glint its own texture lies under.
+    #[test]
+    fn a_layers_glint_starts_at_its_texture_in_the_atlas() {
+        let mut sprites = GlintSprites::default();
+        let names = ["minecraft:item/a", "minecraft:item/b"];
+        sprites.pack(names.map(|name| (name.to_string(), [16; 2])).to_vec(), 1);
+        let textures = [(names[0], 1.0), (names[1], 19.0)].map(|(name, x)| HeldTexture {
+            name: name.to_string(),
+            at: [x, 1.0],
+            span: 16.0,
         });
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-        pollster::block_on(adapter.request_device(&Default::default())).unwrap()
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_glint(GlintClock::new(0.0, 0.5), 0.75);
+        mesh.set_glint_sprites(&Arc::new(sprites.clone()));
+        let layer = |x: f32| {
+            let corner =
+                |dx: f32, dy: f32| [(x + dx) / HELD_ATLAS as f32, (1.0 + dy) / HELD_ATLAS as f32];
+            let mut layer = quad(0.0);
+            layer.uvs = [
+                corner(0.0, 0.0),
+                corner(16.0, 0.0),
+                corner(16.0, 16.0),
+                corner(0.0, 16.0),
+            ];
+            layer
+        };
+        mesh.push_item_glint(&[layer(1.0), layer(19.0)], &textures, 7);
+        for (vertices, name) in mesh.glint_vertices.chunks(4).zip(names) {
+            let place = sprites.place(name).unwrap();
+            for (vertex, point) in vertices.iter().zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]) {
+                let expected = GlintClock::new(0.0, 0.5).item_uv(&place, point);
+                assert!((0..2).all(|i| (vertex.uv[i] - expected[i]).abs() < 1e-5));
+            }
+        }
+        assert_ne!(sprites.place(names[0]), sprites.place(names[1]));
     }
 
     #[test]
@@ -1239,8 +1572,8 @@ mod tests {
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
-        let dyed = vertex_color(Vec3::Y, 1.0, [0.5, 0.25, 1.0], 1.0);
+        let plain = vertex_color(1.0, 1.0, [1.0; 3], 1.0);
+        let dyed = vertex_color(1.0, 1.0, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 

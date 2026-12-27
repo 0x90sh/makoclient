@@ -4,8 +4,11 @@
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use rustc_hash::FxHashMap;
+use std::f32::consts::PI;
 
 use crate::entities::{Entity, EntityStore};
+use crate::flight::Flight;
+use crate::moods::{Mood, MoodKind, Moods};
 
 pub const TICK_SECONDS: f64 = 0.05;
 
@@ -36,8 +39,23 @@ const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
 /// The living flags entry: bit 1 says the entity uses its item.
 const LIVING_FLAGS: u8 = 8;
-/// The part of the way the elytra wings move toward their spread in a tick.
+const POSE_CROUCHING: i32 = 5;
+/// The part of the way the elytra wings turn toward their pose in a tick, from hanging straight
+/// down when the entity appears.
 const WING_EASE: f32 = 0.3;
+/// The x, y and z turns of the left wing: folded, crouching, and spread by a level glider.
+const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
+const WINGS_CROUCHING: [f32; 3] = [PI / 4.5, PI / 36.0, -PI / 4.0];
+const WINGS_GLIDING: [f32; 3] = [PI / 9.0, 0.0, -PI / 2.0];
+
+/// What a dying dragon rises a tick; it no longer goes where the server says
+/// (`1.21.11-model-pose-dragon/dragon_die`).
+const DYING_RISE: f32 = 0.1;
+
+/// A living entity without health.
+pub(crate) fn is_dead(entity: &Entity) -> bool {
+    matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+}
 
 /// The spread of a glider's wings for the step of one tick: full in level and rising flight,
 /// folding as it dives (`1.21.11-model-pose/own_glide.json`).
@@ -48,6 +66,10 @@ fn wing_spread(step: [f64; 3]) -> f32 {
     }
     (1.0 - (-step[1] / length).powf(1.5)) as f32
 }
+fn blend(from: [f32; 3], to: [f32; 3], part: f32) -> [f32; 3] {
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part)
+}
+
 /// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
@@ -88,13 +110,18 @@ fn rotate_if_necessary(value: f32, reference: f32, max: f32) -> f32 {
 }
 
 fn nearest_turn(mut previous: f32, now: f32) -> f32 {
-    while now - previous < -180.0 {
-        previous -= 360.0;
+    // A server can send an angle no number of turns reaches.
+    const MOST_TURNS: usize = 4096;
+    for _ in 0..MOST_TURNS {
+        if now - previous < -180.0 {
+            previous -= 360.0;
+        } else if now - previous >= 180.0 {
+            previous += 360.0;
+        } else {
+            return previous;
+        }
     }
-    while now - previous >= 180.0 {
-        previous += 360.0;
-    }
-    previous
+    now
 }
 
 fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
@@ -130,8 +157,8 @@ pub struct EntityPose {
     pub using: Option<f32>,
     /// The step of the last tick, blocks.
     pub velocity: [f32; 3],
-    /// How far the elytra wings are spread, 0 (folded) to 1.
-    pub wing_spread: f32,
+    /// The x, y and z turns of the left elytra wing, worn or not; the right one mirrors them.
+    pub wings: [f32; 3],
     /// How far the entity is ahead of the point its cape hangs toward, in blocks.
     pub cape_lag: [f32; 3],
 }
@@ -235,6 +262,10 @@ pub struct MotionRules {
     /// The entity's own position and angles are exact each tick, not steps toward network
     /// updates: the local player, whose model is drawn where the camera is.
     pub exact: bool,
+    /// It is posed from where it flew (the ender dragon, [`crate::flight`]).
+    pub flight: bool,
+    /// It counts how far it has crept, hopped, flapped or lain down ([`crate::moods`]).
+    pub mood: Option<MoodKind>,
 }
 
 impl MotionRules {
@@ -250,6 +281,8 @@ impl MotionRules {
         chest_head_limit: 90.0,
         body_locked: false,
         exact: false,
+        flight: false,
+        mood: None,
     };
 }
 
@@ -750,8 +783,12 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
     MotionRules {
         head_limit: if matches!(name, "minecraft:player" | "minecraft:mannequin") {
             AVATAR_HEAD_LIMIT
-        } else if name == "minecraft:happy_ghast" {
-            // The body is always where it looks (`ride_gaps`: turned 30, 60, 90 by packets).
+        } else if matches!(
+            name,
+            "minecraft:happy_ghast" | "minecraft:nautilus" | "minecraft:zombie_nautilus"
+        ) {
+            // The body is always where it looks (`ride_gaps`: turned 30, 60, 90 by packets;
+            // `1.21.11-shots-newmobs/nautilus_*`: no head turn in 984 recorded frames).
             0.0
         } else {
             HEAD_LIMIT
@@ -770,6 +807,8 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         chest_head_limit: if name == "minecraft:goat" { 15.0 } else { 90.0 },
         body_locked: name == "minecraft:shulker",
         exact: false,
+        flight: name == "minecraft:ender_dragon",
+        mood: MoodKind::of(name),
     }
 }
 
@@ -885,8 +924,8 @@ pub struct Motion {
     prev_swim: f32,
     gliding: Option<u32>,
     using: Option<u32>,
-    wing_spread: f32,
-    prev_wing_spread: f32,
+    wings: [f32; 3],
+    prev_wings: [f32; 3],
     /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
     cape_chase: [f64; 3],
     prev_cape_lag: [f64; 3],
@@ -904,6 +943,9 @@ pub struct Motion {
     free_look: [f32; 2],
     body_locked: bool,
     exact: bool,
+    flight: bool,
+    /// The last tick ended in a swimming pose.
+    swam: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -954,12 +996,13 @@ impl Motion {
             hurt_time: 0,
             death_time: 0,
             age: 0,
+            swam: false,
             swim: 0.0,
             prev_swim: 0.0,
             gliding: None,
             using: None,
-            wing_spread: 0.0,
-            prev_wing_spread: 0.0,
+            wings: [0.0; 3],
+            prev_wings: [0.0; 3],
             cape_chase: entity.position,
             prev_cape_lag: [0.0; 3],
             cape_lag: [0.0; 3],
@@ -974,6 +1017,7 @@ impl Motion {
             free_look: [0.0; 2],
             body_locked: false,
             exact: false,
+            flight: false,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -997,6 +1041,7 @@ impl Motion {
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
+        self.flight = rules.flight;
     }
 
     /// Whether this tick it sits in a seat with a sideways or forward offset (which the real client
@@ -1068,6 +1113,11 @@ impl Motion {
             }
         }
         self.riding = true;
+    }
+
+    /// Where the entity is after the last tick.
+    pub fn position(&self) -> [f64; 3] {
+        self.pos
     }
 
     pub fn event(&mut self, event: MotionEvent) {
@@ -1142,7 +1192,11 @@ impl Motion {
             Some(EntityDataValue::Pose(POSE_FALL_FLYING)) => !flying,
             _ => false,
         };
-        self.swim = if swimming {
+        // The own player leans by the pose its last tick ended with
+        // (`1.21.11-model-own/02_own_swim`, Oracle run 52144153204).
+        let swam = std::mem::replace(&mut self.swam, swimming);
+        let leaning = if self.exact { swam } else { swimming };
+        self.swim = if leaning {
             (self.swim + SWIM_LEAN_STEP).min(1.0)
         } else {
             (self.swim - SWIM_LEAN_STEP).max(0.0)
@@ -1156,6 +1210,11 @@ impl Motion {
             self.steps = 0;
             self.turn_steps = 0;
             self.head_steps = 0;
+        }
+        if self.flight && is_dead(entity) {
+            self.pos[1] += f64::from(DYING_RISE);
+            self.steps = 0;
+            self.turn_steps = 0;
         }
         if self.steps > 0 {
             let delta = 1.0 / f64::from(self.steps);
@@ -1216,20 +1275,29 @@ impl Motion {
         self.prev_head_yaw = nearest_turn(self.prev_head_yaw, self.head_yaw);
         self.prev_body_yaw = nearest_turn(self.prev_body_yaw, self.body_yaw);
 
-        self.prev_wing_spread = self.wing_spread;
-        let spread = if self.gliding.is_some() {
-            wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]))
+        let wings = if self.gliding.is_some() {
+            let spread = wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]));
+            blend(WINGS_FOLDED, WINGS_GLIDING, spread)
+        } else if matches!(
+            entity.metadata.get(&POSE_INDEX),
+            Some(EntityDataValue::Pose(POSE_CROUCHING))
+        ) {
+            WINGS_CROUCHING
         } else {
-            0.0
+            WINGS_FOLDED
         };
-        self.wing_spread += (spread - self.wing_spread) * WING_EASE;
+        // The own model is made when the camera leaves the head: its wings are in place by then.
+        if self.exact && self.age == 0 {
+            self.wings = wings;
+        }
+        self.prev_wings = self.wings;
+        self.wings = blend(self.wings, wings, WING_EASE);
 
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             self.limb_amount = 0.0;
             self.limb_swing = 0.0;
         }
@@ -1239,8 +1307,7 @@ impl Motion {
         }
         // A living entity whose health (entity data 9) is zero or less keeps flashing red while
         // the server lets it lie there: the real client counts its death time up every tick.
-        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
-        {
+        if is_dead(entity) {
             self.death_time = self.death_time.saturating_add(1);
         }
         self.age = self.age.wrapping_add(1);
@@ -1382,7 +1449,7 @@ impl Motion {
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
             using: self.using.map(|ticks| ticks as f32 + t),
             velocity: std::array::from_fn(|i| (self.pos[i] - self.prev_pos[i]) as f32),
-            wing_spread: self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
+            wings: blend(self.prev_wings, self.wings, t),
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
@@ -1392,6 +1459,8 @@ impl Motion {
 pub struct Motions {
     accumulator: f64,
     motions: FxHashMap<i32, Motion>,
+    flights: FxHashMap<i32, Flight>,
+    moods: FxHashMap<i32, Moods>,
     /// Scratch for `seat_riders`: (vehicle, passenger) pairs of the tick.
     riders: Vec<(i32, i32)>,
 }
@@ -1399,6 +1468,8 @@ pub struct Motions {
 impl Motions {
     pub fn clear(&mut self) {
         self.motions.clear();
+        self.flights.clear();
+        self.moods.clear();
         self.accumulator = 0.0;
     }
 
@@ -1418,22 +1489,53 @@ impl Motions {
     /// Like `track`, with each entity's rules (`motion_rules` by type name).
     pub fn track_rules(&mut self, entities: &EntityStore, rules: impl Fn(&Entity) -> MotionRules) {
         self.motions.retain(|id, _| entities.get(*id).is_some());
+        self.flights.retain(|id, _| entities.get(*id).is_some());
+        self.moods.retain(|id, _| entities.get(*id).is_some());
         for entity in entities.iter() {
-            let motion = self.motions.entry(entity.id).or_insert_with(|| {
-                let mut motion = Motion::new(entity);
-                motion.apply_rules(rules(entity));
-                motion
-            });
-            if motion.uuid != entity.uuid {
-                *motion = Motion::new(entity);
-                motion.apply_rules(rules(entity));
+            if self
+                .motions
+                .get(&entity.id)
+                .is_some_and(|motion| motion.uuid == entity.uuid)
+            {
+                continue;
             }
+            let rules = rules(entity);
+            let mut motion = Motion::new(entity);
+            motion.apply_rules(rules);
+            self.motions.insert(entity.id, motion);
+            if rules.flight {
+                self.flights.insert(entity.id, Flight::default());
+            } else {
+                self.flights.remove(&entity.id);
+            }
+            match rules.mood {
+                Some(kind) => self.moods.insert(entity.id, Moods::new(kind, entity.id)),
+                None => self.moods.remove(&entity.id),
+            };
         }
     }
 
     pub fn event(&mut self, id: i32, event: MotionEvent) {
         if let Some(motion) = self.motions.get_mut(&id) {
             motion.event(event);
+        }
+    }
+
+    /// Tells the guardians whether they are out of the water.
+    pub fn dry_guardians(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
+        for (id, moods) in &mut self.moods {
+            if moods.is_guardian()
+                && let Some(entity) = entities.get(*id)
+            {
+                moods.set_dry(dry(entity));
+            }
+        }
+    }
+
+    /// An Entity Event, for the animals that begin or end a movement with it.
+    pub fn status(&mut self, id: i32, status: i8) {
+        if let Some(moods) = self.moods.get_mut(&id) {
+            moods.event(status);
         }
     }
 
@@ -1453,6 +1555,16 @@ impl Motions {
                 }
             }
             self.seat_riders(entities);
+            for (id, flight) in &mut self.flights {
+                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
+                    flight.tick(entity, motion.prev_yaw, motion.prev_pos[1]);
+                }
+            }
+            for (id, moods) in &mut self.moods {
+                if let Some(entity) = entities.get(*id) {
+                    moods.tick(entity);
+                }
+            }
             for motion in self.motions.values_mut() {
                 motion.follow_cape();
             }
@@ -1513,6 +1625,23 @@ impl Motions {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
     }
 
+    /// How many ticks the entity has been dying, `None` while it lives.
+    pub fn dying(&self, id: i32) -> Option<f32> {
+        let ticks = self.motions.get(&id)?.death_time;
+        (ticks > 0).then(|| ticks as f32 + self.partial())
+    }
+
+    pub fn mood(&self, id: i32) -> Mood {
+        self.moods
+            .get(&id)
+            .map_or_else(Mood::default, |moods| moods.sample(self.partial()))
+    }
+
+    /// Where a dragon has been.
+    pub fn flight(&self, id: i32) -> Option<&Flight> {
+        self.flights.get(&id)
+    }
+
     /// The entity's own yaw at the partial tick (a boat or a minecart is drawn at it).
     pub fn sample_yaw(&self, id: i32) -> Option<f32> {
         let m = self.motions.get(&id)?;
@@ -1551,6 +1680,17 @@ mod tests {
     fn advance_ticks(motions: &mut Motions, store: &EntityStore, ticks: u32) {
         for _ in 0..ticks {
             motions.advance(TICK_SECONDS as f32, store);
+        }
+    }
+
+    #[test]
+    fn the_nearest_turn_is_found_for_any_angle() {
+        assert_eq!(nearest_turn(10.0, 730.0), 730.0);
+        assert_eq!(nearest_turn(350.0, 5.0), -10.0);
+        assert_eq!(nearest_turn(0.0, 180.0), 360.0);
+        assert_eq!(nearest_turn(20.0, 360_000.0), 360_020.0);
+        for now in [f32::INFINITY, f32::NEG_INFINITY, 1.0e30, -1.0e12] {
+            assert_eq!(nearest_turn(0.0, now), now);
         }
     }
 
@@ -1842,6 +1982,62 @@ mod tests {
                 "tick {tick}: {ours} against {real}"
             );
         }
+    }
+
+    /// Turns of the left wing as the real client drew them: a zombie from its first tick on (oracle
+    /// run 51215852669, `08_side`) and the own player going into a crouch (run 52103824979,
+    /// `15_own_crouch`).
+    #[test]
+    fn wings_ease_into_their_pose_like_the_recorded_ones() {
+        use mako_protocol::v774::metadata::{EntityDataEntry, clientbound::SetEntityData};
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        store.spawn(&spawn(5, 100, 0.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        let close = |motions: &Motions, partial: f32, real: [f32; 3]| {
+            let ours = motions.get(5).unwrap().sample(partial).wings;
+            for (ours, real) in ours.into_iter().zip(real) {
+                assert!(
+                    (ours - real).abs() < 1.0e-4,
+                    "{partial}: {ours} against {real}"
+                );
+            }
+        };
+        for (partial, real) in [
+            (0.38, 0.0298),
+            (0.18, 0.0884),
+            (0.32, 0.1458),
+            (0.12, 0.1752),
+            (0.22, 0.2031),
+            (0.44, 0.2236),
+        ] {
+            advance_ticks(&mut motions, &store, 1);
+            close(&motions, partial, [real, 0.0, -real]);
+        }
+        advance_ticks(&mut motions, &store, 60);
+        close(&motions, 0.5, [0.2618, 0.0, -0.2618]);
+        assert!(store.apply_metadata(&SetEntityData {
+            entity_id: 5,
+            entries: vec![EntityDataEntry {
+                index: POSE_INDEX,
+                value: EntityDataValue::Pose(POSE_CROUCHING),
+            }],
+        }));
+        for (partial, real) in [
+            (0.24, [0.2932, 0.0063, -0.2995]),
+            (0.56, [0.444, 0.0364, -0.4805]),
+            (0.24, [0.4997, 0.0476, -0.5473]),
+            (0.56, [0.5736, 0.0624, -0.636]),
+        ] {
+            advance_ticks(&mut motions, &store, 1);
+            close(&motions, partial, real);
+        }
+        advance_ticks(&mut motions, &store, 60);
+        close(
+            &motions,
+            0.5,
+            [0.6981, 0.0873, -std::f32::consts::FRAC_PI_4],
+        );
     }
 
     #[test]

@@ -120,6 +120,14 @@ Same skeleton as oracle-189, with modern block states:
   `press` and `shift` only send one event.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
+- `play_packets`: also list the clientbound packets that change the own player or its blocks
+  (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
+  bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
+  server back that long, so the client acts before an answer arrives.
+- `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
+  in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
+  tick has no new click. `click_early` gives the clicks of the first tick before the packets
+  that arrive between the ticks, for a click that meets an opening screen.
 - `inventory` slots are 0..26, the three main inventory rows (the recorder
   writes them into `Inventory` slots 9..35, matching the player menu order);
   `hotbar` slots are 0..8, `armor` slots are 0..3 (feet, legs, chest, head).
@@ -159,6 +167,19 @@ emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
 `inSneakingPose`, `lastOnGround`, `lastHorizontalCollision`,
 `ticksSinceLastPositionPacketSent`, `lastPlayerInput`).
 
+## Draws of entities that are not alive
+
+A scenario with `"record_draws": true` records, per tick, `draws`: for every non-living entity in the
+last frame before the tick ended, its age, position, light and shadow radius, and every call its
+renderer made (model, model part, custom geometry, item, flame) with the render type, light, overlay,
+tint and pose matrix. It records no vertices or texture coordinates: sizes are measured from frames and
+texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown` and the
+`1.21.11-shots-thrown-*` folders next to it.
+
+`"fov": 50` sets the field of view of a screenshot run (70 without it). A fake player's
+`"use": "main"|"off"` in an `update` makes it use the item in that hand once, for example to cast a
+fishing rod.
+
 ## Entity state
 
 A scenario with `"entity_state": true` records, per tick, `entity_state` for every
@@ -169,6 +190,13 @@ with a default flag), plus decoded flags, pose, health, equipment, swing
 recorded as `recv_*`. The event `{"tick": N, "server_swing": {"tag": "x", "hand": "main"|"off"}}`
 makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenarios/1.21.11-entity-state`
 (traces) and `1.21.11-entity-state-shots` (frames).
+
+## Block place probe
+
+`"block_place_probe": true` asks the client, after the scenario, what it predicts when each block item is
+placed next to every block, every block state and with many view angles, and writes `block-place-probe.json`
+(about 200 MB, 10 minutes). `block_place_items` limits it to some items. `tools/gen-support-table.py` turns
+the records of `1.21.11-block-place-probe` and `-dark` into the client's table and the test's record.
 
 ## Mixin interception points
 
@@ -252,3 +280,5 @@ does not draw titles yet.
 ## Data packs in the world
 
 A folder `datapack/<name>` next to the scenario files is copied into the world's `datapacks` folder after the world opens, found with `/reload` and turned on with `/datapack enable "file/<name>"` (the run waits about 10 s for both). Used by `1.21.11-shots-ui3` to give the real server its own advancement trees (the pack replaces the vanilla roots with display-less ones). The server lays the tree out itself and orders siblings by hash, so use chains.
+
+A folder `worldpack/<name>` is there before the world is created, so it can hold what `/reload` does not read again, such as dialogs.

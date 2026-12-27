@@ -1,0 +1,23 @@
+{
+ "name": "zpiglins",
+ "record_model": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 5.0},
+ "blocks": [
+  {"from": [-12, 3, -6], "to": [12, 3, 30], "state": "minecraft:white_concrete"},
+  {"from": [-12, 9, -6], "to": [12, 9, 30], "state": "minecraft:sea_lantern"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]", "difficulty normal", "effect give @p minecraft:resistance 1000 4 true"]},
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombified_piglin -2 4 8 {Tags:[\"z\"],PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:golden_sword\",count:1}}}",
+    "summon minecraft:zombified_piglin 1 4 7 {Tags:[\"z\"],PersistenceRequired:1b}",
+    "summon minecraft:zombified_piglin 3 4 9 {Tags:[\"z\"],PersistenceRequired:1b,IsBaby:1b,LeftHanded:1b,equipment:{mainhand:{id:\"minecraft:golden_sword\",count:1}}}"
+   ]
+  },
+  {"tick": 20, "commands": ["execute as @e[tag=z] run damage @s 1 minecraft:player_attack by @p"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [{"ticks": 110, "keys": ""}]
+}

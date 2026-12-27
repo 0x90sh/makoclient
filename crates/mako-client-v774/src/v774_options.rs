@@ -314,8 +314,8 @@ const SOUNDS: &[Row] = &[
 ];
 
 /// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Simulation Distance, Cloud Distance, Texture Filtering, Anisotropic Filtering, Improved Transparency and Chunk Fade
-/// are left out until the renderer has them; the saved values stay in options.txt.
+/// Texture Filtering, Anisotropic Filtering, Improved Transparency and Autosave Indicator are left
+/// out until the renderer has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -325,14 +325,15 @@ const VIDEO: &[Row] = &[
     Row::Header("options.video.quality.header", "Quality & Performance"),
     Row::Wide(m(Setting::GraphicsPreset)),
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
+    Row::Left(m(Setting::SimulationDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
-    Row::Left(m(Setting::MenuBlur)),
+    pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
     Row::Left(m(Setting::Vignette)),
-    Row::Left(m(Setting::AttackIndicator)),
+    pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
 ];
 
 const CONTROLS: &[Row] = &[
@@ -3523,13 +3524,16 @@ mod tests {
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
+            m(Setting::SimulationDistance),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
             Item::Opt(Opt::EntityShadows),
             m(Setting::EntityDistance),
             m(Setting::MenuBlur),
+            m(Setting::CloudRange),
             m(Setting::AttackIndicator),
             m(Setting::Vignette),
+            m(Setting::ChunkFade),
         ];
         for row in VIDEO {
             let items: Vec<Item> = match *row {

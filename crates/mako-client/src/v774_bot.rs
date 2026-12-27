@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
-use mako_physics_v774::{BlockPhysicsTable, Input, WorldCollider};
+use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
@@ -19,7 +19,7 @@ use crate::bot::route::{Frame, Route};
 use crate::net::Target;
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{Key, LocalPlayer, Outgoing};
 
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
@@ -182,7 +182,38 @@ impl Bot {
             .turn(counts(yaw_delta) * step, counts(pitch_delta) * step);
     }
 
+    /// The server's side of a dig, next to the `dig trace sent` lines.
+    fn log_blocks(&self, event: &PlayEvent) {
+        match event {
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                log::info!("dig trace recv ack {sequence}");
+            }
+            PlayEvent::BlockUpdate(update) => {
+                let at = update.location;
+                log::info!(
+                    "dig trace recv block {} {} {} is {}",
+                    at.x,
+                    at.y,
+                    at.z,
+                    update.block_state
+                );
+            }
+            PlayEvent::SectionBlocksUpdate(update) => {
+                let blocks: Vec<_> = update
+                    .records
+                    .iter()
+                    .map(|change| (change.x, change.y, change.z, change.state))
+                    .collect();
+                log::info!("dig trace recv section {:?} {blocks:?}", update.section);
+            }
+            _ => {}
+        }
+    }
+
     fn apply(&mut self, event: PlayEvent) {
+        if self.trace {
+            self.log_blocks(&event);
+        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
@@ -195,7 +226,9 @@ impl Bot {
                 sync.relative
             );
         }
-        if self.local.apply_event(&event, &mut self.outgoing) {
+        let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        self.local.commit_spent(&mut self.world);
+        if consumed {
             return;
         }
         match event {
@@ -249,7 +282,7 @@ impl Bot {
                 let _ = self.world.apply_block_update(&update);
             }
             PlayEvent::SectionBlocksUpdate(update) => {
-                self.world.apply_section_blocks_update(&update);
+                self.local.apply_section_update(&mut self.world, &update);
             }
             PlayEvent::Chat { text, .. } => log::info!("chat: {text}"),
             PlayEvent::PlayerChat(chat) => log::info!("chat: {}", chat.plain_text()),
@@ -358,7 +391,11 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         NetMessage::Dimension(dimension) => bot.world.reset(dimension),
         NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
         NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
-        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) => {}
+        NetMessage::DimensionType(_)
+        | NetMessage::DimensionLight(_)
+        | NetMessage::DimensionAir(_)
+        | NetMessage::ChatTypes(_)
+        | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
             // Only the local player's mount lookup gets the names: the rest of the bot keeps
@@ -366,6 +403,8 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
             bot.local
                 .set_entity_names(crate::v774_game::report_entity_types());
         }
+        NetMessage::Transferring(to) => bail!("the server transfers the bot to {to}"),
+        NetMessage::Transferred(..) => {}
         NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
     }
     Ok(())
@@ -397,7 +436,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
-    spawn_network(play, options, signing, tx)?;
+    spawn_network(play, target, options, signing, tx, None)?;
 
     let mut bot = Bot::new(target.name.clone());
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
@@ -519,29 +558,26 @@ fn run_tick(
     number: u64,
 ) -> Result<()> {
     if let Some(slot) = frame.slot {
-        bot.local.select_slot(i16::from(slot));
+        bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
-    let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
-    let targets = || pick_targets(&bot.world, bot.local.scale_attribute_id());
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
-            bot.local
-                .press_attack(&collider, targets(), &mut bot.outgoing);
+            bot.local.press(Key::Attack);
             bot.attack_down = true;
         }
         if !frame.left_held {
-            bot.local.release_attack(&mut bot.outgoing);
+            bot.local.release_attack();
             bot.attack_down = false;
         }
     } else if bot.attack_down {
-        bot.local.release_attack(&mut bot.outgoing);
+        bot.local.release_attack();
         bot.attack_down = false;
     }
     if frame.right_held || frame.right_click {
         if !bot.use_down {
-            bot.local.press_use(&collider, &mut bot.outgoing);
+            bot.local.press(Key::Use);
             bot.use_down = true;
         }
         if !frame.right_held {
@@ -590,6 +626,17 @@ fn run_tick(
             && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
         {
             log::info!("mount jump sent {}", command.jump_boost);
+        }
+        if trace && let Outgoing::Interact(InteractionPacket::Action(action)) = &packet {
+            let at = action.location;
+            log::info!(
+                "dig trace sent status {} at {} {} {} sequence {} in tick {number}",
+                action.status,
+                at.x,
+                at.y,
+                at.z,
+                action.sequence
+            );
         }
         packet
             .send(sender)

@@ -96,7 +96,7 @@ const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
 const TAG_SCALE: f32 = 0.025 / NAME_TAG_SCALE;
 const BELOW_NAME_STEP: f32 = 9.0 * 1.15 * 0.025;
-const PLAYER: &str = "minecraft:player";
+pub const PLAYER: &str = "minecraft:player";
 const ARMOR_STAND: &str = "minecraft:armor_stand";
 // Entity metadata (Minecraft Wiki, Java Edition protocol: entity metadata).
 const META_FLAGS: u8 = 0;
@@ -1489,7 +1489,7 @@ pub fn tag_allowed(board: &Scoreboard, local: &str, target: &str) -> bool {
     }
 }
 
-fn sees_invisible(board: &Scoreboard, local: &str, target: &str) -> bool {
+pub fn sees_invisible(board: &Scoreboard, local: &str, target: &str) -> bool {
     match (board.team_of(local), board.team_of(target)) {
         (Some(mine), Some(theirs)) => {
             mine.name == theirs.name && theirs.flags & SEE_FRIENDLY_INVISIBLES != 0
@@ -1673,15 +1673,23 @@ impl NameTags {
                 // A spectator is not drawn for players of other modes, name tag included.
                 if info.game_mode == GAME_MODE_SPECTATOR && !local_spectator
                     || !tag_allowed(board, scene.local_name, &info.name)
-                    || (invisible && !sees_invisible(board, scene.local_name, &info.name))
+                    || (invisible
+                        && !local_spectator
+                        && !sees_invisible(board, scene.local_name, &info.name))
                 {
                     continue;
                 }
             } else if kind == ARMOR_STAND {
                 // Armour stands show a visible custom name whatever the team's name tag rule says.
-            } else if invisible || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
-            {
-                continue;
+            } else {
+                let member = uuid_string(entity.uuid);
+                if (invisible
+                    && !local_spectator
+                    && !sees_invisible(board, scene.local_name, &member))
+                    || !tag_allowed(board, scene.local_name, &member)
+                {
+                    continue;
+                }
             }
             let feet = scene
                 .motions
@@ -1936,6 +1944,7 @@ mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         };
         assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
         assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
@@ -2118,6 +2127,7 @@ mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         };
         assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity
