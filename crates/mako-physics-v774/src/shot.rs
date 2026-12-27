@@ -168,6 +168,21 @@ impl Shot {
         self.pos
     }
 
+    pub fn velocity(&self) -> [f64; 3] {
+        self.velocity
+    }
+
+    /// Where the last tick moved it from.
+    pub fn before(&self) -> [f64; 3] {
+        self.prev
+    }
+
+    /// Whether it was in water when it last looked: at the end of a tick or at its start (see
+    /// `float`).
+    pub fn is_wet(&self) -> bool {
+        self.wet
+    }
+
     /// Yaw and pitch in degrees.
     pub fn angles(&self) -> [f32; 2] {
         self.angles
