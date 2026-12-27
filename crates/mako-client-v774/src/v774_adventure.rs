@@ -4,26 +4,58 @@
 use mako_protocol::v774::slot::{BlockPredicate, DataComponent, HolderSet, PropertyValue, Slot};
 use mako_world_v774::{BlockRegistry, BlockState, RegistryLookups};
 
-/// Whether `stack` may break the block or be placed on it.
+/// Whether `stack` may break the block or be placed on it: such a block gets an outline.
 pub fn works_on(
     stack: &Slot,
     block: BlockState,
     blocks: &BlockRegistry,
     lookups: &RegistryLookups,
 ) -> bool {
+    can_break(stack, block, blocks, lookups) || can_place_on(stack, block, blocks, lookups)
+}
+
+pub fn can_break(
+    stack: &Slot,
+    block: BlockState,
+    blocks: &BlockRegistry,
+    lookups: &RegistryLookups,
+) -> bool {
+    any(stack, block, blocks, lookups, |component| match component {
+        DataComponent::CanBreak(list) => Some(list),
+        _ => None,
+    })
+}
+
+pub fn can_place_on(
+    stack: &Slot,
+    block: BlockState,
+    blocks: &BlockRegistry,
+    lookups: &RegistryLookups,
+) -> bool {
+    any(stack, block, blocks, lookups, |component| match component {
+        DataComponent::CanPlaceOn(list) => Some(list),
+        _ => None,
+    })
+}
+
+fn any(
+    stack: &Slot,
+    block: BlockState,
+    blocks: &BlockRegistry,
+    lookups: &RegistryLookups,
+    list: impl Fn(&DataComponent) -> Option<&Vec<BlockPredicate>>,
+) -> bool {
     !stack.is_empty()
         && stack
             .added
             .iter()
-            .filter_map(|component| match component {
-                DataComponent::CanBreak(list) | DataComponent::CanPlaceOn(list) => Some(list),
-                _ => None,
-            })
+            .filter_map(list)
             .flatten()
             .any(|predicate| matches(predicate, block, blocks, lookups))
 }
 
-/// A predicate about a block entity's data never matches: this client does not keep that data.
+/// A predicate about a block entity's data or components never matches: this client does not keep
+/// them.
 fn matches(
     predicate: &BlockPredicate,
     block: BlockState,
@@ -38,7 +70,10 @@ fn matches(
         Some(HolderSet::Tag(tag)) => lookups.block_in_tag(tag, id),
         None => true,
     };
-    kind && predicate.nbt.is_none()
+    let plain = predicate.nbt.is_none()
+        && predicate.components.exact.is_empty()
+        && predicate.components.partial.is_empty();
+    kind && plain
         && predicate.properties.iter().flatten().all(|wanted| {
             let Some(value) = blocks.property(block, &wanted.name) else {
                 return false;
