@@ -2403,6 +2403,7 @@ mod tests {
                 p.velocity = velocity;
                 let _ = p.tick(sneak, &world);
                 let _ = p.tick(sneak, &world);
+                assert!(p.position.iter().all(|v| v.is_finite()), "{push}");
             }
         }
     }

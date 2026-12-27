@@ -1005,7 +1005,7 @@ impl<R: Ruleset> Player<R> {
             self.z = (self.bb.min_z + self.bb.max_z) / 2.0;
             return;
         }
-        if !self.bb.add_coord(vx, vy, vz).is_searchable() {
+        if !self.bb.add_coord(vx, vy, vz).is_searchable() || (vx + vy + vz).is_nan() {
             (vx, vy, vz) = (0.0, 0.0, 0.0);
             (self.motion_x, self.motion_y, self.motion_z) = (0.0, 0.0, 0.0);
         }

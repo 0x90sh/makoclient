@@ -443,6 +443,7 @@ fn a_push_of_any_size_ends_within_the_tick() {
             p.tick(&world, &sneak);
             (p.motion_x, p.motion_y, p.motion_z) = (x, y, z);
             run(&mut p, &world, &sneak, 2);
+            assert!((p.x + p.y + p.z).is_finite(), "{push}");
         }
     }
 }

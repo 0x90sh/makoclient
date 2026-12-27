@@ -1054,7 +1054,7 @@ pub(crate) fn collide_with(
 ) -> [f64; 3] {
     let [dx, dy, dz] = step;
     let swept = aabb.expand_towards(dx, dy, dz);
-    if !swept.is_searchable() {
+    if !swept.is_searchable() || (dx + dy + dz).is_nan() {
         return [0.0; 3];
     }
     collect_boxes(&swept, world, scratch);
@@ -1071,7 +1071,7 @@ pub fn collide_swept(
     world: &impl CollisionWorld,
 ) -> CollisionResult {
     let expanded = aabb.expand_towards(dx, dy, dz);
-    if !expanded.is_searchable() {
+    if !expanded.is_searchable() || (dx + dy + dz).is_nan() {
         return CollisionResult {
             dx: 0.0,
             dy: 0.0,
