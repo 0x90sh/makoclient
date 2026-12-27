@@ -57,6 +57,158 @@
    "commands": [
     "kill @e[type=!minecraft:player]"
    ]
+  },
+  {
+   "tick": 60,
+   "harness_bobber": [
+    0.5,
+    3.89484,
+    5.77841
+   ]
+  },
+  {
+   "tick": 66,
+   "harness_bobber": [
+    0.5,
+    3.9397,
+    5.77849
+   ]
+  },
+  {
+   "tick": 72,
+   "harness_bobber": [
+    0.5,
+    3.853,
+    5.77856
+   ]
+  },
+  {
+   "tick": 78,
+   "harness_bobber": [
+    0.5,
+    3.8609,
+    5.77856
+   ]
+  },
+  {
+   "tick": 84,
+   "harness_bobber": [
+    0.5,
+    3.92681,
+    5.77856
+   ]
+  },
+  {
+   "tick": 90,
+   "harness_bobber": [
+    0.5,
+    3.89409,
+    5.77856
+   ]
+  },
+  {
+   "tick": 96,
+   "harness_bobber": [
+    0.5,
+    3.84627,
+    5.77856
+   ]
+  },
+  {
+   "tick": 102,
+   "harness_bobber": [
+    0.5,
+    3.90847,
+    5.77856
+   ]
+  },
+  {
+   "tick": 112,
+   "harness_bobber": [
+    0.5,
+    3.90514,
+    5.77856
+   ]
+  },
+  {
+   "tick": 132,
+   "harness_bobber": [
+    0.5,
+    3.84482,
+    5.77856
+   ]
+  },
+  {
+   "tick": 142,
+   "harness_bobber": [
+    0.5,
+    3.90333,
+    5.77856
+   ]
+  },
+  {
+   "tick": 152,
+   "harness_bobber": [
+    0.5,
+    3.91168,
+    5.77856
+   ]
+  },
+  {
+   "tick": 162,
+   "harness_bobber": [
+    0.5,
+    3.89409,
+    5.77856
+   ]
+  },
+  {
+   "tick": 176,
+   "harness_bobber": [
+    0.5,
+    3.92055,
+    5.77856
+   ]
+  },
+  {
+   "tick": 177,
+   "harness_bobber": [
+    0.5,
+    3.91323,
+    5.77856
+   ]
+  },
+  {
+   "tick": 178,
+   "harness_bobber": [
+    0.5,
+    3.90855,
+    5.77856
+   ]
+  },
+  {
+   "tick": 179,
+   "harness_bobber": [
+    0.5,
+    3.87987,
+    5.77856
+   ]
+  },
+  {
+   "tick": 180,
+   "harness_bobber": [
+    0.5,
+    3.86636,
+    5.77856
+   ]
+  },
+  {
+   "tick": 181,
+   "harness_bobber": [
+    0.5,
+    3.84518,
+    5.77856
+   ]
   }
  ],
  "cleanup": [

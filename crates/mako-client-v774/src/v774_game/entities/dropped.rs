@@ -226,6 +226,9 @@ impl DroppedItems {
             let Some(kind) = world.entity_name(entity.id) else {
                 continue;
             };
+            if kind == super::fishing::BOBBER {
+                self.ensure(super::fishing::CAST_ROD, bake);
+            }
             if let Some(model) = super::vehicles::content(kind, entity) {
                 self.ensure(&model, bake);
             }

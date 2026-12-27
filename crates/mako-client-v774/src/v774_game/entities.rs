@@ -6,6 +6,7 @@ mod armour;
 mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
+mod fishing;
 mod hanging;
 mod leash;
 mod passive;
@@ -52,6 +53,7 @@ use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of
 use hanging::{Hanging, Kind};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
+pub use fishing::{Angler, rod_on_left};
 pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
@@ -1432,6 +1434,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     shot_objects: shot_objects::ShotObjects,
+    bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
@@ -1605,6 +1608,7 @@ impl EntitiesV774Client {
         self.motions.clear();
         self.projectiles.clear();
         self.shot_objects.clear();
+        self.bobbers.clear();
         self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
@@ -1627,6 +1631,7 @@ impl EntitiesV774Client {
         };
         self.projectiles.advance(dt, world, blocks, local);
         self.shot_objects.advance(dt, world, blocks);
+        self.bobbers.advance(dt, world, blocks);
     }
 
     /// Lets primed TNT and falling blocks fall, `dt` seconds on.
@@ -2324,7 +2329,9 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
-            if self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh) {
+            if self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh)
+                || self.draw_bobber(scene, entity, &frustum, max_distance, mesh)
+            {
                 continue;
             }
             if let Some((at, look)) = self.falling.sample(entity) {
@@ -2886,7 +2893,7 @@ impl EntitiesV774Client {
                 .and_then(|stack| world.item_name(stack.item_id))
                 .map(hand_model)
         };
-        let hands = [held(MAIN_HAND), held(OFF_HAND)];
+        let hands = self.rod_models(entity.id, [held(MAIN_HAND), held(OFF_HAND)]);
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let model = match mob_model("minecraft:player_slim") {
             Some(slim_model) if slim && humanoid => slim_model,

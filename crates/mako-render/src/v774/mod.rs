@@ -7,6 +7,7 @@ pub mod dragon;
 pub mod end_crystal;
 pub mod end_flash;
 pub mod entities;
+pub mod fishing;
 pub mod flames;
 pub mod fog;
 mod ghast_nautilus;

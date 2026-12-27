@@ -51,9 +51,9 @@ use crate::v774_edit::Mods;
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
 
-/// Vanilla GUI scale 2 and FOV 70 on both sides.
+/// Vanilla GUI scale 2 and, when the scenario has no `fov`, FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
-pub const FOV: f32 = 70.0;
+const FOV: f32 = 70.0;
 
 /// The components of a scenario stack's `damage`, `ench`, `unbreakable` and
 /// `bundle`; enchantment ids are in the oracle's registry order.
@@ -650,6 +650,7 @@ pub struct Shots {
     /// The scenario's off hand item.
     offhand: Option<String>,
     offhand_count: i32,
+    fov: f32,
     /// The scenario's window, [`WINDOW`] without one.
     pub window: (u32, u32),
     /// Hotbar slots whose item a `custom_name` renames.
@@ -773,6 +774,8 @@ pub struct Shots {
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
     death_score: i32,
+    /// The fishing bobber of a `harness_bobber` event.
+    bobber: Option<i32>,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
     /// The team each named member joined, for `team leave`.
@@ -1004,6 +1007,12 @@ impl Shots {
                         commands.push(format!("{internal} {hex}"));
                     }
                 }
+            }
+            // `harness_bobber`: where the real server's fishing bobber was at the next shot, of this
+            // player or of the second one named `harness_angler`.
+            if let Some([x, y, z]) = event["harness_bobber"].as_array().map(Vec::as_slice) {
+                let angler = event["harness_angler"].as_str().unwrap_or("@p");
+                commands.push(format!("bobber {angler} {x} {y} {z}"));
             }
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
@@ -1476,6 +1485,7 @@ impl Shots {
                 }
             }),
             offhand_count: json["offhand"]["count"].as_i64().unwrap_or(1) as i32,
+            fov: json["fov"].as_f64().map_or(FOV, |fov| fov as f32),
             window: match (json["window"][0].as_u64(), json["window"][1].as_u64()) {
                 (Some(width), Some(height)) => (width as u32, height as u32),
                 _ => WINDOW,
@@ -1695,6 +1705,7 @@ impl Shots {
             player_name: String::new(),
             death_message: json["harness_death"].get("message").map(json_nbt),
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
+            bobber: None,
             fakes: Vec::new(),
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
@@ -1704,6 +1715,11 @@ impl Shots {
     /// `options.txt` lines the scenario sets before the game starts.
     pub fn options_text(&self) -> &str {
         &self.options_text
+    }
+
+    /// The field of view the scenario sets.
+    pub fn fov(&self) -> f32 {
+        self.fov
     }
 
     /// The track title of the toast a scenario holds on screen.
@@ -3592,6 +3608,34 @@ impl Shots {
                     }
                 }
             }
+            ("bobber", angler) => {
+                let number = |i: usize| word(i).parse::<f64>().context("bobber needs a place");
+                let position = [number(2)?, number(3)? + f64::from(Y_SHIFT), number(4)?];
+                let owner = self
+                    .fakes
+                    .iter()
+                    .find(|f| f.name == angler)
+                    .map_or(Some(entity_id), |f| f.entity)
+                    .context("the angler is not there")?;
+                if let Some(old) = self.bobber.replace(self.next_entity_id) {
+                    out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                        entity_ids: vec![old],
+                    }));
+                }
+                let kind = self.names.entity_types.get("minecraft:fishing_bobber");
+                out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                    entity_id: self.next_entity_id,
+                    uuid: 0x5a17_0000_0000_0000_0000_0000_0000_0000 + self.next_entity_id as u128,
+                    kind: *kind.context("no fishing bobber")?,
+                    position,
+                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: owner,
+                })));
+                self.next_entity_id += 1;
+            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
@@ -3693,7 +3737,10 @@ impl Shots {
                 out.append(&mut entities);
             }
             // `tp @p x y z [yaw pitch]`: moves the camera player.
-            ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
+            ("tp", target)
+                if (target == "@p" || target.starts_with("@p[name=!"))
+                    && word(2).parse::<f64>().is_ok() =>
+            {
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
                 // Steps that turn the player also put them back in place: from now on that is here.
                 self.start.position = [number(2), number(3), number(4)];
@@ -3975,6 +4022,15 @@ impl Shots {
                 }));
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
+            ("item", "replace") if self.fakes.iter().any(|f| f.name == word(3)) => {
+                let stack = Self::item_slot(items, word(6), 1).context("unknown item")?;
+                let hand = u8::from(word(4) == "weapon.offhand");
+                let entity = self.fakes.iter().find(|f| f.name == word(3));
+                out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                    entity_id: entity.and_then(|f| f.entity).context("no such player")?,
+                    slots: vec![(hand, stack)],
+                }));
+            }
             ("item", "replace") => {
                 let slot = match word(4) {
                     "weapon.offhand" => OFFHAND_MENU,

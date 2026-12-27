@@ -1203,7 +1203,7 @@ impl Game {
         let shots = match crate::v774_shots::Shots::from_env() {
             Ok(Some(mut shots)) => {
                 options.gui_scale = crate::v774_shots::GUI_SCALE;
-                options.fov = crate::v774_shots::FOV;
+                options.fov = shots.fov();
                 options.apply_lines(shots.options_text());
                 match MinecraftDir::locate()
                     .ok()
@@ -5625,14 +5625,18 @@ impl Game {
                         .unwrap_or(name),
                     )
                 };
+                let [main, off_hand] = self.entities.rod_models(
+                    self.local.entity_id(),
+                    [name(frame.visible), name(off.visible)],
+                );
                 let scene = HandScene {
                     main: HandItem {
-                        name: name(frame.visible),
+                        name: main,
                         lowered: frame.lowered,
                         glint: crate::v774_hud::glints(frame.visible, &self.world.registries),
                     },
                     off: HandItem {
-                        name: name(off.visible),
+                        name: off_hand,
                         lowered: off.lowered,
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                     },
@@ -5857,6 +5861,16 @@ impl Game {
             self.entities
                 .set_scale_attribute(self.local.scale_attribute_id());
             self.entities.light_falling(&scene, looks);
+            let main = self
+                .world
+                .item_name(held_stack(&self.world.inventory, &self.local).item_id);
+            let left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            let left = entities::rod_on_left(main, left_handed);
+            self.entities.set_angler(entities::Angler {
+                size: [view_width as f32, view_height as f32],
+                left,
+                swing: self.hand.swing_progress(left != left_handed),
+            });
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)

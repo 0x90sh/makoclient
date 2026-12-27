@@ -87,16 +87,43 @@
    ]
   },
   {
+   "tick": 75,
+   "harness_bobber": [
+    -1.5,
+    3.92428,
+    6.75139
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 77,
    "commands": [
     "tp @p[name=!Bot] -1.5 4 -1.8 0 15"
    ]
   },
   {
+   "tick": 91,
+   "harness_bobber": [
+    -1.5,
+    3.83112,
+    6.75146
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 93,
    "commands": [
     "tp @p[name=!Bot] -4.8 4 3.0 -90 20"
    ]
+  },
+  {
+   "tick": 107,
+   "harness_bobber": [
+    -1.5,
+    3.84658,
+    6.75146
+   ],
+   "harness_angler": "Bot"
   },
   {
    "tick": 108,
@@ -111,16 +138,43 @@
    ]
   },
   {
+   "tick": 123,
+   "harness_bobber": [
+    -1.5,
+    3.88429,
+    6.75146
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 125,
    "commands": [
     "tp @p[name=!Bot] -1.5 4 -1.8 0 15"
    ]
   },
   {
+   "tick": 139,
+   "harness_bobber": [
+    -1.5,
+    3.89318,
+    6.75146
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 141,
    "commands": [
     "tp @p[name=!Bot] -4.8 4 3.0 -90 20"
    ]
+  },
+  {
+   "tick": 155,
+   "harness_bobber": [
+    -1.5,
+    3.90863,
+    6.75146
+   ],
+   "harness_angler": "Bot"
   },
   {
    "tick": 156,
@@ -137,16 +191,43 @@
    ]
   },
   {
+   "tick": 171,
+   "harness_bobber": [
+    -1.5,
+    3.85756,
+    6.75146
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 173,
    "commands": [
     "tp @p[name=!Bot] -1.5 4 -1.8 0 15"
    ]
   },
   {
+   "tick": 187,
+   "harness_bobber": [
+    -1.5,
+    3.87713,
+    6.75146
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 189,
    "commands": [
     "tp @p[name=!Bot] -4.8 4 3.0 -90 20"
    ]
+  },
+  {
+   "tick": 203,
+   "harness_bobber": [
+    -1.5,
+    3.85227,
+    6.75146
+   ],
+   "harness_angler": "Bot"
   },
   {
    "tick": 208,
