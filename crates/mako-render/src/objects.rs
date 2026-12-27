@@ -878,6 +878,12 @@ impl EntityMesh {
         crown: Option<&HeadItem<'_>>,
         lamp: [f32; 3],
     ) {
+        // Holograms are rows of bare invisible stands: only their names show.
+        let bare = held.is_none() && crown.is_none() && stand.armour.iter().all(Option::is_none);
+        if bare && !stand.visible {
+            self.set_lamp([1.0; 3]);
+            return;
+        }
         let scale = if stand.small { 0.5 } else { 1.0 };
         let base = root_matrix(stand.position, stand.yaw, false);
         let root = Mat4::from_translation(stand.position)
