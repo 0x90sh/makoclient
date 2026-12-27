@@ -326,6 +326,7 @@ struct Ghost {
     /// Every item each slot can take: they are shown in turn.
     items: Vec<Vec<i32>>,
     result: Vec<i32>,
+    result_count: i32,
 }
 
 /// A slot of a ghost on screen.
@@ -335,6 +336,7 @@ struct GhostSlot<'a> {
     /// A crafting table's or furnace's result: its slot is 24 pixels wide.
     large: bool,
     items: &'a [i32],
+    count: i32,
 }
 
 impl GhostSlot<'_> {
@@ -789,6 +791,10 @@ impl RecipeBookUi {
             shapeless: width == 0,
             items: ingredients,
             result: options(result),
+            result_count: match result {
+                SlotDisplay::ItemStack(stack) => stack.count,
+                _ => 1,
+            },
         });
     }
 
@@ -811,6 +817,7 @@ impl RecipeBookUi {
                     at,
                     large: false,
                     items,
+                    count: 1,
                 })
             });
             let result = match screen {
@@ -823,6 +830,7 @@ impl RecipeBookUi {
                 at,
                 large: screen != Screen::Inventory,
                 items: &ghost.result,
+                count: ghost.result_count,
             }))
         })
     }
@@ -1070,7 +1078,7 @@ impl RecipeBookUi {
         icons.extend(self.ghost_slots(screen, (0.0, 0.0)).map(|slot| {
             match slot.shown(turn) {
                 Some(FUEL_GHOST) => icon_named("minecraft:coal_block", lookups, items, &mut *resolve),
-                Some(id) => item_icon(id, 1, lookups, items, &mut *resolve),
+                Some(id) => item_icon(id, slot.count, lookups, items, &mut *resolve),
                 None => SlotIcon::EMPTY,
             }
         }));
@@ -1649,6 +1657,7 @@ impl RecipeBookUi {
                 None => ui.rect(x, y, ICON, ICON, rgb(icon.rgb), 0.0),
             }
             ui.rect(x, y, ICON, ICON, white, 0.0);
+            crate::v774_containers::draw_count(ui, x, y, icon.count);
         }
     }
 }
@@ -2179,6 +2188,7 @@ mod tests {
             shapeless: true,
             items: vec![vec![7], vec![FUEL_GHOST]],
             result: vec![9],
+            result_count: 1,
         });
         let panel = book.panel(SIZE);
         let over =

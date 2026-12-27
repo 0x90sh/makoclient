@@ -2724,7 +2724,7 @@ impl Shots {
         let held = self
             .hotbar
             .iter()
-            .find(|(slot, ..)| i16::try_from(*slot) == Ok(self.selected))
+            .find(|(slot, ..)| i32::try_from(*slot) == Ok(self.selected))
             .map_or("", |(_, item, _)| item.split(WORN_MARK).next().unwrap_or(""));
         if let Some(&id) = self.names.attributes.get("minecraft:attack_speed") {
             out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
