@@ -855,6 +855,7 @@ pub struct EntitiesV774 {
     hand_bind_group: wgpu::BindGroup,
     gui_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
+    hand_fog: wgpu::Buffer,
     world: Batch,
     see_through: Batch,
     worn: Batch,
@@ -945,6 +946,11 @@ impl EntitiesV774 {
         let hand_fog = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("v774 hand"),
             contents: bytemuck::bytes_of(&FogUniform::disabled()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let gui_fog = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("v774 gui"),
+            contents: bytemuck::bytes_of(&FogUniform::disabled()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let bind = |slot: Slot, fog: &wgpu::Buffer| {
@@ -973,7 +979,7 @@ impl EntitiesV774 {
         };
         let bind_group = bind(Slot::EntitiesV774, &fog);
         let hand_bind_group = bind(Slot::HandV774, &hand_fog);
-        let gui_bind_group = bind(Slot::GuiV774, &hand_fog);
+        let gui_bind_group = bind(Slot::GuiV774, &gui_fog);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("v774 entities"),
             bind_group_layouts: &[Some(&layout)],
@@ -1068,6 +1074,7 @@ impl EntitiesV774 {
             hand_bind_group,
             gui_bind_group,
             fog,
+            hand_fog,
             world: Batch::EMPTY,
             see_through: Batch::EMPTY,
             worn: Batch::EMPTY,
@@ -1125,6 +1132,9 @@ impl EntitiesV774 {
 
     pub fn set_fog(&self, queue: &GatedQueue, fog: &FogUniform) {
         queue.write_buffer(&self.fog, 0, bytemuck::bytes_of(fog));
+        // The hand stands in the fog of the eye too: powder snow, lava and water veil it.
+        let hand = fog.in_view_space();
+        queue.write_buffer(&self.hand_fog, 0, bytemuck::bytes_of(&hand));
     }
 
     pub fn prepare(
