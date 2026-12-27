@@ -3330,7 +3330,8 @@ impl LocalPlayer {
                 return None;
             }
             let place = self.place_of(entity);
-            let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
+            let off = |at: [f64; 3]| (at[0] - eye[0]).abs().max((at[2] - eye[2]).abs());
+            let away = off(place).min(off(entity.position)) - reach;
             if away > WIDEST_HALF {
                 return None;
             }
@@ -3341,6 +3342,13 @@ impl LocalPlayer {
             if name == "minecraft:player" && is_spectating(world, entity) {
                 return None;
             }
+            // Objects are where the server says at once, they do not walk there
+            // (`1.21.11-every-type`).
+            let place = if sizes::jumps(name) {
+                entity.position
+            } else {
+                place
+            };
             PickTarget::from_entity(name, entity, place, scale_attribute)
         })
     }

@@ -286,6 +286,22 @@ pub fn pushes_player(name: &str) -> bool {
     entity_size(name).is_some_and(|size| size.pushes)
 }
 
+/// Whether an entity the crosshair can hit jumps to the place the server sends. Mobs, boats and
+/// minecarts walk there in three ticks.
+pub fn jumps(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(
+        short,
+        "breeze_wind_charge"
+            | "fireball"
+            | "interaction"
+            | "shulker"
+            | "shulker_bullet"
+            | "tnt"
+            | "wind_charge"
+    )
+}
+
 /// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
 /// hanging entities, projectiles or items.
 pub fn is_living(name: &str) -> bool {
