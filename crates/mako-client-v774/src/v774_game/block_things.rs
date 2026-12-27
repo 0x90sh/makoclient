@@ -251,9 +251,9 @@ impl BlockThings {
     }
 
     /// One client tick: the bells swing on, the gateways grow older and the conduits look around.
-    pub fn tick(&mut self, world: &World, registry: &BlockRegistry, game_tick: i64) {
+    pub fn tick(&mut self, world: &World, registry: &BlockRegistry) {
         self.gateways.values_mut().for_each(Gateway::tick);
-        self.conduits.tick(world, registry, game_tick);
+        self.conduits.tick(world, registry);
         self.ringing.retain(|_, ring| {
             ring.ticks += 1;
             ring.ticks < RING_TICKS

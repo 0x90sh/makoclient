@@ -8274,16 +8274,14 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
-        let before = self.game_ticks as i64;
         self.game_ticks += f64::from(ticks);
-        for tick in 1..=i64::from(ticks) {
+        for _ in 0..ticks {
             self.tick_rain();
             let eye = self.view_cam.eye().to_array();
             self.weather.tick_haze(&self.world, eye);
             self.tick_end_flash();
             self.tick_lids();
-            self.block_things
-                .tick(&self.world, &self.assets.registry, before + tick);
+            self.block_things.tick(&self.world, &self.assets.registry);
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
