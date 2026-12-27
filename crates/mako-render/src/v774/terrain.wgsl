@@ -48,15 +48,21 @@ fn block_texel(along: vec2<f32>, middles: vec4<f32>) -> vec4<f32> {
     );
     let border = floor(texel + 0.5);
     let sharp = border + clamp((texel - border) / width, vec2<f32>(-0.5), vec2<f32>(0.5));
-    let last = f32(textureNumLevels(atlas) - 1u);
+    // A copy smaller than one texel does not exist.
+    let side = min(tile.z - tile.x, tile.w - tile.y);
+    let last = min(f32(textureNumLevels(atlas) - 1u), floor(log2(side) + 0.01));
     let level = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)), 0.0, last);
+    // Away from the tile's border the sampler blends both copies in one read.
+    let edge = 0.5 * exp2(ceil(level));
+    if all(sharp >= tile.xy + edge) && all(sharp <= tile.zw - edge) {
+        return textureSampleLevel(atlas, atlas_sampler, sharp / size, level);
+    }
     let near = floor(level);
     let color = read_level(sharp, tile, size, near);
-    let rest = level - near;
-    if rest <= 0.0 {
+    if level == near {
         return color;
     }
-    return mix(color, read_level(sharp, tile, size, near + 1.0), rest);
+    return mix(color, read_level(sharp, tile, size, near + 1.0), level - near);
 }
 
 @fragment

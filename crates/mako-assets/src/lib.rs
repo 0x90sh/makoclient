@@ -508,7 +508,7 @@ impl VersionJar {
                 rules.insert(stem.to_string(), MipRule::from_mcmeta(&json));
             }
         }
-        let mut atlas = pack_atlas(tiles)?;
+        let mut atlas = atlas::pack_atlas_unscaled(tiles)?;
         mips::finish_atlas(&mut atlas, &rules);
         Ok(atlas)
     }

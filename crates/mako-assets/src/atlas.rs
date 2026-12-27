@@ -8,10 +8,20 @@ pub const MAX_ATLAS_SIZE: u32 = 8192;
 const SMALLEST_CUT: u32 = 16;
 
 pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
-    pack_with_limit(tiles, MAX_ATLAS_SIZE)
+    pack_with_limit(tiles, MAX_ATLAS_SIZE, true)
 }
 
-fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<BlockAtlas> {
+/// Like [`pack_atlas`], but a texture smaller than its cell keeps its own size, so that the
+/// smaller copies of each texture start from its own pixels.
+pub(crate) fn pack_atlas_unscaled(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
+    pack_with_limit(tiles, MAX_ATLAS_SIZE, false)
+}
+
+fn pack_with_limit(
+    mut tiles: Vec<(String, Image)>,
+    max_size: u32,
+    fill_cells: bool,
+) -> Result<BlockAtlas> {
     tiles.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut frames = Vec::with_capacity(tiles.len());
@@ -82,14 +92,19 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
         let index = index as u32;
         let x0 = (index % cols) * tile_size;
         let y0 = (index / cols) * tile_size;
-        blit_scaled(&mut rgba, side, frame, tile_size, x0, y0);
+        let size = if fill_cells {
+            tile_size
+        } else {
+            frame.width.min(tile_size)
+        };
+        blit_scaled(&mut rgba, side, frame, size, x0, y0);
         uvs.insert(
             name.clone(),
             UvRect {
                 u0: (x0 as f32 + 0.5) / atlas_size,
                 v0: (y0 as f32 + 0.5) / atlas_size,
-                u1: ((x0 + tile_size) as f32 - 0.5) / atlas_size,
-                v1: ((y0 + tile_size) as f32 - 0.5) / atlas_size,
+                u1: ((x0 + size) as f32 - 0.5) / atlas_size,
+                v1: ((y0 + size) as f32 - 0.5) / atlas_size,
             },
         );
     }
@@ -290,12 +305,25 @@ mod tests {
     }
 
     #[test]
+    fn unscaled_tiles_keep_their_size() {
+        let atlas = pack_atlas_unscaled(vec![
+            ("big".to_string(), solid(4, 4, [9, 0, 0, 255])),
+            ("small".to_string(), solid(2, 2, [1, 0, 0, 255])),
+        ])
+        .unwrap();
+        assert_eq!(atlas.image.width, 8);
+        assert_eq!(pixel(&atlas, 5, 1), [1, 0, 0, 255]);
+        assert_eq!(pixel(&atlas, 6, 1), [0, 0, 0, 0]);
+        assert_eq!(atlas.tiles["small"].u1, 5.5 / 8.0);
+    }
+
+    #[test]
     fn rejects_empty_and_oversized() {
         assert!(pack_atlas(Vec::new()).is_err());
         let tiles = (0..5)
             .map(|i| (format!("t{i}"), solid(4, 4, [0, 0, 0, 255])))
             .collect();
-        assert!(pack_with_limit(tiles, 8).is_err());
+        assert!(pack_with_limit(tiles, 8, true).is_err());
     }
 
     fn tile_pixel(atlas: &BlockAtlas, name: &str, dx: u32, dy: u32) -> [u8; 4] {
