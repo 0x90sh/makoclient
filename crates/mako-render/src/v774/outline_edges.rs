@@ -8,6 +8,31 @@ use crate::outline::OUTLINE_GROW;
 type Box3 = [[f32; 3]; 2];
 type Segment = [Vec3; 2];
 
+/// The outline of the last block looked at. Its lines are worked out once for a shape and not
+/// again for every frame.
+#[derive(Debug, Default)]
+pub struct OutlineShape {
+    boxes: Vec<Box3>,
+    lines: Vec<Segment>,
+}
+
+impl OutlineShape {
+    /// Takes the boxes to outline; whether the lines had to be worked out anew.
+    pub fn set(&mut self, boxes: &[Box3]) -> bool {
+        if self.boxes == boxes {
+            return false;
+        }
+        self.boxes.clear();
+        self.boxes.extend_from_slice(boxes);
+        self.lines = edges(boxes);
+        true
+    }
+
+    pub fn lines(&self) -> &[Segment] {
+        &self.lines
+    }
+}
+
 /// The lines around the joined boxes, a hair outside of them. A line runs where the four cells
 /// around it are neither all alike nor split by one flat face (`1.21.11-shots-outline`, run
 /// 52128118586).
@@ -117,6 +142,17 @@ mod tests {
             (a.y - 0.5).abs() < 0.01 && (a.z - 0.5).abs() < 0.01 && (b.x - a.x) > 0.9
         });
         assert_eq!(inner.count(), 1);
+    }
+
+    #[test]
+    fn the_lines_of_a_shape_are_worked_out_once() {
+        let mut shape = OutlineShape::default();
+        let slab = [[[0.0; 3], [1.0, 0.5, 1.0]]];
+        assert!(shape.set(&slab));
+        assert!(!shape.set(&slab));
+        assert_eq!(shape.lines().len(), 12);
+        assert!(shape.set(&[]));
+        assert!(shape.lines().is_empty());
     }
 
     #[test]
