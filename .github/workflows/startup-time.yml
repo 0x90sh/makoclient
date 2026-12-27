@@ -11,8 +11,6 @@ on:
         description: Measured runs per build
         required: false
         default: '9'
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -29,38 +27,32 @@ env:
 
 jobs:
   startup:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'startup-time')
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
         with:
-          path: head
+          ref: tmp/ci-main
+          path: main
       - uses: actions/checkout@v7
-        if: inputs.base != '' || github.base_ref != ''
         with:
-          ref: ${{ inputs.base || github.base_ref }}
-          path: base
+          ref: tmp/ci-join
+          path: join
+      - uses: actions/checkout@v7
+        with:
+          ref: tmp/ci-terrain
+          path: terrain
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: head
-      - uses: Swatinem/rust-cache@v2
-        if: inputs.base != '' || github.base_ref != ''
-        with:
-          workspaces: base
-          prefix-key: v0-rust-base
-      - name: Build the selected ref
-        working-directory: head
-        run: cargo build --release -p mako-client --features mako-client/dev
-      - name: Build the base ref
-        if: inputs.base != '' || github.base_ref != ''
-        working-directory: base
-        run: cargo build --release -p mako-client --features mako-client/dev
+      - name: Build
+        run: |
+          for b in main join terrain; do
+            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b)
+          done
+          (cd main && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --profile release-fast -p mako-client-v774 --example serve && cp $RUNNER_TEMP/target/release-fast/examples/serve $RUNNER_TEMP/serve)
       - name: Minecraft files (from Mojang, never committed)
         run: |
           set -euo pipefail
@@ -78,34 +70,45 @@ jobs:
           mkdir -p "$dir/assets/objects/${sounds:0:2}"
           curl -fsSL "https://resources.download.minecraft.net/${sounds:0:2}/$sounds" -o "$dir/assets/objects/${sounds:0:2}/$sounds"
           echo "MAKO_MINECRAFT_DIR=$dir" >> "$GITHUB_ENV"
+      - name: 1.21.11 files
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/minecraft"
+          version_dir="$dir/versions/1.21.11"
+          mkdir -p "$version_dir" "$dir/assets/indexes"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg id "1.21.11" '.versions[] | select(.id == $id) | .url')"
+          curl -fsSL "$meta" -o "$version_dir/1.21.11.json"
+          read -r jar_url jar_sha < <(jq -r '.downloads.client | "\(.url) \(.sha1)"' "$version_dir/1.21.11.json")
+          curl -fsSL "$jar_url" -o "$version_dir/1.21.11.jar"
+          echo "$jar_sha  $version_dir/1.21.11.jar" | sha1sum -c -
+          read -r index_url index_id < <(jq -r '.assetIndex | "\(.url) \(.id)"' "$version_dir/1.21.11.json")
+          curl -fsSL "$index_url" -o "$dir/assets/indexes/$index_id.json"
+          jq -r '.objects | to_entries[] | select(.key | test("^minecraft/(sounds.json|font/|textures/gui/title/background/)")) | .value.hash' "$dir/assets/indexes/$index_id.json" | sort -u | while read -r hash; do
+            mkdir -p "$dir/assets/objects/${hash:0:2}"
+            curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$dir/assets/objects/${hash:0:2}/$hash"
+          done
+          sounds="$(jq -r '.objects["minecraft/sounds.json"].hash' "$dir/assets/indexes/$index_id.json")"
+          mkdir -p "$dir/assets/objects/${sounds:0:2}"
+          curl -fsSL "https://resources.download.minecraft.net/${sounds:0:2}/$sounds" -o "$dir/assets/objects/${sounds:0:2}/$sounds"
+          echo "MAKO_MINECRAFT_DIR=$dir" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Block and item reports from Mojang's data generator (the client reads block states from them)
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/report-work"; reports="$RUNNER_TEMP/minecraft/versions/1.21.11/reports"
+          mkdir -p "$work" "$reports"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+          curl -fsSL "$meta" -o "$work/version.json"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+          curl -fsSL "$url" -o "$work/server.jar"
+          echo "$sha  $work/server.jar" | sha1sum -c -
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+          cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
       - name: Measure
-        env:
-          RUNS: ${{ inputs.runs || '9' }}
-          BASE: ${{ inputs.base || github.base_ref }}
         run: |
-          set -eu
-          args=(--runs "$RUNS" --exe "head=head/target/release/mako-client")
-          if [ -n "$BASE" ]; then
-            args=(--exe "base=base/target/release/mako-client" "${args[@]}")
-          fi
-          xvfb-run -a -s "-screen 0 1280x720x24" python3 head/tools/startup-time.py "${args[@]}" | tee startup.md
-          {
-            echo '## Startup time'
-            echo
-            echo 'Software Vulkan (lavapipe) on a shared GitHub runner, so the graphics numbers are not those of a real GPU.'
-            echo
-            cat startup.md
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Comment on the pull request
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo '## Startup time'
-            echo
-            echo 'Software Vulkan (lavapipe) on a shared GitHub runner: the graphics stages are not those of a real GPU. `base` is the pull request base, `head` is this pull request.'
-            echo
-            cat startup.md
-          } > comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --edit-last --create-if-none --body-file comment.md
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1280x720x24" python3 main/tools/join-time.py "${{ inputs.runs }}" $RUNNER_TEMP/serve main=$RUNNER_TEMP/main join=$RUNNER_TEMP/join terrain=$RUNNER_TEMP/terrain | tee out.txt
+          grep '^@@' out.txt | cut -c4- >> "$GITHUB_STEP_SUMMARY"

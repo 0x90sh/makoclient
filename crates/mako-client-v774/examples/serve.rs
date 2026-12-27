@@ -16,5 +16,5 @@ fn main() {
         let started = std::time::Instant::now();
         let _host = mako_client_v774::v774_host::open_world("speed", HostConfig::localhost(25577)).unwrap();
         println!("serving after {:?}", started.elapsed());
-        std::thread::sleep(std::time::Duration::from_secs(900));
+        std::thread::sleep(std::time::Duration::from_secs(7200));
 }
