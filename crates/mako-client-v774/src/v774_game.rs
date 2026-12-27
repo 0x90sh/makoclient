@@ -1506,6 +1506,13 @@ impl Game {
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
         game.sounds.set_volumes(&game.options);
+        if !game.singleplayer
+            && let Some(menu) = &mut game.mod_menu
+            && let Some(name) = menu.server_joined(&game.target_name, &mut game.mod_hud.mods)
+        {
+            let line = format!("Mako profile {name} for this server.");
+            game.chat.local_message(&line, Instant::now());
+        }
         Ok(game)
     }
 }
