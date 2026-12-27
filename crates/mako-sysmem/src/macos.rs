@@ -1,0 +1,49 @@
+#![allow(unsafe_code)]
+
+use std::ffi::{CStr, c_int};
+use std::io;
+use std::mem::{MaybeUninit, size_of};
+use std::ptr::null_mut;
+
+/// The number Activity Monitor shows as "Memory". On Apple silicon it includes the Metal buffers and
+/// textures of the process, which live in the same RAM.
+pub fn process_memory() -> Option<u64> {
+    let pid = c_int::try_from(std::process::id()).ok()?;
+    let mut usage = MaybeUninit::<libc::rusage_info_v0>::zeroed();
+    // SAFETY: `usage` is a live buffer of the type that flavor V0 stands for, and the call only
+    // writes into it.
+    let result =
+        unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V0, usage.as_mut_ptr().cast()) };
+    if result != 0 {
+        return None;
+    }
+    // SAFETY: the struct holds only integers, so it is valid from its zeroed start on.
+    Some(unsafe { usage.assume_init() }.ri_phys_footprint)
+}
+
+pub fn total_memory() -> Option<u64> {
+    sysctl_number(c"hw.memsize")
+}
+
+/// Integers in sysctl are 4 or 8 bytes long. Every Mac is little-endian, so both kinds read
+/// correctly into a zeroed `u64`.
+fn sysctl_number(name: &CStr) -> Option<u64> {
+    let mut value = 0u64;
+    let mut size = size_of::<u64>();
+    // SAFETY: `name` ends with a nul byte, `size` holds the exact size of `value`, and the call
+    // writes at most that many bytes.
+    let result = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            (&raw mut value).cast(),
+            &raw mut size,
+            null_mut(),
+            0,
+        )
+    };
+    (result == 0 && matches!(size, 4 | 8)).then_some(value)
+}
+
+pub fn lower_current_thread() -> io::Result<()> {
+    Ok(())
+}

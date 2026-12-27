@@ -3,8 +3,24 @@ pub mod background;
 pub mod helpers;
 pub mod power;
 pub mod threads;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+mod other;
 #[cfg(windows)]
 mod windows;
+
+#[cfg(target_os = "linux")]
+use self::linux as os;
+#[cfg(target_os = "macos")]
+use self::macos as os;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+use self::other as os;
+#[cfg(windows)]
+use self::windows as os;
 
 /// Makes the allocator (mimalloc, the client's global one) return freed
 /// memory to the system now, including the heaps of threads that ended.
@@ -15,24 +31,14 @@ pub fn release_freed_memory() {
     unsafe { libmimalloc_sys::mi_collect(true) };
 }
 
-#[cfg(windows)]
+/// The memory this process holds in RAM now.
 pub fn process_memory() -> Option<u64> {
-    windows::process_memory()
+    os::process_memory()
 }
 
-#[cfg(windows)]
+/// The RAM of the machine that the system can use.
 pub fn total_memory() -> Option<u64> {
-    windows::total_memory()
-}
-
-#[cfg(not(windows))]
-pub fn process_memory() -> Option<u64> {
-    None
-}
-
-#[cfg(not(windows))]
-pub fn total_memory() -> Option<u64> {
-    None
+    os::total_memory()
 }
 
 /// What Windows says about itself: the version `RtlGetVersion` reports (it is not changed by compatibility
@@ -66,7 +72,8 @@ pub fn windows_edition(product: u32) -> &'static str {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// The CPU time the calling thread has used.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(unsafe_code)]
 pub fn thread_cpu_time() -> Option<std::time::Duration> {
     let mut now = libc::timespec {
@@ -83,7 +90,7 @@ pub fn thread_cpu_time() -> Option<std::time::Duration> {
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn thread_cpu_time() -> Option<std::time::Duration> {
     None
 }
@@ -91,6 +98,15 @@ pub fn thread_cpu_time() -> Option<std::time::Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn this_process_uses_some_memory_below_the_machine_total() {
+        let used = process_memory().unwrap_or(0);
+        let total = total_memory().unwrap_or(0);
+        assert!(used > 0);
+        assert!(total > used);
+    }
 
     #[test]
     fn the_editions_a_player_has_are_named() {
