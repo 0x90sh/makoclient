@@ -77,6 +77,8 @@ impl TextArea {
 
     /// Where each shown line begins and ends; the space or line break it ends at is in neither.
     fn rows(&self) -> Vec<(usize, usize)> {
+        #[cfg(test)]
+        tests::WRAPS.set(tests::WRAPS.get() + 1);
         let room = self.width - 2.0 * PAD;
         let mut rows = Vec::new();
         let (mut start, mut used, mut space) = (0, 0.0, None);
@@ -368,6 +370,10 @@ impl TextArea {
 mod tests {
     use super::*;
 
+    thread_local! {
+        pub(super) static WRAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     struct NoClipboard;
 
     impl Clipboard for NoClipboard {
@@ -440,6 +446,31 @@ mod tests {
         assert_eq!(area.scroll, 54.0);
         press(&mut area, KeyCode::PageUp);
         assert_eq!(area.scroll, 0.0);
+    }
+
+    /// A server may send 32 boxes with 4096 characters each in one packet.
+    #[test]
+    fn a_long_text_goes_in_without_wrapping_it_for_every_character() {
+        let long = "word ".repeat(819);
+        for max_lines in [None, Some(5), Some(4096)] {
+            let shape = Multiline {
+                max_lines,
+                height: None,
+            };
+            WRAPS.set(0);
+            let area = TextArea::new(&long, 4096, 200.0, shape);
+            assert!(WRAPS.get() <= 32, "{max_lines:?}: {}", WRAPS.get());
+            let lines = area.rows().len();
+            assert!(lines <= max_lines.unwrap_or(usize::MAX));
+            assert!(max_lines != Some(5) || lines == 5, "as much as fits");
+        }
+        // One more character is one line more.
+        let mut full = area("", Some(2));
+        full.insert(&"wwwwwwwwww ".repeat(20));
+        let text = full.text();
+        full.insert("w w w w w w w w w w");
+        assert_eq!(full.rows().len(), 2);
+        assert!(full.text().starts_with(&text));
     }
 
     #[test]
