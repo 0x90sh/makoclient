@@ -55,8 +55,8 @@ impl Dropped {
             collide_with(&Aabb::from_feet(x, y, z, SIZE, SIZE), step, world, scratch)
         };
         if moved.iter().map(|m| m * m).sum::<f64>() > SHORTEST_MOVE {
-            for axis in 0..3 {
-                self.position[axis] += moved[axis];
+            for (at, by) in self.position.iter_mut().zip(moved) {
+                *at += by;
             }
         }
         self.on_ground = step[1] < 0.0 && moved[1] != step[1];
