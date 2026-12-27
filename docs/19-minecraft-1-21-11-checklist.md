@@ -20,9 +20,9 @@ First filled in on 2026-12-10 from main at #229.
 | 6. HUD | 85 % | 68 % |
 | 7. Screens and menus | 76 % | 80 % |
 | 8. Sound | 93 % | 88 % |
-| 9. Network and protocol | 88 % | 82 % |
+| 9. Network and protocol | 88 % | 83 % |
 | 10. Client basics | 86 % | 69 % |
-| **All** | **83 %** | **75 %** |
+| **All** | **83 %** | **76 %** |
 
 Update the score when a row changes.
 
@@ -203,6 +203,7 @@ Update the score when a row changes.
 | Item | Status | Parity | Who |
 | --- | --- | --- | --- |
 | Offline login, compression, keep-alive, configuration state | ✅ | `net_1211::net_fixtures_match_vanilla_1_21_11`, `join_packet_order_and_wire_match_vanilla_1_21_11`; unit test `offline_login_and_configuration_in_order` (compression, keep-alive) | |
+| Chunk batches and bundles: the chunks per tick the client asks for after every batch (mean time per chunk, 5.25 after a fast first batch), a batch end without a start, an empty batch; the packets of a bundle are handled together when it is closed | ✅ | trace `network_chunks_1211` (runs 52113181929, 52113185383, 52114080323); unit test `the_packets_of_a_bundle_come_when_it_is_closed` | |
 | Online mode: Microsoft login, encryption, session join | 🟡 | unit tests against a fake server (`online_login_joins_the_session_and_encrypts_both_directions`, `failed_session_join_and_repeated_requests_stop_the_login`) | No recorded join of a real online-mode server. |
 | Every protocol 774 play packet id decodes (all 139 clientbound ids 0x00 to 0x8a; the client reads but does not act on the ten a normal server never sends: debug block/chunk/entity value, event and sample, game test highlight, tag query, test instance status, projectile power, custom report details) | ✅ | oracle run 50913092269 (`1.21.11-debug-packets`): the real game's own codecs encode all ten and every debug subscription type that has a value; `debug_packets_1211` decodes and re-encodes each byte for byte (PR #707 fixed the goal selector value, which is a list). A malformed body of any of the ten decodes as `Other` and never ends the connection or panics (`no_clientbound_play_id_is_skipped_and_hostile_bodies_never_panic`). Open Sign Editor, Open Book, dialogs, Server Links and advancements: #489, unit tests. Limits: the debug "server tick time" type has no value the game can encode. | |
 | Signed chat: certificates, signed messages and commands, chat session | 🟡 | unit tests (`chat_sign`, `the_sender_signs_chat_and_commands_with_shared_last_seen_state`), wire layout from the wiki | Never checked against a real server with `enforce-secure-profile=true`, so no proof that it accepts our signatures. |
