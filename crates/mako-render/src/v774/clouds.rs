@@ -64,13 +64,19 @@ mod tests {
                 assert!((c - r).abs() < 0.02, "{time} {rain} {thunder}: {ours:?}");
             }
         }
-        assert_eq!(color(0.0, Weather::default()), color(24_000.0, Weather::default()));
+        assert_eq!(
+            color(0.0, Weather::default()),
+            color(24_000.0, Weather::default())
+        );
     }
 
     #[test]
     fn the_distance_option_shortens_the_reach_only() {
         let reach = |chunks| layer(6000.0, Weather::default(), chunks).reach;
-        assert_eq!([reach(128), reach(64), reach(16), reach(2)], [1024.0, 1024.0, 256.0, 32.0]);
+        assert_eq!(
+            [reach(128), reach(64), reach(16), reach(2)],
+            [1024.0, 1024.0, 256.0, 32.0]
+        );
         assert_eq!(reach(-5), 0.0);
     }
 }
