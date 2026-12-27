@@ -145,7 +145,7 @@ pub struct DragonPose {
     pub flap: f32,
     /// It sits on the portal or hovers: the head hangs down.
     pub sitting: bool,
-    /// The yaw (degrees) and the height (blocks) it had 0, 1, 2, ... ticks ago.
+    /// The yaw (degrees) and the height (blocks) it had 1, 2, 3, ... ticks ago.
     pub trail: [[f32; 2]; DRAGON_TRAIL],
 }
 
