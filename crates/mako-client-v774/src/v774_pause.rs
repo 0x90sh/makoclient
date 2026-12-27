@@ -25,6 +25,7 @@ const COLUMN_GAP: f32 = 8.0;
 const ROW_STEP: f32 = 24.0;
 /// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
 const TITLE_Y: f32 = 40.0;
+const BARE_TITLE_Y: f32 = 10.0;
 /// Black laid over the blurred world on every menu page. Measured on the real frames of the
 /// Game Menu and the four option pages: the centre of the screen keeps 78 % of the blurred world
 /// (fitted alpha 0.196 to 0.238, mean 0.22). The edges of those frames are darker by a vignette
@@ -40,6 +41,8 @@ const TEXT: u32 = 0xe0e0e0;
 enum Page {
     #[default]
     Closed,
+    /// F3+Esc: paused, with nothing but a line at the top.
+    Bare,
     Main,
     Options,
     Statistics,
@@ -309,7 +312,7 @@ impl Pause {
 
     /// The renderer should blur the world behind this screen (Menu Background Blurriness).
     pub fn wants_blur(&self) -> bool {
-        self.is_open()
+        self.is_open() && self.page != Page::Bare
     }
 
     /// Whether the key binds page waits for the key to bind.
@@ -422,6 +425,12 @@ impl Pause {
         self.has_links = has_links;
     }
 
+    /// Pauses without the menu (real frame `escape-once`, oracle run 52123398076).
+    pub fn open_bare(&mut self) {
+        self.open();
+        self.page = Page::Bare;
+    }
+
     pub fn open(&mut self) {
         self.page = Page::Main;
         self.options.release();
@@ -478,11 +487,11 @@ impl Pause {
     pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> PauseAction {
         match self.page {
             Page::Closed => PauseAction::None,
-            Page::Main if code == KeyCode::Escape => {
+            Page::Main | Page::Bare if code == KeyCode::Escape => {
                 self.close();
                 PauseAction::Resume
             }
-            Page::Main => PauseAction::None,
+            Page::Main | Page::Bare => PauseAction::None,
             Page::Statistics if code == KeyCode::Escape => {
                 self.page = Page::Main;
                 PauseAction::None
@@ -562,7 +571,7 @@ impl Pause {
         options: &mut GameOptions,
     ) -> PauseAction {
         match self.page {
-            Page::Closed => PauseAction::None,
+            Page::Closed | Page::Bare => PauseAction::None,
             Page::Options => {
                 self.options_outcome(|screen| screen.press(button, cursor, size, options))
             }
@@ -674,6 +683,13 @@ impl Pause {
             return;
         }
         let (w, h) = ui.size();
+        if self.page == Page::Bare {
+            let title = self.options.tr("menu.paused", "Game Paused");
+            let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
+            let x = (w / 2.0).floor() - (title_w / 2.0).floor();
+            crate::v774_options::shadowed(ui, x, BARE_TITLE_Y, title, WHITE);
+            return;
+        }
         // The HUD drawn so far goes under the blur, like the real client's.
         ui.split_for_blur();
         // The world behind is blurred by the renderer (`wants_blur`).
