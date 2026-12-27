@@ -302,11 +302,17 @@ impl BlockParticles {
     /// light at a block position.
     pub fn tick(&mut self, world: &impl CollisionWorld, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
         let boxes = &mut self.boxes;
+        // Neighbouring pieces mostly share a block, so the last answer is kept.
+        let mut lit: Option<([i32; 3], [u8; 2])> = None;
         self.items.retain_mut(|particle| {
             let alive = particle.step(world, boxes);
             if alive {
-                let [x, y, z] = particle.pos.map(|v| v.floor() as i32);
-                particle.light = light(x, y, z);
+                let cell = particle.pos.map(|v| v.floor() as i32);
+                particle.light = match lit {
+                    Some((last, value)) if last == cell => value,
+                    _ => light(cell[0], cell[1], cell[2]),
+                };
+                lit = Some((cell, particle.light));
             }
             alive
         });
