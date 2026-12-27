@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 88 % |
 | 9. Network and protocol | 88 % | 82 % |
 | 10. Client basics | 86 % | 69 % |
-| **All** | **83 %** | **76 %** |
+| **All** | **83 %** | **75 %** |
 
 Update the score when a row changes.
 
