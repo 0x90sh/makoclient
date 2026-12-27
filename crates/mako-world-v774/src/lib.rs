@@ -17,6 +17,7 @@ pub mod merchant_ui;
 pub mod motion;
 pub mod position;
 pub mod registry;
+mod rider;
 mod section_decode;
 pub mod sizes;
 pub mod tool;
@@ -51,6 +52,7 @@ pub use registry::{
     EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
     SoundEventRegistry, placed_block_name,
 };
+pub use rider::rider_body_yaw;
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
     BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,

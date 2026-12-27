@@ -1431,10 +1431,10 @@ fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
 
-/// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
-/// `1.21.11-shots-passive2/p2_rider*`.
-const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
-const RIDING_ARM: f32 = -0.343;
+/// A rider's legs (pitch, spread, roll) and the pitch added to its arms, as recorded in
+/// `1.21.11-model-riders`.
+const RIDING_LEG: Vec3 = Vec3::new(-1.4137, 0.3142, 0.0785);
+const RIDING_ARM: f32 = -0.6283;
 /// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
 const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// How far an admiring piglin bows its head.
@@ -1732,13 +1732,28 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         if pose.riding && !pose.sneaking {
             let joint = &mut joints[i];
             match part.name {
-                "right_leg" => joint.angles = Vec3::new(RIDING_LEG.0, -RIDING_LEG.1, 0.0),
-                "left_leg" => joint.angles = Vec3::new(RIDING_LEG.0, RIDING_LEG.1, 0.0),
-                "right_arm" | "left_arm" if matches!(part.anim, PartAnim::Arm { .. }) => {
-                    joint.angles.x += RIDING_ARM;
-                }
+                "right_leg" => joint.angles = RIDING_LEG,
+                "left_leg" => joint.angles = RIDING_LEG * Vec3::new(1.0, -1.0, -1.0),
+                "right_arm" | "left_arm" => match part.anim {
+                    PartAnim::Arm { .. } => joint.angles.x += RIDING_ARM,
+                    PartAnim::SkeletonArm { .. } if !pose.aggressive => {
+                        joint.angles.x += RIDING_ARM;
+                    }
+                    PartAnim::CrossbowArm { .. } if !pose.holding[0] && !pose.holding[1] => {
+                        joint.angles.x += RIDING_ARM;
+                    }
+                    // An enderman's limbs move half as far, and no further than its clamp.
+                    PartAnim::Limb { .. } => joint.angles.x += RIDING_ARM * 0.5,
+                    _ => {}
+                },
                 _ => {}
             }
+        }
+        if pose.riding
+            && let PartAnim::Limb { clamp, .. } = part.anim
+            && clamp > 0.0
+        {
+            joints[i].angles.x = joints[i].angles.x.max(-clamp);
         }
         if pose.sneaking {
             let joint = &mut joints[i];
