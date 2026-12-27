@@ -1178,6 +1178,68 @@ fn emit_fluid(
         }));
     };
 
+    let below = at(0, -1, 0);
+    if same(below).is_none() && !solid(below) {
+        let below_light = cells.flat_light(below);
+        let list = &mut lists[1];
+        for c in FACE_CORNERS[1] {
+            push(
+                list,
+                [c[0] * MODEL_UNITS, 0, c[2] * MODEL_UNITS],
+                [c[0] as f32 * 16.0, c[2] as f32 * 16.0],
+                still,
+                1,
+                below_light,
+            );
+        }
+    }
+
+    for face in 2..6 {
+        let n = i.wrapping_add_signed(FACE_OFFSETS[face]);
+        let beside = cells.padded[n];
+        let covered = cells
+            .models
+            .model(beside)
+            .is_some_and(|m| m.covered & (1 << (face ^ 1)) != 0);
+        if same(n).is_some() || solid(n) || covered {
+            continue;
+        }
+        let along = if face < 4 { 0 } else { 2 };
+        let quad = FACE_CORNERS[face].map(|c| {
+            let h = if c[1] == 1 {
+                tops[c[0] as usize][c[2] as usize]
+            } else {
+                0.0
+            };
+            (
+                [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
+                [
+                    c[along] as f32 * 8.0,
+                    if c[1] == 1 { (1.0 - h) * 8.0 } else { 8.0 },
+                ],
+            )
+        });
+        let still = !fluid.lava && cells.models.stills_water(beside);
+        let tile = if still {
+            cells.models.water_overlay()
+        } else {
+            flowing
+        };
+        for (pos, uv) in quad {
+            push(&mut lists[face], pos, uv, tile, face as u32, light);
+        }
+        if !fluid.lava && !still {
+            // One step in front of the block's own face, which lies in the same plane.
+            let across = if face < 4 { 2 } else { 0 };
+            let inside = &mut lists[FACE_CROSS as usize];
+            for (mut pos, uv) in quad.into_iter().rev() {
+                pos[across] = pos[across].clamp(1, MODEL_UNITS - 1);
+                push(inside, pos, uv, tile, face as u32, light);
+            }
+        }
+    }
+
+    // After the sides: from above, the surface lies in front of their inner faces.
     let top_visible =
         !above_same && !(solid(at(0, 1, 0)) && tops.iter().flatten().all(|&h| h >= FLUID_FULL));
     if top_visible {
@@ -1212,59 +1274,6 @@ fn emit_fluid(
         // Seen from inside the fluid too.
         for (pos, uv) in quad.into_iter().rev() {
             push(list, pos, uv, tile, 0, light);
-        }
-    }
-
-    let below = at(0, -1, 0);
-    if same(below).is_none() && !solid(below) {
-        let below_light = cells.flat_light(below);
-        let list = &mut lists[1];
-        for c in FACE_CORNERS[1] {
-            push(
-                list,
-                [c[0] * MODEL_UNITS, 0, c[2] * MODEL_UNITS],
-                [c[0] as f32 * 16.0, c[2] as f32 * 16.0],
-                still,
-                1,
-                below_light,
-            );
-        }
-    }
-
-    for face in 2..6 {
-        let n = i.wrapping_add_signed(FACE_OFFSETS[face]);
-        if same(n).is_some() || solid(n) {
-            continue;
-        }
-        let along = if face < 4 { 0 } else { 2 };
-        let quad = FACE_CORNERS[face].map(|c| {
-            let h = if c[1] == 1 {
-                tops[c[0] as usize][c[2] as usize]
-            } else {
-                0.0
-            };
-            (
-                [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
-                [
-                    c[along] as f32 * 8.0,
-                    if c[1] == 1 { (1.0 - h) * 8.0 } else { 8.0 },
-                ],
-            )
-        });
-        let still = !fluid.lava && cells.models.stills_water(cells.padded[n]);
-        let tile = if still {
-            cells.models.water_overlay()
-        } else {
-            flowing
-        };
-        for (pos, uv) in quad {
-            push(&mut lists[face], pos, uv, tile, face as u32, light);
-        }
-        if !fluid.lava && !still {
-            let inside = &mut lists[FACE_CROSS as usize];
-            for (pos, uv) in quad.into_iter().rev() {
-                push(inside, pos, uv, tile, face as u32, light);
-            }
         }
     }
 }
@@ -1619,29 +1628,40 @@ mod tests {
             "minecraft:oak_sign": {"states": [{"id": 5, "default": true}]},
             "minecraft:torch": {"states": [{"id": 6, "default": true}]}
         }"#;
-        let lowest = |beside: u32| {
-            let around = [
-                [4, 5],
-                [6, 5],
-                [5, 4],
-                [5, 6],
-                [4, 4],
-                [4, 6],
-                [6, 4],
-                [6, 6],
-            ];
+        let around = |beside: u32| {
             let mut blocks = vec![([5, -62, 5], 1)];
-            blocks.extend(around.map(|[x, z]| ([x, -62, z], beside)));
-            let (_, vertices) = fluid_vertices_in(report, &blocks);
-            let top = vertices.iter().filter(|v| v.shade == 0);
-            top.map(|v| v.y - edge(2)).min().unwrap()
+            for (x, z) in (4..7).flat_map(|x| (4..7).map(move |z| (x, z))) {
+                if (x, z) != (5, 5) {
+                    blocks.push(([x, -62, z], beside));
+                }
+            }
+            fluid_vertices_in(report, &blocks)
         };
         let source = MODEL_UNITS * 8 / 9;
-        for kept_up in [2, 3, 4, 5] {
-            assert!(lowest(kept_up).abs_diff(source) <= 1, "{kept_up}");
+        for (beside, kept_up) in [
+            (0, false),
+            (2, true),
+            (3, true),
+            (4, true),
+            (5, true),
+            (6, false),
+        ] {
+            let (_, vertices) = around(beside);
+            let top = vertices.iter().filter(|v| v.shade == 0);
+            let lowest = top.map(|v| v.y - edge(2)).min().unwrap();
+            assert_eq!(lowest + 1 >= source, kept_up, "{beside}: {lowest}");
         }
-        for lower in [0, 6] {
-            assert!(lowest(lower) < source - 10, "{lower}");
+        // Glass and leaves: the still overlay, seen from outside only. A sign: both ways.
+        for (beside, faces, overlay) in [(2, 0, false), (3, 4, true), (4, 4, true), (5, 8, false)] {
+            let (models, vertices) = around(beside);
+            let sides: Vec<_> = vertices.iter().filter(|v| v.shade >= 2).collect();
+            assert_eq!(sides.len(), faces * 4, "{beside}");
+            let tile = if overlay {
+                models.water_overlay()
+            } else {
+                models.fluid_tiles(false)[1]
+            };
+            assert!(sides.iter().all(|v| v.tile == u32::from(tile)), "{beside}");
         }
     }
 

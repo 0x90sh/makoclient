@@ -54,6 +54,8 @@ pub struct V774Model {
     pub occludes: bool,
     /// Every face of the model is hidden when all six neighbours occlude.
     pub enclosed: bool,
+    /// The sides (one bit each, in face order) that solid faces cover completely.
+    pub covered: u8,
     pub is_leaves: bool,
     /// Whether a cell of this block darkens the corners next to it.
     pub shades: bool,
@@ -447,7 +449,13 @@ impl ModelSetV774 {
 }
 
 fn stills_water(short_name: &str) -> bool {
-    short_name.ends_with("glass") || short_name.ends_with("_leaves")
+    short_name.ends_with("glass")
+        || short_name.ends_with("_leaves")
+        || short_name.ends_with("copper_grate")
+        || matches!(
+            short_name,
+            "ice" | "frosted_ice" | "slime_block" | "honey_block"
+        )
 }
 
 const EMITS: u8 = 1;
@@ -617,6 +625,7 @@ impl Builder {
             pass: PASS_CUTOUT as u8,
             occludes: false,
             enclosed: false,
+            covered: 0,
             is_leaves: false,
             shades: false,
             is_liquid: false,
@@ -747,6 +756,7 @@ impl Builder {
             },
             occludes: false,
             enclosed: false,
+            covered: 0,
             is_leaves: false,
             shades: false,
             is_liquid: true,
@@ -922,6 +932,11 @@ impl Builder {
             let index = set.models.len() as u32;
             set.models.push(V774Model {
                 enclosed,
+                covered: if render_class == BlockRenderClass::Opaque && !clear {
+                    covered_sides(&baked_model.quads)
+                } else {
+                    0
+                },
                 start,
                 len: set.quads.len() as u32 - start,
                 box_start,
@@ -978,6 +993,27 @@ fn covers_all_faces(quads: &[mako_assets::BakedQuad]) -> bool {
             span(t1) && span(t2)
         })
     })
+}
+
+/// The sides that the culled faces cover, however many of them share a side (stairs have two).
+fn covered_sides(quads: &[mako_assets::BakedQuad]) -> u8 {
+    let mut area = [0.0f32; 6];
+    for quad in quads {
+        let Some(dir) = quad.cull else { continue };
+        let span = |axis: usize| {
+            let at = quad.positions.iter().map(|p| p[axis]);
+            at.clone().fold(f32::MIN, f32::max) - at.fold(f32::MAX, f32::min)
+        };
+        let [x, y, z] = [span(0), span(1), span(2)];
+        area[dir.index()] += match dir {
+            Dir::Up | Dir::Down => x * z,
+            Dir::North | Dir::South => x * y,
+            Dir::East | Dir::West => y * z,
+        };
+    }
+    (0..6)
+        .filter(|&side| area[side] >= 255.9)
+        .fold(0, |mask, side| mask | 1 << side)
 }
 
 fn classify_tint(short_name: &str) -> TintKind {
@@ -1144,6 +1180,28 @@ mod tests {
         assert_eq!(classify_tint("vine"), TintKind::Foliage);
         assert_eq!(classify_tint("leaf_litter"), TintKind::DryFoliage);
         assert_eq!(classify_tint("snow"), TintKind::None);
+    }
+
+    #[test]
+    fn the_two_halves_of_a_stair_back_cover_its_side() {
+        let half = |cull, bottom: f32| mako_assets::BakedQuad {
+            positions: [
+                [16.0, bottom, 0.0],
+                [16.0, bottom, 16.0],
+                [16.0, bottom + 8.0, 16.0],
+                [16.0, bottom + 8.0, 0.0],
+            ],
+            uvs: [[0.0; 2]; 4],
+            texture: String::new(),
+            tint_index: -1,
+            cull: Some(cull),
+            shade: true,
+            normal: cull,
+        };
+        let back = [half(Dir::East, 0.0), half(Dir::East, 8.0)];
+        assert_eq!(covered_sides(&back), 1 << Dir::East.index());
+        assert_eq!(covered_sides(&back[..1]), 0);
+        assert_eq!(covered_sides(&[]), 0);
     }
 
     #[test]
