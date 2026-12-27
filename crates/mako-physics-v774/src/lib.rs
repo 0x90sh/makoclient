@@ -20,6 +20,7 @@ pub mod player;
 pub mod pose;
 pub mod projectile;
 pub mod raycast;
+pub mod shot;
 mod still_water;
 mod support;
 pub mod vehicle;
@@ -62,6 +63,7 @@ pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
+pub use shot::{Shot, ShotKind, ShotPose};
 pub use still_water::{floats, raycast_still_water};
 pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_wet};
 pub use vehicle::{

@@ -1,0 +1,144 @@
+{
+ "name": "g_line_other",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    3
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Bot"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bot -2.5 4 1.5 -20 20",
+    "item replace entity Bot weapon.mainhand with minecraft:fishing_rod"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "use": "main"
+   }
+  },
+  {
+   "tick": 80,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp Bot -2.5 4 1.5 60 20"
+   ]
+  },
+  {
+   "tick": 120,
+   "server_fake_player": {
+    "name": "Bot",
+    "remove": true
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "pitch": 10.0,
+   "yaw": 10.0,
+   "screenshot": "fly"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": 10.0,
+   "yaw": 10.0,
+   "screenshot": "still"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "pitch": 10.0,
+   "yaw": 10.0,
+   "screenshot": "sneak"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "pitch": 10.0,
+   "yaw": 10.0,
+   "screenshot": "turned"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "loose": true,
+ "entity_state": true,
+ "remote_motion": true
+}

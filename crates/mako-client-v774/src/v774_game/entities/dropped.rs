@@ -244,7 +244,7 @@ impl DroppedItems {
             ) {
                 super::hanging::frame_stack(entity).and_then(|stack| world.item_name(stack.item_id))
             } else {
-                None
+                super::shot_objects::item(world, entity, kind)
             };
             if let Some(name) = item {
                 self.ensure(name, bake);

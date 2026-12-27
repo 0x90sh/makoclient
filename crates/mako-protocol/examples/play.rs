@@ -103,6 +103,7 @@ fn main() -> ExitCode {
                 | PlayEvent::SyncEntityPosition(_)
                 | PlayEvent::TeleportEntity(_)
                 | PlayEvent::EntityMotion(_)
+                | PlayEvent::ProjectilePower(_)
                 | PlayEvent::EntityEvent(_)
                 | PlayEvent::HurtAnimation(_)
                 | PlayEvent::Passengers(_)

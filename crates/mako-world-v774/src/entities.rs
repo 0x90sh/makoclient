@@ -1,3 +1,4 @@
+use mako_protocol::v774::debug::clientbound::ProjectilePower;
 use mako_protocol::v774::entities::clientbound::{
     ACTION_ADD_PLAYER, ACTION_UPDATE_DISPLAY_NAME, ACTION_UPDATE_GAME_MODE, ACTION_UPDATE_HAT,
     ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, AttachEntity,
@@ -25,8 +26,8 @@ const REL_DY: u32 = 1 << 6;
 const REL_DZ: u32 = 1 << 7;
 
 /// A relative move: the client rounds where it thinks the entity is to 1/4096 of a block and
-/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001).
-/// An axis that does not move keeps its exact place (`boat_river_turned`).
+/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001). An
+/// axis without a delta stays as exact as it was (`b_rocket_placed`: 4.15; `c_flow`: 4.3).
 fn moved(position: [f64; 3], dx: i16, dy: i16, dz: i16) -> [f64; 3] {
     let step = |p: f64, d: i16| match d {
         0 => p,
@@ -107,6 +108,8 @@ pub struct Entity {
     pub places: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
+    /// How much a fireball, skull or wind charge pushes itself each tick, once the server said it.
+    pub power: Option<f64>,
     /// How many times the server has listed who sits on it.
     pub seatings: u32,
 }
@@ -170,6 +173,7 @@ impl EntityStore {
                 teleports: 0,
                 moves: 0,
                 motions: 0,
+                power: None,
                 places: 0,
                 seatings: 0,
             },
@@ -307,6 +311,14 @@ impl EntityStore {
         };
         e.velocity = p.velocity.0;
         e.motions = e.motions.wrapping_add(1);
+        true
+    }
+
+    pub fn set_power(&mut self, p: &ProjectilePower) -> bool {
+        let Some(e) = self.entities.get_mut(&p.entity_id) else {
+            return false;
+        };
+        e.power = p.power.is_finite().then_some(p.power);
         true
     }
 

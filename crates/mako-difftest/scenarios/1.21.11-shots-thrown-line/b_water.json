@@ -1,0 +1,162 @@
+{
+ "name": "b_water",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    6
+   ],
+   "to": [
+    8,
+    9,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    14
+   ],
+   "to": [
+    8,
+    9,
+    14
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    7
+   ],
+   "to": [
+    -8,
+    9,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    8,
+    4,
+    7
+   ],
+   "to": [
+    8,
+    9,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    7
+   ],
+   "to": [
+    7,
+    8,
+    13
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:dragon_fireball 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:llama_spit 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:shulker_bullet 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:eye_of_ender 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 116,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "loose": true
+}
