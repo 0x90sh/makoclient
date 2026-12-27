@@ -8090,7 +8090,7 @@ impl Game {
             }
             self.chat.wheel(notches, false);
             let (size, _) = self.gui_geometry();
-            self.pause.scroll(notches, size);
+            self.pause.scroll(notches as f32, size);
         }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
@@ -9595,11 +9595,11 @@ impl ApplicationHandler for Game {
                     self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
                     let (size, _) = self.gui_geometry();
-                    self.pause.scroll(notches, size);
+                    self.pause.scroll(amount, size);
                 } else if self.worlds.is_some() {
                     let (size, _) = self.gui_geometry();
                     if let Some(worlds) = &mut self.worlds {
-                        worlds.scroll(notches, size.1);
+                        worlds.scroll(amount, size.1);
                     }
                 } else if self.inventory_open && !self.bundle_wheel(notches) {
                     if let Some(creative) = &mut self.creative {

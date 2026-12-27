@@ -648,7 +648,7 @@ impl Pause {
         self.options.release();
     }
 
-    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+    pub fn scroll(&mut self, notches: f32, size: (f32, f32)) {
         match self.page {
             Page::Options => self.options.scroll(notches, size),
             Page::Statistics => {
@@ -659,7 +659,7 @@ impl Pause {
                     _ => self.stats.as_ref().map_or(0, Vec::len) as f32 * STAT_ROW,
                 };
                 let max = (content - (bottom - top)).max(0.0);
-                self.stats_scroll = (self.stats_scroll - notches as f32 * STAT_ROW).clamp(0.0, max);
+                self.stats_scroll = (self.stats_scroll - notches * STAT_ROW).clamp(0.0, max);
             }
             _ => {}
         }

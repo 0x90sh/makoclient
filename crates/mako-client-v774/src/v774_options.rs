@@ -1366,6 +1366,8 @@ pub struct OptionsScreen {
     page: Page,
     scroll: f32,
     dragging: Option<Opt>,
+    /// The last pressed widget keeps its white frame (`1.21.11-screens-video/e_press`).
+    pressed: Option<Item>,
     capture: Option<BindRef>,
     binds: Vec<BindRow>,
     /// The languages the search box leaves, and all of them.
@@ -1392,6 +1394,7 @@ impl Default for OptionsScreen {
             page: Page::Options,
             scroll: 0.0,
             dragging: None,
+            pressed: None,
             capture: None,
             binds: Vec::new(),
             languages: Vec::new(),
@@ -1520,6 +1523,7 @@ impl OptionsScreen {
         self.page = page;
         self.scroll = 0.0;
         self.dragging = None;
+        self.pressed = None;
         self.capture = None;
         match page {
             Page::KeyBinds => self.binds = bind_rows(&self.lang),
@@ -1642,11 +1646,12 @@ impl OptionsScreen {
             .sum()
     }
 
-    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+    pub fn scroll(&mut self, notches: f32, size: (f32, f32)) {
         let max = self.max_scroll(size.1);
         // A wheel notch moves a list half a row (measured on Key Binds, rows of 20, run
-        // 51050914126, and on the world list).
-        self.scroll = (self.scroll - notches as f32 * self.row_height() / 2.0).clamp(0.0, max);
+        // 51050914126, and on the world list), and Scroll Sensitivity makes parts of notches
+        // (`1.21.11-screens-wheel`, run 52136469157).
+        self.scroll = (self.scroll - notches * self.row_height() / 2.0).clamp(0.0, max);
     }
 
     fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
@@ -1743,6 +1748,9 @@ impl OptionsScreen {
         let Some(hit) = self.hit(cursor, size) else {
             return Outcome::None;
         };
+        if let Hit::Item(item, _) = hit {
+            self.pressed = Some(item);
+        }
         match hit {
             Hit::Done => self.back(options),
             Hit::Guide => Outcome::OpenUrl(ACCESSIBILITY_URL),
@@ -2086,7 +2094,9 @@ impl OptionsScreen {
             let Some((item, rect)) = self.shown(item, rect) else {
                 continue;
             };
-            let hover = in_list && rect.contains(cursor);
+            let pressed = self.pressed == Some(item);
+            let over = in_list && rect.contains(cursor);
+            let hover = over || pressed;
             match item {
                 Item::Difficulty => {
                     const NAMES: [(&str, &str); 4] = [
@@ -2169,8 +2179,8 @@ impl OptionsScreen {
                     let label = self.texts.out.as_str();
                     match opt.slider(options) {
                         Some(t) => {
-                            let held = self.dragging == Some(opt);
-                            if !draw_slider_widget(ui, rect, t, hover || held, held) {
+                            let lit = over || self.dragging == Some(opt);
+                            if !draw_slider_widget(ui, rect, t, lit, pressed) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
                                     rect.x + t * (rect.w - KNOB_W),
@@ -2178,9 +2188,9 @@ impl OptionsScreen {
                                     KNOB_W,
                                     rect.h,
                                 );
-                                draw_frame(ui, knob, hover || held, true);
+                                draw_frame(ui, knob, lit, true);
                             }
-                            draw_label(ui, rect, label, hover || held, true, TEXT);
+                            draw_label(ui, rect, label, lit, true, TEXT);
                         }
                         None => draw_button(ui, rect, label, true, hover, TEXT),
                     }
@@ -3001,12 +3011,18 @@ mod tests {
     #[test]
     fn scrolling_stays_inside_the_list() {
         let mut screen = screen(Page::Video);
-        screen.scroll(-100, SIZE);
+        screen.scroll(-100.0, SIZE);
         let max = screen.max_scroll(SIZE.1);
         assert!(max > 0.0);
         assert_eq!(screen.scroll, max);
-        screen.scroll(100, SIZE);
+        screen.scroll(100.0, SIZE);
         assert_eq!(screen.scroll, 0.0);
+        // The recorded wheel turns of 1, 1 and 2.5 notches at a sensitivity of 3.
+        for turn in [1.0, 1.0, 2.5] {
+            let amount = crate::v774_controls::scroll_amount(-turn, 3.0, false);
+            screen.scroll(amount, SIZE);
+        }
+        assert_eq!(screen.scroll, (37.5 + 37.5 + 93.75_f32).min(max));
     }
 
     #[test]
