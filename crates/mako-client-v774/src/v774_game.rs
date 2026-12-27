@@ -7646,8 +7646,7 @@ impl Game {
             let (own, entities) = (&self.local, &self.world.entities);
             self.effects.aim_signals(|entity| {
                 if entity == own.entity_id() {
-                    let eye = own.eye();
-                    return Some([eye.x, eye.y - EYE_HEIGHT, eye.z]);
+                    return Some(own.position());
                 }
                 entities.get(entity).map(|entity| entity.position)
             });
