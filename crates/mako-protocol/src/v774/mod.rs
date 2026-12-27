@@ -15,6 +15,7 @@ pub mod play;
 pub mod recipe_book;
 pub mod record;
 pub mod screens;
+pub mod seen_chat;
 pub mod session;
 pub mod slot;
 
