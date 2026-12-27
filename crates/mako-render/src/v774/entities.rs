@@ -84,6 +84,25 @@ fn vertex_color(shade: f32, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32
 /// zombie's legs stand before a plain floor, next to a visible one (`1.21.11-shots-invisible`,
 /// `16_team_names`).
 const SEE_THROUGH: f32 = 0.15;
+/// The two lamps on a player in a screen, in GUI space (y down, z toward the viewer), and the
+/// brightness of a face in full light. Fitted to 36 faces in five poses of the real client's
+/// inventory (Oracle run 52123372154): every face within 0.014, most within 0.005.
+const GUI_LAMPS: [Vec3; 2] = [
+    Vec3::new(-0.172, -0.985, 0.023),
+    Vec3::new(0.141, -0.701, 0.699),
+];
+const GUI_FULL_LIGHT: f32 = 0.988;
+
+/// A face seen from behind (a wing, the inside of a sleeve) is lit as if it looked at the viewer.
+fn gui_shade(normal: Vec3) -> f32 {
+    let normal = normal.normalize_or_zero();
+    let normal = if normal.z < 0.0 { -normal } else { normal };
+    let lamps: f32 = GUI_LAMPS
+        .iter()
+        .map(|lamp| normal.dot(*lamp).max(0.0))
+        .sum();
+    (0.4 + 0.6 * lamps).min(1.0) * GUI_FULL_LIGHT
+}
 
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
 const WHITE_MARK: u8 = 128;
@@ -209,9 +228,23 @@ pub struct EntityMeshV774 {
     nether: bool,
     shadows_hidden: bool,
     glow: glow::GlowMesh,
+    gui_lamps: bool,
 }
 
 impl EntityMeshV774 {
+    /// A mesh in GUI space: its faces are lit by the lamps of the screens, not the world's.
+    pub fn set_gui_lamps(&mut self, on: bool) {
+        self.gui_lamps = on;
+    }
+
+    fn shade(&self, normal: Vec3) -> f32 {
+        if self.gui_lamps {
+            gui_shade(normal)
+        } else {
+            lamps(normal, self.nether)
+        }
+    }
+
     /// Leaves out the ground shadows from now on (the Entity Shadows option).
     pub fn hide_shadows(&mut self, hidden: bool) {
         self.shadows_hidden = hidden;
@@ -528,7 +561,7 @@ impl EntityMeshV774 {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(lamps(quad.normal, self.nether), brightness, tint, alpha);
+            let color = vertex_color(self.shade(quad.normal), brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -564,12 +597,7 @@ impl EntityMeshV774 {
             if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(
-                lamps(quad.normal, self.nether),
-                brightness,
-                light,
-                SEE_THROUGH,
-            );
+            let color = vertex_color(self.shade(quad.normal), brightness, light, SEE_THROUGH);
             let base = self.see_through_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.see_through_vertices.push(EntityVertex {
@@ -591,12 +619,7 @@ impl EntityMeshV774 {
             if !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(
-                lamps(quad.normal, self.nether),
-                1.0,
-                [1.0; 3],
-                LAYER_ALPHA + alpha,
-            );
+            let color = vertex_color(self.shade(quad.normal), 1.0, [1.0; 3], LAYER_ALPHA + alpha);
             let base = self.layer_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.layer_vertices.push(EntityVertex {
@@ -628,7 +651,7 @@ impl EntityMeshV774 {
             [0; 4]
         };
         for quad in quads {
-            let shade = lamps(quad.normal, self.nether);
+            let shade = self.shade(quad.normal);
             let color = light.map(|c| c * shade);
             self.push_corners(quad, slot, tex_size, [color; 4], mark);
         }
