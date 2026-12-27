@@ -19,6 +19,7 @@ pub mod passive_models;
 mod passive_more;
 pub mod primed;
 pub mod projectiles;
+pub(crate) mod see_through;
 pub mod sky_light;
 pub mod starfield;
 mod swim_stroke;
