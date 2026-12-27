@@ -1,9 +1,11 @@
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
+mod by_name;
 pub mod dev_pose;
 pub mod end_crystal;
 pub mod entities;
+mod entity_boxes;
 pub mod flames;
 pub mod glide;
 pub mod hand;
@@ -16,6 +18,7 @@ pub mod passive_models;
 mod passive_more;
 pub mod primed;
 pub mod projectiles;
+mod still_blocks;
 mod swim_stroke;
 pub mod vehicles;
 
@@ -43,6 +46,7 @@ pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,
 };
+pub use still_blocks::StillBlock;
 pub use vehicles::{
     VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
 };
