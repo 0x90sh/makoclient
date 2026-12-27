@@ -2,11 +2,16 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use glam::Vec3;
-use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
+use mako_assets::{
+    BakedModel, BlockAtlas, Blockstate, Dir, ModelJsonCache, Variant, bake_variants_cached,
+    blockstate_path,
+};
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
-use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, registry};
+use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, registry};
+use rustc_hash::FxHashMap;
 
 use super::block_entities;
+use super::prebake::{Pick, Prebaked, prebake};
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
 use crate::player_model::entity_shade;
 use crate::vertex::{
@@ -187,6 +192,23 @@ impl ModelSetV774 {
     }
 
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
+        Self::assemble(registry, read, Prebaked::default())
+    }
+
+    /// Like `build`, but on all cores. `reader` makes a reader of the game's files for each.
+    pub fn build_parallel<R>(registry: &BlockRegistry, reader: impl Fn() -> R + Sync) -> Self
+    where
+        R: FnMut(&str) -> Option<Vec<u8>>,
+    {
+        let prebaked = prebake(registry, &reader);
+        Self::assemble(registry, &mut reader(), prebaked)
+    }
+
+    fn assemble(
+        registry: &BlockRegistry,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        prebaked: Prebaked,
+    ) -> Self {
         let mut set = Self {
             placed: Vec::new(),
             state_to_placed: vec![NOT_PLACED; registry.state_count()],
@@ -204,10 +226,13 @@ impl ModelSetV774 {
         };
         let mut builder = Builder {
             states: HashMap::new(),
-            baked: HashMap::new(),
+            picks: prebaked.picks,
+            models: prebaked.models,
+            baked: FxHashMap::default(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
-            clear_pixels: HashMap::new(),
+            clear_pixels: prebaked.clear_pixels,
+            json: ModelJsonCache::default(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -221,6 +246,7 @@ impl ModelSetV774 {
                 continue;
             };
             set.lights[state_id as usize] = light_flags(&entry.short_name, &info.properties);
+            let mut placed = None;
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -238,13 +264,17 @@ impl ModelSetV774 {
                     builder.entity_model(&mut set, &entry.short_name, &info.properties, shape);
                 // Its block model has no faces but names what the block breaks into: planks for a
                 // chest.
-                let named = builder.block_model(
-                    &mut set,
-                    read,
-                    &entry.short_name,
-                    entry.render_class,
-                    &info.properties,
-                );
+                let named = builder
+                    .pick(read, state_id, &entry.short_name, info)
+                    .and_then(|pick| {
+                        builder.bake(
+                            &mut set,
+                            read,
+                            &entry.short_name,
+                            entry.render_class,
+                            pick.models,
+                        )
+                    });
                 if let (Some(drawn), Some(named)) = (drawn, named) {
                     let particle = set.models[named as usize].particle;
                     if particle != 0 {
@@ -252,26 +282,35 @@ impl ModelSetV774 {
                     }
                 }
                 drawn
-            } else {
-                builder.block_model(
+            } else if let Some(pick) = builder.pick(read, state_id, &entry.short_name, info) {
+                if let Some(parts) = pick.parts {
+                    placed = Some((pick.multipart, parts));
+                }
+                builder.bake(
                     &mut set,
                     read,
                     &entry.short_name,
                     entry.render_class,
-                    &info.properties,
+                    pick.models,
                 )
+            } else {
+                None
             };
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
             set.shifted[state_id as usize] = block_offset(&entry.short_name, 0, 0) != [0.0; 3];
-            if let Some(placed) = builder.placed_model(
-                &mut set,
-                read,
-                &entry.short_name,
-                entry.render_class,
-                &info.properties,
-            ) {
+            if let Some((reseed, parts)) = placed {
+                let placed = Placed {
+                    reseed,
+                    parts: builder.choices(
+                        &mut set,
+                        read,
+                        &entry.short_name,
+                        entry.render_class,
+                        parts,
+                    ),
+                };
                 set.state_to_placed[state_id as usize] = set.placed.len() as u32;
                 set.placed.push(placed);
             }
@@ -541,11 +580,15 @@ struct BakeKey {
 
 struct Builder {
     states: HashMap<String, Option<Blockstate>>,
-    baked: HashMap<BakeKey, Option<u32>>,
+    /// Picked and baked ahead.
+    picks: FxHashMap<BlockState, Pick>,
+    models: FxHashMap<Vec<Variant>, Option<BakedModel>>,
+    baked: FxHashMap<BakeKey, Option<u32>>,
     tile_map: HashMap<String, u16>,
     entity_models: HashMap<String, u32>,
     /// Whether a block texture (animation strips included) has fully clear pixels.
     clear_pixels: HashMap<String, bool>,
+    json: ModelJsonCache,
 }
 
 impl Builder {
@@ -560,9 +603,7 @@ impl Builder {
         if let Some(&known) = self.clear_pixels.get(name) {
             return known;
         }
-        let clear = read(&format!("assets/minecraft/textures/block/{name}.png"))
-            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-            .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0));
+        let clear = has_clear_pixels(read, name);
         self.clear_pixels.insert(name.to_string(), clear);
         clear
     }
@@ -766,25 +807,18 @@ impl Builder {
         Some(index)
     }
 
-    fn block_model(
+    /// Which models the state shows, picked ahead or from its blockstate file.
+    fn pick(
         &mut self,
-        set: &mut ModelSetV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        state: BlockState,
         short_name: &str,
-        render_class: BlockRenderClass,
-        properties: &[(Box<str>, Box<str>)],
-    ) -> Option<u32> {
-        let blockstate = self.blockstate(read, short_name)?;
-        let prop_refs: Vec<(&str, &str)> = properties
-            .iter()
-            .map(|(k, v)| (k.as_ref(), v.as_ref()))
-            .collect();
-        let resolved: Vec<Variant> = blockstate
-            .resolve(&prop_refs)
-            .into_iter()
-            .cloned()
-            .collect();
-        self.bake(set, read, short_name, render_class, resolved)
+        info: &BlockStateInfo,
+    ) -> Option<Pick> {
+        if let Some(pick) = self.picks.remove(&state) {
+            return Some(pick);
+        }
+        Some(Pick::new(self.blockstate(read, short_name)?, info))
     }
 
     fn blockstate(
@@ -804,30 +838,16 @@ impl Builder {
             .as_ref()
     }
 
-    /// The choices of a state whose blockstate lists more than one model for a part.
-    fn placed_model(
+    /// The models a block's position picks between, for each part.
+    fn choices(
         &mut self,
         set: &mut ModelSetV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
         short_name: &str,
         render_class: BlockRenderClass,
-        properties: &[(Box<str>, Box<str>)],
-    ) -> Option<Placed> {
-        if render_class == BlockRenderClass::Liquid {
-            return None;
-        }
-        let blockstate = self.states.get(short_name)?.as_ref()?;
-        let prop_refs: Vec<(&str, &str)> = properties
-            .iter()
-            .map(|(k, v)| (k.as_ref(), v.as_ref()))
-            .collect();
-        let reseed = blockstate.is_multipart();
-        let choices: Vec<Vec<(u32, Variant)>> = blockstate
-            .choices(&prop_refs)?
-            .into_iter()
-            .map(|part| part.into_iter().map(|(w, v)| (w, v.clone())).collect())
-            .collect();
-        let parts = choices
+        parts: Vec<Vec<(u32, Variant)>>,
+    ) -> Box<[Choice]> {
+        parts
             .into_iter()
             .map(|part| {
                 let mut total = 0i32;
@@ -842,8 +862,7 @@ impl Builder {
                     .collect();
                 Choice { upto }
             })
-            .collect();
-        Some(Placed { reseed, parts })
+            .collect()
     }
 
     fn bake(
@@ -865,8 +884,11 @@ impl Builder {
         if let Some(found) = self.baked.get(&key) {
             return *found;
         }
-        let resolved: Vec<&Variant> = key.variants.iter().collect();
-        let baked = bake_variants(read, &resolved);
+        let ahead = self.models.get(&key.variants).cloned();
+        let baked = ahead.unwrap_or_else(|| {
+            let resolved: Vec<&Variant> = key.variants.iter().collect();
+            bake_variants_cached(read, &resolved, &mut self.json)
+        });
         let built = baked.map(|baked_model| {
             let start = set.quads.len() as u32;
             for quad in &baked_model.quads {
@@ -960,6 +982,13 @@ fn joined(name: &str) -> Joined {
         _ if name.ends_with("copper_grate") => Joined::All,
         _ => Joined::None,
     }
+}
+
+/// Whether a block texture has a fully clear pixel.
+pub(super) fn has_clear_pixels(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, name: &str) -> bool {
+    read(&format!("assets/minecraft/textures/block/{name}.png"))
+        .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+        .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0))
 }
 
 fn covers_all_faces(quads: &[mako_assets::BakedQuad]) -> bool {
@@ -1199,6 +1228,9 @@ mod tests {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
         let assets = sample_assets();
         let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+
+        let parallel = ModelSetV774::build_parallel(&reg, || |p: &str| assets.get(p).cloned());
+        assert_eq!(format!("{set:?}"), format!("{parallel:?}"));
 
         assert!(set.model(0).is_none());
 

@@ -1672,7 +1672,7 @@ impl App {
                 }
                 menu
             },
-            modern: options.modern.then(crate::v774_shell::Shell::start),
+            modern: options.modern.then(crate::v774_shell::Shell::default),
             hosted: None,
             hosted_cursor: None,
             in_game: false,
@@ -10037,6 +10037,9 @@ impl App {
         if self.frames == 1 {
             crate::startup::mark("first frame drawn");
             crate::telemetry::reached(crate::telemetry::Phase::FirstFrame);
+            if let Some(shell) = &mut self.modern {
+                shell.load();
+            }
         }
         self.fps_frames += 1;
         #[cfg(feature = "frame-log")]

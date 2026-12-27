@@ -339,11 +339,18 @@ impl VersionJar {
             .filter(|n| !n.contains('/'))
             .map(str::to_string)
             .collect();
+        let baked: Vec<_> = names
+            .par_iter()
+            .with_min_len(crate::READS_PER_JOB)
+            .map_init(
+                || (self.clone(), FxHashMap::default()),
+                |(jar, json_cache), name| jar.bake_item(name, icons, atlas, atlas_size, json_cache),
+            )
+            .collect();
         let mut models = HashMap::new();
         let mut held = HashMap::new();
-        let mut json_cache: FxHashMap<String, Arc<Value>> = FxHashMap::default();
-        for name in names {
-            match self.bake_item(&name, icons, atlas, atlas_size, &mut json_cache) {
+        for (name, item) in names.into_iter().zip(baked) {
+            match item {
                 Ok(Some((model, hand))) => {
                     held.insert(name.clone(), hand);
                     models.insert(name, model);
