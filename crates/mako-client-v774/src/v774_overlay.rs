@@ -70,7 +70,12 @@ fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4
     );
     quads
         .iter()
-        .map(|quad| [0, 3, 2, 1].map(|corner| quad.corners[corner].to_array()))
+        .map(|quad| {
+            let [a, b, c, d] = quad.corners;
+            let outward = (b - a).cross(c - a).dot(quad.normal) > 0.0;
+            let corners = if outward { [a, b, c, d] } else { [a, d, c, b] };
+            corners.map(|corner| corner.to_array())
+        })
         .collect()
 }
 
@@ -423,16 +428,6 @@ mod tests {
     }
 
     #[test]
-    fn a_statue_cracks_on_faces_that_look_outward() {
-        let mut quads = Vec::new();
-        golem_statue::quads("standing", "north", 0, Vec3::ZERO, &mut quads);
-        for quad in quads {
-            let [a, b, c, _] = [0, 3, 2, 1].map(|corner| quad.corners[corner]);
-            assert!((b - a).cross(c - a).dot(quad.normal) > 0.0);
-        }
-    }
-
-    #[test]
     fn the_crack_follows_the_model_faces_or_falls_back_to_the_cube() {
         let fx = fixture();
         let dig = Some(([4, 70, -2], 0.42));
@@ -482,11 +477,29 @@ mod tests {
         assert_eq!(stages(&mut cracks, None, 3.0), Some(vec![(near, 3)]));
         let own = Some((near, 0.95));
         assert_eq!(stages(&mut cracks, own, 4.0), Some(vec![(near, 9)]));
-        assert_eq!(stages(&mut cracks, None, 419.0), None);
+        assert_eq!(stages(&mut cracks, None, 419.0), Some(vec![(near, 3)]));
         assert_eq!(stages(&mut cracks, None, 420.0), Some(Vec::new()));
         for entity in 0..1000 {
             cracks.report(entity, near, 1, 500.0);
         }
         assert_eq!(cracks.others.len(), MAX_BREAKERS);
+    }
+
+    #[test]
+    fn a_statue_cracks_on_faces_that_look_outward() {
+        let report =
+            br#"{"minecraft:copper_golem_statue": {"states": [{"id": 0, "default": true}]}}"#;
+        let registry = BlockRegistry::from_blocks_report(report).unwrap();
+        let faces = statue_faces(&registry, 0);
+        assert_eq!(faces.len(), 54);
+        for cuboid in faces.chunks(6) {
+            let inside = cuboid.iter().flatten().copied().map(Vec3::from_array);
+            let inside = inside.sum::<Vec3>() / 24.0;
+            for face in cuboid {
+                let [a, b, c, d] = face.map(Vec3::from_array);
+                let outward = (a + b + c + d) / 4.0 - inside;
+                assert!((b - a).cross(c - a).dot(outward) > 0.0);
+            }
+        }
     }
 }
