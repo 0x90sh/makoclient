@@ -7,7 +7,8 @@ use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolde
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
-use crate::held_name::{self, HeldName};
+use crate::held_name;
+use crate::v774_held_name::HeldName;
 
 pub mod bundle_tooltip;
 pub mod item_bars;
@@ -1784,9 +1785,7 @@ enum Bar {
 #[derive(Default)]
 pub struct Hud {
     vitals: Vitals,
-    held: HeldName,
-    held_title: Vec<FlatSpan>,
-    held_seen: Slot,
+    pub held: HeldName,
     /// The theme's crosshair and hotbar colours; empty draws the vanilla sprites untinted.
     colors: mako_mods::HudColors,
     pub locator: Locator,
@@ -1801,27 +1800,7 @@ impl Hud {
         self.colors = colors;
     }
 
-    /// Called every frame with the main hand stack; `name` runs only when the
-    /// stack changed, so a frame with the same item allocates nothing.
-    pub fn set_held(&mut self, slot: &Slot, name: impl FnOnce() -> Vec<FlatSpan>) {
-        if *slot == self.held_seen {
-            return;
-        }
-        self.held_seen.clone_from(slot);
-        let spans = if slot.is_empty() { Vec::new() } else { name() };
-        if spans.is_empty() {
-            self.held_title.clear();
-            self.held.change(None);
-            return;
-        }
-        let text: String = spans.iter().map(|span| span.text.as_str()).collect();
-        let key = u16::try_from(slot.item_id).unwrap_or(u16::MAX);
-        self.held.change(Some((key, text)));
-        self.held_title = spans;
-    }
-
     pub fn advance(&mut self, dt: f32, input: &HudInput) {
-        self.held.advance(dt);
         self.locator.advance(dt);
         if !bars_visible(input.game_mode) {
             return;
@@ -1931,10 +1910,10 @@ impl Hud {
         let Some(alpha) = self.held.alpha() else {
             return;
         };
-        let text_width = spans_width(ui, &self.held_title);
+        let text_width = spans_width(ui, self.held.spans());
         let x = ((width - text_width) / 2.0).floor();
         let y = held_name::name_top(height, bars_visible(input.game_mode));
-        draw_spans(ui, (x, y), &self.held_title, alpha, true);
+        draw_spans(ui, (x, y), self.held.spans(), alpha, true);
     }
 
     fn experience(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
@@ -2190,58 +2169,10 @@ mod tests {
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
 
-    fn stack(item_id: i32, count: i32) -> Slot {
-        Slot {
-            count,
-            item_id,
-            added: Vec::new(),
-            removed: Vec::new(),
-        }
-    }
-
-    fn span(text: &str) -> Vec<FlatSpan> {
-        vec![FlatSpan {
-            text: text.to_string(),
-            color: 0xffffff,
-            bold: false,
-            marks: 0,
-            events: None,
-        }]
-    }
-
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
         // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
         assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
-    }
-
-    #[test]
-    fn the_held_name_is_built_only_when_the_stack_changes() {
-        let mut hud = Hud::default();
-        let mut builds = 0;
-        let frames = [
-            stack(1, 1),
-            stack(1, 1),
-            stack(1, 1),
-            stack(2, 1),
-            stack(2, 1),
-        ];
-        for slot in &frames {
-            hud.set_held(slot, || {
-                builds += 1;
-                span("Item")
-            });
-        }
-        assert_eq!(builds, 2);
-        // A count change is a new stack too (the name may carry it).
-        hud.set_held(&stack(2, 3), || {
-            builds += 1;
-            span("Item")
-        });
-        assert_eq!(builds, 3);
-        // Emptying the hand never asks for a name.
-        hud.set_held(&Slot::empty(), || panic!("empty hand has no name"));
-        hud.set_held(&Slot::empty(), || panic!("still empty"));
     }
 
     fn input() -> HudInput {

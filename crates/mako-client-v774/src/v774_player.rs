@@ -581,6 +581,10 @@ pub struct LocalPlayer {
     /// client sends a change one tick after the key (`1.21.11-held-key`).
     sent_slot: i16,
     due_slot: i16,
+    /// The slot the held item name is of (the one told to the server on the last tick), and the
+    /// ticks the HUD has not counted yet.
+    named_slot: i16,
+    hud_ticks: u32,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     offhand: Slot,
@@ -1574,6 +1578,8 @@ impl LocalPlayer {
             held_use: HeldUse::default(),
             sent_slot: 0,
             due_slot: 0,
+            named_slot: 0,
+            hud_ticks: 0,
             held: Slot::empty(),
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
@@ -2396,6 +2402,17 @@ impl LocalPlayer {
 
     pub fn selected_slot(&self) -> i16 {
         self.interactor.selected_slot()
+    }
+
+    /// The slot whose item the name above the hotbar is of: a key's change reaches it one tick
+    /// after the hotbar (`1.21.11-shots-held-name`).
+    pub fn named_slot(&self) -> i16 {
+        self.named_slot
+    }
+
+    /// The ticks run since the last call.
+    pub fn take_hud_ticks(&mut self) -> u32 {
+        std::mem::take(&mut self.hud_ticks)
     }
 
     pub fn apply_held_slot(&mut self, slot: i32) {
@@ -3681,6 +3698,8 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.named_slot = self.due_slot;
+        self.hud_ticks = self.hud_ticks.saturating_add(1);
         self.tick_fov();
         self.tick_distortion(world);
         self.dead_ticks = if self.dead {
@@ -6048,6 +6067,64 @@ mod tests {
             out.clear();
         }
         assert_eq!(ours, real);
+    }
+
+    /// `1.21.11-shots-held-name` `03_key`: the name above the hotbar comes with the held-slot
+    /// packet, one tick after the key, and the frames show it (glyph brightness over the floor)
+    /// full up to tick 91, fading from 92 and gone on 100.
+    #[test]
+    fn the_held_name_shows_on_the_real_clients_ticks() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-shots-held-name/03_key.json"
+        ))
+        .unwrap();
+        let told = trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tick| {
+                let mut packets = tick["packets"].as_array().into_iter().flatten();
+                packets.any(|packet| packet["type"] == "held_item")
+            })
+            .and_then(|tick| tick["tick"].as_u64())
+            .unwrap();
+        let item = |item_id| Slot {
+            count: 1,
+            item_id,
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        let hotbar = [item(1), item(2)];
+        let name = || {
+            vec![crate::v774_chat::FlatSpan {
+                text: "Apple".to_string(),
+                color: 0xffffff,
+                bold: false,
+                marks: 0,
+                events: None,
+            }]
+        };
+        let (mut local, _) = joined();
+        let flat = world();
+        let mut out = Vec::new();
+        let mut held = crate::v774_held_name::HeldName::default();
+        let mut shown = Vec::new();
+        for tick in 0..=103 {
+            if tick == 60 {
+                local.select_slot(1);
+            }
+            local.advance(0.05, Input::default(), &flat, &mut out);
+            let stack = &hotbar[local.named_slot() as usize];
+            held.tick(local.take_hud_ticks(), stack, name);
+            shown.push(held.alpha().map(|alpha| (alpha * 255.0).round() as i32));
+        }
+        assert_eq!(told, 61);
+        assert_eq!(shown[60], None);
+        assert!(shown[61..=91].iter().all(|alpha| *alpha == Some(255)));
+        assert_eq!(
+            shown[92..=100],
+            [230, 204, 179, 153, 128, 102, 76, 51, 0].map(|alpha| (alpha > 0).then_some(alpha))
+        );
     }
 
     /// `1.21.11-wheel`: a wheel turn is told on the next tick, and before a dig or a drop sent
