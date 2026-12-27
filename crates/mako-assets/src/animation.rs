@@ -5,6 +5,8 @@ use crate::{BlockAtlas, Image, MipRule, finish_texture};
 const MAX_SEQUENCE: usize = 4096;
 const MAX_FRAME_TIME: u32 = 100_000;
 const MAX_ANIMATED_BYTES: usize = 64 * 1024 * 1024;
+/// The most memory the frames of all animated tiles may take together.
+pub(crate) const MAX_ANIMATIONS_BYTES: usize = 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileAnimation {
@@ -96,11 +98,13 @@ pub(crate) fn tile_origin(atlas: &BlockAtlas, name: &str) -> Option<(u32, u32, u
     fits.then_some((x as u32, y as u32, size as u32))
 }
 
+/// `left` is what the frames may still take of [`MAX_ANIMATIONS_BYTES`].
 pub(crate) fn build(
     atlas: &BlockAtlas,
     name: &str,
     strip: &Image,
     mcmeta: &[u8],
+    left: &mut usize,
 ) -> Option<TileAnimation> {
     let meta = meta(mcmeta)?;
     let width = strip.width;
@@ -112,7 +116,8 @@ pub(crate) fn build(
         return None;
     }
     let (x, y, size) = tile_origin(atlas, name)?;
-    if size as usize * size as usize * 4 * count as usize > MAX_ANIMATED_BYTES {
+    let bytes = size as usize * size as usize * 4 * count as usize;
+    if bytes > MAX_ANIMATED_BYTES {
         return None;
     }
     let sequence: Vec<(u32, u32)> = match &meta.frames {
@@ -128,6 +133,9 @@ pub(crate) fn build(
     if sequence.len() < 2 {
         return None;
     }
+    // The smaller copies take up to a third more.
+    let copies = if atlas.mips.is_some() { bytes / 3 } else { 0 };
+    *left = left.checked_sub(bytes + copies)?;
     let mut frames: Vec<Vec<u8>> = (0..count).map(|i| scaled_frame(strip, i, size)).collect();
     let mips = if atlas.mips.is_some() {
         let rule = MipRule::from_mcmeta(mcmeta);
@@ -294,6 +302,31 @@ mod tests {
 
     use super::*;
     use crate::UvRect;
+
+    fn build(
+        atlas: &BlockAtlas,
+        name: &str,
+        strip: &Image,
+        mcmeta: &[u8],
+    ) -> Option<TileAnimation> {
+        super::build(atlas, name, strip, mcmeta, &mut { MAX_ANIMATIONS_BYTES })
+    }
+
+    #[test]
+    fn frames_that_no_longer_fit_the_budget_are_left_out() {
+        let json = br#"{"animation":{}}"#;
+        let mut left = 5 * 16;
+        assert!(super::build(&atlas(), "t", &strip(3), json, &mut left).is_some());
+        assert_eq!(left, 2 * 16);
+        assert!(super::build(&atlas(), "t", &strip(3), json, &mut left).is_none());
+        let with_copies = BlockAtlas {
+            mips: Some(Vec::new()),
+            ..atlas()
+        };
+        let mut left = 4 * 16;
+        assert!(super::build(&with_copies, "t", &strip(3), json, &mut left).is_some());
+        assert_eq!(left, 0);
+    }
 
     fn strip(frames: u32) -> Image {
         let rgba = (0..frames)
