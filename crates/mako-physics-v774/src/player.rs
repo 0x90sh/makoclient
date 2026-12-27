@@ -126,6 +126,8 @@ pub struct Pusher {
 
 // A float 0.05 widened to double: the recordings match it to the last bit.
 const PUSH_STRENGTH: f64 = 0.05f32 as f64;
+/// The default of the Sprint Window option.
+const SPRINT_WINDOW: u8 = 7;
 const PUSH_MIN_OFFSET: f64 = 0.01;
 
 pub fn movement_flags(on_ground: bool, horizontal_collision: bool) -> u8 {
@@ -215,7 +217,16 @@ pub struct Player {
     move_input: (f32, f32),
     pub vertical_collision: bool,
     pub pose: Pose,
+    /// The sprint flag, which the server's entity data overwrites.
     pub sprinting: bool,
+    /// The movement speed holds the sprint bonus. The client adds and removes it when it starts
+    /// and stops a sprint itself; the server's attributes replace it, its sprint flag does not.
+    pub sprint_speed: bool,
+    /// Ticks a second press of the forward key still starts a sprint, and what a press sets them
+    /// to (the Sprint Window option).
+    sprint_tap: u8,
+    pub sprint_window: u8,
+    forward_was_down: bool,
     pub crouching: bool,
     /// Spectator mode: always flying, through every block and fluid.
     pub spectator: bool,
@@ -313,6 +324,10 @@ impl Player {
             vertical_collision: false,
             pose: Pose::Standing,
             sprinting: false,
+            sprint_speed: false,
+            sprint_tap: 0,
+            sprint_window: SPRINT_WINDOW,
+            forward_was_down: false,
             crouching: false,
             swimming: false,
             fall_flying: false,
@@ -366,7 +381,13 @@ impl Player {
     pub fn slow_after_hit(&mut self) {
         self.velocity[0] *= 0.6;
         self.velocity[2] *= 0.6;
-        self.sprinting = false;
+        self.set_sprinting(false);
+    }
+
+    /// The client starts or ends a sprint itself.
+    pub fn set_sprinting(&mut self, sprinting: bool) {
+        self.sprinting = sprinting;
+        self.sprint_speed = sprinting;
     }
 
     /// Entity pushing, fitted to the 1.21.11 recordings in
@@ -523,7 +544,6 @@ impl Player {
         self.position = [new_x, new_y, new_z];
         self.yaw = new_yaw;
         self.pitch = new_pitch;
-        self.fall_distance = 0.0;
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
@@ -550,7 +570,7 @@ impl Player {
         };
 
         self.velocity = [0.0; 3];
-        self.sprinting = false;
+        self.set_sprinting(false);
         self.swimming = false;
         self.fall_flying = false;
         self.crouching = false;
@@ -848,15 +868,18 @@ impl Player {
         let has_food = self.food_level > 6 || self.abilities.may_fly;
         let shallow = self.in_water && !under_water && !self.abilities.flying;
         let wall = self.horizontal_collision && !self.minor_horizontal_collision && !self.swimming;
-        if input.sprint
+        let blocked = self.blocks_sprint_start(input, under_water);
+        let tapped = self.tap_forward(input, blocked);
+        if !self.sprinting
+            && (input.sprint || tapped)
             && input.has_forward_impulse()
-            && !self.blocks_sprint_start(input, under_water)
+            && !blocked
             && has_food
             && !wall
             && !shallow
             && self.effects.blindness == 0
         {
-            self.sprinting = true;
+            self.set_sprinting(true);
         }
         if !self.sprinting {
             return;
@@ -874,8 +897,26 @@ impl Player {
                 || shallow
         };
         if stop {
-            self.sprinting = false;
+            self.set_sprinting(false);
         }
+    }
+
+    /// Whether the forward key went down a second time within the sprint window. Walking back,
+    /// sneaking and using an item in between start the count over (`1.21.11-double-tap`).
+    pub fn tap_forward(&mut self, input: Input, blocked: bool) -> bool {
+        let forward = input.has_forward_impulse();
+        let pressed = forward && !self.forward_was_down;
+        self.forward_was_down = forward;
+        self.sprint_tap = self.sprint_tap.saturating_sub(1);
+        if blocked || input.backward {
+            self.sprint_tap = 0;
+        }
+        if !pressed || blocked {
+            return false;
+        }
+        let tapped = self.sprint_tap > 0;
+        self.sprint_tap = if tapped { 0 } else { self.sprint_window };
+        tapped
     }
 
     fn refresh_eyes_in_water(&mut self, world: &impl CollisionWorld) {
@@ -1412,7 +1453,7 @@ impl Player {
 
     fn effective_ground_speed(&self) -> f32 {
         let mut base = self.attributes.movement_speed;
-        if self.sprinting {
+        if self.sprint_speed {
             base *= 1.0 + SPRINT_SPEED_MODIFIER;
         }
         // Speed and slowness arrive as `movement_speed` modifiers in Update
@@ -2366,6 +2407,26 @@ mod tests {
         fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
             true
         }
+    }
+
+    #[test]
+    fn the_sprint_window_is_the_ticks_between_two_presses() {
+        let forward = Input {
+            forward: true,
+            ..Input::default()
+        };
+        let second_press = |window: u8, gap: u32| {
+            let mut p = Player::new(0.5, 64.0, 0.5, 0.0, 0.0);
+            p.sprint_window = window;
+            assert!(!p.tap_forward(forward, false));
+            for _ in 1..gap {
+                assert!(!p.tap_forward(Input::default(), false));
+            }
+            p.tap_forward(forward, false)
+        };
+        assert!(second_press(7, 6) && !second_press(7, 7));
+        assert!(second_press(4, 3) && !second_press(4, 4));
+        assert!(!second_press(0, 2));
     }
 
     #[test]
