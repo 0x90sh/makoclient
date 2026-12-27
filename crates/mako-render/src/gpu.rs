@@ -202,6 +202,8 @@ pub struct Renderer {
     /// The panorama in the 1.21.11 look, not the 1.8.9 title's.
     panorama_plain: bool,
     panorama_time: f64,
+    /// Whether the panorama has its pictures: without them it draws nothing.
+    panorama_loaded: bool,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -1161,6 +1163,7 @@ impl Renderer {
             panorama_active: false,
             panorama_plain: false,
             panorama_time: 0.0,
+            panorama_loaded: false,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1642,7 +1645,9 @@ impl Renderer {
     }
 
     pub fn set_panorama_textures(&mut self, faces: &[Image; 6]) -> bool {
-        self.panorama.set_textures(faces)
+        let set = self.panorama.set_textures(faces);
+        self.panorama_loaded |= set;
+        set
     }
 
     pub fn set_panorama(&mut self, active: bool, seconds: f64) {
@@ -2387,13 +2392,15 @@ impl Renderer {
             b: f64::from(environment.fog[2]),
             a: 1.0,
         };
+        // The panorama fills the screen, so nothing under it is drawn. A blur shows the world.
+        let panorama_only = self.panorama_active && self.panorama_loaded && blur.is_none();
         let gpu_culled = self.world.culls_on_gpu();
         let split = self.world.culls_this_frame() && self.world.cull_splits();
-        if self.world.culls_this_frame() {
+        if self.world.culls_this_frame() && !panorama_only {
             self.cull_readback = self.world.cull_early(&mut encoder);
             timer.mark_encoder(&mut encoder, Section::Cull);
         }
-        {
+        if !panorama_only {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2533,6 +2540,7 @@ impl Renderer {
             .filter(|_| !self.panorama_active);
         if let Some(scaled) = scaled
             && !motion_reads_scaled
+            && !panorama_only
             && upscaler.is_none()
         {
             scaled.draw(&mut encoder, scene_view);
