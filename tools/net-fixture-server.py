@@ -297,6 +297,8 @@ def configure(conn, spec, recorded, extra):
 
 
 def join(conn, spec, extra):
+    # The real client drops out when chunks come before it has switched its own side to play.
+    time.sleep(0.1)
     conn.started = time.monotonic()
     body = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     body += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
