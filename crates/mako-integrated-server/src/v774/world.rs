@@ -163,9 +163,10 @@ impl FlatWorld {
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
         let dimension = self.dimension;
-        let sections = self.column_mut(cx, cz).clone();
+        self.column_mut(cx, cz);
+        let sections = &self.chunks[&(cx, cz)];
         let table = self.opacity.as_ref();
-        encode_chunk(dimension, cx, cz, &sections, &|state| {
+        encode_chunk(dimension, cx, cz, sections, &|state| {
             opacity_of(table, &[], state)
         })
     }
@@ -226,23 +227,24 @@ fn bits_for(max_value: usize) -> u8 {
     (usize::BITS - max_value.leading_zeros()).max(1) as u8
 }
 
-fn pack_longs(bits: u8, values: impl Iterator<Item = u64>, entries: usize) -> Vec<i64> {
+fn packed_longs(
+    bits: u8,
+    mut values: impl Iterator<Item = u64>,
+    entries: usize,
+) -> impl Iterator<Item = i64> {
     let per_long = 64 / usize::from(bits);
-    let mut values = values;
-    (0..entries.div_ceil(per_long))
-        .map(|_| {
-            let mut long = 0u64;
-            for slot in 0..per_long {
-                let Some(value) = values.next() else { break };
-                long |= value << (slot * usize::from(bits));
-            }
-            long as i64
-        })
-        .collect()
+    (0..entries.div_ceil(per_long)).map(move |_| {
+        let mut long = 0u64;
+        for slot in 0..per_long {
+            let Some(value) = values.next() else { break };
+            long |= value << (slot * usize::from(bits));
+        }
+        long as i64
+    })
 }
 
 fn write_packed(out: &mut Vec<u8>, bits: u8, values: impl Iterator<Item = u64>, entries: usize) {
-    for long in pack_longs(bits, values, entries) {
+    for long in packed_longs(bits, values, entries) {
         write_i64(out, long);
     }
 }
@@ -258,16 +260,68 @@ fn section_states(section: &Section) -> Box<[BlockState; SECTION_BLOCKS]> {
     states
 }
 
-fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
-    if let Section::Uniform(state) = section {
-        write_u8(out, 0);
-        write_var_int(out, *state as i32);
-        return if *state == AIR {
-            0
-        } else {
-            SECTION_BLOCKS as i16
-        };
+/// The states of a palette section in the order its cells first use them, and where each of the
+/// section's palette indices went.
+pub(super) fn first_use_order(
+    palette: &[BlockState],
+    indices: &[u8; SECTION_BLOCKS],
+) -> (Vec<BlockState>, [u16; MAX_INDIRECT_PALETTE]) {
+    let mut order: Vec<BlockState> = Vec::with_capacity(palette.len());
+    let mut remap = [u16::MAX; MAX_INDIRECT_PALETTE];
+    for &index in indices {
+        let index = usize::from(index);
+        if remap[index] == u16::MAX {
+            let state = palette[index];
+            let at = order.iter().position(|&s| s == state).unwrap_or_else(|| {
+                order.push(state);
+                order.len() - 1
+            });
+            remap[index] = at as u16;
+        }
     }
+    (order, remap)
+}
+
+fn write_palette(out: &mut Vec<u8>, palette: &[BlockState]) -> u8 {
+    let bits = bits_for(palette.len() - 1).max(4);
+    write_u8(out, bits);
+    write_var_int(out, palette.len() as i32);
+    for &state in palette {
+        write_var_int(out, state as i32);
+    }
+    bits
+}
+
+fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
+    match section {
+        Section::Uniform(state) => {
+            write_u8(out, 0);
+            write_var_int(out, *state as i32);
+            if *state == AIR {
+                0
+            } else {
+                SECTION_BLOCKS as i16
+            }
+        }
+        Section::Palette { palette, indices } => {
+            let (order, remap) = first_use_order(palette, indices);
+            let bits = write_palette(out, &order);
+            write_packed(
+                out,
+                bits,
+                indices.iter().map(|&i| u64::from(remap[usize::from(i)])),
+                SECTION_BLOCKS,
+            );
+            indices
+                .iter()
+                .filter(|&&i| palette[usize::from(i)] != AIR)
+                .count() as i16
+        }
+        Section::Direct(_) => write_direct_container(out, section),
+    }
+}
+
+fn write_direct_container(out: &mut Vec<u8>, section: &Section) -> i16 {
     let states = section_states(section);
     let non_air = states.iter().filter(|&&s| s != AIR).count() as i16;
     let mut palette: Vec<BlockState> = Vec::new();
@@ -292,12 +346,7 @@ fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
             SECTION_BLOCKS,
         );
     } else {
-        let bits = bits_for(palette.len() - 1).max(4);
-        write_u8(out, bits);
-        write_var_int(out, palette.len() as i32);
-        for &state in &palette {
-            write_var_int(out, state as i32);
-        }
+        let bits = write_palette(out, &palette);
         write_packed(out, bits, states.iter().map(|s| lookup[s]), SECTION_BLOCKS);
     }
     non_air
@@ -329,7 +378,7 @@ fn column_tops(dimension: Dimension, sections: &[Section]) -> [i32; COLUMN_CELLS
 }
 
 fn heightmap(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> Vec<i64> {
-    pack_longs(
+    packed_longs(
         bits_for(dimension.height as usize),
         tops.iter().map(|&top| {
             if top == i32::MIN {
@@ -340,6 +389,7 @@ fn heightmap(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> Vec<i64> {
         }),
         COLUMN_CELLS,
     )
+    .collect()
 }
 /// How much sky light a block state takes away, from 0 (air) to 15 (solid).
 pub type LightOpacity = Arc<[u8]>;
@@ -703,13 +753,15 @@ pub fn encode_chunk_biomes(
     opacity: &dyn Fn(BlockState) -> u8,
     biome_at: &dyn Fn(i32, i32) -> u8,
 ) -> ChunkData {
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(sections.len() * 512);
+    let mut biomes = Vec::new();
+    write_biome_container(&mut biomes, cx, cz, biome_at);
     for section in sections {
-        let mut blocks = Vec::new();
-        let non_air = write_block_container(&mut blocks, section);
-        write_i16(&mut data, non_air);
-        data.extend_from_slice(&blocks);
-        write_biome_container(&mut data, cx, cz, biome_at);
+        let count_at = data.len();
+        write_i16(&mut data, 0);
+        let non_air = write_block_container(&mut data, section);
+        data[count_at..count_at + 2].copy_from_slice(&non_air.to_be_bytes());
+        data.extend_from_slice(&biomes);
     }
     let tops = column_tops(dimension, sections);
     let surface = heightmap(dimension, &tops);

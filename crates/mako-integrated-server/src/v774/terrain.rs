@@ -784,7 +784,8 @@ impl TerrainWorld {
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
         let dimension = self.dimension;
-        let sections = self.column_mut(cx, cz).clone();
+        self.column_mut(cx, cz);
+        let sections = &self.chunks[&(cx, cz)];
         let table = self.opacity.as_ref();
         let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
             .into_iter()
@@ -795,7 +796,7 @@ impl TerrainWorld {
             dimension,
             cx,
             cz,
-            &sections,
+            sections,
             &|state| opacity_of(table, &filters, state),
             &|cell_x, cell_z| this.biome_at(cell_x * 4 + 2, cell_z * 4 + 2),
         )
