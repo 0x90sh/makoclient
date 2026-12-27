@@ -28,8 +28,9 @@ impl Queue {
             return;
         }
         let (x, y) = (f64::from(x), f64::from(y));
+        let full = self.waiting.len() >= LIMIT;
         match self.waiting.last_mut() {
-            Some(last) if self.waiting.len() >= LIMIT => {
+            Some(last) if full => {
                 last.0 += x;
                 last.1 += y;
             }
