@@ -6191,6 +6191,7 @@ mod tests {
             "minecraft:wither",
             "minecraft:hunger",
             "minecraft:levitation",
+            "minecraft:nausea",
         ]);
         Arc::new(DigData::new(&items, attributes, effects))
     }
@@ -6264,6 +6265,33 @@ mod tests {
             amplifier: 1,
             duration,
             flags,
+        }
+    }
+
+    /// Strength and turn of the view, fitted to real frames whose effect age and partial tick were
+    /// recorded (oracle run 52139258582, `s05_nausea_full`, Distortion Effects at 100 %). Turns
+    /// repeat every 180 degrees.
+    #[test]
+    fn nausea_grows_and_turns_like_the_real_client() {
+        let mut local = hud_state();
+        let mut out = Vec::new();
+        let nausea = effect_packet(7, 20000, EFFECT_FLAG_BLEND);
+        assert!(local.apply_event(&PlayEvent::MobEffect(nausea), &mut out));
+        let mut age = 0;
+        for (at, partial, strength, turn) in [
+            (62, 0.08, 0.405, 67.5),
+            (102, 0.16, 0.674, 168.1),
+            (122, 0.22, 0.806, 128.7),
+            (182, 0.26, 1.0, 8.8),
+        ] {
+            while age < at {
+                local.tick(Input::default(), &world(), &world(), &mut out);
+                age += 1;
+            }
+            let drawn = |[before, after]: [f32; 2]| before + (after - before) * partial;
+            assert!((drawn(local.nausea) - strength).abs() < 0.004, "{at}");
+            let off = (drawn(local.turn) - turn + 90.0).rem_euclid(180.0) - 90.0;
+            assert!(off.abs() < 0.5, "{at}: {off}");
         }
     }
 
