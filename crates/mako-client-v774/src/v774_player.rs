@@ -2803,6 +2803,11 @@ impl LocalPlayer {
     }
 
     pub fn crosshair_hit(&self, world: &impl CollisionWorld) -> Option<BlockHit> {
+        self.look_ray(world, self.player.attributes.block_interaction_range)
+    }
+
+    /// The block the player looks at within `reach`.
+    pub fn look_ray(&self, world: &impl CollisionWorld, reach: f64) -> Option<BlockHit> {
         if !self.positioned {
             return None;
         }
@@ -2816,9 +2821,21 @@ impl LocalPlayer {
             world,
             eye,
             direction,
-            self.player.attributes.block_interaction_range,
+            reach,
             &mut self.raycast_scratch.borrow_mut(),
         )
+    }
+
+    /// The id of the entity under the crosshair.
+    pub fn looked_entity(
+        &self,
+        world: &mako_world_v774::World,
+        collider: &impl CollisionWorld,
+    ) -> Option<i32> {
+        let block = self.crosshair_hit(collider);
+        let targets = pick_targets(world, self.scale_attribute_id());
+        self.crosshair_entity(block.as_ref(), targets)
+            .map(|entity| entity.id)
     }
 
     fn interact(&mut self, packets: Vec<InteractionPacket>, out: &mut Vec<Outgoing>) {

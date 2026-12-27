@@ -1235,6 +1235,20 @@ impl RegistryLookups {
         Some(tag.as_ref())
     }
 
+    /// The names of the tags of `registry` that hold `id`, sorted.
+    pub fn tags_of(&self, registry: &str, id: i32) -> Vec<&str> {
+        let mut names: Vec<&str> = self
+            .tags
+            .get(registry)
+            .into_iter()
+            .flatten()
+            .filter(|(_, ids)| ids.contains(&id))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {
         self.tag(REGISTRY_ITEM, name)
     }

@@ -74,6 +74,7 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
+use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry, OptionsAction};
 use crate::v774_debug_world;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
@@ -1143,6 +1144,9 @@ pub struct Game {
     server_packs: PlayPacks,
     consent: Option<Consent>,
     pack_screen: Option<PackScreen>,
+    debug_options: Option<DebugOptionsScreen>,
+    server_tick: u32,
+    server_ticks: crate::v774_debug_charts::Samples,
     /// The open link prompt came from the Credits page: its end leads back there.
     credits_link: bool,
     pack_disconnect: Option<String>,
@@ -1442,6 +1446,9 @@ impl Game {
             server_packs: PlayPacks::new(pack_flow),
             consent: None,
             pack_screen: None,
+            debug_options: None,
+            server_tick: 0,
+            server_ticks: Default::default(),
             credits_link: false,
             pack_disconnect: None,
             frame_stats: FrameStats::from_env(),
@@ -1474,6 +1481,7 @@ impl Game {
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
         game.sounds.set_volumes(&game.options);
+        game.debug.entries = Entries::load(Entries::path().as_deref());
         if !game.singleplayer
             && let Some(menu) = &mut game.mod_menu
             && let Some(name) = menu.server_joined(&game.target_name, &mut game.mod_hud.mods)
@@ -4894,6 +4902,7 @@ impl Game {
                 self.advancements.is_open(),
                 self.consent.is_some(),
                 self.pack_screen.is_some(),
+                self.debug_options.is_some(),
                 self.worlds.is_some(),
             ],
         ) {
@@ -5045,6 +5054,10 @@ impl Game {
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
+        let (number, millis) = mako_integrated_server::v774::last_tick();
+        if std::mem::replace(&mut self.server_tick, number) != number {
+            self.server_ticks.push(millis);
+        }
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
@@ -5084,7 +5097,13 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .map(|(pos, progress)| ([pos.x, pos.y, pos.z], progress));
-        let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
+        let debug_text = self.debug.drawn().then(|| self.debug_snapshot(target));
+        let debug_snapshot = debug_text.as_ref().filter(|_| self.debug.shown());
+        let reduced = self.reduced_debug_info();
+        let debug_axes = self.debug.on(Entry::Crosshair, reduced);
+        let chunk_borders =
+            self.debug.chunk_borders || self.debug.on(Entry::ChunkBorders, reduced);
+        let hitboxes = self.debug.hitboxes || self.debug.on(Entry::EntityHitboxes, reduced);
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
             Some(tints) if self.world_on_screen() => {
                 let at = eye.to_array();
@@ -5195,13 +5214,13 @@ impl Game {
                 forward: self.view_cam.forward(),
                 per_pixel: 2.0 * (self.view_cam.fov_y / 2.0).tan() / height,
             };
-            if self.debug.chunk_borders {
+            if chunk_borders {
                 let dimension = &self.world.dimension;
                 let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
                 let feet = self.local.position();
                 v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
             }
-            if self.debug.hitboxes {
+            if hitboxes {
                 v774_debug_world::hitboxes(boxes, &lines, &self.world, self.local.entity_id());
             }
             for (slot, image) in self.entities.drain_uploads() {
@@ -5769,7 +5788,7 @@ impl Game {
             let collider = WorldCollider::new(&self.world, &self.assets.registry)
                 .with_table(&self.assets.physics);
             input.crosshair = self.perspective.is_first()
-                && debug_snapshot.as_ref().is_none_or(|debug| debug.reduced)
+                && !debug_axes
                 && self
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
@@ -6821,9 +6840,10 @@ impl Game {
             }
             // The debug screen's text lies over the screens (real recording).
             if !self.hud_hidden
-                && let Some(snapshot) = &debug_snapshot
+                && let Some(snapshot) = &debug_text
             {
-                self.debug.draw(ui, snapshot);
+                let ticks = self.hosted.is_some().then_some(&self.server_ticks);
+                self.debug.draw(ui, snapshot, ticks);
             }
             let panorama_speed = f64::from(self.options.modern.get(Setting::PanoramaSpeed));
             let panorama = self
@@ -6863,6 +6883,9 @@ impl Game {
             }
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor, Some(&self.assets.containers));
+            }
+            if let Some(screen) = &self.debug_options {
+                screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
             }
             if let Some(consent) = &self.consent {
                 consent.draw(ui, cursor);
@@ -6967,6 +6990,7 @@ impl Game {
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
                                 || self.pack_screen.is_some()
+                                || self.debug_options.is_some()
                                 || self.server_screens.wants_blur()
                                 || self.advancements.wants_blur())),
             );
@@ -7409,6 +7433,22 @@ impl Game {
         }
     }
 
+    /// The Debug Options screen's input; every method does nothing while it is closed.
+    fn debug_options_press(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if let Some(screen) = &mut self.debug_options
+            && screen.press(cursor, size, &mut self.debug.entries) == OptionsAction::Done
+        {
+            self.close_debug_options();
+        }
+    }
+
+    fn close_debug_options(&mut self) {
+        if self.debug_options.take().is_some() {
+            self.debug.entries.save(Entries::path().as_deref());
+            self.set_grab(true);
+        }
+    }
+
     fn close_pack_screen(&mut self) {
         let Some(screen) = self.pack_screen.take() else {
             return;
@@ -7809,6 +7849,17 @@ impl Game {
         let now = Instant::now();
         let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
         match action {
+            // With a screen open the key does nothing here; the real client was only recorded in
+            // the world.
+            DebugAction::Options => {
+                if self.debug_options.is_some() {
+                    self.close_debug_options();
+                } else if self.playing() {
+                    self.debug_options = Some(DebugOptionsScreen::new());
+                    self.set_grab(false);
+                }
+            }
+            DebugAction::FpsCharts => self.debug.toggle_charts(),
             DebugAction::ReloadChunks => {
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
@@ -7972,7 +8023,69 @@ impl Game {
             yaw: self.local.yaw(),
             pitch: self.local.pitch(),
             target,
+            more: self.debug_more(),
         }
+    }
+
+    /// The text of the debug entries that are off by default, for those that are on.
+    fn debug_more(&self) -> v774_debug::More {
+        let reduced = self.reduced_debug_info();
+        let on = |entry| self.debug.on(entry, reduced);
+        let feet = self.local.position().map(|v| v.floor() as i32);
+        let [x, y, z] = feet;
+        let lookups = &self.world.registries;
+        let biome = on(Entry::Biome)
+            .then(|| {
+                let id = self.world.biome(x, y, z)?;
+                lookups.name(v774_debug::BIOME_REGISTRY, i32::from(id))
+            })
+            .flatten();
+        let light = on(Entry::LightLevels).then(|| {
+            let sky = self.world.sky_light(x, y, z).unwrap_or(15);
+            (sky, self.world.block_light(x, y, z).unwrap_or(0))
+        });
+        let looked_block = on(Entry::LookingAtBlock)
+            .then(|| self.looked_block())
+            .flatten();
+        let looked_entity = on(Entry::LookingAtEntity)
+            .then(|| self.local.looked_entity(&self.world, &self.collider()))
+            .flatten()
+            .and_then(|id| self.world.entities.get(id))
+            .and_then(|entity| lookups.entity_type_name(entity.kind));
+        v774_debug::More {
+            biome: biome.map(str::to_string),
+            entities: on(Entry::EntityRenderStats).then(|| self.world.entities.len()),
+            light,
+            looked_block,
+            looked_entity: looked_entity.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    fn collider(&self) -> WorldCollider<'_> {
+        WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics)
+    }
+
+    /// The block under the crosshair up to 20 blocks away, with its state and tags.
+    fn looked_block(&self) -> Option<v774_debug::Looked> {
+        let collider = self.collider();
+        let at = self
+            .local
+            .look_ray(&collider, v774_debug::LOOK_DISTANCE)?
+            .pos;
+        let state = self.world.block(at[0], at[1], at[2])?;
+        let name = self.assets.registry.block_name(state)?;
+        let lookups = &self.world.registries;
+        let tags = lookups
+            .id("minecraft:block", name)
+            .map_or_else(Vec::new, |id| {
+                lookups.tags_of("minecraft:block", id as i32)
+            });
+        Some(v774_debug::Looked {
+            at,
+            state: self.assets.registry.state_name(state)?,
+            tags: tags.into_iter().map(str::to_string).collect(),
+        })
     }
 
     /// Sends what the recipe book wants the server to know, in order.
@@ -8181,6 +8294,22 @@ impl Game {
         }
         if frame.toggle_hud {
             self.hud_hidden = !self.hud_hidden;
+        }
+        if self.debug_options.is_some() {
+            let (size, _) = self.gui_geometry();
+            if let (Some(screen), Some(notches)) = (&mut self.debug_options, frame.wheel) {
+                screen.wheel(size, notches);
+            }
+            for click in std::mem::take(&mut frame.clicks) {
+                self.debug_options_press(click, size);
+            }
+            for (code, text, mods) in std::mem::take(&mut frame.keys) {
+                if code == KeyCode::Escape {
+                    self.close_debug_options();
+                } else if let Some(screen) = &mut self.debug_options {
+                    screen.key(code, text.as_deref(), mods);
+                }
+            }
         }
         if self.pack_screen.is_some() {
             let (size, cursor) = self.gui_geometry();
@@ -8726,6 +8855,7 @@ impl Game {
             || self.worlds.is_some()
             || self.consent.is_some()
             || self.pack_screen.is_some()
+            || self.debug_options.is_some()
     }
 
     fn stopwatch_input(&mut self, code: Option<i32>) -> bool {
@@ -9634,6 +9764,12 @@ impl ApplicationHandler for Game {
                         screen.drag(cursor, size);
                     }
                 }
+                if self.debug_options.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(screen) = &mut self.debug_options {
+                        screen.drag(cursor, size);
+                    }
+                }
                 if self.advancements.is_open() {
                     let (_, cursor) = self.gui_geometry();
                     self.advancements.drag(cursor);
@@ -9660,7 +9796,12 @@ impl ApplicationHandler for Game {
                     self.options.modern.on(Setting::DiscreteScroll),
                 );
                 let notches = crate::wheel::wheel_notches(MouseScrollDelta::LineDelta(0.0, amount));
-                if self.chat.is_open() {
+                if self.debug_options.is_some() {
+                    let (size, _) = self.gui_geometry();
+                    if let Some(screen) = &mut self.debug_options {
+                        screen.wheel(size, notches);
+                    }
+                } else if self.chat.is_open() {
                     self.chat.wheel(notches, self.shift);
                 } else if self.pack_screen.is_some() {
                     let (size, cursor) = self.gui_geometry();
@@ -9718,6 +9859,17 @@ impl ApplicationHandler for Game {
                     && crate::v774_options::button_at(self.gui_geometry().1)
                 {
                     self.sounds.play_button_click();
+                }
+                if self.debug_options.is_some() && self.consent.is_none() {
+                    if button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        if pressed {
+                            self.debug_options_press(cursor, size);
+                        } else if let Some(screen) = &mut self.debug_options {
+                            screen.release();
+                        }
+                    }
+                    return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
@@ -9902,6 +10054,18 @@ impl ApplicationHandler for Game {
                 {
                     if let Some(action) = self.debug.take_action() {
                         self.debug_action(action);
+                    }
+                    return;
+                }
+                if self.debug_options.is_some() && self.consent.is_none() {
+                    if pressed && code == KeyCode::Escape {
+                        self.close_debug_options();
+                    } else if pressed && let Some(screen) = &mut self.debug_options {
+                        let mods = Mods {
+                            ctrl: self.ctrl,
+                            shift: self.shift,
+                        };
+                        screen.key(code, event.text.as_deref(), mods);
                     }
                     return;
                 }

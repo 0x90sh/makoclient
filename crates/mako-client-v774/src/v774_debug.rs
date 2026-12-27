@@ -6,6 +6,8 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
 use crate::keybinds::Bind;
+use crate::v774_debug_charts::{Chart, Samples};
+use crate::v774_debug_options::{Entries, Entry};
 use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
 const TEXT_SIZE: f32 = 8.0;
@@ -49,6 +51,28 @@ pub struct Snapshot {
     pub gui_scale: f32,
     /// `<cores>x <model>` of the processor, when known.
     pub cpu: Option<String>,
+    /// The entries that are off by default; each has text only when it is asked for.
+    pub more: More,
+}
+
+/// What the entries that are off by default say.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct More {
+    pub biome: Option<String>,
+    pub entities: Option<usize>,
+    /// Sky and block light at the feet.
+    pub light: Option<(u8, u8)>,
+    /// The block under the crosshair up to 20 blocks away, and the entity.
+    pub looked_block: Option<Looked>,
+    pub looked_entity: Option<String>,
+}
+
+/// The block under the crosshair with its state and tags.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Looked {
+    pub at: [i32; 3],
+    pub state: String,
+    pub tags: Vec<String>,
 }
 
 /// What the right column says about the graphics adapter.
@@ -64,22 +88,37 @@ pub struct GpuInfo {
 
 /// The processor line of this machine, read once (`<cores>x <model name>`).
 pub fn read_cpu() -> Option<String> {
-    let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
-    let name = info
-        .lines()
-        .find_map(|l| l.strip_prefix("model name"))?
-        .split_once(':')?
-        .1
-        .trim()
-        .to_string();
-    let cores = info.lines().filter(|l| l.starts_with("processor")).count();
+    let cores = std::thread::available_parallelism().ok()?;
+    let name = mako_client_base::debug_screen::cpu_name();
     Some(format!("{cores}x {name}"))
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Line {
+    pub text: String,
+    /// The headline of a block or entity under the crosshair.
+    pub underlined: bool,
+}
+
+impl From<String> for Line {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            underlined: false,
+        }
+    }
+}
+
+impl From<&str> for Line {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Lines {
-    pub left: Vec<String>,
-    pub right: Vec<(String, u32)>,
+    pub left: Vec<Line>,
+    pub right: Vec<Line>,
 }
 
 /// Name of the horizontal direction a yaw faces, with the axis it points
@@ -139,85 +178,187 @@ pub fn split_state(name: &str) -> (&str, Vec<(&str, &str)>) {
     (block, pairs)
 }
 
-pub fn build(snapshot: &Snapshot) -> Lines {
+fn looked_lines(looked: &Looked) -> Vec<Line> {
+    let [x, y, z] = looked.at;
+    let (name, properties) = split_state(&looked.state);
+    let mut lines = vec![
+        Line {
+            text: format!("Targeted Block: {x}, {y}, {z}"),
+            underlined: true,
+        },
+        name.into(),
+    ];
+    lines.extend(
+        properties
+            .iter()
+            .map(|(key, value)| format!("{key}: {value}").into()),
+    );
+    lines.extend(looked.tags.iter().map(|tag| format!("#{tag}").into()));
+    lines
+}
+
+/// The position group: the place without its section, then the section line.
+fn position_lines(snapshot: &Snapshot, place: bool, section: bool) -> Vec<Line> {
     let [x, y, z] = snapshot.position;
     let block = [x, y, z].map(|v| v.floor() as i32);
-    let limit = snapshot
-        .fps_limit
-        .map_or_else(|| "inf".to_string(), |limit| limit.to_string());
-    let mut left = vec![
-        format!(
-            "{} fps T: {limit}{}",
-            snapshot.fps,
-            if snapshot.vsync { " vsync" } else { "" }
-        ),
-        String::new(),
-        format!(" {}-clouds B: {}", snapshot.clouds, snapshot.biome_blend),
-        // Row 3 is the real client's `Filtering:` line; there is no such filtering mode here.
-        String::new(),
-        String::new(),
-    ];
-    // Row 5 memory; rows 6 and 7 are the JVM's allocation rate and allocated lines, which have no
-    // equivalent in a Rust process, so they stay empty and keep the rows below where the real
-    // client has them.
-    left.push(snapshot.memory.map_or_else(String::new, |(used, total)| {
-        format!("Mem: {}% {used}/{total}MB", used * 100 / total.max(1))
-    }));
-    left.extend([String::new(), String::new(), String::new()]);
-    if !snapshot.reduced {
-        left.extend([
-            format!("XYZ: {x:.3} / {y:.5} / {z:.3}"),
-            format!("Block: {} {} {}", block[0], block[1], block[2]),
-            chunk_line(block),
+    let mut lines = Vec::new();
+    if place {
+        lines.extend([
+            format!("XYZ: {x:.3} / {y:.5} / {z:.3}").into(),
+            format!("Block: {} {} {}", block[0], block[1], block[2]).into(),
+            chunk_line(block).into(),
             format!(
                 "Facing: {} ({:.1} / {:.1})",
                 facing(snapshot.yaw),
                 wrapped(snapshot.yaw),
                 snapshot.pitch
-            ),
-            format!("{} FC: 0", snapshot.dimension),
+            )
+            .into(),
+            Line::from(format!("{} FC: 0", snapshot.dimension)),
         ]);
     }
-    left.extend([
-        section_line(block),
-        String::new(),
-        String::new(),
-        "Debug charts: [F3+1] Profiler hidden; [F3+2] FPS + TPS hidden; [F3+3] Ping hidden"
-            .to_string(),
-        "To edit: press [F3+F6]".to_string(),
-    ]);
-    let mut right = vec![(VERSION.to_string(), TEXT_COLOR)];
-    // Rows: 1 blank, 2 the server, 3 blank, 4 the runtime line the real client fills with its Java
-    // version (left out here: there is no Java), then CPU on row 5.
-    if snapshot.cpu.is_some() || snapshot.gpu.is_some() || snapshot.server.is_some() {
-        right.push((String::new(), TEXT_COLOR));
-        right.push((
-            snapshot.server.map_or_else(String::new, |(ms, (tx, rx))| {
-                format!("Integrated server @ {ms:.1}/50.0 ms, {tx} tx, {rx} rx")
-            }),
-            TEXT_COLOR,
-        ));
-        right.push((String::new(), TEXT_COLOR));
-        right.push((String::new(), TEXT_COLOR));
+    if section {
+        lines.push(section_line(block).into());
     }
-    if let Some(cpu) = &snapshot.cpu {
-        right.push((format!("CPU: {cpu}"), TEXT_COLOR));
+    lines
+}
+
+/// The text of the debug screen for the entries that are `on`. `charts` is the line about the
+/// charts while the screen is open.
+///
+/// Read from 14 real frames with different entries on (oracle runs 52136582654 and 52139258582):
+/// the frame rate leads the left column and the version the right one. The single lines come in
+/// the order of their ids, the first half of them (rounded up) on the left. The groups come in the
+/// order of theirs, again the first half on the left, and a group without text counts too.
+pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<String>) -> Lines {
+    let more = &snapshot.more;
+    let mut lines: Vec<Line> = Vec::new();
+    let mut single = |entry, text: Option<Line>| {
+        if on(entry) {
+            lines.extend(text);
+        }
+    };
+    let biome = more.biome.as_ref();
+    single(Entry::Biome, biome.map(|name| format!("Biome: {name}").into()));
+    single(
+        Entry::EntityRenderStats,
+        more.entities.map(|count| format!("E: {count}").into()),
+    );
+    single(
+        Entry::SimplePerformanceImpactors,
+        Some(format!(" {}-clouds B: {}", snapshot.clouds, snapshot.biome_blend).into()),
+    );
+    // The real client's `Filtering:` line; there is no such filtering mode here.
+    single(Entry::SimplePerformanceImpactors, Some("".into()));
+    single(
+        Entry::Tps,
+        Some(snapshot.server.map_or_else(Line::default, |(ms, (tx, rx))| {
+            format!("Integrated server @ {ms:.1}/50.0 ms, {tx} tx, {rx} rx").into()
+        })),
+    );
+
+    let mut groups: Vec<Vec<Line>> = Vec::new();
+    let mut group = |shown: bool, text: Vec<Line>| {
+        if shown {
+            groups.push(text);
+        }
+    };
+    group(on(Entry::ChunkGenerationStats), Vec::new());
+    group(on(Entry::Heightmap), Vec::new());
+    group(
+        on(Entry::LightLevels),
+        more.light
+            .map(|(sky, block)| {
+                let light = sky.max(block);
+                format!("Client Light: {light} ({sky} sky, {block} block)").into()
+            })
+            .into_iter()
+            .collect(),
+    );
+    let block = more.looked_block.as_ref();
+    group(
+        on(Entry::LookingAtBlock),
+        block.map_or_else(Vec::new, looked_lines),
+    );
+    group(
+        on(Entry::LookingAtEntity),
+        more.looked_entity.as_ref().map_or_else(Vec::new, |name| {
+            vec![
+                Line {
+                    text: "Targeted Entity".into(),
+                    underlined: true,
+                },
+                name.as_str().into(),
+            ]
+        }),
+    );
+    group(on(Entry::LookingAtFluid), Vec::new());
+    // The JVM's allocation rate and allocated lines have no equivalent in a Rust process; they stay
+    // empty and keep the rows below where the real client has them.
+    let memory = snapshot.memory.map_or_else(Line::default, |(used, total)| {
+        format!("Mem: {}% {used}/{total}MB", used * 100 / total.max(1)).into()
+    });
+    group(
+        on(Entry::Memory),
+        vec![memory, Line::default(), Line::default()],
+    );
+    let (place, section) = (on(Entry::PlayerPosition), on(Entry::PlayerSectionPosition));
+    group(place || section, position_lines(snapshot, place, section));
+    let mut specs = Vec::new();
+    if snapshot.cpu.is_some() || snapshot.gpu.is_some() {
+        // The runtime line the real client fills with its Java version: there is no Java.
+        specs.push(Line::default());
+        let cpu = snapshot.cpu.as_ref();
+        specs.push(cpu.map_or_else(Line::default, |cpu| format!("CPU: {cpu}").into()));
     }
     if let Some(gpu) = &snapshot.gpu {
-        right.push((
-            format!(
-                "Display: {}x{} ({})",
-                gpu.display.0, gpu.display.1, gpu.vendor
-            ),
-            TEXT_COLOR,
-        ));
-        right.push((gpu.name.clone(), TEXT_COLOR));
-        right.push((gpu.api.clone(), TEXT_COLOR));
+        let (width, height) = gpu.display;
+        specs.extend([
+            Line::from(format!("Display: {width}x{height} ({})", gpu.vendor)),
+            gpu.name.as_str().into(),
+            gpu.api.as_str().into(),
+        ]);
     }
-    // The real default debug screen lists no targeted block, even with a block under the
-    // crosshair (oracle run 50528887089, scenario `11_debug_target`); the snapshot keeps it.
+    group(on(Entry::SystemSpecs), specs);
+
+    let limit = snapshot
+        .fps_limit
+        .map_or_else(|| "inf".to_string(), |limit| limit.to_string());
+    let vsync = if snapshot.vsync { " vsync" } else { "" };
+    let mut left: Vec<Line> = Vec::new();
+    let mut right: Vec<Line> = Vec::new();
+    if on(Entry::Fps) {
+        left.push(format!("{} fps T: {limit}{vsync}", snapshot.fps).into());
+    }
+    if on(Entry::GameVersion) {
+        right.push(VERSION.into());
+    }
+    let half = lines.len().div_ceil(2);
+    let tail = lines.split_off(half);
+    let half = groups.len().div_ceil(2);
+    let last = groups.split_off(half);
+    for (column, lines, groups) in [(&mut left, lines, groups), (&mut right, tail, last)] {
+        for block in std::iter::once(lines).chain(groups) {
+            if block.is_empty() {
+                continue;
+            }
+            if !column.is_empty() {
+                column.push(Line::default());
+            }
+            column.extend(block);
+        }
+    }
+    if let Some(charts) = charts {
+        if !left.is_empty() {
+            left.extend([Line::default(), Line::default()]);
+        }
+        left.extend([charts.into(), "To edit: press [F3+F6]".into()]);
+    }
     Lines { left, right }
 }
+
+/// How far away the debug screen's block is looked for.
+pub const LOOK_DISTANCE: f64 = 20.0;
 
 /// Frames per second over the last full second.
 #[derive(Debug, Default)]
@@ -232,29 +373,20 @@ pub struct FpsCounter {
     rx: std::cell::Cell<u32>,
     tx_shown: u32,
     rx_shown: u32,
+    /// How long the last frames took, in ms.
+    pub times: Samples,
 }
 
-/// This process's resident memory and the machine's total, in MB (Linux; `None` elsewhere).
+/// This process's resident memory and the machine's total, in MB.
 fn read_memory() -> Option<(u64, u64)> {
-    let pages: u64 = std::fs::read_to_string("/proc/self/statm")
-        .ok()?
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()?;
-    let total_kb: u64 = std::fs::read_to_string("/proc/meminfo")
-        .ok()?
-        .lines()
-        .find_map(|l| l.strip_prefix("MemTotal:"))?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
-    Some((pages * 4096 / (1024 * 1024), total_kb / 1024))
+    let used = mako_client_base::debug_screen::process_memory()?;
+    let total = mako_client_base::debug_screen::total_ram()?;
+    Some((used >> 20, total >> 20))
 }
 
 impl FpsCounter {
     pub fn advance(&mut self, dt: f32) {
+        self.times.push(dt * 1000.0);
         self.frames += 1;
         self.elapsed += dt;
         if self.elapsed >= 1.0 {
@@ -305,6 +437,9 @@ pub struct DebugScreen {
     pub hitboxes: bool,
     pub chunk_borders: bool,
     pub frames: FpsCounter,
+    /// The frame and server tick charts of F3+2.
+    charts: bool,
+    pub entries: Entries,
 }
 
 /// What a key pressed with the debug modifier asks the game to do.
@@ -322,10 +457,14 @@ pub enum DebugAction {
     VersionInfo,
     ReloadPacks,
     Switcher,
+    Options,
+    FpsCharts,
 }
 
 /// Each action with the bind that starts it.
-const ACTIONS: [(ModernBind, DebugAction); 12] = [
+const ACTIONS: [(ModernBind, DebugAction); 14] = [
+    (ModernBind::DebugOptions, DebugAction::Options),
+    (ModernBind::DebugFpsCharts, DebugAction::FpsCharts),
     (ModernBind::DebugGameMode, DebugAction::Switcher),
     (ModernBind::DebugReloadChunk, DebugAction::ReloadChunks),
     (ModernBind::DebugShowHitboxes, DebugAction::Hitboxes),
@@ -386,6 +525,21 @@ impl DebugScreen {
 
     pub fn shown(&self) -> bool {
         self.shown
+    }
+
+    /// F3+2: the charts come with the screen, which it opens when it was closed.
+    pub fn toggle_charts(&mut self) {
+        self.charts = !(self.charts && self.shown);
+        self.shown = true;
+    }
+
+    pub fn on(&self, entry: Entry, reduced: bool) -> bool {
+        self.entries.on(entry, self.shown, reduced)
+    }
+
+    /// Whether the screen or one of its lines shows.
+    pub fn drawn(&self) -> bool {
+        self.shown || self.entries.any_always()
     }
 
     /// Feeds a key event. Returns true when the debug screen used the key, so
@@ -459,46 +613,55 @@ impl DebugScreen {
         self.combo = false;
     }
 
-    pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot) {
-        if !snapshot.reduced {
+    pub fn draw(&self, ui: &mut Ui, snapshot: &Snapshot, ticks: Option<&Samples>) {
+        let on = |entry| self.on(entry, snapshot.reduced);
+        if on(Entry::Crosshair) {
             draw_axes(ui, snapshot);
         }
-        let line_step = ui.line_height(TEXT_SIZE) + 1.0;
-        let lines = build(snapshot);
+        let charts = self.shown.then(|| {
+            let state = if self.charts { "visible" } else { "hidden" };
+            format!(
+                "Debug charts: [F3+1] Profiler hidden; [F3+2] FPS + TPS {state}; [F3+3] Ping hidden"
+            )
+        });
+        let lines = build(snapshot, &on, charts);
         let (width, _) = ui.size();
         for (row, line) in lines.left.iter().enumerate() {
-            if line.is_empty() {
-                continue;
-            }
-            let y = MARGIN + row as f32 * line_step;
-            let text_width = ui.text_width(line, TEXT_SIZE, Weight::Regular);
-            ui.rect(
-                1.0,
-                y - 1.0,
-                text_width + 2.0,
-                line_step,
-                rgba(BACKGROUND, BACKGROUND_ALPHA),
-                0.0,
-            );
-            ui.text(MARGIN, y, line, TEXT_SIZE, Weight::Regular, rgb(TEXT_COLOR));
+            draw_line(ui, row, line, |_| MARGIN);
         }
-        for (row, (line, color)) in lines.right.iter().enumerate() {
-            if line.is_empty() {
-                continue;
-            }
-            let y = MARGIN + row as f32 * line_step;
-            let text_width = ui.text_width(line, TEXT_SIZE, Weight::Regular);
-            let x = width - text_width - MARGIN;
-            ui.rect(
-                x - 1.0,
-                y - 1.0,
-                text_width + 2.0,
-                line_step,
-                rgba(BACKGROUND, BACKGROUND_ALPHA),
-                0.0,
-            );
-            ui.text(x, y, line, TEXT_SIZE, Weight::Regular, rgb(*color));
+        for (row, line) in lines.right.iter().enumerate() {
+            draw_line(ui, row, line, |text| width - text - MARGIN);
         }
+        if self.shown && self.charts {
+            let limit = snapshot.fps_limit;
+            Chart::Frames { limit }.draw(ui, &self.frames.times);
+            if let Some(ticks) = ticks {
+                Chart::Ticks.draw(ui, ticks);
+            }
+        }
+    }
+}
+
+fn draw_line(ui: &mut Ui, row: usize, line: &Line, x: impl Fn(f32) -> f32) {
+    if line.text.is_empty() {
+        return;
+    }
+    let step = ui.line_height(TEXT_SIZE) + 1.0;
+    let y = MARGIN + row as f32 * step;
+    let width = ui.text_width(&line.text, TEXT_SIZE, Weight::Regular);
+    let x = x(width);
+    let background = rgba(BACKGROUND, BACKGROUND_ALPHA);
+    ui.rect(x - 1.0, y - 1.0, width + 2.0, step, background, 0.0);
+    ui.text(
+        x,
+        y,
+        &line.text,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(TEXT_COLOR),
+    );
+    if line.underlined {
+        ui.rect(x - 1.0, y + 8.0, width + 1.0, 1.0, rgb(TEXT_COLOR), 0.0);
     }
 }
 
@@ -639,43 +802,161 @@ mod tests {
             pitch: 12.34,
             target,
             reduced: false,
+            more: More::default(),
         }
+    }
+
+    const CHARTS: &str = "Debug charts: [F3+1] Profiler hidden";
+
+    /// The open screen with the default entries.
+    fn built(snapshot: &Snapshot) -> Lines {
+        let entries = Entries::default();
+        let on = |entry| entries.on(entry, true, snapshot.reduced);
+        build(snapshot, &on, Some(CHARTS.into()))
+    }
+
+    /// Rows with text as `#`, up to the charts' line, as the real frames were read.
+    fn rows(lines: &[Line]) -> String {
+        lines
+            .iter()
+            .take_while(|line| line.text != CHARTS)
+            .map(|line| if line.text.is_empty() { '.' } else { '#' })
+            .collect()
+    }
+
+    /// The columns of the real client with these entries on (oracle runs 52136582654
+    /// `debug_six-f3`, `debug_performance-f3` and 52139258582 `entries_place-f3`,
+    /// `entries_less-f3`, `entries_entity-f3`). The lines a Rust process does not have (Filtering,
+    /// the JVM's memory and version, and entries without text yet) are empty here.
+    #[test]
+    fn entries_stand_in_the_columns_of_the_real_client() {
+        let looked = Looked {
+            at: [0, 3, 2],
+            state: "minecraft:oak_log[axis=y]".into(),
+            tags: vec!["minecraft:logs".into()],
+        };
+        let snapshot = Snapshot {
+            server: Some((1.0, (22, 30))),
+            cpu: Some("4x CPU".into()),
+            gpu: Some(GpuInfo {
+                display: (854, 480),
+                vendor: "Mesa".into(),
+                name: "llvmpipe".into(),
+                api: "Vulkan".into(),
+            }),
+            more: More {
+                biome: Some("minecraft:the_void".into()),
+                entities: Some(3),
+                light: Some((15, 1)),
+                looked_block: Some(looked),
+                looked_entity: Some("minecraft:cow".into()),
+            },
+            ..snapshot(None)
+        };
+        use Entry::*;
+        let defaults = Entries::default();
+        let with = |extra: &[Entry], without: &[Entry]| {
+            let on = |entry| {
+                !without.contains(&entry) && (defaults.on(entry, true, false) || extra.contains(&entry))
+            };
+            let lines = build(&snapshot, &on, Some(CHARTS.into()));
+            (rows(&lines.left), rows(&lines.right))
+        };
+        let columns = |left: &str, right: &str| (left.to_string(), right.to_string());
+        assert_eq!(
+            with(&[], &[]),
+            columns("#.#..#...######..", "#.#..####")
+        );
+        // The empty group of chunk_generation_stats counts: only memory is left of the middle.
+        assert_eq!(
+            with(&[Biome, ChunkGenerationStats, EntityRenderStats], &[]),
+            columns("#.###.#....", "#..#.######..####")
+        );
+        assert_eq!(
+            with(&[Heightmap, LightLevels], &[]),
+            columns("#.#..#.#....", "#.#.######..####")
+        );
+        assert_eq!(
+            with(&[Biome], &[Memory]),
+            columns("#.##.######..", "#..#..####")
+        );
+        assert_eq!(
+            with(&[LookingAtBlock, LookingAtEntity], &[]),
+            columns("#.#..####.##.#....", "#.#.######..####")
+        );
+        let (left, right) = with(&[], &[GameVersion, PlayerPosition, PlayerSectionPosition]);
+        assert!(right.starts_with("#.") && left.starts_with("#.#."), "{left} {right}");
+    }
+
+    #[test]
+    fn a_looked_at_block_has_an_underlined_headline() {
+        let looked = Looked {
+            at: [0, 3, -2],
+            state: "minecraft:oak_log[axis=y]".into(),
+            tags: vec!["minecraft:logs".into()],
+        };
+        let lines = looked_lines(&looked);
+        let text: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(
+            text,
+            [
+                "Targeted Block: 0, 3, -2",
+                "minecraft:oak_log",
+                "axis: y",
+                "#minecraft:logs"
+            ]
+        );
+        assert!(lines[0].underlined && !lines[1].underlined);
+    }
+
+    #[test]
+    fn the_charts_open_and_leave_with_the_screen() {
+        let mut screen = DebugScreen::default();
+        screen.toggle_charts();
+        assert!(screen.shown() && screen.charts);
+        screen.toggle_charts();
+        assert!(screen.shown() && !screen.charts);
+        screen.toggle_charts();
+        screen.toggle();
+        screen.toggle_charts();
+        assert!(screen.shown() && screen.charts);
     }
 
     #[test]
     fn left_column_lists_the_player_state() {
-        let lines = build(&snapshot(None));
-        assert_eq!(lines.left[0], "144 fps T: 120 vsync");
-        assert_eq!(lines.left[2], " fancy-clouds B: 2");
-        assert!(lines.left.contains(&"Mem: 11% 478/3996MB".to_string()));
+        let lines = built(&snapshot(None));
+        assert_eq!(lines.left[0].text, "144 fps T: 120 vsync");
+        assert_eq!(lines.left[2].text, " fancy-clouds B: 2");
+        assert!(lines.left.contains(&"Mem: 11% 478/3996MB".into()));
         assert!(
             lines
                 .left
-                .contains(&"XYZ: 10.500 / 64.00000 / -3.250".to_string())
+                .contains(&"XYZ: 10.500 / 64.00000 / -3.250".into())
         );
-        assert!(lines.left.contains(&"Block: 10 64 -4".to_string()));
+        assert!(lines.left.contains(&"Block: 10 64 -4".into()));
         assert!(
             lines
                 .left
-                .contains(&"Chunk: 0 4 -1 [0 31 in r.0.-1.mca]".to_string())
-        );
-        assert!(
-            lines
-                .left
-                .contains(&"Facing: north (Towards negative Z) (-180.0 / 12.3)".to_string())
+                .contains(&"Chunk: 0 4 -1 [0 31 in r.0.-1.mca]".into())
         );
         assert!(
             lines
                 .left
-                .contains(&"minecraft:overworld FC: 0".to_string())
+                .contains(&"Facing: north (Towards negative Z) (-180.0 / 12.3)".into())
         );
         assert!(
             lines
                 .left
-                .contains(&"Section-relative: 10 00 12".to_string())
+                .contains(&"minecraft:overworld FC: 0".into())
         );
-        assert_eq!(lines.left.last().unwrap(), "To edit: press [F3+F6]");
-        assert_eq!(lines.right, [(VERSION.to_string(), TEXT_COLOR)]);
+        assert!(
+            lines
+                .left
+                .contains(&"Section-relative: 10 00 12".into())
+        );
+        assert_eq!(lines.left.last().unwrap().text, "To edit: press [F3+F6]");
+        assert_eq!(rows(&lines.right), "#..");
+        assert_eq!(lines.right[0].text, VERSION);
     }
 
     /// The pixels around the crosshair as letters, rows -7 to 6 and columns -8 to 7 from the
@@ -745,20 +1026,20 @@ mod tests {
     /// Real frames `reduced-f3` and `reduced-hitboxes`, oracle run 52123398076.
     #[test]
     fn reduced_debug_info_hides_the_place_and_two_combinations() {
-        let whole = build(&snapshot(None)).left;
-        let less = build(&Snapshot {
+        let whole = built(&snapshot(None)).left;
+        let less = built(&Snapshot {
             reduced: true,
             ..snapshot(None)
         })
         .left;
         assert_eq!(whole.len(), less.len() + 5);
         for row in ["XYZ:", "Block:", "Chunk:", "Facing:", "FC:"] {
-            assert!(whole.iter().any(|line| line.contains(row)), "{row}");
-            assert!(!less.iter().any(|line| line.contains(row)), "{row}");
+            assert!(whole.iter().any(|line| line.text.contains(row)), "{row}");
+            assert!(!less.iter().any(|line| line.text.contains(row)), "{row}");
         }
         assert!(
             less.iter()
-                .any(|line| line.starts_with("Section-relative:"))
+                .any(|line| line.text.starts_with("Section-relative:"))
         );
         let binds = ModernOptions::default();
         let mut screen = DebugScreen::default();
@@ -794,7 +1075,7 @@ mod tests {
             block: [1, 70, -2],
             state_name: "minecraft:lever[face=wall]".into(),
         };
-        assert_eq!(build(&snapshot(Some(target))), build(&snapshot(None)));
+        assert_eq!(built(&snapshot(Some(target))), built(&snapshot(None)));
     }
 
     #[test]
