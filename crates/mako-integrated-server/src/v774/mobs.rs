@@ -462,12 +462,12 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
     (points, toughness)
 }
 
-/// Whether armour softens this kind of damage: mob blows, arrows and explosions do; falls and
-/// fire do not.
+/// Whether armour softens this kind of damage: mob blows, arrows, explosions and
+/// lightning do; falls and fire do not.
 pub fn armour_applies(damage_type: i32) -> bool {
     matches!(
         damage_type,
-        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION
+        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION | DAMAGE_LIGHTNING
     )
 }
 
