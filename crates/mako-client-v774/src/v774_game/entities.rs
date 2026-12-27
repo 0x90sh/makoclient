@@ -8,6 +8,7 @@ mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
 mod hanging;
+mod holders;
 mod leash;
 mod outline;
 mod passive;
@@ -1537,6 +1538,12 @@ fn carried_block(name: &str, entity: &mako_world_v774::Entity) -> Option<i32> {
         Some(EntityDataValue::OptionalBlockState(state)) if name == "minecraft:enderman" => *state,
         _ => None,
     }
+}
+
+/// Whether a vex charges: red, with its sword up.
+fn charging(name: &str, entity: &mako_world_v774::Entity) -> bool {
+    name == "minecraft:vex"
+        && matches!(entity.metadata.get(&16), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
 }
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
@@ -3156,7 +3163,15 @@ impl EntitiesV774Client {
             }
             (slot.unwrap_or_else(alex_slot), [64, 64])
         } else {
-            (mob_base_slot(index), model.tex_size)
+            let angry = if charging(name, entity) {
+                mob_overlay_slot(index)
+            } else {
+                None
+            };
+            (
+                angry.unwrap_or_else(|| mob_base_slot(index)),
+                model.tex_size,
+            )
         };
         let held = |hand| {
             entity
@@ -3284,7 +3299,7 @@ impl EntitiesV774Client {
         };
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging(name, entity);
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
         } else if crossbow_piglin {
@@ -3405,6 +3420,7 @@ impl EntitiesV774Client {
             } else {
                 GuardianPose::default()
             },
+            nose_rate: entity.id.rem_euclid(10) as f32 * 0.01,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -3727,6 +3743,20 @@ impl EntitiesV774Client {
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
+        if matches!(name, "minecraft:villager" | "minecraft:witch") {
+            let potion = name == "minecraft:witch" && hands[0] == Some("minecraft:potion");
+            let part = model.part_index(if potion { "nose" } else { "arms" });
+            if let Some(part) = part.map(|part| self.part_mats.0[part]) {
+                let place = if potion {
+                    holders::under_nose(part)
+                } else {
+                    holders::crossed_arms(part)
+                };
+                let hold = holders::Hold::Ground(place);
+                self.draw_hold(world, entity, MAIN_HAND, hold, false, brightness, mesh);
+            }
+            return;
+        }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
             self.dropped.draw_state(state, matrix, brightness, mesh);
@@ -3764,6 +3794,9 @@ impl EntitiesV774Client {
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
                 }
                 matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
+                if name == "minecraft:vex" {
+                    matrix = holders::vex_fist(matrix, left);
+                }
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
@@ -4060,6 +4093,118 @@ mod tests {
             .entities
             .spawn(&spawn(4, 13, zombie, 500.0, 64.0, 0.0));
         world
+    }
+
+    /// An item of one face that takes the colour of its stack.
+    fn coloured_sprite() -> HeldSprite {
+        use mako_assets::{HeldModel, HeldQuad, ItemDisplay};
+        HeldSprite {
+            textures: Default::default(),
+            model: HeldModel {
+                quads: vec![HeldQuad {
+                    corners: [
+                        [0.0, 1.0, 0.5],
+                        [1.0, 1.0, 0.5],
+                        [1.0, 0.0, 0.5],
+                        [0.0, 0.0, 0.5],
+                    ],
+                    uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+                    normal: [0.0, 0.0, 1.0],
+                    tint: mako_assets::TINT_STACK,
+                }],
+                block: false,
+                frame_turned: false,
+                third_person: ItemDisplay::default(),
+                first_person: ItemDisplay::default(),
+                head: ItemDisplay::default(),
+            },
+            special: None,
+            first_person_left: None,
+            contexts: Box::default(),
+            stack_colour: 0xff_ffff,
+            atlas: Image {
+                width: mako_assets::HELD_ATLAS,
+                height: mako_assets::HELD_ATLAS,
+                rgba: vec![255; (mako_assets::HELD_ATLAS * mako_assets::HELD_ATLAS * 4) as usize],
+            },
+        }
+    }
+
+    /// A witch drinks under her nose (`1.21.11-mob-items/03_holders_side`, oracle run 52144153204)
+    /// whatever the potion's colour, and what she holds does not push others into its batch.
+    #[test]
+    fn a_witch_holds_a_coloured_potion_under_her_nose() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::slot::PotionContents;
+        let registry = |id: &str, names: &[&str]| Registry {
+            id: format!("minecraft:{id}"),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: format!("minecraft:{name}"),
+                    data: None,
+                })
+                .collect(),
+        };
+        let registries = [
+            registry("entity_type", &["witch"]),
+            registry("item", &["air", "potion", "stick"]),
+        ];
+        let held = |item: i32, colour: Option<i32>| {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries =
+                mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+            world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+            let mut stack = Slot {
+                count: i32::from(item > 0),
+                item_id: item,
+                ..Slot::default()
+            };
+            stack.added.extend(colour.map(|colour| {
+                DataComponent::PotionContents(Box::new(PotionContents {
+                    potion_id: None,
+                    custom_color: Some(colour),
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                }))
+            }));
+            let witch = world.entities.get_mut(1).unwrap();
+            witch.equipment.insert(dropped::MAIN_HAND, stack);
+            let mut client = EntitiesV774Client::default();
+            client.prepare_items(&world, [0.0, 64.0, 0.0], 32.0, &mut |_| {
+                Some(coloured_sprite())
+            });
+            let mut mesh = EntityMeshV774::default();
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            client.fill(&scene, &mut mesh);
+            let body = mesh.vertices().len();
+            mesh.toggle_worn();
+            (body, mesh.vertices().to_vec())
+        };
+        let (body, nothing) = held(0, None);
+        assert!(body > 0 && nothing.is_empty());
+        let (with_plain, plain) = held(1, None);
+        let (with_red, red) = held(1, Some(0xff_0000));
+        let (with_stick, stick) = held(2, None);
+        assert_eq!([with_plain, with_red, with_stick], [body; 3]);
+        assert_eq!([plain.len(), red.len(), stick.len()], [4; 3]);
+        let near = |a: &[mako_render::v774::EntityVertex],
+                    b: &[mako_render::v774::EntityVertex]| {
+            Vec3::from(a[0].pos).distance(Vec3::from(b[0].pos)) < 1e-4
+        };
+        assert!(near(&red, &plain) && !near(&stick, &plain));
+        let [r, g, b, _] = red[0].color;
+        assert!(r > 0.0 && g == 0.0 && b == 0.0, "{:?}", red[0].color);
     }
 
     #[test]

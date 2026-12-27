@@ -59,20 +59,12 @@ const ALLAY_ARM_L: [Cube; 1] = [c([23.0, 6.0], [-0.25, -0.5, -1.0], [1.0, 4.0, 2
 const ALLAY_WING: [Cube; 1] = [c([16.0, 14.0], [0.0, 1.0, 0.0], [0.0, 5.0, 8.0])];
 
 static ALLAY_PARTS: [PPart; 6] = [
-    pp("head", &ALLAY_HEAD, [0.0, 19.5, 0.0]).look(),
+    pp("head", &ALLAY_HEAD, [0.0, 19.51, 0.0]).look(),
     pp("body", &ALLAY_BODY, [0.0, 19.5, 0.0]),
-    pp("right_arm", &ALLAY_ARM_R, [-1.75, 20.0, 0.0])
-        .rot(0.0, 0.0, 0.2)
-        .sine(2, 0.2, 0.05, 0.0),
-    pp("left_arm", &ALLAY_ARM_L, [1.75, 20.0, 0.0])
-        .rot(0.0, 0.0, -0.2)
-        .sine(2, 0.2, -0.05, 0.0),
-    pp("right_wing", &ALLAY_WING, [-0.5, 21.0, 2.0])
-        .rot(0.0, 0.6, 0.0)
-        .sine(1, 0.7, 0.4, 0.0),
-    pp("left_wing", &ALLAY_WING, [0.5, 21.0, 2.0])
-        .rot(0.0, -0.6, 0.0)
-        .sine(1, 0.7, -0.4, 0.0),
+    pp("right_arm", &ALLAY_ARM_R, [-1.75, 0.5, 0.0]).of(1),
+    pp("left_arm", &ALLAY_ARM_L, [1.75, 0.5, 0.0]).of(1),
+    pp("right_wing", &ALLAY_WING, [-0.5, 0.0, 0.6]).of(1),
+    pp("left_wing", &ALLAY_WING, [0.5, 0.0, 0.6]).of(1),
 ];
 
 fn allay_layers(_: &Look, out: &mut Layers) {
@@ -916,8 +908,8 @@ const CG_BALL: [Cube; 1] = [c([37.0, 0.0], [-2.0, -13.0, -2.0], [4.0, 4.0, 4.0])
 const CG_BODY: [Cube; 1] = [c([0.0, 15.0], [-4.0, -6.0, -3.0], [8.0, 6.0, 6.0])];
 const CG_ARM_R: [Cube; 1] = [c([36.0, 16.0], [-3.0, -1.0, -2.0], [3.0, 10.0, 4.0])];
 const CG_ARM_L: [Cube; 1] = [c([50.0, 16.0], [0.0, -1.0, -2.0], [3.0, 10.0, 4.0])];
-const CG_LEG_R: [Cube; 1] = [c([0.0, 27.0], [-2.0, 0.0, -2.0], [4.0, 5.0, 4.0])];
-const CG_LEG_L: [Cube; 1] = [c([16.0, 27.0], [-2.0, 0.0, -2.0], [4.0, 5.0, 4.0])];
+const CG_LEG_R: [Cube; 1] = [c([0.0, 27.0], [-4.0, 0.0, -2.0], [4.0, 5.0, 4.0])];
+const CG_LEG_L: [Cube; 1] = [c([16.0, 27.0], [0.0, 0.0, -2.0], [4.0, 5.0, 4.0])];
 
 static COPPER_GOLEM_PARTS: [PPart; 9] = [
     pp("body", &CG_BODY, [0.0, 19.0, 0.0]),
@@ -927,8 +919,8 @@ static COPPER_GOLEM_PARTS: [PPart; 9] = [
     pp("ball", &CG_BALL, [0.0, 0.0, 0.0]).of(1),
     pp("right_arm", &CG_ARM_R, [-4.0, 13.0, 0.0]).limb(PI, 1.0),
     pp("left_arm", &CG_ARM_L, [4.0, 13.0, 0.0]).limb(0.0, 1.0),
-    pp("right_leg", &CG_LEG_R, [-1.5, 19.0, 0.0]).limb(0.0, 1.0),
-    pp("left_leg", &CG_LEG_L, [1.5, 19.0, 0.0]).limb(PI, 1.0),
+    pp("right_leg", &CG_LEG_R, [0.0, 19.0, 0.0]).limb(0.0, 1.0),
+    pp("left_leg", &CG_LEG_L, [0.0, 19.0, 0.0]).limb(PI, 1.0),
 ];
 
 const COPPER_GOLEM_TEXTURES: [(&str, &str); 4] = [
@@ -992,7 +984,7 @@ fn pig_layers(look: &Look, out: &mut Layers) {
 
 pub static MORE_MODELS: &[PModel] = &[
     model("minecraft:bat", 1.0, &BAT_PARTS, bat_layers, 0.25).acting(animal_poses::bat),
-    model("minecraft:allay", 1.0, &ALLAY_PARTS, allay_layers, 0.2),
+    model("minecraft:allay", 1.0, &ALLAY_PARTS, allay_layers, 0.2).acting(animal_poses::allay),
     model(
         "minecraft:tadpole",
         1.0,
@@ -1102,7 +1094,8 @@ pub static MORE_MODELS: &[PModel] = &[
         &COPPER_GOLEM_PARTS,
         copper_golem_layers,
         0.3,
-    ),
+    )
+    .acting(animal_poses::copper_golem),
 ];
 
 #[allow(dead_code)]

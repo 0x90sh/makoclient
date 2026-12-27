@@ -234,6 +234,12 @@ impl DroppedItems {
                 self.ensure(&key, bake);
                 self.key = key;
             }
+            if super::holders::shows_ground_item(kind)
+                && let Some(stack) = entity.equipment.get(&MAIN_HAND)
+                && let Some(name) = world.item_name(stack.item_id).filter(|_| !stack.is_empty())
+            {
+                self.ensure(name, bake);
+            }
             if let Some(model) = super::vehicles::content(kind, entity) {
                 self.ensure(&model, bake);
             }
@@ -460,6 +466,25 @@ impl DroppedItems {
         push_quads(sprite, matrix, &mut self.quads);
         self.textures = Arc::clone(&sprite.textures);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
+        if glint {
+            self.draw_glint(mesh);
+        }
+    }
+
+    /// Draws an item as it lies on the ground, at `place` (a mob's mouth or crossed arms).
+    pub fn draw_ground_item(
+        &mut self,
+        name: &str,
+        place: Mat4,
+        brightness: f32,
+        glint: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(Some(sprite)) = self.baked.get(name) else {
+            return;
+        };
+        let matrix = place * display_matrix(&sprite.contexts.ground);
+        self.draw_sprite(name, matrix, brightness, mesh);
         if glint {
             self.draw_glint(mesh);
         }
