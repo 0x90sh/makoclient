@@ -962,7 +962,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 64],
         1.0,
         &PIGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Biped),
     model(
         "minecraft:piglin_brute",
         "assets/minecraft/textures/entity/piglin/piglin_brute.png",
@@ -2050,14 +2051,15 @@ impl MobModel {
         self.parts.iter().position(|part| part.name == name)
     }
 
-    /// The matrix the parts hang from, and a baby's own matrices for its head and its body.
-    fn root(&self, pose: &MobPose) -> (Mat4, Option<(Mat4, Mat4)>) {
+    /// The matrix the parts hang from in a model of this scale, and a baby's own matrices for its
+    /// head and its body.
+    fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
             1.0
         };
-        let scale = self.scale * pose.scale * whole_baby;
+        let scale = scale * pose.scale * whole_baby;
         let flip = if pose.upside_down > 0.0 {
             Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
                 * Mat4::from_rotation_z(std::f32::consts::PI)
@@ -2098,10 +2100,11 @@ impl MobModel {
     }
 
     /// The two wings of an elytra on a mob that [`Self::wears_wings`], with UVs on the 64 x 32
-    /// elytra texture. They hang from the model's root, so no turn of the body moves them.
+    /// elytra texture. They hang from the model's root, so no turn of the body moves them, and
+    /// those of a husk and a wither skeleton are no bigger than a zombie's.
     pub fn wing_quads(&self, pose: &MobPose, out: &mut Vec<MobQuad>) {
         out.clear();
-        let (root, babied) = self.root(pose);
+        let (root, babied) = self.root(pose, 1.0);
         let group = babied.map_or(root, |(_, body)| root * body);
         for (wing, side) in [(&LEFT_WING, 1.0), (&RIGHT_WING, -1.0)] {
             let joint = Joint {
@@ -2166,7 +2169,7 @@ impl MobModel {
                 names,
             );
         }
-        let (root, babied) = self.root(pose);
+        let (root, babied) = self.root(pose, self.scale);
         let u_inv = 1.0 / self.tex_size[0] as f32;
         let v_inv = 1.0 / self.tex_size[1] as f32;
         let armor_stand = self.name == "minecraft:armor_stand";
@@ -3052,6 +3055,20 @@ mod tests {
                 (small_low - low / 2.0).abs() < 2e-3 && (small_high - high / 2.0).abs() < 2e-3,
                 "{name}: {small_low} to {small_high}, grown {low} to {high}"
             );
+        }
+    }
+
+    /// Oracle run 51215852669: the wings of a husk (`01_undead`) and of a wither skeleton
+    /// (`02_undead_more`) look like those of the mobs beside them, though their models are bigger.
+    #[test]
+    fn big_models_have_no_bigger_wings() {
+        let wings = |name: &str| {
+            let mut quads = Vec::new();
+            mob_model(name).unwrap().wing_quads(&pose(), &mut quads);
+            quads
+        };
+        for name in ["minecraft:husk", "minecraft:wither_skeleton"] {
+            assert_eq!(wings(name), wings("minecraft:zombie"), "{name}");
         }
     }
 
