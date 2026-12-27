@@ -14,7 +14,7 @@ and, in "then", the ones that follow it (after a transfer). Keys of a connection
 version], or null to send none. "registries", "tags", "features": false leaves them out. "no_position",
 "no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server.
 "then": the next connections. "stage": "list" answers server list pings instead: "status" is the JSON to send
-(text, or null to close at once), "pong": "ok"|"wrong"|"none", "legacy": the text to answer a 0xFE ping with.
+(text, or null to close at once), "pong": "ok"|"wrong"|"none", "silent": true to take the question and never answer, "legacy": the text to answer a 0xFE ping with.
 
 "reconfigure" in a script leaves play for a new configuration, with the keys of a connection; "rejoin" sends the
 join once more. Any other event is one of the pack server's kinds or one of the kinds in `event_bytes`; "quiet" is how long (seconds) the
@@ -411,6 +411,8 @@ def status(sock, port, spec):
             return log
         log["handshake"] = handshake(conn)
         conn.wait_for(0x00, 5)
+        if spec.get("silent"):
+            conn.listen(60)
         if spec.get("status") is None:
             log["closed_by_server"] = True
             return log
