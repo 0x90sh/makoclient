@@ -1174,14 +1174,19 @@ pub(crate) fn push_cube(
         if face.normal == Vec3::Y {
             std::mem::swap(&mut v0, &mut v1);
         }
+        let mut uvs = [
+            [u0 * u_inv, v0 * v_inv],
+            [u1 * u_inv, v0 * v_inv],
+            [u1 * u_inv, v1 * v_inv],
+            [u0 * u_inv, v1 * v_inv],
+        ];
+        // The narrow sides of a plane show nothing, and their net may lie beside the texture.
+        if corners[0] == corners[1] || corners[0] == corners[3] {
+            uvs = [[0.0; 2]; 4];
+        }
         out.push(MobQuad {
             corners,
-            uvs: [
-                [u0 * u_inv, v0 * v_inv],
-                [u1 * u_inv, v0 * v_inv],
-                [u1 * u_inv, v1 * v_inv],
-                [u0 * u_inv, v1 * v_inv],
-            ],
+            uvs,
             normal: m.transform_vector3(face.normal).normalize_or_zero(),
             part: name,
             overlay,
@@ -3681,7 +3686,13 @@ mod tests {
         );
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swing_mobs", "undead_arms", "left_undead", "melee_undead"] {
+        for name in [
+            "swing_mobs",
+            "undead_arms",
+            "left_undead",
+            "melee_undead",
+            "zpiglins",
+        ] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3695,6 +3706,10 @@ mod tests {
                     let state = &record["state"];
                     let number = |key: &str| state[key].as_f64().unwrap() as f32;
                     let flag = |key: &str| state[key].as_bool().unwrap_or(false);
+                    // Babies have joints of their own; `animal_pose_1211` compares them.
+                    if flag("isBaby") {
+                        continue;
+                    }
                     let camera = Vec3::new(0.5, 5.62, 0.5);
                     let pose = MobPose {
                         position: Vec3::new(number("x"), number("y"), number("z")) - camera,
