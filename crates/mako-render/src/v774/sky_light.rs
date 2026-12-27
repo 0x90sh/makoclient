@@ -93,7 +93,7 @@ impl DimensionLight {
             now + (dark - now) * storm
         };
         // A lightning flash gives the sky light its full strength and leaves its colour.
-        let factor = if weather.flash > 0.0 {
+        let factor = if weather.lit {
             1.0
         } else {
             mix(self.sky_factor, NIGHT_FACTOR)
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn a_flash_gives_full_strength_in_the_colour_of_the_moment() {
         let flash = |rain, thunder| WeatherView {
-            flash: 0.4,
+            lit: true,
             ..weather(rain, thunder)
         };
         near(

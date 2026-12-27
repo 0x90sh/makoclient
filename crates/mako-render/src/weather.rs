@@ -2,7 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
-use crate::daylight::{FogUniform, WeatherView};
+use crate::daylight::{FogUniform, Lighting, WeatherView};
 use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
 use crate::sky::{body_texture, valid_image};
@@ -49,6 +49,30 @@ fn instance(column: &RainColumn) -> StreakInstance {
     StreakInstance {
         column: [column.x as f32, column.top as f32, column.z as f32],
         meta: pack_meta(column.snow, column.sky, column.block),
+    }
+}
+
+/// The light a 1.21.11 snow flake takes a level from: a quarter of the way to full light, rounded
+/// down (block light 0, 5, 7, 9 and 11 shine like 3, 7, 9, 10 and 12, `1.21.11-weather-probe2`).
+fn snow_light(level: u8) -> u8 {
+    (level.min(15) * 3 + 15) / 4
+}
+
+/// A 1.21.11 streak: the colour of the light map in ten bits a channel over the snow bit.
+fn lit_instance(column: &RainColumn, lighting: &Lighting) -> StreakInstance {
+    let [sky, block] = [column.sky, column.block].map(|level| {
+        if column.snow {
+            snow_light(level)
+        } else {
+            level.min(15)
+        }
+    });
+    let [r, g, b] = lighting
+        .light(sky, block)
+        .map(|c| (c * 1023.0).round() as u32);
+    StreakInstance {
+        meta: u32::from(column.snow) | r << 1 | g << 11 | b << 21,
+        ..instance(column)
     }
 }
 
@@ -182,6 +206,8 @@ impl WeatherState {
             thunder: self.thunder,
             flash: self.flash(),
             time: self.time,
+            lit: false,
+            sky_flash: 0.0,
         }
     }
 
@@ -247,6 +273,16 @@ fn tube(out: &mut Vec<BoltVertex>, a: Vec3, b: Vec3, half_a: f32, half_b: f32) {
 }
 
 pub fn bolt_vertices(bolt: &Bolt, out: &mut Vec<BoltVertex>) {
+    bolt_shape(bolt, false, out);
+}
+
+/// The 1.21.11 bolt: its two branches always leave the trunk at the two nodes under the top
+/// (eighteen whole bolts of the real client, `1.21.11-weather-probe3`).
+pub fn modern_bolt_vertices(bolt: &Bolt, out: &mut Vec<BoltVertex>) {
+    bolt_shape(bolt, true, out);
+}
+
+fn bolt_shape(bolt: &Bolt, modern: bool, out: &mut Vec<BoltVertex>) {
     let mut rng = Lcg(bolt.seed);
     let ground = Vec3::from(bolt.pos);
     let mut main = [ground; BOLT_NODES + 1];
@@ -257,8 +293,12 @@ pub fn bolt_vertices(bolt: &Bolt, out: &mut Vec<BoltVertex>) {
         *node = ground + Vec3::new(dx, i as f32 * BOLT_STEP, dz);
     }
     let mut branches = [[ground; BRANCH_NODES + 1]; BOLT_BRANCHES];
-    for branch in &mut branches {
-        let start = BRANCH_NODES + rng.below((BOLT_NODES - BRANCH_NODES) as u32) as usize;
+    for (nth, branch) in branches.iter_mut().enumerate() {
+        let start = if modern {
+            BOLT_NODES - 1 - nth
+        } else {
+            BRANCH_NODES + rng.below((BOLT_NODES - BRANCH_NODES) as u32) as usize
+        };
         let origin = main[start];
         let (mut bx, mut bz) = (0.0, 0.0);
         for (i, node) in branch.iter_mut().enumerate() {
@@ -295,6 +335,8 @@ struct WeatherUniform {
 struct Pipelines {
     streaks: wgpu::RenderPipeline,
     bolts: wgpu::RenderPipeline,
+    /// 1.21.11 draws the outer sides of a bolt only.
+    outer_bolts: wgpu::RenderPipeline,
 }
 
 pub struct WeatherRenderer {
@@ -308,12 +350,14 @@ pub struct WeatherRenderer {
     group: Option<wgpu::BindGroup>,
     pipelines: Deferred<Pipelines>,
     scratch: Vec<StreakInstance>,
+    columns: Vec<RainColumn>,
     bolt_scratch: Vec<BoltVertex>,
     column_count: u32,
     bolt_count: u32,
     radius: f32,
     draw_rain: bool,
     draw_bolts: bool,
+    modern: bool,
 }
 
 impl WeatherRenderer {
@@ -391,7 +435,7 @@ impl WeatherRenderer {
             let device = device.clone();
             Deferred::after_first_frame(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("weather.wgsl"));
-                let make = |label, vertex, fragment, buffer, blend| {
+                let make = |label, vertex, fragment, buffer, blend, cull_mode| {
                     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some(label),
                         layout: Some(&pipeline_layout),
@@ -401,7 +445,10 @@ impl WeatherRenderer {
                             compilation_options: Default::default(),
                             buffers: &[Some(buffer)],
                         },
-                        primitive: Default::default(),
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode,
+                            ..Default::default()
+                        },
                         depth_stencil: Some(wgpu::DepthStencilState {
                             format: depth_format,
                             depth_write_enabled: Some(false),
@@ -442,19 +489,34 @@ impl WeatherRenderer {
                         attributes: &STREAK_ATTRIBUTES,
                     },
                     wgpu::BlendState::ALPHA_BLENDING,
+                    None,
                 );
+                let bolt_buffer = wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<BoltVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &BOLT_ATTRIBUTES,
+                };
                 let bolts = make(
                     "lightning",
                     "vs_bolt",
                     "fs_bolt",
-                    wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<BoltVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &BOLT_ATTRIBUTES,
-                    },
+                    bolt_buffer.clone(),
                     additive,
+                    None,
                 );
-                Pipelines { streaks, bolts }
+                let outer_bolts = make(
+                    "lightning, outer sides",
+                    "vs_bolt",
+                    "fs_modern_bolt",
+                    bolt_buffer,
+                    additive,
+                    Some(wgpu::Face::Back),
+                );
+                Pipelines {
+                    streaks,
+                    bolts,
+                    outer_bolts,
+                }
             })
         };
         Self {
@@ -468,12 +530,14 @@ impl WeatherRenderer {
             group: None,
             pipelines,
             scratch: Vec::with_capacity(MAX_COLUMNS),
+            columns: Vec::with_capacity(MAX_COLUMNS),
             bolt_scratch: Vec::with_capacity(BOLT_VERTICES),
             column_count: 0,
             bolt_count: 0,
             radius: 10.0,
             draw_rain: false,
             draw_bolts: false,
+            modern: false,
         }
     }
 
@@ -509,6 +573,8 @@ impl WeatherRenderer {
     }
 
     pub fn set_columns(&mut self, columns: &[RainColumn], radius: i32) {
+        self.columns.clear();
+        self.columns.extend(columns.iter().take(MAX_COLUMNS));
         self.scratch.clear();
         self.scratch
             .extend(columns.iter().take(MAX_COLUMNS).map(instance));
@@ -521,9 +587,17 @@ impl WeatherRenderer {
     }
 
     pub fn set_bolts(&mut self, bolts: &[Bolt]) {
+        self.write_bolts(bolts, bolt_vertices);
+    }
+
+    pub fn set_modern_bolts(&mut self, bolts: &[Bolt]) {
+        self.write_bolts(bolts, modern_bolt_vertices);
+    }
+
+    fn write_bolts(&mut self, bolts: &[Bolt], shape: fn(&Bolt, &mut Vec<BoltVertex>)) {
         self.bolt_scratch.clear();
-        for bolt in bolts.iter().take(MAX_BOLTS) {
-            bolt_vertices(bolt, &mut self.bolt_scratch);
+        for bolt in bolts.iter().rev().take(MAX_BOLTS) {
+            shape(bolt, &mut self.bolt_scratch);
         }
         self.bolt_count = self.bolt_scratch.len() as u32;
         if !self.bolt_scratch.is_empty() {
@@ -541,21 +615,34 @@ impl WeatherRenderer {
         (eye, origin): (Vec3, Vec3),
         weather: WeatherView,
         sun: f32,
-        fog: &FogUniform,
+        (fog, modern): (&FogUniform, Option<&Lighting>),
         active: bool,
     ) {
-        let bolt_alpha = weather.flash;
+        self.modern = modern.is_some();
+        let bolt_alpha = if modern.is_some() { 1.0 } else { weather.flash };
         self.draw_rain =
             active && self.group.is_some() && weather.rain > 0.0 && self.column_count > 0;
         self.draw_bolts = active && self.group.is_some() && bolt_alpha > 0.0 && self.bolt_count > 0;
         if !self.draw_rain && !self.draw_bolts {
             return;
         }
+        if let (true, Some(lighting)) = (self.draw_rain, modern) {
+            self.scratch.clear();
+            self.scratch.extend(
+                self.columns
+                    .iter()
+                    .map(|column| lit_instance(column, lighting)),
+            );
+            self.queue
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.scratch));
+        }
         let uniform = WeatherUniform {
             view_proj: view_proj.to_cols_array_2d(),
             eye: [eye.x, eye.y, eye.z, weather.time],
             params: [weather.rain, self.radius, sun, bolt_alpha],
-            origin: origin.extend(0.0).to_array(),
+            origin: origin
+                .extend(if modern.is_some() { 1.0 } else { 0.0 })
+                .to_array(),
             fog: *fog,
         };
         self.queue
@@ -573,7 +660,11 @@ impl WeatherRenderer {
             pass.draw(0..6, 0..self.column_count);
         }
         if self.draw_bolts {
-            pass.set_pipeline(&self.pipelines.bolts);
+            pass.set_pipeline(if self.modern {
+                &self.pipelines.outer_bolts
+            } else {
+                &self.pipelines.bolts
+            });
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, self.bolt_buffer.slice(..));
             pass.draw(0..self.bolt_count, 0..1);
@@ -778,5 +869,42 @@ mod tests {
         assert_eq!(packed.column, [-3.0, 70.0, 9.0]);
         assert_eq!(packed.meta & 1, 1);
         assert_eq!(MAX_COLUMNS, 1681);
+    }
+
+    /// Trunk and branches of every layer keep to the heights of the real bolts: the branches
+    /// hang from nodes 7 and 6 of 8 and are three segments of 16 blocks long.
+    #[test]
+    fn the_modern_branches_hang_under_the_top() {
+        for seed in 0..50 {
+            let bolt = Bolt {
+                pos: [0.0, 64.0, 0.0],
+                age: 0.0,
+                seed,
+            };
+            let mut out = Vec::new();
+            modern_bolt_vertices(&bolt, &mut out);
+            assert_eq!(out.len(), BOLT_VERTICES);
+            let layer = &out[..BOLT_VERTICES / BOLT_LAYERS];
+            let spans: Vec<_> = layer
+                .chunks(BOLT_VERTICES_PER_SEGMENT)
+                .map(|segment| {
+                    let y = |pick: fn(f32, f32) -> f32| {
+                        segment.iter().map(|v| v.pos[1]).reduce(pick).unwrap()
+                    };
+                    ((y(f32::min) - 64.0) / 16.0, (y(f32::max) - 64.0) / 16.0)
+                })
+                .collect();
+            let trunk: Vec<_> = (0..8).map(|i| (i as f32, i as f32 + 1.0)).collect();
+            assert_eq!(spans[..8], trunk);
+            assert_eq!(spans[8..11], [(6.0, 7.0), (5.0, 6.0), (4.0, 5.0)]);
+            assert_eq!(spans[11..], [(5.0, 6.0), (4.0, 5.0), (3.0, 4.0)]);
+        }
+    }
+
+    #[test]
+    fn snow_takes_its_light_from_a_brighter_level_than_rain() {
+        for (level, real) in [(0, 3), (5, 7), (7, 9), (9, 10), (11, 12), (15, 15)] {
+            assert_eq!(snow_light(level), real);
+        }
     }
 }

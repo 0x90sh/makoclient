@@ -3741,13 +3741,18 @@ impl Game {
             }
             PlayEvent::SpawnEntity(spawn) => {
                 if Weather::is_lightning(self.world.entity_kind_name(spawn.kind)) {
-                    self.weather.strike(spawn.position.map(|v| v as f32));
+                    self.weather
+                        .lightning
+                        .strike(spawn.entity_id, spawn.position.map(|v| v as f32));
                     self.sounds.thunder(spawn.position);
                 }
                 self.world.entities.spawn(&spawn);
             }
             PlayEvent::RemoveEntities(remove) => {
                 self.local.entities_removed(&remove.entity_ids);
+                for id in &remove.entity_ids {
+                    self.weather.lightning.remove(*id);
+                }
                 self.world.entities.remove(&remove);
             }
             PlayEvent::MoveEntityPos(p) => {
@@ -7973,17 +7978,18 @@ impl Game {
         dt: f32,
     ) {
         // Thunder is only felt where it rains: the game's thunder level is thunder times rain.
-        let mut view = weather.state().view_combined();
+        let mut view = weather.view();
         let follows = Weather::sky_follows(world, eye);
         if !follows {
             view = WeatherView::default();
         } else if options.modern.on(Setting::HideLightningFlashes) {
-            view.flash = 0.0;
+            view.sky_flash = 0.0;
+            view.lit = false;
         }
         gfx.renderer.set_cloud_weather(view.rain, view.thunder);
         gfx.renderer.set_weather(view);
-        if weather.take_bolts_dirty() {
-            gfx.renderer.set_bolts(weather.state().bolts());
+        if let Some(bolts) = weather.lightning.changed() {
+            gfx.renderer.set_modern_bolts(bolts);
         }
         let radius = options.modern.int(Setting::WeatherRadius).clamp(3, 10);
         let raining = follows && view.rain > 0.0;
