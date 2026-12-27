@@ -329,7 +329,7 @@ impl Advancements {
         if self.open {
             for node in &mut self.nodes {
                 if let Some(d) = &mut node.display
-                    && d.icon.is_none()
+                    && d.icon.is_none_or(|icon| icon.slot.is_none())
                 {
                     d.icon = Some(resolve(&d.item));
                 }
@@ -345,9 +345,10 @@ impl Advancements {
         for node in &mut self.nodes {
             if let Some(d) = &mut node.display
                 && let Backdrop::Texture { key, slot, asked } = &mut d.background
-                && !std::mem::replace(asked, true)
+                && !*asked
             {
                 *slot = resolve(key);
+                *asked = slot.is_some();
             }
         }
     }

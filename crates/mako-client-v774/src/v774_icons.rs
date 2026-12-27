@@ -5,7 +5,10 @@
 //! full cube draw an isometric cube, and anything else falls back to its
 //! `particle` texture. Icons are 64x64 and live in the UI icon atlas.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
@@ -1152,10 +1155,28 @@ enum Entry {
     Missing,
 }
 
+/// The icon building time a frame may take before the rest goes to the thread.
+const FRAME_BUDGET: Duration = Duration::from_millis(2);
+/// Built icons kept for their next request.
+const MAX_READY: usize = 256;
+
+struct Spread {
+    jobs: Sender<String>,
+    done: Receiver<(String, Option<Image>)>,
+    pending: HashSet<String>,
+    ready: HashMap<String, Option<Image>>,
+    spent: Duration,
+}
+
+fn lock(read: &Mutex<Reader>) -> MutexGuard<'_, Reader> {
+    read.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Item icons by name, uploaded lazily into the UI icon atlas. When the atlas
 /// is full the least recently drawn icon that was not used this frame goes.
 pub struct ItemIcons {
-    read: Reader,
+    read: Arc<Mutex<Reader>>,
+    spread: Option<Spread>,
     quarters: HashMap<String, Option<[[f32; 3]; 4]>>,
     entries: HashMap<String, Entry>,
     owners: Vec<Option<String>>,
@@ -1173,7 +1194,8 @@ impl ItemIcons {
         slots: u16,
     ) -> Self {
         Self {
-            read: Box::new(read),
+            read: Arc::new(Mutex::new(Box::new(read))),
+            spread: None,
             quarters: HashMap::new(),
             entries: HashMap::new(),
             owners: vec![None; usize::from(slots)],
@@ -1188,18 +1210,87 @@ impl ItemIcons {
         if let Some(known) = self.quarters.get(item) {
             return *known;
         }
-        let colours = build_icon(&mut self.read, item).and_then(|image| quarters_of(&image));
+        let colours = build_icon(&mut lock(&self.read), item).and_then(|image| quarters_of(&image));
         self.quarters.insert(item.to_string(), colours);
         colours
     }
 
+    /// From now on [`Self::slot`] stops building once a frame has spent [`FRAME_BUDGET`] on
+    /// icons and hands the rest to a thread: it answers `None` until the icon is ready, so
+    /// callers must ask again. `MAKO_ICON_THREAD=0` keeps every build on the frame.
+    pub fn spread_builds(&mut self) {
+        if std::env::var_os("MAKO_ICON_THREAD").is_some_and(|value| value == "0") {
+            return;
+        }
+        let (jobs, queue) = channel::<String>();
+        let (ready, done) = channel();
+        let read = Arc::clone(&self.read);
+        let spawned = std::thread::Builder::new()
+            .name("item-icons".into())
+            .spawn(move || {
+                for item in queue {
+                    let image = build_icon(&mut lock(&read), &item);
+                    if ready.send((item, image)).is_err() {
+                        break;
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            self.spread = Some(Spread {
+                jobs,
+                done,
+                pending: HashSet::new(),
+                ready: HashMap::new(),
+                spent: Duration::ZERO,
+            });
+        }
+    }
+
     pub fn begin_frame(&mut self) {
         self.frame += 1;
+        let Some(spread) = &mut self.spread else {
+            return;
+        };
+        spread.spent = Duration::ZERO;
+        // Icons nobody asked for again are rebuilt if they are ever wanted.
+        if spread.ready.len() > MAX_READY {
+            spread.ready.clear();
+        }
+        loop {
+            match spread.done.try_recv() {
+                Ok((item, image)) => {
+                    spread.pending.remove(&item);
+                    spread.ready.insert(item, image);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.spread = None;
+                    break;
+                }
+            }
+        }
     }
 
     /// The atlas slot of the item's icon, uploading it with `upload` first
     /// when needed. `None` keeps the colored square fallback.
     pub fn slot(&mut self, item: &str, upload: &mut dyn FnMut(u16, &Image) -> bool) -> Option<u16> {
+        if !self.entries.contains_key(item)
+            && let Some(spread) = &mut self.spread
+        {
+            if let Some(image) = spread.ready.remove(item) {
+                return self.slot_with(item, upload, |_| image);
+            }
+            if spread.pending.contains(item) {
+                return None;
+            }
+            // While the thread works it holds the jar, so the frame queues instead of waiting.
+            if (spread.spent >= FRAME_BUDGET || !spread.pending.is_empty())
+                && spread.jobs.send(item.to_string()).is_ok()
+            {
+                spread.pending.insert(item.to_string());
+                return None;
+            }
+        }
         self.slot_with(item, upload, |read| build_icon(read, item))
     }
 
@@ -1218,7 +1309,12 @@ impl ItemIcons {
             Some(Entry::Missing) => return None,
             None => {}
         }
-        let Some(image) = make(&mut self.read) else {
+        let start = self.spread.is_some().then(Instant::now);
+        let made = make(&mut lock(&self.read));
+        if let (Some(start), Some(spread)) = (start, &mut self.spread) {
+            spread.spent += start.elapsed();
+        }
+        let Some(image) = made else {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         };
@@ -1544,5 +1640,22 @@ mod tests {
         let (mut icons, _) = icons_with_slots(2);
         assert_eq!(icons.slot("minecraft:apple", &mut |_, _| false), None);
         assert_eq!(icons.slot("minecraft:apple", &mut |_, _| true), None);
+    }
+
+    #[test]
+    fn a_spent_frame_leaves_the_icon_to_the_thread() {
+        let entries = fixture();
+        let map: HashMap<String, Vec<u8>> = entries.into_iter().collect();
+        let mut icons = ItemIcons::new(move |path| map.get(path).cloned());
+        icons.spread_builds();
+        icons.spread.as_mut().unwrap().spent = FRAME_BUDGET;
+        let mut upload = |_: u16, _: &Image| true;
+        assert_eq!(icons.slot("minecraft:apple", &mut upload), None);
+        let ready = (0..1000).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(5));
+            icons.begin_frame();
+            icons.slot("minecraft:apple", &mut upload)
+        });
+        assert!(ready.is_some());
     }
 }
