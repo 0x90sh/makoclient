@@ -1089,13 +1089,14 @@ fn emit_fluid(
             .filter(|f| f.lava == fluid.lava)
     };
     let solid = |n: usize| cells.is_solid(cells.padded[n]);
-    // -1 for a solid cell, which takes no part in the average.
+    let wall = |n: usize| cells.models.blocks_motion(cells.padded[n]);
+    // -1 for a wall, which takes no part in the average.
     let height = |dx: isize, dz: isize| -> f32 {
         let n = at(dx, 0, dz);
         match same(n) {
             Some(_) if same(at(dx, 1, dz)).is_some() => FLUID_FULL,
             Some(f) => f.own_height(),
-            None if solid(n) => -1.0,
+            None if wall(n) => -1.0,
             None => 0.0,
         }
     };
@@ -1137,7 +1138,7 @@ fn emit_fluid(
         let n = at(dx, 0, dz);
         let diff = match same(n) {
             Some(f) => fluid.own_height() - f.own_height(),
-            None if !solid(n) => match same(at(dx, -1, dz)) {
+            None if !wall(n) => match same(at(dx, -1, dz)) {
                 Some(f) => fluid.own_height() - (f.own_height() - FLUID_SOURCE),
                 None => continue,
             },
@@ -1537,7 +1538,14 @@ mod tests {
     }"#;
 
     fn fluid_vertices(blocks: &[([i32; 3], u32)]) -> (ModelSetV774, Vec<ModelVertexFields>) {
-        let reg = BlockRegistry::from_blocks_report(FLUID_REPORT).unwrap();
+        fluid_vertices_in(FLUID_REPORT, blocks)
+    }
+
+    fn fluid_vertices_in(
+        report: &[u8],
+        blocks: &[([i32; 3], u32)],
+    ) -> (ModelSetV774, Vec<ModelVertexFields>) {
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let assets = sample_assets();
         let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
         let mut world = World::new(Dimension::OVERWORLD);
@@ -1588,6 +1596,43 @@ mod tests {
         let sides: Vec<_> = vertices.iter().filter(|v| v.shade >= 2).collect();
         assert!(!sides.is_empty());
         assert!(sides.iter().all(|v| v.tile == u32::from(flowing)));
+    }
+
+    #[test]
+    fn water_stays_high_beside_blocks_that_stop_a_player() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:water": {"states": [{"id": 1, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:stone": {"states": [{"id": 2, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 3, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 4, "default": true}]},
+            "minecraft:oak_sign": {"states": [{"id": 5, "default": true}]},
+            "minecraft:torch": {"states": [{"id": 6, "default": true}]}
+        }"#;
+        let lowest = |beside: u32| {
+            let around = [
+                [4, 5],
+                [6, 5],
+                [5, 4],
+                [5, 6],
+                [4, 4],
+                [4, 6],
+                [6, 4],
+                [6, 6],
+            ];
+            let mut blocks = vec![([5, -62, 5], 1)];
+            blocks.extend(around.map(|[x, z]| ([x, -62, z], beside)));
+            let (_, vertices) = fluid_vertices_in(report, &blocks);
+            let top = vertices.iter().filter(|v| v.shade == 0);
+            top.map(|v| v.y - edge(2)).min().unwrap()
+        };
+        let source = MODEL_UNITS * 8 / 9;
+        for kept_up in [2, 3, 4, 5] {
+            assert!(lowest(kept_up).abs_diff(source) <= 1, "{kept_up}");
+        }
+        for lower in [0, 6] {
+            assert!(lowest(lower) < source - 10, "{lower}");
+        }
     }
 
     #[test]

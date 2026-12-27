@@ -4948,6 +4948,7 @@ dependencies = [
  "log",
  "mako-assets",
  "mako-physics",
+ "mako-physics-v774",
  "mako-protocol",
  "mako-sysmem",
  "mako-world",

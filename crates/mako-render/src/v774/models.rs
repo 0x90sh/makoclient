@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
+use mako_physics_v774::classify_block;
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
 
@@ -137,8 +138,8 @@ pub struct ModelSetV774 {
     textures: Vec<String>,
     /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
     fluids: Vec<u8>,
-    /// Per state: `EMITS` and `EMISSIVE`.
-    lights: Vec<u8>,
+    /// Per state: `EMITS`, `EMISSIVE` and `BLOCKS_MOTION`.
+    flags: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
 }
@@ -163,7 +164,7 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: Vec::new(),
-            lights: Vec::new(),
+            flags: Vec::new(),
             fluid_tiles: [[0; 2]; 2],
         }
     }
@@ -181,7 +182,7 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: vec![0; registry.state_count()],
-            lights: vec![0; registry.state_count()],
+            flags: vec![0; registry.state_count()],
             fluid_tiles: [[0; 2]; 2],
         };
         let mut builder = Builder {
@@ -202,7 +203,12 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
-            set.lights[state_id as usize] = light_flags(&entry.short_name, &info.properties);
+            set.flags[state_id as usize] = light_flags(&entry.short_name, &info.properties)
+                | if classify_block(registry, state_id).is_solid_support() {
+                    BLOCKS_MOTION
+                } else {
+                    0
+                };
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -304,16 +310,21 @@ impl ModelSetV774 {
 
     /// Whether the block gives off light: such blocks are lit flat, without corner shading.
     pub fn emits(&self, state: BlockState) -> bool {
-        self.light_flags(state) & EMITS != 0
+        self.flags(state) & EMITS != 0
     }
 
     /// Whether the block is drawn at full brightness whatever the light around it.
     pub fn emissive(&self, state: BlockState) -> bool {
-        self.light_flags(state) & EMISSIVE != 0
+        self.flags(state) & EMISSIVE != 0
     }
 
-    fn light_flags(&self, state: BlockState) -> u8 {
-        self.lights.get(state as usize).copied().unwrap_or(0)
+    /// Whether water and lava stay as high beside the block as they are, instead of sloping down.
+    pub fn blocks_motion(&self, state: BlockState) -> bool {
+        self.flags(state) & BLOCKS_MOTION != 0
+    }
+
+    fn flags(&self, state: BlockState) -> u8 {
+        self.flags.get(state as usize).copied().unwrap_or(0)
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
@@ -418,6 +429,7 @@ impl ModelSetV774 {
 
 const EMITS: u8 = 1;
 const EMISSIVE: u8 = 2;
+const BLOCKS_MOTION: u8 = 4;
 
 /// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
 fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
