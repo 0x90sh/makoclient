@@ -45,7 +45,8 @@
   },
   {
    "slot": 5,
-   "item": "minecraft:diamond_sword"
+   "item": "minecraft:diamond_sword",
+   "harness_attack_speed": 1.6
   }
  ],
  "harness_tick_clock": true,

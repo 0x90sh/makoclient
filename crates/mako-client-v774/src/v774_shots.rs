@@ -742,6 +742,9 @@ pub struct Shots {
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
+    /// `harness_attack_speed` of a hotbar entry: the attack speed the real server sends while its
+    /// item is held.
+    attack_speeds: HashMap<i32, f64>,
     /// `harness_normal_world`: the real run's world is not flat, and its scene stands far out in
     /// empty air. Our hosted world sends its chunks there only once the player is there, so the
     /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
@@ -1709,6 +1712,15 @@ impl Shots {
             lid_openness: None,
             partial_tick: None,
             camera_pos: None,
+            attack_speeds: json["hotbar"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    let slot = i32::try_from(s["slot"].as_i64()?).ok()?;
+                    Some((slot, s["harness_attack_speed"].as_f64()?))
+                })
+                .collect(),
             player_name: String::new(),
             death_message: json["harness_death"].get("message").map(json_nbt),
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
@@ -3832,7 +3844,20 @@ impl Shots {
                 }));
             }
             ("held_slot", _) => {
-                out.push(PlayEvent::HeldSlot(word(1).parse().context("a slot")?));
+                let slot = word(1).parse().context("a slot")?;
+                out.push(PlayEvent::HeldSlot(slot));
+                if !self.attack_speeds.is_empty()
+                    && let Some(&id) = self.names.attributes.get("minecraft:attack_speed")
+                {
+                    out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                        entity_id,
+                        attributes: vec![entity_cb::EntityAttribute {
+                            id,
+                            base: self.attack_speeds.get(&slot).copied().unwrap_or(4.0),
+                            modifiers: Vec::new(),
+                        }],
+                    }));
+                }
             }
             ("gamemode", _) => {
                 let mode = match word(1) {

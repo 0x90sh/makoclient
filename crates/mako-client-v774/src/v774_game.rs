@@ -5895,6 +5895,7 @@ impl Game {
                     ..SlotIcon::EMPTY
                 })
             });
+            let held_ticks = self.local.take_hud_ticks();
             let (cooldowns, partial) = self.local.item_cooldowns();
             let mut resolve = Cooling {
                 icon: icon_slot,
@@ -6111,11 +6112,9 @@ impl Game {
                 self.recipe_book.advance(dt * 20.0);
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
-            let held = held_stack(&self.world.inventory, &self.local);
+            let held = self.world.inventory.hotbar_item(self.local.named_slot());
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
-            // Advance first: the tick that changes the item shows its name for the whole time.
-            self.hud.advance(tick_dt, &input);
             if self.net.is_some() {
                 let mode = self.local.game_mode();
                 if let Some(seen) = self.seen_mode.replace(mode)
@@ -6124,9 +6123,10 @@ impl Game {
                     self.previous_mode = Some(seen);
                 }
             }
-            self.hud.set_held(held, || {
+            self.hud.held.tick(held_ticks, held, || {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
+            self.hud.advance(tick_dt, &input);
             self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
