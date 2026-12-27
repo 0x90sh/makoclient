@@ -313,6 +313,13 @@ final class Scenario {
 		boolean always;
 	}
 
+	/** A synced data entry of every server entity carrying `tag`; an enum takes the constant's name. */
+	static final class EntityDataSpec {
+		String tag;
+		int index;
+		String value;
+	}
+
 	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
 	static final class EntityEventSpec {
 		String tag;
@@ -328,6 +335,8 @@ final class Scenario {
 		int stallMs;
 		@SerializedName("send_particles")
 		ParticleSpec sendParticles;
+		@SerializedName("entity_data")
+		List<EntityDataSpec> entityData = new ArrayList<>();
 		@SerializedName("entity_event")
 		EntityEventSpec entityEvent;
 		@SerializedName("level_event")

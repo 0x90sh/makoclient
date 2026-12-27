@@ -241,10 +241,23 @@ impl Layer {
     }
 
     /// Whether this is something the mob wears (armour, a saddle, a carpet, a harness), which does
-    /// not turn red when the mob is hurt (`1.21.11-shots-newmobs/hurt_*`).
+    /// not turn red when the mob is hurt (`1.21.11-shots-newmobs/hurt_*`) and stays when the mob is
+    /// invisible (`1.21.11-shots-invisible`).
     pub fn is_worn(&self) -> bool {
         self.path
             .starts_with("assets/minecraft/textures/entity/equipment/")
+    }
+
+    /// Whether a see-through body hides what is behind it of this layer. The plain saddles are drawn
+    /// before such a body and show through it (`1.21.11-shots-invisible/25_team_a`, `26_team_b`).
+    pub fn is_hidden_by_see_through(&self) -> bool {
+        const PLAIN_SADDLES: [&str; 4] = [
+            "/pig_saddle/",
+            "/strider_saddle/",
+            "/camel_saddle/",
+            "/camel_husk_saddle/",
+        ];
+        self.is_worn() && !PLAIN_SADDLES.iter().any(|kind| self.path.contains(kind))
     }
 
     pub const fn tinted(mut self, tint: [f32; 3]) -> Self {

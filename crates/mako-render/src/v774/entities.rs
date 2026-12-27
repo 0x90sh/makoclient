@@ -62,6 +62,11 @@ fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
 
+/// How much of an invisible entity's body its own team and spectators see: 0.145 to 0.167 where a
+/// zombie's legs stand before a plain floor, next to a visible one (`1.21.11-shots-invisible`,
+/// `16_team_names`).
+const SEE_THROUGH: f32 = 0.15;
+
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
 const WHITE_MARK: u8 = 128;
 
@@ -167,6 +172,10 @@ pub struct EntityMeshV774 {
     translucent_indices: Vec<u32>,
     layer_vertices: Vec<EntityVertex>,
     layer_indices: Vec<u32>,
+    see_through_vertices: Vec<EntityVertex>,
+    see_through_indices: Vec<u32>,
+    worn_vertices: Vec<EntityVertex>,
+    worn_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
@@ -222,6 +231,10 @@ impl EntityMeshV774 {
         self.translucent_indices.clear();
         self.layer_vertices.clear();
         self.layer_indices.clear();
+        self.see_through_vertices.clear();
+        self.see_through_indices.clear();
+        self.worn_vertices.clear();
+        self.worn_indices.clear();
         self.glint_vertices.clear();
         self.glint_indices.clear();
         self.mask_vertices.clear();
@@ -233,6 +246,8 @@ impl EntityMeshV774 {
         self.indices.is_empty()
             && self.translucent_indices.is_empty()
             && self.layer_indices.is_empty()
+            && self.see_through_indices.is_empty()
+            && self.worn_indices.is_empty()
             && self.glint_indices.is_empty()
             && self.mask_indices.is_empty()
     }
@@ -371,7 +386,25 @@ impl EntityMeshV774 {
     }
 
     pub fn quad_count(&self) -> usize {
-        (self.indices.len() + self.translucent_indices.len() + self.layer_indices.len()) / 6
+        [
+            &self.indices,
+            &self.worn_indices,
+            &self.see_through_indices,
+            &self.translucent_indices,
+            &self.layer_indices,
+        ]
+        .map(Vec::len)
+        .iter()
+        .sum::<usize>()
+            / 6
+    }
+
+    /// Between two calls, what is pushed is something an entity wears or holds. That is drawn after
+    /// the see-through bodies, which hide whatever of it is behind (`1.21.11-shots-invisible`,
+    /// `39_team_behind`); the other bodies are drawn before and show through.
+    pub fn toggle_worn(&mut self) {
+        std::mem::swap(&mut self.vertices, &mut self.worn_vertices);
+        std::mem::swap(&mut self.indices, &mut self.worn_indices);
     }
 
     pub fn push(
@@ -445,6 +478,35 @@ impl EntityMeshV774 {
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// The body of an invisible entity for its own team and for spectators. The hurt flash does not
+    /// colour it.
+    pub fn push_see_through(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+    ) {
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        for quad in quads {
+            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let color = vertex_color(quad.normal, brightness, light, SEE_THROUGH);
+            let base = self.see_through_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.see_through_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                    hurt: [0; 4],
+                });
+            }
+            self.see_through_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
         }
     }
 
@@ -690,6 +752,7 @@ impl Batch {
 
 struct Pipelines {
     opaque: wgpu::RenderPipeline,
+    see_through: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
     hand: wgpu::RenderPipeline,
     glint: wgpu::RenderPipeline,
@@ -705,6 +768,8 @@ pub struct EntitiesV774 {
     gui_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     world: Batch,
+    see_through: Batch,
+    worn: Batch,
     translucent: Batch,
     layers: Batch,
     glint: Batch,
@@ -888,6 +953,7 @@ impl EntitiesV774 {
                 };
                 Pipelines {
                     opaque: pipeline(None, true, "fs_main", alpha, all),
+                    see_through: pipeline(Some(wgpu::Face::Back), true, "fs_main", alpha, all),
                     translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
                     hand: pipeline(None, true, "fs_main", alpha, all),
                     glint: pipeline(
@@ -915,6 +981,8 @@ impl EntitiesV774 {
             gui_bind_group,
             fog,
             world: Batch::EMPTY,
+            see_through: Batch::EMPTY,
+            worn: Batch::EMPTY,
             translucent: Batch::EMPTY,
             layers: Batch::EMPTY,
             hand: Batch::EMPTY,
@@ -978,6 +1046,8 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.world = Batch::EMPTY;
+        self.see_through = Batch::EMPTY;
+        self.worn = Batch::EMPTY;
         self.translucent = Batch::EMPTY;
         self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
@@ -991,6 +1061,10 @@ impl EntitiesV774 {
             uniforms.offset(mesh.origin()),
         );
         self.world.prepare(arena, &mesh.vertices, &mesh.indices);
+        self.see_through
+            .prepare(arena, &mesh.see_through_vertices, &mesh.see_through_indices);
+        self.worn
+            .prepare(arena, &mesh.worn_vertices, &mesh.worn_indices);
         self.translucent
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
         self.layers
@@ -1059,6 +1133,8 @@ impl EntitiesV774 {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.world.index_count == 0
+            && self.see_through.index_count == 0
+            && self.worn.index_count == 0
             && self.translucent.index_count == 0
             && self.layers.index_count == 0
             && self.glint.index_count == 0
@@ -1069,6 +1145,14 @@ impl EntitiesV774 {
         if self.world.index_count > 0 {
             pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
+        }
+        if self.see_through.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.see_through);
+            self.see_through.draw(pass);
+        }
+        if self.worn.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.opaque);
+            self.worn.draw(pass);
         }
         if self.translucent.index_count > 0 {
             pass.set_pipeline(&self.pipelines.translucent);
