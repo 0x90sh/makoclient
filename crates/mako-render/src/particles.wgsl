@@ -27,7 +27,34 @@ fn level_brightness(level: f32) -> f32 {
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
+fn light_curve(level: f32) -> f32 {
+    let b = clamp(level / 15.0, 0.0, 1.0);
+    return b / (4.0 - 3.0 * b);
+}
+
+/// The 1.21.11 light map, measured level by level on the real client (`1.21.11-light-map`): sky and
+/// block light add up, the ambient light of the dimension takes its share, and night vision and the
+/// brightness option lift all three channels by the factor of the largest one.
+fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
+    let blue = floor(frame.light.x / 4096.0);
+    let green = frame.light.x - blue * 4096.0;
+    let sky_color = vec3<f32>(frame.extra.w - 1.0, green / 4095.0, blue / 4095.0);
+    let b = light_curve(block) * (flicker * 0.1 + 1.5);
+    let torch = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
+    let ambient = select(vec3<f32>(1.0), vec3<f32>(1.001, 1.132, 1.012), frame.extra.x > 0.5);
+    var c = mix(torch + light_curve(sky) * sky_color, ambient, frame.light.z);
+    c = clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    c = mix(c, c / max(c.r, max(c.g, c.b)), frame.extra.y);
+    let peak = max(c.r, max(c.g, c.b));
+    let dark = 1.0 - peak;
+    c = mix(c, c * (1.0 - dark * dark * dark * dark) / peak, frame.light.y);
+    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 fn lightmap(sky: f32, block: f32) -> vec3<f32> {
+    if frame.extra.w > 0.0 {
+        return modern_lightmap(sky, block, frame.light.w);
+    }
     let sun = frame.light.x;
     let s = level_brightness(sky) * (sun * 0.95 + 0.05);
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
@@ -35,10 +62,7 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
     // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
-    // (measured on the real client); 1.21.11 cuts first.
-    if frame.extra.w > 0.0 {
-        c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    }
+    // (measured on the real client).
     if frame.extra.x > 0.5 {
         c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
     }

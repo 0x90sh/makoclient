@@ -21,6 +21,7 @@ pub mod passive_models;
 mod passive_more;
 pub mod primed;
 pub mod projectiles;
+pub mod sky_light;
 pub mod shot_objects;
 pub mod starfield;
 mod swim_stroke;
