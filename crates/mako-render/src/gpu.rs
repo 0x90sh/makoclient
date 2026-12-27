@@ -1277,6 +1277,11 @@ impl Renderer {
         self.world.set_gamma(gamma);
     }
 
+    /// See `WorldRenderer::set_darkness`.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.world.set_darkness(light, option);
+    }
+
     pub fn set_ambient_light(&mut self, ambient: f32) {
         self.world.set_ambient_light(ambient);
     }

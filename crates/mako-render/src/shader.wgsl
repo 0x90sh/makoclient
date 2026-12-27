@@ -146,10 +146,16 @@ fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
     let b = light_curve(block) * (flicker * 0.1 + 1.5);
     let torch = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     let ambient = select(vec3<f32>(1.0), vec3<f32>(1.001, 1.132, 1.012), frame.extra.x > 0.5);
-    var c = mix(torch + light_curve(sky) * sky_color, ambient, frame.light.z);
+    // Below zero the lane carries the dimming of Darkness, which only a dimension without ambient
+    // light has (`1.21.11-dimension-vision2`).
+    var c = mix(torch + light_curve(sky) * sky_color, ambient, max(frame.light.z, 0.0));
     c = clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
     c = mix(c, c / max(c.r, max(c.g, c.b)), frame.extra.y);
+    c = max(c + min(frame.light.z, 0.0), vec3<f32>(0.0));
     let peak = max(c.r, max(c.g, c.b));
+    if peak <= 0.0 {
+        return vec3<f32>(0.0);
+    }
     let dark = 1.0 - peak;
     c = mix(c, c * (1.0 - dark * dark * dark * dark) / peak, frame.light.y);
     return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
