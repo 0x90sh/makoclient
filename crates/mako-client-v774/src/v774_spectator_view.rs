@@ -1,0 +1,145 @@
+//! How high an entity's eyes are, for a spectator who looks through it and for the locator bar.
+//!
+//! Measured on the real client's camera (`1.21.11-spectator-eyes`, oracle run 52128408925): each
+//! entity stood still and the camera had settled. Babies and slimes of other sizes were not
+//! recorded.
+
+use mako_physics_v774::pose::remote_dimensions;
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_world_v774::Entity;
+use mako_world_v774::sizes::baby_metadata_index;
+
+use crate::v774_server_hud::entity_height;
+
+const EYES: [(&str, f32); 89] = [
+    ("allay", 0.36),
+    ("armadillo", 0.26),
+    ("armor_stand", 1.7775),
+    ("axolotl", 0.2751),
+    ("bat", 0.45),
+    ("bee", 0.3),
+    ("blaze", 1.53),
+    ("bogged", 1.74),
+    ("breeze", 1.3452),
+    ("camel", 2.275),
+    ("camel_husk", 2.275),
+    ("cat", 0.35),
+    ("cave_spider", 0.45),
+    ("chicken", 0.644),
+    ("cod", 0.195),
+    ("copper_golem", 0.8125),
+    ("cow", 1.3),
+    ("creaking", 2.3),
+    ("creeper", 1.445),
+    ("dolphin", 0.3),
+    ("donkey", 1.425),
+    ("drowned", 1.74),
+    ("elder_guardian", 0.9988),
+    ("enderman", 2.55),
+    ("endermite", 0.13),
+    ("evoker", 1.6575),
+    ("fox", 0.4),
+    ("frog", 0.425),
+    ("ghast", 2.6),
+    ("giant", 10.44),
+    ("glow_squid", 0.4),
+    ("goat", 1.105),
+    ("guardian", 0.425),
+    ("happy_ghast", 2.6),
+    ("hoglin", 1.19),
+    ("horse", 1.52),
+    ("husk", 1.74),
+    ("illusioner", 1.6575),
+    ("iron_golem", 2.295),
+    ("llama", 1.7765),
+    ("magma_cube", 0.65),
+    ("mooshroom", 1.3),
+    ("mule", 1.52),
+    ("nautilus", 0.2751),
+    ("ocelot", 0.595),
+    ("panda", 1.0625),
+    ("parched", 1.74),
+    ("parrot", 0.54),
+    ("phantom", 0.175),
+    ("pig", 0.765),
+    ("piglin", 1.79),
+    ("piglin_brute", 1.79),
+    ("pillager", 1.6575),
+    ("polar_bear", 1.19),
+    ("pufferfish", 0.2275),
+    ("rabbit", 0.425),
+    ("ravager", 1.87),
+    ("salmon", 0.26),
+    ("sheep", 1.235),
+    ("shulker", 0.5),
+    ("silverfish", 0.13),
+    ("skeleton", 1.74),
+    ("skeleton_horse", 1.52),
+    ("slime", 0.65),
+    ("sniffer", 1.05),
+    ("snow_golem", 1.7),
+    ("spider", 0.65),
+    ("squid", 0.4),
+    ("stray", 1.74),
+    ("strider", 1.445),
+    ("tadpole", 0.195),
+    ("trader_llama", 1.7765),
+    ("tropical_fish", 0.26),
+    ("turtle", 0.34),
+    ("vex", 0.5188),
+    ("villager", 1.62),
+    ("vindicator", 1.6575),
+    ("wandering_trader", 1.62),
+    ("warden", 2.465),
+    ("witch", 1.62),
+    ("wither", 2.975),
+    ("wither_skeleton", 2.1),
+    ("wolf", 0.68),
+    ("zoglin", 1.19),
+    ("zombie", 1.74),
+    ("zombie_horse", 1.52),
+    ("zombie_nautilus", 0.2751),
+    ("zombie_villager", 1.74),
+    ("zombified_piglin", 1.79),
+];
+const BOAT_EYE: f32 = 0.5625;
+/// What was not recorded takes this part of its height.
+const EYE_SHARE: f64 = 0.85;
+
+/// The recorded eye height of a grown entity.
+pub fn measured_eye(kind: &str) -> Option<f32> {
+    let name = kind.strip_prefix("minecraft:").unwrap_or(kind);
+    if name.ends_with("_boat") || name.ends_with("_raft") {
+        return Some(BOAT_EYE);
+    }
+    let at = EYES.binary_search_by_key(&name, |&(known, _)| known).ok()?;
+    Some(EYES[at].1)
+}
+
+pub fn eye_height(kind: &str, entity: &Entity) -> f64 {
+    if matches!(kind, "minecraft:player" | "minecraft:mannequin") {
+        return f64::from(remote_dimensions(entity, 1.0).eye_height);
+    }
+    let baby = baby_metadata_index(kind).is_some_and(|index| {
+        matches!(
+            entity.metadata.get(&index),
+            Some(EntityDataValue::Boolean(true))
+        )
+    });
+    measured_eye(kind)
+        .filter(|_| !baby)
+        .map_or_else(|| entity_height(kind, entity) * EYE_SHARE, f64::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_is_sorted_and_found() {
+        assert!(EYES.is_sorted_by_key(|&(name, _)| name));
+        assert_eq!(measured_eye("minecraft:cow"), Some(1.3));
+        assert_eq!(measured_eye("minecraft:oak_chest_boat"), Some(BOAT_EYE));
+        assert_eq!(measured_eye("minecraft:marker"), None);
+    }
+}

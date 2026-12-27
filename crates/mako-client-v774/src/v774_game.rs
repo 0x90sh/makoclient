@@ -115,7 +115,7 @@ use crate::v774_player::{KEEP_METADATA, Key, LocalPlayer, Outgoing};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
-use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
+use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 #[cfg(feature = "dev")]
@@ -124,6 +124,7 @@ use crate::v774_sight::medium_at;
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
+use crate::v774_spectator_view::eye_height;
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
@@ -134,7 +135,6 @@ use mako_integrated_server::GameMode;
 #[cfg(feature = "dev")]
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
-use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -290,16 +290,10 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
         let Some(name) = world.registries.entity_type_name(entity.kind) else {
             continue;
         };
-        // A player's eyes go with the pose; other entities take the usual 85 % of their height.
-        let eye_height = if name == "minecraft:player" {
-            f64::from(remote_dimensions(entity, 1.0).eye_height)
-        } else {
-            entity_height(name, entity) * 0.85
-        };
         let feet = motions
             .sample(entity.id)
             .map_or(entity.position, |pose| pose.position);
-        locator.follow(entity.uuid, feet, eye_height);
+        locator.follow(entity.uuid, feet, eye_height(name, entity));
     }
 }
 
@@ -1007,6 +1001,8 @@ pub struct Game {
     chat_players: u64,
     server_reduces_debug: bool,
     chat_teams: u64,
+    /// The entity a spectator looks through.
+    camera_entity: Option<i32>,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1342,6 +1338,7 @@ impl Game {
             chat_players: 0,
             server_reduces_debug: false,
             chat_teams: 0,
+            camera_entity: None,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -3343,6 +3340,7 @@ impl Game {
         self.cracks.clear();
         self.world.reset(dimension);
         self.entities.clear();
+        self.camera_entity = None;
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
@@ -3853,6 +3851,9 @@ impl Game {
                             && self.op_level >= OPERATOR_LEVEL,
                     );
                 }
+            }
+            PlayEvent::Camera(id) => {
+                self.camera_entity = Some(id).filter(|&id| id != self.local.entity_id());
             }
             PlayEvent::EntityEvent(p)
                 if matches!(
@@ -4833,6 +4834,11 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
+        let watched = self.camera_entity.and_then(|id| {
+            let kind = self.world.entity_name(id)?;
+            Some(eye_height(kind, self.world.entities.get(id)?) as f32)
+        });
+        self.local.set_watched_eye(watched);
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -5002,6 +5008,17 @@ impl Game {
             self.camera.pitch = (-self.local.pitch())
                 .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
                 .to_radians();
+        }
+        let watched = self
+            .camera_entity
+            .and_then(|id| Some((id, self.entities.motions.sample(id)?)));
+        self.entities.watched = watched.as_ref().map(|(id, _)| *id);
+        if let Some((_, pose)) = watched {
+            let [x, y, z] = pose.position;
+            let height = f64::from(self.local.camera_height());
+            self.camera.set_eye(DVec3::new(x, y + height, z));
+            self.camera.yaw = (180.0 - pose.body_yaw - pose.head_yaw).to_radians();
+            self.camera.pitch = (-pose.pitch).to_radians();
         }
     }
 

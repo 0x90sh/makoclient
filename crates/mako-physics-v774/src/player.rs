@@ -467,13 +467,29 @@ impl Player {
 
     /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
     pub fn ease_camera_eye(&mut self) {
-        self.camera_eye_old = self.camera_eye;
         let target = self
             .pose
             .scaled_dimensions(self.camera_scale as f32)
             .eye_height;
-        self.camera_eye += (target - self.camera_eye) * 0.5;
+        self.ease_camera_eye_to(target);
         self.camera_scale = self.attributes.scale;
+    }
+
+    fn ease_camera_eye_to(&mut self, target: f32) {
+        self.camera_eye_old = self.camera_eye;
+        self.camera_eye += (target - self.camera_eye) * 0.5;
+    }
+
+    /// A tick with the camera in another entity, whose eye is `eye` above its feet: the player
+    /// does not move and reports no position, only its keys (`1.21.11-spectator-camera`).
+    pub fn tick_watching(&mut self, input: Input, eye: f32) -> Option<PlayerInput> {
+        self.ease_camera_eye_to(eye);
+        self.input_packet(input)
+    }
+
+    fn input_packet(&mut self, input: Input) -> Option<PlayerInput> {
+        let inputs = input.to_wire_bits();
+        (self.sent.inputs.replace(inputs) != Some(inputs)).then_some(PlayerInput { inputs })
     }
 
     /// Sets the camera's eye height and its value a tick earlier (a replay starts from the
@@ -571,13 +587,7 @@ impl Player {
         kept_dry: bool,
         world: &impl CollisionWorld,
     ) -> RideOutput {
-        let wire_bits = input.to_wire_bits();
-        let input_packet = if self.sent.inputs != Some(wire_bits) {
-            self.sent.inputs = Some(wire_bits);
-            Some(PlayerInput { inputs: wire_bits })
-        } else {
-            None
-        };
+        let input_packet = self.input_packet(input);
 
         self.velocity = [0.0; 3];
         self.set_sprinting(false);
@@ -676,13 +686,7 @@ impl Player {
         if !self.spectator {
             self.update_flight_toggle(input);
         }
-        let wire_bits = input.to_wire_bits();
-        let input_packet = if self.sent.inputs != Some(wire_bits) {
-            self.sent.inputs = Some(wire_bits);
-            Some(PlayerInput { inputs: wire_bits })
-        } else {
-            None
-        };
+        let input_packet = self.input_packet(input);
 
         let prev_pose = self.pose;
         self.powder_last_tick = self.in_powder_snow;

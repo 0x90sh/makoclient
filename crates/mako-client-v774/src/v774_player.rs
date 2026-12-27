@@ -731,6 +731,8 @@ pub struct LocalPlayer {
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
+    /// The eye height of the entity the camera sits in instead of the player.
+    watched_eye: Option<f32>,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// What the own hand did to a block with a tool, until the game plays it.
@@ -1781,6 +1783,7 @@ impl LocalPlayer {
             eat_crumbs: Vec::new(),
             tick_count: 0,
             loading: false,
+            watched_eye: None,
             placed: Cell::new(None),
             tool_use: None,
             placed_plan: RefCell::new(Vec::new()),
@@ -4137,7 +4140,24 @@ impl LocalPlayer {
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
+        if let Some(eye) = self.watched_eye {
+            self.expire_effects();
+            self.previous = self.player.position;
+            out.extend(self.player.tick_watching(input, eye).map(Outgoing::Input));
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
         self.play_tick(input, world, moving, out);
+    }
+
+    /// The camera sits in an entity with this eye height; `None` puts it back into the player.
+    pub fn set_watched_eye(&mut self, eye: Option<f32>) {
+        self.watched_eye = eye;
+    }
+
+    /// The eased height of the camera above the feet of what it sits in.
+    pub fn camera_height(&self) -> f32 {
+        self.player.camera_eye_height_at(self.tick_fraction())
     }
 
     fn play_tick(

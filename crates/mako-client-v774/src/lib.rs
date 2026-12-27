@@ -97,6 +97,7 @@ pub mod v774_sight;
 pub mod v774_sign_text;
 pub mod v774_sounds;
 pub mod v774_spectator_menu;
+pub mod v774_spectator_view;
 mod v774_suggest;
 mod v774_switcher;
 pub mod v774_titles;
