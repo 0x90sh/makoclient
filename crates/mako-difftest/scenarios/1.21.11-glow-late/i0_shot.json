@@ -1,0 +1,172 @@
+{
+ "name": "i0_shot",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:arrow -6 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b,Rotation:[90f,0f]}",
+    "summon minecraft:wind_charge -4 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:small_fireball -2 5 7 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:wither_skull 0 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:shulker_bullet 2 5 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:leash_knot 4 4 6 {Tags:[\"v\",\"a\"],Glowing:1b}",
+    "summon minecraft:evoker_fangs 6 4 6 {Tags:[\"v\",\"a\"],Warmup:0,Glowing:1b}",
+    "summon minecraft:egg -3 6 5 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:eye_of_ender -1 6 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:llama_spit 1 6 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b}",
+    "summon minecraft:ominous_item_spawner 3 6 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b,item:{id:\"minecraft:arrow\",count:1},spawn_item_after_ticks:1000L}",
+    "summon minecraft:potion 5 6 6 {Tags:[\"v\",\"a\"],NoGravity:1b,Glowing:1b,Item:{id:\"minecraft:splash_potion\",count:1}}"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 6 {Tags:[\"v\",\"b\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],CustomName:\"Name over a line\",CustomNameVisible:1b}",
+    "summon minecraft:block_display 0.3 5.2 9 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:zombie 0.5 4 9 {Tags:[\"v\",\"b\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],CustomName:\"Name behind a line\",CustomNameVisible:1b}",
+    "summon minecraft:block_display 0.2 5.6 6 {Tags:[\"v\",\"a\"],block_state:{Name:\"minecraft:white_concrete\"},Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "t3"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "t5"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "t8"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "tag"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "tagnear"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  }
+ ]
+}

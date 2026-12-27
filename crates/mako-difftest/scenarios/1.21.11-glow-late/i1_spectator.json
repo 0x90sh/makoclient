@@ -1,0 +1,126 @@
+{
+ "name": "i1_spectator",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "binds": {
+  "key.spectatorOutlines": "key.keyboard.g"
+ },
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "gamemode spectator @p"
+   ]
+  },
+  {
+   "tick": 110,
+   "ui": {
+    "hold_keys": [
+     "g"
+    ]
+   }
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "release_keys": [
+     "g"
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "back_key"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "f5": 2
+  }
+ ]
+}
