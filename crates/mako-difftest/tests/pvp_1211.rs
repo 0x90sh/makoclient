@@ -852,6 +852,19 @@ fn input_of(step: &Value) -> Input {
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
+    let compare = |game: &Game, want: &Value| {
+        let diffs = game.compare(want)?;
+        Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
+    };
+    play(scenario, trace, compare)
+}
+
+/// Plays a recording until `check` finds something wrong after a tick.
+fn play(
+    scenario: &Value,
+    trace: &Value,
+    mut check: impl FnMut(&Game, &Value) -> Result<Option<String>>,
+) -> Result<Option<String>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let mut game = Game::new(scenario, ticks)?;
     let mut yaw = num(&scenario["start"]["yaw"])? as f32;
@@ -887,9 +900,8 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
         let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
         game.local.set_screen(!screen.is_empty(), by_key);
         game.tick(input_of(step));
-        let diffs = game.compare(want)?;
-        if !diffs.is_empty() {
-            return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));
+        if let Some(problem) = check(&game, want)? {
+            return Ok(Some(format!("tick {tick}: {problem}")));
         }
     }
     if script.next().is_some() {
@@ -932,5 +944,34 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
         failures.len(),
         failures.join("\n")
     );
+    Ok(())
+}
+
+/// With a `hitbox_margin` the real client hits later than reach and margin added up, by a rule
+/// that is not known. Ours must hit too, but never on a click on which the real one only swings.
+#[test]
+fn weapons_never_reach_further_than_the_real_client() -> Result {
+    const SET: &str = "1.21.11-reach-margin";
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for entry in fs::read_dir(dir("scenarios", SET))? {
+        let scenario: Value = serde_json::from_slice(&fs::read(entry?.path())?)?;
+        let name = scenario["name"].as_str().ok_or("name")?;
+        let trace = fs::read(dir("traces", SET).join(format!("{name}.json")))?;
+        let mut hits = 0;
+        let problem = play(&scenario, &serde_json::from_slice(&trace)?, |game, want| {
+            let ours = sent(&game.out)?.iter().any(|p| p.starts_with("use_entity"));
+            let theirs = recorded(want)?.iter().any(|p| p.starts_with("use_entity"));
+            hits += u32::from(ours);
+            Ok((ours && !theirs).then(|| "we hit, the real client does not".to_string()))
+        })?;
+        failures.extend(problem.map(|problem| format!("{name} {problem}")));
+        if hits == 0 {
+            failures.push(format!("{name}: we never hit"));
+        }
+        count += 1;
+    }
+    assert!(count > 20, "{count} recordings");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

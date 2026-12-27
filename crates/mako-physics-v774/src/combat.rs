@@ -344,7 +344,9 @@ pub fn pick_entity(
 
 /// The nearest entity a weapon with its own reach hits: between `min` and `max` blocks along the
 /// look ray, on its box or on the box grown by `margin`. A box around the point `min` blocks away
-/// is hit there (`1.21.11-spear-range`).
+/// is hit there (`1.21.11-spear-range`). The margin only makes the box wider: the real client hits
+/// up to that much later than `max` and `margin` added up, so ours never reaches further
+/// (`1.21.11-reach-margin`).
 pub fn pick_in_reach(
     eye: [f64; 3],
     look: [f64; 3],
@@ -353,6 +355,7 @@ pub fn pick_in_reach(
     block_distance: Option<f64>,
     targets: impl IntoIterator<Item = PickTarget>,
 ) -> Option<EntityHit> {
+    let max = (max - margin).max(min);
     let max = block_distance.map_or(max, |block| block.min(max));
     let along = |distance: f64| std::array::from_fn(|axis| eye[axis] + look[axis] * distance);
     let (start, end): ([f64; 3], [f64; 3]) = (along(min), along(max));
