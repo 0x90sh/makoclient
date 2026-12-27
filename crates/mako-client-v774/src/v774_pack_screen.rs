@@ -1523,7 +1523,8 @@ mod tests {
         assert!(screen.folder.join("Folder pack/pack.mcmeta").is_file());
         assert_eq!(screen.shown(0, 0).name, "Folder pack");
         let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2);
-        assert_eq!(layout.title, (70.0, "Non-pack entries"));
+        assert_eq!(layout.title.0, 70.0);
+        assert_eq!(screen.words.get(layout.title.1), "Non-pack entries");
         assert_eq!(layout.buttons[0].0.y, 136.0);
         assert!(screen.escape());
         assert!(!screen.escape());
