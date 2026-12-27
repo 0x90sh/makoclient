@@ -755,7 +755,7 @@ impl EntitiesV774Client {
             } else if layer.emissive {
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
-                if layer.is_worn() {
+                if layer.is_hidden_by_see_through() {
                     mesh.toggle_worn();
                 }
                 mesh.push_tinted(
@@ -767,7 +767,7 @@ impl EntitiesV774Client {
                     motion.hurt,
                     layer.tint,
                 );
-                if layer.is_worn() {
+                if layer.is_hidden_by_see_through() {
                     mesh.toggle_worn();
                 }
             }
