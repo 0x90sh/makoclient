@@ -1,12 +1,22 @@
 use crate::queue_gate::GatedQueue;
 
+/// The part of the motion blur that does not depend on the window size. Keep one across resizes and
+/// menus: building it compiles a shader.
+#[derive(Clone)]
+pub(crate) struct MotionPipeline {
+    format: wgpu::TextureFormat,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    pipeline: wgpu::RenderPipeline,
+}
+
 pub(crate) struct MotionBlur {
     pub scene: Option<wgpu::TextureView>,
     size: (u32, u32),
     history: [wgpu::TextureView; 2],
     inputs: [wgpu::BindGroup; 2],
     keep: wgpu::Buffer,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: MotionPipeline,
     latest: usize,
     primed: bool,
 }
@@ -19,52 +29,12 @@ pub(crate) fn effective_weight(primed: bool, weight: f32) -> f32 {
     }
 }
 
-impl MotionBlur {
-    /// `source` is a smaller render-scale image to read directly (the linear sampler does the
-    /// upscale), so the frame needs no separate upscale pass and no full-size scene texture.
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        size: (u32, u32),
-        source: Option<&wgpu::TextureView>,
-    ) -> Self {
-        let texture = |label| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: size.0,
-                        height: size.1,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
-        };
-        let scene = source.is_none().then(|| texture("motion blur scene"));
-        let Some(input_scene) = source.or(scene.as_ref()) else {
-            unreachable!("motion blur has either a source or its own scene");
-        };
-        let history = [
-            texture("motion blur history"),
-            texture("motion blur history"),
-        ];
+impl MotionPipeline {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
-        });
-        let keep = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("motion blur weight"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
         });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -99,31 +69,6 @@ impl MotionBlur {
                 },
             ],
         });
-        let input = |previous: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("motion blur input"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(input_scene),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(previous),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: keep.as_entire_binding(),
-                    },
-                ],
-            })
-        };
-        let inputs = [input(&history[0]), input(&history[1])];
         let shader = device.create_shader_module(wgpu::include_wgsl!("motion_blur.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("motion blur"),
@@ -152,12 +97,98 @@ impl MotionBlur {
             cache: None,
         });
         Self {
+            format,
+            layout,
+            sampler,
+            pipeline,
+        }
+    }
+}
+
+impl MotionBlur {
+    /// `source` is a smaller render-scale image to read directly (the linear sampler does the
+    /// upscale), so the frame needs no separate upscale pass and no full-size scene texture.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+        source: Option<&wgpu::TextureView>,
+    ) -> Self {
+        Self::with_pipeline(device, &MotionPipeline::new(device, format), size, source)
+    }
+
+    /// [`Self::new`] with a pipeline from before, which only makes the textures.
+    pub fn with_pipeline(
+        device: &wgpu::Device,
+        pipeline: &MotionPipeline,
+        size: (u32, u32),
+        source: Option<&wgpu::TextureView>,
+    ) -> Self {
+        let texture = |label| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size.0,
+                        height: size.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: pipeline.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        let scene = source.is_none().then(|| texture("motion blur scene"));
+        let Some(input_scene) = source.or(scene.as_ref()) else {
+            unreachable!("motion blur has either a source or its own scene");
+        };
+        let history = [
+            texture("motion blur history"),
+            texture("motion blur history"),
+        ];
+        let keep = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("motion blur weight"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let input = |previous: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("motion blur input"),
+                layout: &pipeline.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(input_scene),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(previous),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&pipeline.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: keep.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        let inputs = [input(&history[0]), input(&history[1])];
+        Self {
             scene,
             size,
             history,
             inputs,
             keep,
-            pipeline,
+            pipeline: pipeline.clone(),
             latest: 0,
             primed: false,
         }
@@ -197,7 +228,7 @@ impl MotionBlur {
             color_attachments: &[target(output), target(&self.history[next])],
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(&self.pipeline.pipeline);
         pass.set_bind_group(0, &self.inputs[self.latest], &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
