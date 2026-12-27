@@ -67,3 +67,6 @@ tempfile = "3"
 wat = "1"
 zip.workspace = true
 wgpu = { workspace = true, features = ["noop"] }
+
+[build-dependencies]
+tauri-winres = "0.3"

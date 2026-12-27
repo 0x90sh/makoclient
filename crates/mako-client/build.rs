@@ -24,7 +24,25 @@ fn release_version() -> String {
         .unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap_or_default())
 }
 
-fn main() {
+fn embed_windows_icon() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return Ok(());
+    }
+    let icon = "../mako-launcher-slint/assets/icon.ico";
+    println!("cargo:rerun-if-changed={icon}");
+    let mut resource = tauri_winres::WindowsResource::new();
+    resource
+        .set_icon(icon)
+        .set("FileDescription", "Mako Client")
+        .set("ProductName", "Mako Client")
+        .set("CompanyName", "Mako Client")
+        .set("OriginalFilename", "mako-client.exe");
+    resource.compile()?;
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    embed_windows_icon()?;
     println!("cargo:rustc-env=MAKO_RELEASE_VERSION={}", release_version());
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=MAKO_GIT_COMMIT");
