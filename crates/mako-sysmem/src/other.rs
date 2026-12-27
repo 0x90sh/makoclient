@@ -4,7 +4,15 @@ pub fn process_memory() -> Option<u64> {
     None
 }
 
+pub fn peak_memory() -> Option<u64> {
+    None
+}
+
 pub fn total_memory() -> Option<u64> {
+    None
+}
+
+pub fn cpu() -> Option<crate::Cpu> {
     None
 }
 

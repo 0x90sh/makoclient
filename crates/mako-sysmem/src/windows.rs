@@ -48,6 +48,16 @@ pub fn process_memory() -> Option<u64> {
     (ok != 0).then_some(counters.WorkingSetSize as u64)
 }
 
+/// Windows counts it too (`PeakWorkingSetSize`), but no report has ever had it there.
+pub fn peak_memory() -> Option<u64> {
+    None
+}
+
+/// Windows keeps the name in its registry only. The reports use `PROCESSOR_IDENTIFIER` instead.
+pub fn cpu() -> Option<crate::Cpu> {
+    None
+}
+
 pub fn current_cpu() -> Option<u32> {
     let mut current = PROCESSOR_NUMBER::default();
     // SAFETY: `current` is a live struct that the call only writes into.

@@ -15,8 +15,6 @@ use crate::text::spans_width;
 
 pub const VERSION: &str = "Minecraft 1.8.9 (Mako Client)";
 pub const MEGABYTE: u64 = 1024 * 1024;
-#[cfg(target_os = "linux")]
-const PAGE_BYTES: u64 = 4096;
 const PLAYER_BOX: (f32, f32) = (0.6, 1.8);
 const SMALL_BOX: (f32, f32) = (0.5, 0.5);
 
@@ -178,37 +176,15 @@ pub fn system() -> &'static System {
     SYSTEM.get_or_init(|| System {
         cpu: cpu_name(),
         cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
-        ram: total_ram(),
+        ram: mako_sysmem::total_memory(),
     })
 }
 
 fn cpu_name() -> String {
-    let from_cpuinfo = std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("model name"))
-                .and_then(|rest| rest.split_once(':'))
-                .map(|(_, name)| name.trim().to_string())
-        });
-    from_cpuinfo
+    mako_sysmem::cpu()
+        .map(|cpu| cpu.name)
         .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())
         .unwrap_or_else(|| "unknown".into())
-}
-
-fn total_ram() -> Option<u64> {
-    let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
-        return mako_sysmem::total_memory();
-    };
-    let kilobytes: u64 = text
-        .lines()
-        .find_map(|line| line.strip_prefix("MemTotal:"))?
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse()
-        .ok()?;
-    Some(kilobytes * 1024)
 }
 
 pub fn process_memory() -> Option<u64> {
@@ -225,19 +201,10 @@ pub fn process_memory() -> Option<u64> {
         {
             return value;
         }
-        let value = read_process_memory();
+        let value = mako_sysmem::process_memory();
         cell.set(Some((now, value)));
         value
     })
-}
-
-fn read_process_memory() -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    if let Ok(text) = std::fs::read_to_string("/proc/self/statm") {
-        let resident: u64 = text.split_whitespace().nth(1)?.parse().ok()?;
-        return Some(resident * PAGE_BYTES);
-    }
-    mako_sysmem::process_memory()
 }
 
 pub fn facing_name(yaw: f32) -> &'static str {
