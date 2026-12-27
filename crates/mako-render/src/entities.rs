@@ -649,7 +649,11 @@ pub(crate) fn sheet_uv(origin: (u32, u32), u: f32, v: f32) -> [f32; 2] {
 
 impl EntityMesh {
     /// A mesh that leaves the faces of whole boxes, item models and labels to the vertex shader.
+    /// `MAKO_ENTITY_RECORDS=0` turns that off, to tell whether a graphics driver is at fault.
     pub fn with_box_instances() -> Self {
+        if std::env::var_os("MAKO_ENTITY_RECORDS").is_some_and(|value| value == "0") {
+            return Self::default();
+        }
         Self {
             box_instances: true,
             held_models: HeldModels::kept(),
