@@ -75,7 +75,8 @@
     "kill @e[type=!minecraft:player]",
     "summon minecraft:leash_knot 0.5 5.375 4.5",
     "summon minecraft:leash_knot 5.5 5.375 4.5",
-    "summon minecraft:leash_knot 10.5 5.375 4.5"
+    "summon minecraft:leash_knot 10.5 5.375 4.5",
+    "summon minecraft:chicken 10.5 4.0 2.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;10,5,4]}"
    ]
   },
   {
@@ -195,91 +196,127 @@
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "k0_n"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 180,
+   "pitch": 0,
    "screenshot": "k0_s"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 90,
+   "pitch": 0,
    "screenshot": "k0_e"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": -90,
+   "pitch": 0,
    "screenshot": "k0_w"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 48,
    "screenshot": "k0_up"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": -40,
    "screenshot": "k0_low"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "k5_n"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 180,
+   "pitch": 0,
    "screenshot": "k5_s"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 90,
+   "pitch": 0,
    "screenshot": "k5_e"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": -90,
+   "pitch": 0,
    "screenshot": "k5_w"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 48,
    "screenshot": "k5_up"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": -40,
    "screenshot": "k5_low"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "k10_n"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 180,
+   "pitch": 0,
    "screenshot": "k10_s"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 90,
+   "pitch": 0,
    "screenshot": "k10_e"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": -90,
+   "pitch": 0,
    "screenshot": "k10_w"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 48,
    "screenshot": "k10_up"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": -40,
    "screenshot": "k10_low"
   }
  ],

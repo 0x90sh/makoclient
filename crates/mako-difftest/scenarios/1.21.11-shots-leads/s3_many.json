@@ -117,31 +117,43 @@
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 20,
    "screenshot": "knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 90,
+   "pitch": 10,
    "screenshot": "knot_side"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 25,
    "screenshot": "boat"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 5,
    "screenshot": "ghast"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": -90,
+   "pitch": 5,
    "screenshot": "ghast_side"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": -50,
    "screenshot": "ghast_under"
   }
  ],

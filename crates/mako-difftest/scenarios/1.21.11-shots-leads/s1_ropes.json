@@ -456,176 +456,246 @@
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "a_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "a_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "a_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "a_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "a_knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "b_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "b_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "b_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "b_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "b_knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "c_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "c_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "c_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "c_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "c_knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "d_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "d_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "d_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "d_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "d_knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "e_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "e_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "e_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "e_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "e_knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "f_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "f_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "f_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "f_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "f_knot"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "g_near"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 0,
    "screenshot": "g_far"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 0,
+   "pitch": 90,
    "screenshot": "g_top"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 45,
+   "pitch": 25,
    "screenshot": "g_diag"
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": 25,
+   "pitch": 10,
    "screenshot": "g_knot"
   }
  ],
