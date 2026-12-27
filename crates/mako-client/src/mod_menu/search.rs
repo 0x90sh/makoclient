@@ -280,14 +280,21 @@ impl Search {
             .collect()
     }
 
+    /// One or two letters match far too many descriptions, so they only look at names.
     fn filter(&mut self) {
+        let weakest = if self.query.chars().count() < 3 {
+            2
+        } else {
+            u8::MAX
+        };
         self.results.clear();
         self.results.extend(
             self.index
                 .0
                 .iter()
                 .zip(0u32..)
-                .filter_map(|(entry, at)| Some((entry.score(&self.query)?, at))),
+                .filter_map(|(entry, at)| Some((entry.score(&self.query)?, at)))
+                .filter(|&(score, _)| score <= weakest),
         );
         let mut best = [(u8::MAX, u32::MAX); Group::COUNT];
         for &(score, at) in &self.results {
