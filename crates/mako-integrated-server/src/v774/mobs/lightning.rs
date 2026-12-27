@@ -184,6 +184,12 @@ mod tests {
         assert!(out.broadcast.is_empty(), "no storm, no bolt");
     }
 
+    /// The data files' tag `bypasses_armor` does not have `lightning_bolt`.
+    #[test]
+    fn armour_softens_a_bolt() {
+        assert!(super::super::armour_applies(DAMAGE_LIGHTNING));
+    }
+
     #[test]
     fn a_bolt_hurts_those_beside_it_only() {
         let mut mobs = quiet();
