@@ -95,6 +95,17 @@ mod tests {
         for (ours, real) in arms.iter().flatten().zip(recorded.iter().flatten()) {
             assert!((ours - real).abs() < 1e-3, "{arms:?}");
         }
+        // With a raised shield in the other hand its arm helps too, whichever hand holds the crossbow
+        // (`loaded_shield_off` and `loaded_off_shield`, oracle run 52181284764).
+        for (uses, recorded) in [
+            ([loaded, ArmUse::Block], [[-1.471, -0.3], [-1.5, 0.6]]),
+            ([ArmUse::Block, loaded], [[-1.5, -0.6], [-1.471, 0.3]]),
+        ] {
+            let arms = [0, 1].map(|side| used_arm(settled(uses, 0), side, 0.3, [0.0; 2]).unwrap());
+            for (ours, real) in arms.iter().flatten().zip(recorded.iter().flatten()) {
+                assert!((ours - real).abs() < 1e-3, "{uses:?}: {arms:?}");
+            }
+        }
     }
 
     /// Both arms of every recorded frame, with the sway that all arms have taken off.
