@@ -97,12 +97,6 @@ impl Bobber {
             self.velocity = [0.0; 3];
             return;
         }
-        if self.pulls > 0 {
-            self.pulls -= 1;
-            for (p, pull) in self.pos.iter_mut().zip(self.pull) {
-                *p += pull;
-            }
-        }
         match surface(world, self.pos) {
             Some(_) if !self.floats => {
                 self.floats = true;
@@ -117,13 +111,20 @@ impl Bobber {
             }
             None => self.velocity[1] -= GRAVITY,
         }
-        let step = self.velocity.map(|v| v.clamp(-MAX_STEP, MAX_STEP));
+        let pull = if self.pulls > 0 {
+            self.pulls -= 1;
+            self.pull
+        } else {
+            [0.0; 3]
+        };
+        let step = [0, 1, 2].map(|i| (self.velocity[i] + pull[i]).clamp(-MAX_STEP, MAX_STEP));
         let [x, y, z] = self.pos;
         let moved = collide_with(&Aabb::from_feet(x, y, z, SIZE, SIZE), step, world, scratch);
         if step[1] < 0.0 && moved[1] != step[1] {
-            // It lies where its way met the floor.
+            // Its own way ends where it meets the floor.
             let share = moved[1] / step[1];
-            self.pos = [x + moved[0] * share, y + moved[1], z + moved[2] * share];
+            let along = |axis: usize| pull[axis] + (moved[axis] - pull[axis]) * share;
+            self.pos = [x + along(0), y + moved[1], z + along(2)];
             self.velocity = [0.0; 3];
             return;
         }
