@@ -177,8 +177,6 @@ pub enum Opt {
     Clouds,
     Particles,
     Mipmap,
-    // Not on the Video Settings screen until the renderer draws entity shadows.
-    #[allow(dead_code)]
     EntityShadows,
     ViewBobbing,
     Sensitivity,
@@ -300,9 +298,8 @@ const SOUNDS: &[Row] = &[
 ];
 
 /// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Simulation Distance, Entity Shadows, Entity Distance, Texture Filtering,
-/// Anisotropic Filtering, Improved Transparency and Autosave Indicator are left
-/// out until the renderer has them; the saved values stay in options.txt.
+/// Simulation Distance, Texture Filtering, Anisotropic Filtering and Improved Transparency
+/// are left out until the renderer has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -314,6 +311,7 @@ const VIDEO: &[Row] = &[
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
+    pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
     pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
@@ -498,9 +496,7 @@ impl Opt {
             Self::M(Setting::GraphicsPreset) => {
                 let next = (t.clamp(0.0, 1.0) * 3.0).round() as u8;
                 if i64::from(next) != i64::from(options.modern.int(Setting::GraphicsPreset)) {
-                    let mut distance = options.render_distance;
-                    options.modern.apply_preset(next, &mut distance);
-                    options.render_distance = distance;
+                    v774_settings::apply_graphics_preset(options, next);
                 }
             }
             Self::Sensitivity => shared(options, Slider::Sensitivity),
@@ -803,9 +799,15 @@ fn on_off(out: &mut String, lang: &Lang, name: &str, on: bool) {
     compose(out, pattern, &[name]);
 }
 
+/// The real client cuts a percentage off (0.4683 is 46 %, run 52132202498). The small addition
+/// keeps 0.29, which a 32 bit number holds as a little less, at 29.
+fn cut_percent(value: f32) -> i32 {
+    (value * 100.0 + 0.001).floor() as i32
+}
+
 fn percent(out: &mut String, number: &mut String, lang: &Lang, name: &str, value: f32) {
     number.clear();
-    let _ = write!(number, "{}", (value * 100.0).round() as i32);
+    let _ = write!(number, "{}", cut_percent(value));
     compose(
         out,
         tr(lang, "options.percent_value", "%s: %s%%"),
@@ -932,7 +934,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             generic(out, lang, name, &value);
         }
         Opt::Gamma => {
-            let value = (options.gamma * 100.0).round() as i32;
+            let value = cut_percent(options.gamma);
             match value {
                 0 => generic(out, lang, name, tr(lang, "options.gamma.min", "Moody")),
                 50 => generic(
@@ -945,11 +947,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
                 _ => {
                     a.clear();
                     let _ = write!(a, "{value}");
-                    compose(
-                        out,
-                        tr(lang, "options.percent_add_value", "%s: +%s%%"),
-                        &[name, a],
-                    );
+                    generic(out, lang, name, a);
                 }
             }
         }
@@ -983,20 +981,22 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
         }
         Opt::EntityShadows => on_off(out, lang, name, options.entity_shadows),
         Opt::ViewBobbing => on_off(out, lang, name, options.view_bobbing),
-        Opt::Sensitivity => match (options.sensitivity * 200.0).round() as i32 {
-            0 => generic(
+        // Cut off, not rounded, and "*yawn*" only at the very end (run 52131342865: 0.0035 is 0 %,
+        // 0.0176 is 3 %, 0.9965 is 199 %).
+        Opt::Sensitivity => match options.sensitivity {
+            0.0 => generic(
                 out,
                 lang,
                 name,
                 tr(lang, "options.sensitivity.min", "*yawn*"),
             ),
-            200 => generic(
+            1.0 => generic(
                 out,
                 lang,
                 name,
                 tr(lang, "options.sensitivity.max", "HYPERSPEED!!!"),
             ),
-            _ => percent(out, a, lang, name, options.sensitivity * 2.0),
+            value => percent(out, a, lang, name, value * 2.0),
         },
         Opt::InvertY => on_off(out, lang, name, options.invert_mouse),
         Opt::ChatVisibility => {
@@ -2969,6 +2969,8 @@ mod tests {
             m(Setting::BiomeBlend),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
+            Item::Opt(Opt::EntityShadows),
+            m(Setting::EntityDistance),
             m(Setting::MenuBlur),
             m(Setting::CloudRange),
             m(Setting::AttackIndicator),

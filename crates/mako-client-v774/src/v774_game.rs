@@ -5914,6 +5914,12 @@ impl Game {
                 left_handed: self.options.modern.int(Setting::MainHand) == 0,
                 burning: self.local.fire_overlay(),
             }));
+            let draw_range = crate::v774_draw_range::DrawRange::new(
+                self.render_distance,
+                self.options.modern.get(Setting::EntityDistance),
+            );
+            self.entities
+                .set_view_options(self.options.entity_shadows, draw_range);
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.view_cam,
@@ -6202,6 +6208,7 @@ impl Game {
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
                     dt,
+                    draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
                 self.displays.fill(&displays, gfx.renderer.entities_mut());

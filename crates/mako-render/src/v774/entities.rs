@@ -189,9 +189,15 @@ pub struct EntityMeshV774 {
     light_tint: Option<[f32; 3]>,
     lighting: Option<Lighting>,
     glow: glow::GlowMesh,
+    shadows_hidden: bool,
 }
 
 impl EntityMeshV774 {
+    /// Leaves out the ground shadows from now on (the Entity Shadows option).
+    pub fn hide_shadows(&mut self, hidden: bool) {
+        self.shadows_hidden = hidden;
+    }
+
     /// Sets the integer block the positions pushed into this mesh are
     /// relative to (zero means absolute world positions).
     pub fn set_origin(&mut self, origin: IVec3) {
@@ -702,6 +708,9 @@ impl EntityMeshV774 {
     /// A ground shadow: black, and drawn however faint it is (the other draws drop pixels
     /// under a tenth).
     pub fn push_shadow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        if self.shadows_hidden {
+            return;
+        }
         self.without_outline(|mesh| {
             let first = mesh.translucent_vertices.len();
             mesh.push_glow(quads, slot, tex_size, alpha);
