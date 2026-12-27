@@ -1626,7 +1626,8 @@ impl OptionsScreen {
         if self.page == Page::Credits {
             return 63.0 + index as f32 * 28.0;
         }
-        list_bounds(self.page, 0.0).0 + self.list_pad() + self.rows_height(index) - self.scroll
+        list_bounds(self.page, 0.0).0 + self.list_pad() + self.rows_height(index)
+            - self.scroll.floor()
     }
 
     /// The height of the first `count` rows of the list.

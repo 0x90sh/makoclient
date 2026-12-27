@@ -1594,8 +1594,14 @@ impl Shots {
                     } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
-                            "entityShadows" | "discreteMouseScroll" => {
-                                text.push_str(&format!("{key}:{}\n", number != 0.0));
+                            "entityShadows" => {
+                                text.push_str(&format!("entityShadows:{}\n", number != 0.0));
+                            }
+                            "discreteMouseScroll" => {
+                                text.push_str(&format!(
+                                    "discrete_mouse_scroll:{}\n",
+                                    number != 0.0
+                                ));
                             }
                             "cloudStatus" => {
                                 let saved = match number as u8 {

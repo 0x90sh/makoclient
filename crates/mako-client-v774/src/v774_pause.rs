@@ -761,7 +761,7 @@ impl Pause {
             Some(rows) => {
                 ui.set_clip(Some((0.0, top, w, bottom - top)));
                 for (index, (label, value)) in rows.iter().enumerate() {
-                    let y = top + 5.0 + index as f32 * STAT_ROW - self.stats_scroll;
+                    let y = top + 5.0 + index as f32 * STAT_ROW - self.stats_scroll.floor();
                     if y + STAT_ROW < top || y > bottom {
                         continue;
                     }
@@ -903,7 +903,7 @@ impl Pause {
         }
         ui.set_clip(Some((0.0, top + 24.0, w, bottom - top - 24.0)));
         for (index, item) in self.stat_items.iter().enumerate() {
-            let y = ITEM_FIRST_ROW + index as f32 * ITEM_ROW - self.stats_scroll;
+            let y = ITEM_FIRST_ROW + index as f32 * ITEM_ROW - self.stats_scroll.floor();
             if y + 18.0 < top || y > bottom {
                 continue;
             }
@@ -928,7 +928,7 @@ impl Pause {
         let (top, bottom) = stats_bounds(h);
         ui.set_clip(Some((0.0, top, w, bottom - top)));
         for (index, mob) in self.stat_mobs.iter().enumerate() {
-            let y = top + 5.0 + index as f32 * MOB_ROW - self.stats_scroll;
+            let y = top + 5.0 + index as f32 * MOB_ROW - self.stats_scroll.floor();
             if y + MOB_ROW < top || y > bottom {
                 continue;
             }

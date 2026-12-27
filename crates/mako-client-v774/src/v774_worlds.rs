@@ -264,7 +264,7 @@ impl WorldScreen {
     fn entry_rect(&self, width: f32, row: usize) -> Rect {
         Rect::new(
             (width / 2.0).floor() - ENTRY_W / 2.0,
-            LIST_TOP + 2.0 + row as f32 * ENTRY_H - self.scroll,
+            LIST_TOP + 2.0 + row as f32 * ENTRY_H - self.scroll.floor(),
             ENTRY_W,
             ENTRY_H,
         )
