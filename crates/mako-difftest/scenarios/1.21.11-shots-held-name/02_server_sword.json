@@ -1,0 +1,196 @@
+{
+ "name": "02_server_sword",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:apple",
+   "count": 5
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:apple",
+   "count": 3
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:apple",
+   "count": 5,
+   "custom_name": "Snack"
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "harness_tick_clock": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "hand": true,
+ "steps": [
+  {
+   "ticks": 59,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t059"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t060"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t061"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t062"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t063"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t064"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t065"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t066"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t067"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t068"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t069"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t070"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t071"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t072"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t073"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t074"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t075"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t076"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t077"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t078"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t079"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t080"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t081"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t082"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t083"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 60,
+   "held_slot": 5
+  }
+ ]
+}
