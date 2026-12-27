@@ -4638,7 +4638,8 @@ impl Shots {
                 if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
-                if line.contains("pose:\"crouching\"") {
+                // A mannequin's pose does not make it sneak.
+                if line.contains("pose:\"crouching\"") && !mannequin {
                     flags |= 0x02;
                 }
                 if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {

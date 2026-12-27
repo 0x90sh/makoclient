@@ -1495,7 +1495,9 @@ fn meta_byte(entity: &Entity, index: u8) -> i8 {
 /// (Minecraft Wiki entity pages).
 pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
     match kind {
-        PLAYER => f64::from(mako_physics_v774::pose::remote_dimensions(entity, 1.0).height),
+        PLAYER | MANNEQUIN => {
+            f64::from(mako_physics_v774::pose::remote_dimensions(entity, 1.0).height)
+        }
         ARMOR_STAND => {
             let flags = meta_byte(entity, META_STAND_FLAGS);
             if flags & STAND_MARKER != 0 {
@@ -1757,7 +1759,8 @@ impl NameTags {
             if distance >= range * range {
                 continue;
             }
-            let height = if kind == PLAYER {
+            let person = matches!(kind, PLAYER | MANNEQUIN);
+            let height = if person {
                 // The pose's box height times the scale attribute.
                 let scale = scene
                     .scale_attribute
@@ -1769,11 +1772,11 @@ impl NameTags {
             };
             // A crouching player is drawn an eighth of a block lower, and its tag moves with it
             // (measured: the real tag sits 9 px, 0.125 blocks at 5 blocks, below ours without it).
-            let crouch_drop = if kind == PLAYER && sneaking {
-                0.125
-            } else {
-                0.0
-            };
+            // A mannequin crouches by its pose alone, and its tag stays bright.
+            let crouches = sneaking
+                || mako_physics_v774::pose::remote_pose(entity)
+                    == mako_physics_v774::Pose::Crouching;
+            let crouch_drop = if person && crouches { 0.125 } else { 0.0 };
             let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT - crouch_drop) - origin;
             if !self.refresh(scene, entity, kind) {
                 continue;
