@@ -191,8 +191,9 @@ pub(crate) fn place_icons_with_blocks(
     sorted.sort();
     let mut icons = HashMap::new();
     let mut packer = IconPacker::new(size, top);
-    let mut pending_raw: Vec<(usize, String, Vec<u8>)> = Vec::new();
+    let mut pending_raw: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut entries: Vec<(String, Option<&Image>)> = Vec::with_capacity(sorted.len());
+    let mut names: Vec<&str> = Vec::with_capacity(sorted.len());
 
     for name in &sorted {
         let Some(key) = ICON_DIRS
@@ -205,33 +206,30 @@ pub(crate) fn place_icons_with_blocks(
             .and_then(|dir| name.strip_prefix(dir))
             .and_then(|rest| rest.strip_suffix(".png"))
             .and_then(|stem| block_map.get(stem).copied());
-        let slot = entries.len();
-        if cached.is_some() {
-            entries.push((key, cached));
-        } else {
-            let bytes = jar.read(name)?;
-            pending_raw.push((slot, name.clone(), bytes));
-            entries.push((key, None));
+        if cached.is_none()
+            && let Ok(bytes) = jar.read(name)
+        {
+            pending_raw.push((entries.len(), bytes));
         }
+        entries.push((key, cached));
+        names.push(name);
     }
 
     let decoded_raw: Vec<(usize, Option<Image>)> = pending_raw
         .into_par_iter()
-        .map(|(slot, name, bytes)| {
-            let img = match crate::decode_png(&bytes) {
-                Ok(image) if image.width > 0 && image.height >= image.width => Some(image),
-                Ok(_) => None,
-                Err(e) => {
-                    log::warn!("skipping icon {name}: {e}");
-                    None
-                }
-            };
-            (slot, img)
-        })
+        .map(|(slot, bytes)| (slot, crate::decode_png(&bytes).ok().and_then(icon_strip)))
         .collect();
     let mut decoded_slots: Vec<Option<Image>> = vec![None; entries.len()];
     for (slot, img) in decoded_raw {
         decoded_slots[slot] = img;
+    }
+    for (slot, (_, cached)) in entries.iter().enumerate() {
+        if cached.is_none() && decoded_slots[slot].is_none() {
+            decoded_slots[slot] = jar
+                .usable_image(names[slot], icon_strip)
+                .inspect_err(|error| log::warn!("skipping icon {}: {error}", names[slot]))
+                .ok();
+        }
     }
 
     let mut animated_sources: [Option<Image>; ANIMATED_ICONS.len()] = [None, None];
@@ -293,6 +291,11 @@ pub(crate) fn place_icons_with_blocks(
         }
     }
     Ok(icons)
+}
+
+/// An item picture is a square or a strip of them.
+fn icon_strip(image: Image) -> Option<Image> {
+    (image.width > 0 && image.height >= image.width).then_some(image)
 }
 
 fn icon_key(name: &str, dir: &str, prefix: &str) -> Option<String> {
@@ -589,7 +592,7 @@ fn brightness(normal: Vec3) -> f32 {
         .iter()
         .map(|l| DIFFUSE * dot(normal, *l).max(0.0))
         .sum();
-    (AMBIENT + lit).min(1.0)
+    AMBIENT + lit
 }
 
 const FACES: [(&str, Vec3); 6] = [
@@ -1031,6 +1034,11 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if matches!(item, "trident_in_hand" | "trident_throwing") {
         return bake_held_trident(read, item);
     }
+    // A spear is a large sprite of its own in the hand and the usual flat one everywhere else,
+    // which its definition lists as its fallback.
+    if item.ends_with("_spear") || item.ends_with("_spear_in_hand") {
+        return bake_model_v774(read, &format!("item/{item}"));
+    }
     // The models an item definition picks while its item is in use or loaded.
     if matches!(
         item,
@@ -1293,10 +1301,18 @@ fn bake_model_v774(
         };
         let x0 = (index as u32 % HELD_COLUMNS) * CELL;
         let y0 = (index as u32 / HELD_COLUMNS) * CELL;
-        blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
+        // The spears' in-hand textures are twice the usual size. Only they keep it: whoever
+        // reads an item's icon from the sheet takes 16 by 16.
+        let large = elements.is_none() && wanted.len() == 1 && model.ends_with("_spear_in_hand");
+        let span = if large {
+            image.width.clamp(ICON, 2 * ICON)
+        } else {
+            ICON
+        };
+        blit_padded_sized(&mut rgba, HELD_ATLAS, &image, x0, y0, span);
         icons.insert(
             (*name).to_string(),
-            [(x0 + 1) as f32, (y0 + 1) as f32, ICON as f32],
+            [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
         );
     }
     let mut quads = Vec::new();
@@ -1831,7 +1847,7 @@ mod tests {
             .map(|(q, _)| q)
             .max_by(|a, b| a.shade.total_cmp(&b.shade))
             .unwrap();
-        assert_eq!(top.shade, 1.0);
+        assert!((1.2..1.4).contains(&top.shade), "{}", top.shade);
         let mut shades: Vec<f32> = quads.iter().map(|(q, _)| q.shade).collect();
         shades.sort_by(f32::total_cmp);
         assert!(shades[0] < shades[1] && shades[1] < shades[2]);

@@ -15,7 +15,7 @@ use super::{
     TEXT, TextBox, alpha, centered_text, close_icon, contains_query, fit, search_icon,
     search_query, wrap,
 };
-use crate::coins::Buy;
+use crate::coins::{Buy, Missing};
 use crate::cosmetics::{CapeChoice, CreatorLinks, ItemMeta, Source};
 use crate::mod_preview::LockerPreview;
 use crate::store::{Item, Offer};
@@ -208,11 +208,11 @@ enum Footer {
     Confirm(u32),
     Buy(u32),
     Short { price: u32, balance: u64 },
-    SignIn,
+    NoBalance(Missing),
     Included,
 }
 
-fn footer(entry: &Entry, confirm: bool, buy: &Buy, balance: Option<u64>) -> Footer {
+fn footer(entry: &Entry, confirm: bool, buy: &Buy, balance: Result<u64, Missing>) -> Footer {
     if entry.owned {
         return if entry.equipped {
             Footer::TakeOff
@@ -231,12 +231,69 @@ fn footer(entry: &Entry, confirm: bool, buy: &Buy, balance: Option<u64>) -> Foot
         _ => {}
     }
     match balance {
-        None => Footer::SignIn,
-        Some(balance) if balance < u64::from(price) => Footer::Short { price, balance },
-        Some(_) if confirm => Footer::Confirm(price),
-        Some(_) => Footer::Buy(price),
+        Err(missing) => Footer::NoBalance(missing),
+        Ok(balance) if balance < u64::from(price) => Footer::Short { price, balance },
+        Ok(_) if confirm => Footer::Confirm(price),
+        Ok(_) => Footer::Buy(price),
     }
 }
+
+fn wallet() -> Result<u64, Missing> {
+    crate::coins::balance().ok_or_else(crate::coins::missing)
+}
+
+fn balance_label(wallet: Result<u64, Missing>) -> Cow<'static, str> {
+    match wallet {
+        Ok(coins) => Cow::Owned(crate::coins::label(coins)),
+        Err(Missing::SignedOut) => Cow::Borrowed("Not signed in"),
+        Err(Missing::Loading) => Cow::Borrowed("Loading"),
+        Err(Missing::Unreachable) => Cow::Borrowed("No coins data"),
+    }
+}
+
+fn no_balance_line(missing: Missing) -> &'static str {
+    match missing {
+        Missing::SignedOut => "Sign in with your Minecraft account to get it with coins.",
+        Missing::Loading => "Getting your coins...",
+        Missing::Unreachable => "Cannot get your coins right now, so this cannot be bought.",
+    }
+}
+
+fn progress_line(status: Option<&CoinStatus>, wallet: Result<u64, Missing>) -> Cow<'static, str> {
+    match (status, wallet) {
+        (Some(status), _) => Cow::Owned(format!(
+            "Earned today: {} coins. Daily reward: {}.",
+            crate::coins::label(status.earned_today),
+            streak_line(status)
+        )),
+        (None, Ok(coins)) => Cow::Owned(format!("You have {} coins.", crate::coins::label(coins))),
+        (None, Err(Missing::SignedOut)) => {
+            Cow::Borrowed("Sign in to see your coins, today's progress and your streak.")
+        }
+        (None, Err(Missing::Loading)) => Cow::Borrowed("Getting your coins..."),
+        (None, Err(Missing::Unreachable)) => Cow::Borrowed(
+            "Cannot get your coins from the Mako server right now. Trying again later.",
+        ),
+    }
+}
+
+fn strip_line(wallet: Result<u64, Missing>) -> Cow<'static, str> {
+    match wallet {
+        Err(Missing::SignedOut) => Cow::Borrowed(
+            "Open Mako every day and play to earn them. Sign in with your Minecraft account to start.",
+        ),
+        _ => progress_line(None, wallet),
+    }
+}
+
+/// Whether anything listed can be had for coins, so the Store does not send players to earn them for nothing.
+fn sells_for_coins(items: &[Item]) -> bool {
+    (0..entry_total(items))
+        .filter_map(|n| entry_at(items, n))
+        .any(|entry| matches!(entry.offer, Offer::Coins(_)))
+}
+
+const NOTHING_FOR_COINS: &str = "Nothing in the Store costs coins yet.";
 
 /// Too soon after the question to be an answer to it.
 fn is_double_click(since_asked: Duration) -> bool {
@@ -477,7 +534,7 @@ impl ModMenu {
             StoreView::Detail(index) => {
                 self.draw_store_detail(ui, view, &items, index, gui_scale);
             }
-            StoreView::Coins => self.draw_store_coins(ui, view),
+            StoreView::Coins => self.draw_store_coins(ui, view, &items),
         }
         ui.split_for_models();
     }
@@ -517,12 +574,10 @@ impl ModMenu {
             self.push(rect, hit);
             x += w + 17.0;
         }
-        let coins = crate::coins::balance();
-        let balance = coins.map_or(Cow::Borrowed("Not signed in"), |coins| {
-            Cow::Owned(crate::coins::label(coins))
-        });
+        let coins = wallet();
+        let balance = balance_label(coins);
         let balance_w = ui.text_width(&balance, size, Weight::SemiBold);
-        let plus_w = if coins.is_some() { 7.0 } else { 0.0 };
+        let plus_w = if coins.is_ok() { 7.0 } else { 0.0 };
         let text_w = balance_w + plus_w;
         let d = 8.0;
         let pill_w = d + text_w + 15.0;
@@ -543,7 +598,7 @@ impl ModMenu {
             Weight::SemiBold,
             rgb(TEXT),
         );
-        if coins.is_some() {
+        if coins.is_ok() {
             let (px, py) = (pill.x + 8.0 + d + balance_w + 5.5, pill.y + pill.h / 2.0);
             let muted = self.palette.muted;
             ui.line((px - 2.0, py), (px + 2.0, py), 0.9, muted);
@@ -694,12 +749,7 @@ impl ModMenu {
             return;
         };
         let confirm = self.confirms(index);
-        match footer(
-            &entry,
-            confirm,
-            &crate::coins::buy_state(),
-            crate::coins::balance(),
-        ) {
+        match footer(&entry, confirm, &crate::coins::buy_state(), wallet()) {
             Footer::Buy(_) => {
                 crate::coins::clear_buy();
                 self.store_confirm = Some((index, Instant::now()));
@@ -729,7 +779,7 @@ impl ModMenu {
         self.draw_store_hero(ui, Rect::new(view.x, y, w, HERO_H), view, items, gui_scale);
         y += HERO_H + 6.0;
         y = self.draw_store_listing(ui, view, y, items, gui_scale) + 10.0;
-        y = self.draw_coins_strip(ui, Rect::new(view.x, y, w, STRIP_H)) + 10.0;
+        y = self.draw_coins_strip(ui, Rect::new(view.x, y, w, STRIP_H), items) + 10.0;
         y = self.label(ui, view.x, y, "Categories");
         y = self.draw_store_categories(ui, Rect::new(view.x, y, w, CAT_H), view, items, gui_scale);
         y += 10.0;
@@ -1018,20 +1068,27 @@ impl ModMenu {
         row.y + row.h
     }
 
-    fn draw_coins_strip(&mut self, ui: &mut Ui, strip: Rect) -> f32 {
+    fn draw_coins_strip(&mut self, ui: &mut Ui, strip: Rect, items: &[Item]) -> f32 {
         ui.rect(strip.x, strip.y, strip.w, strip.h, tile(false), 10.0);
         let cy = strip.y + strip.h / 2.0;
         coin(ui, (strip.x + 16.0, cy), 14.0);
         let x = strip.x + 30.0;
         let button = Rect::new(strip.x + strip.w - 58.0, cy - 6.0, 50.0, 12.0);
         let status = crate::coins::status();
-        let title = if status.is_some() {
-            "Your coins"
-        } else {
+        let coins = wallet();
+        let title = if coins == Err(Missing::SignedOut) {
             "Free coins"
+        } else {
+            "Your coins"
         };
         ui.text(x, strip.y + 6.0, title, 6.2, Weight::SemiBold, rgb(TEXT));
         let muted = self.palette.muted;
+        if !sells_for_coins(items) {
+            let after = x + ui.text_width(title, 6.2, Weight::SemiBold) + 8.0;
+            let room = (button.x - 8.0 - after).max(0.0);
+            let note = fit(ui, NOTHING_FOR_COINS, 4.6, Weight::Regular, room);
+            ui.text(after, strip.y + 7.2, &note, 4.6, Weight::Regular, muted);
+        }
         let room = (button.x - 8.0 - x).max(20.0);
         if let Some(status) = &status {
             let column = (room * 0.5).min(110.0);
@@ -1047,13 +1104,7 @@ impl ModMenu {
                 ui.text(bx, strip.y + 21.5, &value, 4.6, Weight::SemiBold, rgb(TEXT));
             }
         } else {
-            let line = fit(
-                ui,
-                "Open Mako every day and play to earn them. Sign in with your Minecraft account to start.",
-                4.6,
-                Weight::Regular,
-                room,
-            );
+            let line = fit(ui, &strip_line(coins), 4.6, Weight::Regular, room);
             ui.text(x, strip.y + 17.0, &line, 4.6, Weight::Regular, muted);
         }
         let hit = Hit::StoreCoins;
@@ -1806,7 +1857,7 @@ impl ModMenu {
     fn draw_store_footer(&mut self, ui: &mut Ui, button: Rect, item: &Entry, index: usize) {
         let buy = crate::coins::buy_state();
         let confirm = self.confirms(index);
-        let state = footer(item, confirm, &buy, crate::coins::balance());
+        let state = footer(item, confirm, &buy, wallet());
         let price = |amount: u32| crate::coins::label(u64::from(amount));
         let line_h = ui.line_height(5.0);
         let above = button.y - line_h - 3.0;
@@ -1828,13 +1879,9 @@ impl ModMenu {
             Footer::Included => note(self, ui, middle, "Free for everyone", None),
             Footer::Buying => note(self, ui, middle, "Getting it for you...", None),
             Footer::Bought => note(self, ui, middle, "It is yours.", Some(rgb(OK))),
-            Footer::SignIn => note(
-                self,
-                ui,
-                middle,
-                "Sign in with your Minecraft account to get it with coins.",
-                None,
-            ),
+            Footer::NoBalance(missing) => {
+                note(self, ui, middle, no_balance_line(*missing), None);
+            }
             Footer::Buy(amount) => {
                 let label = format!("Get for {} coins", price(*amount));
                 self.button(ui, button, Hit::StoreBuy(index), &label, true);
@@ -1887,7 +1934,7 @@ impl ModMenu {
         y + ui.line_height(size) + 3.0
     }
 
-    fn draw_store_coins(&mut self, ui: &mut Ui, view: Rect) {
+    fn draw_store_coins(&mut self, ui: &mut Ui, view: Rect, items: &[Item]) {
         self.back_link(ui, view.x + 1.0, view.y);
         let x = view.x + 1.0;
         let mut y = view.y + ui.line_height(5.4) + 8.0;
@@ -1897,7 +1944,11 @@ impl ModMenu {
         ui.text(
             x + 18.0,
             y,
-            "Everything is free. Nothing is sold.",
+            if sells_for_coins(items) {
+                "Everything is free. Nothing is sold."
+            } else {
+                NOTHING_FOR_COINS
+            },
             5.4,
             Weight::Regular,
             self.palette.muted,
@@ -1916,16 +1967,7 @@ impl ModMenu {
         let x = card.x + 12.0;
         let text_w = (card.w - 32.0).max(60.0);
         y += 10.0;
-        let progress = status.as_ref().map_or_else(
-            || Cow::Borrowed("Sign in to see your coins, today's progress and your streak."),
-            |status| {
-                Cow::Owned(format!(
-                    "Earned today: {} coins. Daily reward: {}.",
-                    crate::coins::label(status.earned_today),
-                    streak_line(status)
-                ))
-            },
-        );
+        let progress = progress_line(status.as_ref(), wallet());
         let progress = fit(ui, &progress, 5.2, Weight::SemiBold, text_w);
         ui.text(x, y, &progress, 5.2, Weight::SemiBold, rgb(COIN));
         y += line_h + 8.0;
@@ -2023,28 +2065,46 @@ mod tests {
     fn coins_buy_only_after_a_confirmation_and_with_enough_of_them() {
         let hat = entry(Offer::Coins(700), false);
         let state = |confirm, buy: &Buy, balance| footer(&hat, confirm, buy, balance);
-        assert_eq!(state(false, &Buy::Idle, None), Footer::SignIn);
-        assert_eq!(state(true, &Buy::Idle, None), Footer::SignIn);
+        for missing in [Missing::SignedOut, Missing::Loading, Missing::Unreachable] {
+            let none = Footer::NoBalance(missing);
+            assert_eq!(state(false, &Buy::Idle, Err(missing)), none);
+            assert_eq!(state(true, &Buy::Idle, Err(missing)), none);
+        }
         let short = Footer::Short {
             price: 700,
             balance: 699,
         };
-        assert_eq!(state(true, &Buy::Idle, Some(699)), short);
-        assert_eq!(state(false, &Buy::Idle, Some(700)), Footer::Buy(700));
-        assert_eq!(state(true, &Buy::Idle, Some(700)), Footer::Confirm(700));
+        assert_eq!(state(true, &Buy::Idle, Ok(699)), short);
+        assert_eq!(state(false, &Buy::Idle, Ok(700)), Footer::Buy(700));
+        assert_eq!(state(true, &Buy::Idle, Ok(700)), Footer::Confirm(700));
         let sending = Buy::Sending("hat_tricorn".into());
-        assert_eq!(state(true, &sending, Some(700)), Footer::Buying);
+        assert_eq!(state(true, &sending, Ok(700)), Footer::Buying);
         let other = Buy::Sending("hat_halo".into());
-        assert_eq!(state(false, &other, Some(700)), Footer::Buy(700));
+        assert_eq!(state(false, &other, Ok(700)), Footer::Buy(700));
         let done = Buy::Done {
             item: "hat_tricorn".into(),
             balance: 0,
         };
-        assert_eq!(state(false, &done, Some(0)), Footer::Bought);
+        assert_eq!(state(false, &done, Ok(0)), Footer::Bought);
         let owned = entry(Offer::Coins(700), true);
-        assert_eq!(footer(&owned, true, &done, Some(0)), Footer::Equip);
+        assert_eq!(footer(&owned, true, &done, Ok(0)), Footer::Equip);
         let code = entry(Offer::Code, false);
-        assert_eq!(footer(&code, true, &Buy::Idle, Some(9_999)), Footer::Redeem);
+        assert_eq!(footer(&code, true, &Buy::Idle, Ok(9_999)), Footer::Redeem);
+    }
+
+    #[test]
+    fn a_player_who_is_offline_is_not_told_to_sign_in() {
+        let offline = Err(Missing::Unreachable);
+        assert_eq!(balance_label(offline), "No coins data");
+        for line in [
+            progress_line(None, offline),
+            strip_line(offline),
+            no_balance_line(Missing::Unreachable).into(),
+        ] {
+            assert!(!line.contains("Sign in"), "{line}");
+        }
+        assert_eq!(balance_label(Err(Missing::SignedOut)), "Not signed in");
+        assert_eq!(strip_line(Ok(1_240)), "You have 1,240 coins.");
     }
 
     #[test]

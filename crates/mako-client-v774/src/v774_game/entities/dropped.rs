@@ -8,13 +8,14 @@ use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use super::projectiles::thrown_item;
 use super::{glint_slot, held_item_slot};
+use crate::v774_hand::hand_model;
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
@@ -210,6 +211,11 @@ impl DroppedItems {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
+                    let name = if hand == super::worn_head::HEAD {
+                        name
+                    } else {
+                        hand_model(name)
+                    };
                     self.ensure(name, bake);
                 }
             }
@@ -218,6 +224,15 @@ impl DroppedItems {
             };
             if let Some(model) = super::vehicles::content(kind, entity) {
                 self.ensure(&model, bake);
+            }
+            match super::falling::block_of(kind, entity) {
+                Some(None) => self.ensure(super::vehicles::TNT, bake),
+                Some(Some(state)) => {
+                    let key = self.state_key(state);
+                    self.ensure(&key, bake);
+                    self.key = key;
+                }
+                None => {}
             }
             let item = if kind == ITEM_ENTITY {
                 stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
@@ -240,6 +255,7 @@ impl DroppedItems {
                         && let Some(name) = world.item_name(stack.item_id)
                     {
                         self.ensure(name, bake);
+                        self.ensure(hand_model(name), bake);
                     }
                 }
                 Some(display::Kind::Block) => {
@@ -273,6 +289,65 @@ impl DroppedItems {
     ) {
         let key = self.state_key(state);
         self.draw_sprite(&key, pose, brightness, mesh);
+        self.key = key;
+    }
+
+    /// Draws the block of a primed TNT or a lit cart: the TNT model, or the one of `state`.
+    pub fn draw_primed(
+        &mut self,
+        state: Option<i32>,
+        matrix: Mat4,
+        light: [f32; 3],
+        white: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let key = match state {
+            Some(state) => self.state_key(state),
+            None => {
+                let mut key = std::mem::take(&mut self.key);
+                key.clear();
+                key.push_str(super::vehicles::TNT);
+                key
+            }
+        };
+        self.quads.clear();
+        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
+            push_quads(sprite, matrix, &mut self.quads);
+            mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
+        }
+        self.key = key;
+    }
+
+    /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
+    /// away from `eye` are left out: a dripstone's two sides of one plane would flicker.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_falling(
+        &mut self,
+        state: i32,
+        corner: Vec3,
+        eye: Vec3,
+        sides: &mako_render::v774::SideLights,
+        lighting: &mako_render::Lighting,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let key = self.state_key(state);
+        self.quads.clear();
+        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
+            push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
+            for quad in &mut self.quads {
+                if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
+                    continue;
+                }
+                let colors = super::falling::corner_colors(
+                    quad.corners.map(|c| c.to_array()),
+                    quad.normal,
+                    sides,
+                    lighting,
+                );
+                quad.corners = quad.corners.map(|c| c + corner);
+                mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
+            }
+        }
         self.key = key;
     }
 
@@ -362,13 +437,7 @@ impl DroppedItems {
         };
         let matrix = held_matrix(sprite, arm, left);
         self.quads.clear();
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            &mut self.quads,
-        );
+        push_quads(sprite, matrix, &mut self.quads);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         if glint {
             self.draw_glint(mesh);
@@ -437,10 +506,14 @@ impl DroppedItems {
     /// display transform. Measured on the real client (run 50586022973, `worn_close-b`): a
     /// carved pumpkin on a husk's head is 86 px wide and high, ours 86 by 85, where the husk's
     /// 8-unit head is 66 px: 16 pixels times 0.625 is 10 units, good to about 1.2 % (1 px of 86).
+    ///
+    /// A spyglass in use is drawn the same way, `aside` blocks off the middle, at the eye
+    /// (`1.21.11-shots-overlays` `spyglass_views-front`).
     pub fn draw_worn(
         &mut self,
         name: &str,
         head: Mat4,
+        aside: f32,
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
@@ -449,7 +522,7 @@ impl DroppedItems {
             return;
         };
         let matrix = head
-            * Mat4::from_translation(Vec3::new(0.0, -0.25, 0.0))
+            * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);
@@ -478,13 +551,7 @@ impl DroppedItems {
         else {
             return;
         };
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            &mut self.quads,
-        );
+        push_quads(sprite, matrix, &mut self.quads);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
     }
 
@@ -522,6 +589,21 @@ impl DroppedItems {
             );
         }
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+    }
+}
+
+/// An item's quads under `matrix`: its baked ones, or the trident's own model.
+fn push_quads(sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
+    if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
+        held_trident_quads(matrix, Mat3::IDENTITY, HELD_ATLAS as f32, out);
+    } else {
+        held_quads(
+            matrix,
+            &sprite.model,
+            HELD_ATLAS as f32,
+            Mat3::IDENTITY,
+            out,
+        );
     }
 }
 

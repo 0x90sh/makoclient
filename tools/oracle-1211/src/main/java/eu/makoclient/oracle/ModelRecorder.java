@@ -1,5 +1,8 @@
 package eu.makoclient.oracle;
 
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.object.equipment.ElytraModel;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.reflect.Field;
@@ -19,7 +22,10 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
+import net.minecraft.client.renderer.block.MovingBlockRenderState;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 
 /**
@@ -39,6 +45,9 @@ public final class ModelRecorder {
 	private static final Map<Integer, Integer> COUNTS = new HashMap<>();
 	private static final Map<Integer, String> LAST = new HashMap<>();
 	private static boolean on;
+	/** The blocks and leashes handed to the renderer since the last tick, one of each distinct drawing. */
+	private static final Map<String, Map<String, Object>> SUBMITTED = new TreeMap<>();
+	private static ElytraModel elytra;
 
 	private ModelRecorder() {
 	}
@@ -48,6 +57,55 @@ public final class ModelRecorder {
 		FRAMES.clear();
 		COUNTS.clear();
 		LAST.clear();
+		SUBMITTED.clear();
+	}
+
+	/** A block drawn outside the chunk mesh (entities carry theirs this way). */
+	public static void block(BlockState block, PoseStack pose, int light, int overlay) {
+		if (on) {
+			Map<String, Object> out = new TreeMap<>();
+			out.put("block", block.toString());
+			out.put("light", light);
+			out.put("overlay", overlay);
+			submitted("block", out, pose);
+		}
+	}
+
+	public static void movingBlock(MovingBlockRenderState state, PoseStack pose) {
+		if (on) {
+			Map<String, Object> out = new TreeMap<>();
+			out.put("block", state.blockState.toString());
+			out.put("pos", state.blockPos.toShortString());
+			out.put("seed_pos", state.randomSeedPos.toShortString());
+			submitted("moving_block", out, pose);
+		}
+	}
+
+	public static void leash(EntityRenderState.LeashState leash, PoseStack pose) {
+		if (on) {
+			Map<String, Object> out = new TreeMap<>();
+			out.put("offset", leash.offset.toString());
+			out.put("start", leash.start.toString());
+			out.put("end", leash.end.toString());
+			out.put("block_light", List.of(leash.startBlockLight, leash.endBlockLight));
+			out.put("sky_light", List.of(leash.startSkyLight, leash.endSkyLight));
+			out.put("slack", leash.slack);
+			submitted("leash", out, pose);
+		}
+	}
+
+	private static void submitted(String kind, Map<String, Object> out, PoseStack pose) {
+		out.put("kind", kind);
+		out.put("matrix", columns(pose.last().pose()));
+		if (SUBMITTED.size() < PER_ENTITY) {
+			SUBMITTED.put(out.toString(), out);
+		}
+	}
+
+	static List<Map<String, Object>> takeSubmitted() {
+		List<Map<String, Object>> taken = new ArrayList<>(SUBMITTED.values());
+		SUBMITTED.clear();
+		return taken;
 	}
 
 	public static void extracted(LivingEntity entity, LivingEntityRenderState state, float partial) {
@@ -79,8 +137,23 @@ public final class ModelRecorder {
 		Map<String, Object> parts = new TreeMap<>();
 		parts(model.root(), "", parts);
 		frame.put("parts", parts);
+		if (state instanceof HumanoidRenderState humanoid) {
+			frame.put("wings", wings(humanoid));
+		}
 		frame.put("matrix", columns(pose.last().pose()));
 		FRAMES.add(frame);
+	}
+
+	/** The elytra's two wings as its model poses them for this state, worn or not. */
+	private static Map<String, Object> wings(HumanoidRenderState state) {
+		if (elytra == null) {
+			elytra = new ElytraModel(Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.ELYTRA));
+		}
+		elytra.resetPose();
+		elytra.setupAnim(state);
+		Map<String, Object> out = new TreeMap<>();
+		parts(elytra.root(), "", out);
+		return out;
 	}
 
 	static List<Map<String, Object>> take() {

@@ -4,13 +4,17 @@
 
 mod armour;
 mod dropped;
+mod end_crystal;
+pub(crate) mod falling;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
+mod trims;
 pub(super) mod vehicles;
 mod worn_head;
 
 use crate::v774_displays::Placement;
+use crate::v774_hand::{hand_model, is_spear};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -29,8 +33,8 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE,
-    fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
+    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -44,22 +48,40 @@ use crate::skins::cache_dir;
 pub use armour::armour_textures;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
 use hanging::{Hanging, Kind};
+
+pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
 pub const SKIN_RING_SLOTS: usize = 32;
+const EXTRA_SKIN_CELLS_LOW: usize = 12;
+const EXTRA_SKIN_CELLS_HIGH: usize = 14;
+const SKIN_CELLS: usize = SKIN_RING_SLOTS + EXTRA_SKIN_CELLS_LOW + EXTRA_SKIN_CELLS_HIGH;
+/// A cell looked up in this many of the last drawn frames is still on screen.
+const SKIN_KEEP_FRAMES: u64 = 3;
+const MAX_KNOWN_FACES: usize = 1024;
 const CULL_HALF: f32 = 1.5;
 const CULL_BELOW: f32 = 1.0;
 const CULL_ABOVE: f32 = 3.0;
 const DISTANCE_MARGIN: f32 = 16.0;
 const MAX_LOADED_SKINS: usize = 256;
 const MAX_PARSED_SKINS: usize = 1024;
+/// How far the leather overlay and the trim stand off their armour, in model pixels. A piece's
+/// boxes overlap in one plane (the leggings' waist and legs), where rounding decides between them;
+/// without this a leg's plain armour covers the trim of the waist (real frames, run 51050061287).
+/// The glint is laid on each layer, since it covers only the depth it is drawn at.
+const ARMOUR_OVERLAY_GROW: f32 = 0.01;
+const ARMOUR_TRIM_GROW: f32 = 0.02;
+
 /// Half the size of the box that culls a projectile: a trident's pole reaches
 /// 1.7 blocks behind its position.
 const PROJECTILE_CULL: f32 = 2.0;
 /// Half the size of the box that culls a painting, frame or orb: a 4 x 4
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
+const END_CRYSTAL: &str = "minecraft:end_crystal";
+/// Margin of the box that culls a crystal, its plate and the top of its beam.
+const CRYSTAL_CULL: f32 = 3.0;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
@@ -111,6 +133,10 @@ pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// Seconds of harness ticks since the last entity pass, as `f32` bits.
 pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Shot harness only: how far the harness world lies below a real world that is not flat, 0 for the
+/// flat ones. The sky counts its horizon from the real height.
+pub static SHOT_SKY_LIFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 /// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
 /// spots layer at full strength, 255 leaves the timed pulse alone.
@@ -837,8 +863,11 @@ const META_CUSTOM_NAME: u8 = 2;
 const HEAD_PROFILE_KEY: u128 = 1 << 100;
 
 enum SkinState {
-    Loading,
-    Ready(u16),
+    /// `body` is set when the skin takes a cell once it is loaded; a face alone takes none.
+    Loading {
+        body: bool,
+    },
+    Ready(usize),
     /// The download failed at this time; it is tried again after [`RETRY_AFTER`].
     Missing(Instant),
 }
@@ -960,12 +989,19 @@ pub struct EntityTextures {
     jobs: Option<Sender<Job>>,
     done_tx: Sender<Done>,
     done: Receiver<Done>,
-    ring: [Option<(String, u64)>; SKIN_RING_SLOTS],
-    ring_cursor: usize,
+    ring: [Option<SkinCell>; SKIN_CELLS],
+    own: Option<String>,
     frame: u64,
     cache: Option<PathBuf>,
     uploads: Vec<(u16, Image)>,
     faces: Vec<(String, Image, Image)>,
+    /// The faces of the skins already loaded, `None` for a picture without one.
+    known_faces: FxHashMap<String, Option<(Image, Image)>>,
+}
+
+struct SkinCell {
+    hash: String,
+    used: u64,
 }
 
 impl Default for EntityTextures {
@@ -976,22 +1012,39 @@ impl Default for EntityTextures {
             jobs: None,
             done_tx,
             done: rx,
-            ring: [const { None }; SKIN_RING_SLOTS],
-            ring_cursor: 0,
+            ring: [const { None }; SKIN_CELLS],
+            own: None,
             frame: 0,
             cache: cache_dir(),
             uploads: Vec::new(),
             faces: Vec::new(),
+            known_faces: FxHashMap::default(),
         }
     }
 }
 
 impl EntityTextures {
     fn ring_slot(index: usize) -> u16 {
-        skin_ring_start() + index as u16
+        let high = SKIN_RING_SLOTS + EXTRA_SKIN_CELLS_LOW;
+        if index < SKIN_RING_SLOTS {
+            skin_ring_start() + index as u16
+        } else if index < high {
+            end_crystal::beam_slot() + 1 + (index - SKIN_RING_SLOTS) as u16
+        } else {
+            dragon_slot() + 2 + (index - high) as u16
+        }
     }
 
     pub fn skin_slot(&mut self, url: &str) -> Option<u16> {
+        self.texture_slot(url, false)
+    }
+
+    /// The cell of the local player's skin, which always gets one.
+    pub fn own_skin_slot(&mut self, url: &str) -> Option<u16> {
+        let hash = texture_hash(url)?;
+        if self.own.as_deref() != Some(hash) {
+            self.own = Some(hash.to_string());
+        }
         self.texture_slot(url, false)
     }
 
@@ -1000,69 +1053,154 @@ impl EntityTextures {
         self.texture_slot(url, true)
     }
 
-    fn texture_slot(&mut self, url: &str, cape: bool) -> Option<u16> {
-        let hash = texture_hash(url)?;
-        self.frame = self.frame.wrapping_add(1);
+    /// Delivers the face of a skin that is only shown as a face; it takes no cell.
+    pub fn request_face(&mut self, url: &str) {
+        let Some(hash) = texture_hash(url) else {
+            return;
+        };
+        if let Some(known) = self.known_faces.get(hash) {
+            if let Some((face, hat)) = known {
+                self.faces
+                    .push((hash.to_string(), face.clone(), hat.clone()));
+            }
+            return;
+        }
         match self.states.get(hash) {
-            Some(SkinState::Ready(slot)) => {
-                let slot = *slot;
-                let index = usize::from(slot - skin_ring_start());
-                if let Some((_, used)) = &mut self.ring[index] {
-                    *used = self.frame;
-                }
-                Some(slot)
-            }
-            Some(SkinState::Loading) => None,
-            Some(SkinState::Missing(at)) if at.elapsed() < RETRY_AFTER => None,
-            Some(SkinState::Missing(_)) | None => {
-                if self.states.len() >= MAX_LOADED_SKINS
-                    && !matches!(self.states.get(hash), Some(SkinState::Missing(_)))
-                {
-                    return None;
-                }
-                if self.jobs.is_none() {
-                    self.jobs = spawn_worker(self.cache.clone(), &self.done_tx);
-                }
-                let job = Job {
-                    hash: hash.to_string(),
-                    url: url.to_string(),
-                    cape,
-                };
-                let sent = self.jobs.as_ref().is_some_and(|j| j.send(job).is_ok());
-                let state = if sent {
-                    SkinState::Loading
-                } else {
-                    SkinState::Missing(Instant::now())
-                };
-                self.states.insert(hash.to_string(), state);
-                None
-            }
+            Some(SkinState::Loading { .. } | SkinState::Ready(_)) => {}
+            Some(SkinState::Missing(at)) if at.elapsed() < RETRY_AFTER => {}
+            Some(SkinState::Missing(_)) | None => self.load(hash, url, false, false),
         }
     }
 
+    fn texture_slot(&mut self, url: &str, cape: bool) -> Option<u16> {
+        let hash = texture_hash(url)?;
+        let own = self.own.as_deref() == Some(hash);
+        match self.states.get(hash) {
+            Some(SkinState::Ready(index)) => {
+                let index = *index;
+                if let Some(cell) = &mut self.ring[index] {
+                    cell.used = self.frame;
+                }
+                return Some(Self::ring_slot(index));
+            }
+            Some(SkinState::Loading { body: true }) => return None,
+            Some(SkinState::Loading { body: false }) => {
+                if (own || self.has_room())
+                    && let Some(SkinState::Loading { body }) = self.states.get_mut(hash)
+                {
+                    *body = true;
+                }
+                return None;
+            }
+            Some(SkinState::Missing(at)) if at.elapsed() < RETRY_AFTER => return None,
+            Some(SkinState::Missing(_)) | None => {}
+        }
+        if own || self.has_room() {
+            self.load(hash, url, cape, true);
+        }
+        None
+    }
+
+    fn load(&mut self, hash: &str, url: &str, cape: bool, body: bool) {
+        if self.states.len() >= MAX_LOADED_SKINS && !self.states.contains_key(hash) {
+            self.states.retain(
+                |_, state| !matches!(state, SkinState::Missing(at) if at.elapsed() >= RETRY_AFTER),
+            );
+            if self.states.len() >= MAX_LOADED_SKINS && self.own.as_deref() != Some(hash) {
+                return;
+            }
+        }
+        if self.jobs.is_none() {
+            self.jobs = spawn_worker(self.cache.clone(), &self.done_tx);
+        }
+        let job = Job {
+            hash: hash.to_string(),
+            url: url.to_string(),
+            cape,
+        };
+        let sent = self.jobs.as_ref().is_some_and(|j| j.send(job).is_ok());
+        let state = if sent {
+            SkinState::Loading { body }
+        } else {
+            SkinState::Missing(Instant::now())
+        };
+        self.states.insert(hash.to_string(), state);
+    }
+
+    fn evictable(&self, index: usize) -> bool {
+        self.ring[index].as_ref().is_none_or(|cell| {
+            self.frame - cell.used > SKIN_KEEP_FRAMES
+                && self.own.as_deref() != Some(cell.hash.as_str())
+        })
+    }
+
+    /// Whether one more skin would find a cell, counting those still loading.
+    fn has_room(&self) -> bool {
+        let loading = self
+            .states
+            .values()
+            .filter(|state| matches!(state, SkinState::Loading { body: true }))
+            .count();
+        (0..SKIN_CELLS)
+            .filter(|&index| self.evictable(index))
+            .count()
+            > loading
+    }
+
+    fn claim(&self, own: bool) -> Option<usize> {
+        if let Some(free) = self.ring.iter().position(Option::is_none) {
+            return Some(free);
+        }
+        let used = |index: &usize| self.ring[*index].as_ref().map_or(0, |cell| cell.used);
+        (0..SKIN_CELLS)
+            .filter(|&index| self.evictable(index))
+            .min_by_key(used)
+            .or_else(|| own.then(|| (0..SKIN_CELLS).min_by_key(used)).flatten())
+    }
+
+    fn remember_face(&mut self, hash: &str, image: &Image) {
+        let face = crate::heads::face_layers(image);
+        if let Some((face, hat)) = &face {
+            self.faces
+                .push((hash.to_string(), face.clone(), hat.clone()));
+        }
+        if self.known_faces.len() >= MAX_KNOWN_FACES {
+            let states = &self.states;
+            self.known_faces.retain(|hash, _| states.contains_key(hash));
+        }
+        self.known_faces.insert(hash.to_string(), face);
+    }
+
+    /// Called once per drawn frame, before the frame looks its skins up.
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.frame += 1;
         while let Ok(done) = self.done.try_recv() {
             let Some(image) = done.image else {
                 self.states
                     .insert(done.hash, SkinState::Missing(Instant::now()));
                 continue;
             };
-            let index = self.ring_cursor;
-            self.ring_cursor = (self.ring_cursor + 1) % SKIN_RING_SLOTS;
-            if let Some((old, _)) = &self.ring[index]
-                && *old != done.hash
-            {
-                self.states.remove(old);
+            if !done.cape {
+                self.remember_face(&done.hash, &image);
             }
-            let slot = Self::ring_slot(index);
-            if !done.cape
-                && let Some((face, hat)) = crate::heads::face_layers(&image)
-            {
-                self.faces.push((done.hash.clone(), face, hat));
+            let body = matches!(
+                self.states.get(&done.hash),
+                Some(SkinState::Loading { body: true })
+            );
+            let own = self.own.as_deref() == Some(done.hash.as_str());
+            let Some(index) = body.then(|| self.claim(own)).flatten() else {
+                self.states.remove(&done.hash);
+                continue;
+            };
+            if let Some(old) = self.ring[index].take() {
+                self.states.remove(&old.hash);
             }
-            self.ring[index] = Some((done.hash.clone(), self.frame));
-            self.states.insert(done.hash, SkinState::Ready(slot));
-            self.uploads.push((slot, image));
+            self.ring[index] = Some(SkinCell {
+                hash: done.hash.clone(),
+                used: self.frame,
+            });
+            self.states.insert(done.hash, SkinState::Ready(index));
+            self.uploads.push((Self::ring_slot(index), image));
         }
         self.uploads.drain(..)
     }
@@ -1232,6 +1370,8 @@ pub struct OwnView<'a> {
     pub left_handed: bool,
     /// The displayed skin parts of the options, as the client information packet sends them.
     pub skin_parts: u8,
+    /// The hand an item is in use in (`true`: the off hand).
+    pub using: Option<bool>,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1270,7 +1410,10 @@ pub struct EntitiesV774Client {
     own_profile: OwnProfile,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    falling: falling::FallingBlocks,
     hanging: Hanging,
+    crystals: end_crystal::Crystals,
+    trims: trims::Trims,
     frame_maps: Vec<FrameMap>,
     /// The maps whose data has arrived: a frame holds a map's picture only for these (without
     /// data the real client draws the item in a plain frame).
@@ -1297,11 +1440,12 @@ impl Default for LightingState {
     }
 }
 
-/// A dye overlay sits this far above its base layer, so the two never z-fight.
-const ARMOUR_OVERLAY_GROW: f32 = 0.01;
-
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+/// Bit 1: an item is in use; bit 2: in the off hand.
+const LIVING_FLAGS: u8 = 8;
+/// How far an eye is from the middle of the head: two of its pixels.
+const EYE_ASIDE: f32 = 2.0 / 16.0;
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1323,6 +1467,24 @@ pub struct EntityScene<'a> {
     pub water: Option<mako_physics_v774::WorldCollider<'a>>,
 }
 
+impl EntityScene<'_> {
+    /// What the camera sees, and how far entities are drawn.
+    fn view(&self) -> (Frustum, f32) {
+        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let view_proj =
+            self.camera
+                .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
+        (Frustum::from_view_proj(&view_proj), max_distance)
+    }
+}
+
+/// Whether a primed TNT or a falling block with its feet at `at` can be seen.
+fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distance: f32) -> bool {
+    let position = (DVec3::from_array(at) - camera.render_origin().as_dvec3()).as_vec3();
+    position.distance_squared(camera.eye_offset()) <= max_distance * max_distance
+        && frustum.intersects_aabb(position - Vec3::ONE, position + Vec3::splat(2.0))
+}
+
 /// Whether water reaches the entity's feet: the block its feet are in holds water up to that
 /// height (a swimming player in the sea leans along the look direction, one crawling on land
 /// leans flat).
@@ -1336,6 +1498,62 @@ fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]
 }
 
 impl EntitiesV774Client {
+    fn draw_crystal(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::entities::Entity,
+        frustum: &Frustum,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(pose) = self.motions.sample(entity.id) else {
+            return;
+        };
+        if entity.is_invisible() {
+            return;
+        }
+        let camera = scene.camera;
+        let origin = camera.render_origin().as_dvec3();
+        let absolute = DVec3::from_array(pose.position);
+        let position = (absolute - origin).as_vec3();
+        // The beam reaches far past the crystal: what is culled is the box around both.
+        let far =
+            end_crystal::beam_target(entity).map_or(position, |block| (block - origin).as_vec3());
+        let reach = Vec3::splat(CRYSTAL_CULL);
+        if position.distance_squared(camera.eye_offset()) > max_distance * max_distance
+            || !frustum.intersects_aabb(position.min(far) - reach, position.max(far) + reach)
+        {
+            return;
+        }
+        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let age = mako_render::v774::crystal_age(pose.age);
+        self.crystals.draw(
+            entity,
+            position,
+            origin,
+            camera.eye_offset(),
+            age,
+            brightness,
+            mesh,
+        );
+        // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
+        // and far; `-shots-crystal` 13 and 14 show the same with the plate).
+        if end_crystal::beam_target(entity).is_none() {
+            let shadow = Shadow {
+                feet: absolute,
+                radius: shadow_radius(END_CRYSTAL, false, 0),
+                strength: 1.0,
+            };
+            push_shadow(
+                shadow,
+                camera,
+                scene.water.as_ref(),
+                &mut self.shadow_boxes,
+                mesh,
+            );
+        }
+    }
+
     /// Whether the fire frames are in the sheet, so burning entities can show flames.
     pub fn set_flames(&mut self, available: bool) {
         self.flames = available;
@@ -1344,6 +1562,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
     }
@@ -1358,6 +1577,33 @@ impl EntitiesV774Client {
         local: (i32, [f64; 3]),
     ) {
         self.projectiles.advance(dt, world, blocks, local);
+    }
+
+    /// Lets primed TNT and falling blocks fall, `dt` seconds on.
+    pub fn advance_falling(
+        &mut self,
+        dt: f32,
+        world: &World,
+        blocks: &impl CollisionWorld,
+        looks: falling::BlockLooks<'_>,
+    ) {
+        self.falling.advance(dt, world, blocks, looks);
+    }
+
+    /// Finds the light on the falling blocks this scene shows. Call it before [`Self::fill`].
+    pub fn light_falling(&mut self, scene: &EntityScene<'_>, looks: falling::BlockLooks<'_>) {
+        if self.falling.is_empty() {
+            return;
+        }
+        let (frustum, max_distance) = scene.view();
+        self.falling.light_in_view(scene.world, looks, |at| {
+            falling_in_view(at, scene.camera, &frustum, max_distance)
+        });
+    }
+
+    /// An entity event packet, for what it changes in the way the entity is drawn.
+    pub fn status(&mut self, world: &World, id: i32, status: i8) {
+        self.falling.event(world, id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -1432,6 +1678,10 @@ impl EntitiesV774Client {
             META_PLAYER_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
+        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1));
+        entity
+            .metadata
+            .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -1467,7 +1717,7 @@ impl EntitiesV774Client {
             .get(uuid, properties)
             .and_then(|parsed| parsed.url.as_deref())
         {
-            let _ = self.textures.skin_slot(url);
+            self.textures.request_face(url);
         }
     }
 
@@ -1486,7 +1736,7 @@ impl EntitiesV774Client {
             if !stack.is_empty()
                 && let Some(name) = world.item_name(stack.item_id)
             {
-                self.dropped.ensure(name, bake);
+                self.dropped.ensure(hand_model(name), bake);
             }
         }
         // The own model's held items (third person) need cells too.
@@ -1500,7 +1750,7 @@ impl EntitiesV774Client {
                     .filter(|stack| !stack.is_empty())
                     .and_then(|stack| world.item_name(stack.item_id))
                 {
-                    self.dropped.ensure(name, bake);
+                    self.dropped.ensure(hand_model(name), bake);
                 }
             }
         }
@@ -1514,6 +1764,54 @@ impl EntitiesV774Client {
     ) -> Option<(u32, u32)> {
         self.dropped.ensure(name, bake);
         self.dropped.icon_origin(name)
+    }
+
+    /// Bakes the trims of the armour worn near `center`, by the player and in the own
+    /// inventory; `read` returns a file of the player's jar.
+    pub fn prepare_trims(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        self.trims.next_frame();
+        let near = world.entities.iter().filter(|entity| {
+            let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
+            square(0) + square(1) + square(2) <= range * range
+        });
+        let worn = near.flat_map(|entity| {
+            ArmourPiece::ALL.into_iter().filter_map(move |piece| {
+                let stack = entity.equipment.get(&armour::equipment_slot(piece))?;
+                Some((piece, stack))
+            })
+        });
+        // Menu slots 5 to 8 are the player's helmet down to the boots.
+        let own = ArmourPiece::ALL
+            .into_iter()
+            .rev()
+            .zip(world.inventory.player_slots.iter().skip(5));
+        let trimmed = |stack: &Slot| {
+            stack
+                .added
+                .iter()
+                .any(|component| matches!(component, DataComponent::Trim(_)))
+        };
+        for (piece, stack) in worn.chain(own).filter(|(_, stack)| trimmed(stack)) {
+            if let Some(worn) = world
+                .item_name(stack.item_id)
+                .filter(|_| !stack.is_empty())
+                .and_then(|item| armour::worn(item, stack, piece))
+                && let Some(look) =
+                    trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer())
+            {
+                self.trims.ensure(look, read);
+            }
+        }
+    }
+
+    pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.trims.drain_uploads()
     }
 
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
@@ -1566,7 +1864,7 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| {
                     let glints = crate::v774_hud::glints(stack, &world.registries);
-                    Some((world.item_name(stack.item_id)?, glints))
+                    Some((hand_model(world.item_name(stack.item_id)?), glints))
                 })
         };
         // The right arm's item, then the left's.
@@ -1579,6 +1877,7 @@ impl EntitiesV774Client {
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.map(|item| item.is_some()),
+            spear: items.map(|item| item.is_some_and(|(name, _)| is_spear(name))),
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -1631,17 +1930,24 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
-            if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
+            let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
+            let layers = [
+                (worn.overlay, ARMOUR_OVERLAY_GROW),
+                (
+                    trim.and_then(|look| self.trims.cell(look)),
+                    ARMOUR_TRIM_GROW,
+                ),
+            ];
+            for (cell, grow) in layers {
+                let Some(cell) = cell else {
+                    continue;
+                };
+                model.armour_quads(mats, piece, grow, &mut self.armour_quads);
                 place(&mut self.armour_quads);
-                mesh.push(
-                    &self.armour_quads,
-                    false,
-                    overlay,
-                    ARMOUR_TEX_SIZE,
-                    1.0,
-                    false,
-                );
+                mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
+                if crate::v774_hud::glints(stack, &world.registries) {
+                    mesh.push_armour_glint(&self.armour_quads, glint_slot());
+                }
             }
         }
         for (item, (part, left)) in items
@@ -1662,7 +1968,7 @@ impl EntitiesV774Client {
         let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, uuid);
         let model = parsed.map_or(SkinModel::Classic, |p| p.model);
         let url = parsed.and_then(|p| p.url.as_deref());
-        match url.and_then(|url| self.textures.skin_slot(url)) {
+        match url.and_then(|url| self.textures.own_skin_slot(url)) {
             Some(slot) => (slot, model),
             None => (default_slot(uuid), default_skin_model(uuid)),
         }
@@ -1677,7 +1983,6 @@ impl EntitiesV774Client {
         entity: &mako_world_v774::Entity,
         part: usize,
         brightness: f32,
-        hurt: bool,
         mesh: &mut EntityMeshV774,
     ) {
         let Some(stack) = entity
@@ -1696,7 +2001,7 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item) {
-                self.dropped.draw_worn(item, matrix, brightness, mesh);
+                self.dropped.draw_worn(item, matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -1704,7 +2009,7 @@ impl EntitiesV774Client {
             return;
         };
         self.worn_heads
-            .draw(kind, matrix, slot, tex, brightness, hurt, mesh);
+            .draw(kind, matrix, slot, tex, brightness, false, mesh);
     }
 
     /// The texture cell and its size for the skull `kind`; a player head takes the skin of the
@@ -1781,7 +2086,7 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
@@ -1927,10 +2232,7 @@ impl EntitiesV774Client {
             .get(scene.local_id)
             .and_then(|e| world.players.get(e.uuid))
             .is_some_and(|i| i.game_mode == 3);
-        let max_distance = scene.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
-        let view_proj =
-            camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, max_distance);
-        let frustum = Frustum::from_view_proj(&view_proj);
+        let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
@@ -1975,11 +2277,30 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
+            if let Some((at, look)) = self.falling.sample(entity) {
+                if !entity.is_invisible() {
+                    self.draw_falling(
+                        scene,
+                        entity.id,
+                        name,
+                        at,
+                        look,
+                        &frustum,
+                        max_distance,
+                        mesh,
+                    );
+                }
+                continue;
+            }
             if let Some(kind) = display::kind_of(name) {
                 // Text displays are drawn with the labels (`v774_displays`).
                 if kind != display::Kind::Text {
                     self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
                 }
+                continue;
+            }
+            if name == END_CRYSTAL {
+                self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
                 continue;
             }
             if let Some(kind) = hanging::kind_of(name) {
@@ -2127,6 +2448,68 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Draws a primed TNT or a falling block with its feet at `at`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_falling(
+        &mut self,
+        scene: &EntityScene<'_>,
+        id: i32,
+        name: &str,
+        at: [f64; 3],
+        look: falling::Look,
+        frustum: &Frustum,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if matches!(look, falling::Look::Hidden) {
+            return;
+        }
+        let camera = scene.camera;
+        let absolute = DVec3::from_array(at);
+        let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
+        if !falling_in_view(at, camera, frustum, max_distance) {
+            return;
+        }
+        match look {
+            falling::Look::Primed { left, block } => {
+                let (level, tint) =
+                    self.light_at(scene.world, absolute.as_vec3(), falling::TNT_EYE);
+                self.dropped.draw_primed(
+                    block,
+                    falling::primed_matrix(position, left),
+                    tint.map(|c| c * level),
+                    mako_render::v774::primed::flashes(left),
+                    mesh,
+                );
+            }
+            falling::Look::Block { state } => {
+                if let Some((light, shift)) = self.falling.light(id) {
+                    self.dropped.draw_falling(
+                        state,
+                        position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
+                        camera.eye_offset(),
+                        light,
+                        &self.lighting.0,
+                        mesh,
+                    );
+                }
+            }
+            falling::Look::Hidden => {}
+        }
+        let shadow = Shadow {
+            feet: absolute,
+            radius: shadow_radius(name, false, 0),
+            strength: 1.0,
+        };
+        push_shadow(
+            shadow,
+            camera,
+            scene.water.as_ref(),
+            &mut self.shadow_boxes,
+            mesh,
+        );
+    }
+
     /// Draws a block or item display: its model under the entity's position, billboard,
     /// interpolated transformation and (items) display context.
     fn draw_display(
@@ -2194,6 +2577,12 @@ impl EntitiesV774Client {
                 if let Some((stack, context)) = display::item(entity)
                     && let Some(name) = world.item_name(stack.item_id)
                 {
+                    // In the four hand contexts, the model the hand shows.
+                    let name = if (1..=4).contains(&context) {
+                        hand_model(name)
+                    } else {
+                        name
+                    };
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
@@ -2369,11 +2758,18 @@ impl EntitiesV774Client {
         let mut cape_resource: Option<String> = None;
         let mut elytra_resource: Option<String> = None;
         let (slot, tex_size) = if model.name == "minecraft:player" {
+            let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
             let downloaded = parsed
                 .as_ref()
                 .and_then(|parsed| parsed.url.as_deref())
-                .and_then(|url| self.textures.skin_slot(url));
+                .and_then(|url| {
+                    if own {
+                        self.textures.own_skin_slot(url)
+                    } else {
+                        self.textures.skin_slot(url)
+                    }
+                });
             cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
             slim = match (&downloaded, &parsed) {
                 (Some(_), Some(parsed)) => parsed.model == SkinModel::Slim,
@@ -2424,6 +2820,7 @@ impl EntitiesV774Client {
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| world.item_name(stack.item_id))
+                .map(hand_model)
         };
         let hands = [held(MAIN_HAND), held(OFF_HAND)];
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
@@ -2498,26 +2895,90 @@ impl EntitiesV774Client {
         } else {
             0.0
         };
-        let left_main = humanoid
-            && matches!(
-                entity.metadata.get(&AVATAR_MAIN_HAND),
-                Some(EntityDataValue::HumanoidArm(0))
-            );
+        // Bits of a mob's flags: 2 it is left-handed, 4 it is attacking. The byte 15 of a player
+        // or an armour stand means something else.
+        let mob_flags = match entity.metadata.get(&15) {
+            Some(EntityDataValue::Byte(flags))
+                if !matches!(name, "minecraft:player" | "minecraft:armor_stand") =>
+            {
+                *flags
+            }
+            _ => 0,
+        };
+        let left_handed = mob_flags & 0x02 != 0;
+        let left_main = left_handed
+            || humanoid
+                && matches!(
+                    entity.metadata.get(&AVATAR_MAIN_HAND),
+                    Some(EntityDataValue::HumanoidArm(0))
+                );
         let [main_item, off_item] = hands.map(|item| item.is_some());
-        // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
+        // The arms that hold a spyglass to the eye, in model order: right, left.
+        let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
+            Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
+                let offhand = flags & 2 != 0;
+                let held =
+                    hands[usize::from(offhand)].is_some_and(|name| name.ends_with("spyglass"));
+                let left = offhand != left_main;
+                [held && !left, held && left]
+            }
+            _ => [false; 2],
+        };
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let aggressive = name != "minecraft:player"
-            && !crossbow_piglin
-            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
+        let piglin_arms = if name != "minecraft:piglin" {
+            PiglinArms::Free
+        } else if crossbow_piglin {
+            entity
+                .equipment
+                .get(&MAIN_HAND)
+                .map_or(PiglinArms::Free, |stack| {
+                    if let Some(using) = pose.using {
+                        let ticks = crate::v774_item_use::crossbow_charge_ticks(stack, |id| {
+                            world.registries.name("minecraft:enchantment", id)
+                        });
+                        PiglinArms::Charging((using / ticks.max(1) as f32).min(1.0))
+                    } else if crate::v774_item_use::loaded_crossbow_model(
+                        "minecraft:crossbow",
+                        stack,
+                        |id| world.item_name(id),
+                    )
+                    .is_some()
+                    {
+                        PiglinArms::Holding
+                    } else {
+                        PiglinArms::Free
+                    }
+                })
+        } else if off_item {
+            PiglinArms::Admiring
+        } else {
+            PiglinArms::Free
+        };
+        let lying = matches!(
+            entity.metadata.get(&6),
+            Some(EntityDataValue::Pose(id)) if *id == mako_physics_v774::Pose::Sleeping.id()
+        )
+        .then(|| scene.water.as_ref())
+        .flatten()
+        .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let mob_pose = MobPose {
+            lying,
+            spyglass,
             aggressive,
-            bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
+            bow: hands[0].is_some_and(|item| item == "minecraft:bow"),
+            left_handed,
+            piglin_arms,
             // The arms in model order: right, left.
             holding: if left_main {
                 [off_item, main_item]
             } else {
                 [main_item, off_item]
+            },
+            spear: {
+                let [main, off] = hands.map(|item| item.is_some_and(is_spear));
+                if left_main { [off, main] } else { [main, off] }
             },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
@@ -2646,7 +3107,9 @@ impl EntitiesV774Client {
                     cell,
                     size,
                     brightness,
-                    pose.hurt,
+                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
+                    // black cape stays black).
+                    false,
                     [1.0; 3],
                     alpha,
                 );
@@ -2721,7 +3184,8 @@ impl EntitiesV774Client {
                 );
             }
         }
-        // Armour never takes the red hurt flash (measured, `1.21.11-shots-flash3`).
+        // Armour and worn heads never take the red hurt flash (measured,
+        // `1.21.11-shots-flash3` and `flash4`).
         for piece in ArmourPiece::ALL {
             let Some(stack) = entity
                 .equipment
@@ -2753,14 +3217,34 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
-            if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
-                let quads = &self.armour_quads;
-                mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
+            let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
+            let layers = [
+                (worn.overlay, ARMOUR_OVERLAY_GROW),
+                (
+                    trim.and_then(|look| self.trims.cell(look)),
+                    ARMOUR_TRIM_GROW,
+                ),
+            ];
+            for (cell, grow) in layers {
+                let Some(cell) = cell else {
+                    continue;
+                };
+                model.armour_quads(&self.part_mats.0, piece, grow, &mut self.armour_quads);
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    cell,
+                    ARMOUR_TEX_SIZE,
+                    brightness,
+                    false,
+                );
+                if crate::v774_hud::glints(stack, &world.registries) {
+                    mesh.push_armour_glint(&self.armour_quads, glint_slot());
+                }
             }
         }
         if let Some(part) = model.part_index("head") {
-            self.draw_worn_head(world, entity, part, brightness, pose.hurt, mesh);
+            self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         let shadow = Shadow {
             feet: absolute,
@@ -2781,9 +3265,25 @@ impl EntitiesV774Client {
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
         ] {
+            // A spyglass in use leaves the fist and sits at the eye on that side.
+            if spyglass[usize::from(left)]
+                && let (Some(item), Some(head)) = (item, model.part_index("head"))
+            {
+                let aside = if left { EYE_ASIDE } else { -EYE_ASIDE };
+                let matrix = self.part_mats.0[head];
+                self.dropped
+                    .draw_worn(item, matrix, aside, brightness, mesh);
+                continue;
+            }
             let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
-                let matrix = self.part_mats.0[part];
+                let mut matrix = self.part_mats.0[part];
+                // A skeleton's thin arm has the item in its middle, a model pixel further in than
+                // the fist of a wider arm (`1.21.11-model-pose-piglin`, `arms_left`).
+                if matches!(model.parts[part].anim, PartAnim::SkeletonArm { .. }) {
+                    let inward = if left { -1.0 } else { 1.0 };
+                    matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
+                }
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
@@ -2902,6 +3402,7 @@ mod tests {
             burning: false,
             invisible: false,
             left_handed: false,
+            using: None,
             skin_parts: 0x7e,
             equipment: [&empty; 6],
         }));
@@ -2930,6 +3431,8 @@ mod tests {
                 super::super::banners::RING_SLOTS as u16,
             ),
             (offhand_item_slot(), 1),
+            (trims::trim_start(), trims::TRIM_SLOTS as u16),
+            (end_crystal::crystal_slot(), 2),
         ];
         for (i, &(start, len)) in blocks.iter().enumerate() {
             for &(other, other_len) in &blocks[i + 1..] {
@@ -3764,6 +4267,139 @@ mod tests {
             textures.states.get(hash),
             Some(SkinState::Missing(at)) if *at == old
         ));
+    }
+
+    fn url(index: usize) -> String {
+        format!("http://textures.minecraft.net/texture/{index:04x}")
+    }
+
+    fn offline_textures() -> (EntityTextures, Receiver<Job>) {
+        let mut textures = EntityTextures::default();
+        let (jobs, rx) = channel();
+        textures.jobs = Some(jobs);
+        (textures, rx)
+    }
+
+    fn answer(textures: &EntityTextures, jobs: &Receiver<Job>) -> usize {
+        let mut answered = 0;
+        while let Ok(job) = jobs.try_recv() {
+            let done = Done {
+                hash: job.hash,
+                image: Some(Image {
+                    width: 64,
+                    height: 64,
+                    rgba: vec![255; 64 * 64 * 4],
+                }),
+                cape: job.cape,
+            };
+            assert!(textures.done_tx.send(done).is_ok());
+            answered += 1;
+        }
+        answered
+    }
+
+    fn fill_cells(textures: &mut EntityTextures, jobs: &Receiver<Job>) {
+        for index in 0..SKIN_CELLS {
+            assert!(textures.skin_slot(&url(index)).is_none());
+        }
+        assert_eq!(answer(textures, jobs), SKIN_CELLS);
+        assert_eq!(textures.drain_uploads().count(), SKIN_CELLS);
+    }
+
+    #[test]
+    fn the_skin_cells_are_apart_from_every_other_cell() {
+        let cells: std::collections::HashSet<u16> =
+            (0..SKIN_CELLS).map(EntityTextures::ring_slot).collect();
+        assert_eq!(cells.len(), SKIN_CELLS);
+        let dragon = [0, 1, 16, 17].map(|offset| dragon_slot() + offset);
+        for cell in cells {
+            assert!(cell < SHEET_SLOTS);
+            assert!(!dragon.contains(&cell));
+            assert!(cell != end_crystal::crystal_slot() && cell != end_crystal::beam_slot());
+            assert!(cell < trims::trim_start() || cell > end_crystal::beam_slot());
+            assert!(cell != held_item_slot() && cell != offhand_item_slot());
+        }
+    }
+
+    #[test]
+    fn more_skins_than_cells_settle() {
+        let (mut textures, jobs) = offline_textures();
+        let wanted = SKIN_CELLS + 20;
+        let mut sent = 0;
+        for _ in 0..50 {
+            textures.drain_uploads();
+            let ready = (0..wanted)
+                .filter(|&index| textures.skin_slot(&url(index)).is_some())
+                .count();
+            assert!(sent == 0 || ready == SKIN_CELLS);
+            sent += answer(&textures, &jobs);
+        }
+        assert_eq!(sent, SKIN_CELLS);
+    }
+
+    #[test]
+    fn a_waiting_skin_gets_the_cell_used_longest_ago() {
+        let (mut textures, jobs) = offline_textures();
+        fill_cells(&mut textures, &jobs);
+        for frame in 0..10 {
+            textures.drain_uploads();
+            for index in 0..SKIN_CELLS {
+                if index != 7 && (index != 3 || frame < 3) {
+                    assert!(textures.skin_slot(&url(index)).is_some());
+                }
+            }
+        }
+        assert!(textures.skin_slot(&url(SKIN_CELLS)).is_none());
+        assert_eq!(answer(&textures, &jobs), 1);
+        let slots: Vec<u16> = textures.drain_uploads().map(|(slot, _)| slot).collect();
+        assert_eq!(slots, vec![EntityTextures::ring_slot(7)]);
+    }
+
+    #[test]
+    fn a_face_takes_no_cell_and_loads_once() {
+        let (mut textures, jobs) = offline_textures();
+        textures.request_face(&url(1));
+        textures.request_face(&url(1));
+        assert_eq!(answer(&textures, &jobs), 1);
+        assert_eq!(textures.drain_uploads().count(), 0);
+        assert!(textures.ring.iter().all(Option::is_none));
+        assert_eq!(textures.faces.drain(..).count(), 1);
+        textures.request_face(&url(1));
+        assert_eq!(textures.faces.drain(..).count(), 1);
+        assert_eq!(answer(&textures, &jobs), 0);
+        assert!(textures.skin_slot(&url(1)).is_none());
+        assert_eq!(answer(&textures, &jobs), 1);
+        assert_eq!(textures.drain_uploads().count(), 1);
+        assert!(textures.skin_slot(&url(1)).is_some());
+    }
+
+    #[test]
+    fn a_body_takes_over_a_face_still_loading() {
+        let (mut textures, jobs) = offline_textures();
+        textures.request_face(&url(1));
+        assert!(textures.skin_slot(&url(1)).is_none());
+        assert_eq!(answer(&textures, &jobs), 1);
+        assert_eq!(textures.drain_uploads().count(), 1);
+        assert_eq!(textures.faces.len(), 1);
+    }
+
+    #[test]
+    fn the_own_skin_gets_a_cell_when_all_are_in_use() {
+        let (mut textures, jobs) = offline_textures();
+        fill_cells(&mut textures, &jobs);
+        let own = url(SKIN_CELLS);
+        assert!(textures.own_skin_slot(&own).is_none());
+        assert_eq!(answer(&textures, &jobs), 1);
+        assert_eq!(textures.drain_uploads().count(), 1);
+        for _ in 0..10 {
+            textures.drain_uploads();
+        }
+        for index in SKIN_CELLS + 1..3 * SKIN_CELLS {
+            let _ = textures.skin_slot(&url(index));
+        }
+        answer(&textures, &jobs);
+        textures.drain_uploads();
+        assert!(textures.own_skin_slot(&own).is_some());
     }
 
     #[test]

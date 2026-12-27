@@ -5,6 +5,8 @@ use glam::{IVec3, Mat4, Vec3};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::mob_model;
+use crate::player_model::entity_shade;
 use mako_assets::{
     Glyph, Image, SheetRect, TILE_GLYPH_SLOTS, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, TileSheet,
     UnicodeFont, bold_offset, glyph_advance, glyph_for, tile_banner_rect, tile_glyph_rect,
@@ -82,11 +84,6 @@ impl StaticMesh {
         self.heads.clear();
     }
 }
-
-const DYE_RGB: [u32; 16] = [
-    0x1E1B1B, 0xB3312C, 0x3B511A, 0x51301A, 0x253192, 0x7B2FBE, 0x287697, 0xABABAB, 0x434343,
-    0xD88198, 0x41CD34, 0xDECF2A, 0x6689D3, 0xC354CD, 0xEB8844, 0xF0F0F0,
-];
 
 const GLASS_RGB: [[f32; 3]; 16] = [
     [1.0, 1.0, 1.0],
@@ -310,13 +307,10 @@ pub fn pattern_file(code: &str) -> Option<&'static str> {
         .map(|(_, file)| *file)
 }
 
+/// The colour of a banner dye, numbered as banners and dye items number them (0 black, 15 white).
+/// Measured on the real client: banners take the 16 colours of sheep wool.
 pub fn dye_color(index: u8) -> [f32; 3] {
-    let rgb = DYE_RGB[usize::from(index & 15)];
-    [
-        ((rgb >> 16) & 255) as f32 / 255.0,
-        ((rgb >> 8) & 255) as f32 / 255.0,
-        (rgb & 255) as f32 / 255.0,
-    ]
+    mob_model::dye_color(15 - (index & 15))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -500,22 +494,16 @@ impl Painter<'_> {
     }
 }
 
-/// Face light factor from the direction the face looks away from the box centre `centre` (world space),
-/// so the shade does not depend on the winding or on a mirrored matrix.
+/// Light factor of a block entity face. The real client lights block entities like entities, not
+/// like blocks. The direction is the one away from the box centre `centre` (world space), so it
+/// does not depend on the winding or on a mirrored matrix.
 fn face_shade(corners: &[Vec3; 4], centre: Vec3) -> f32 {
     let mut normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
     let middle = (corners[0] + corners[2]) * 0.5;
     if normal.dot(middle - centre) < 0.0 {
         normal = -normal;
     }
-    let abs = normal.abs();
-    if abs.y >= abs.x && abs.y >= abs.z {
-        if normal.y >= 0.0 { 1.0 } else { 0.5 }
-    } else if abs.z >= abs.x {
-        0.8
-    } else {
-        0.6
-    }
+    entity_shade(normal)
 }
 
 fn rotation_y(degrees: f32) -> Mat4 {
@@ -1250,7 +1238,7 @@ pub fn skull_matrix(at: [i32; 3], block: BlockState, rotation: u8) -> Mat4 {
     };
     Mat4::from_translation(origin)
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
-        * rotation_y(degrees + 180.0)
+        * rotation_y(degrees)
 }
 
 pub fn banner_model(at: [i32; 3], block: BlockState) -> Mat4 {
@@ -1311,9 +1299,11 @@ mod tests {
 
     #[test]
     fn dye_colors_follow_dye_order() {
-        assert_eq!(dye_color(15), [240.0 / 255.0; 3]);
+        assert_eq!(dye_color(15), [1.0; 3]);
         assert_eq!(dye_color(31), dye_color(15));
-        assert!(dye_color(0)[0] < 0.2);
+        assert_eq!(dye_color(0), [0.1; 3]);
+        assert_eq!(dye_color(1), [0.6, 0.2, 0.2]);
+        assert_eq!(dye_color(14), [0.85, 0.5, 0.2]);
     }
 
     fn world_with_column() -> World {
@@ -1804,12 +1794,45 @@ mod tests {
     }
 
     #[test]
-    fn face_shade_matches_block_faces() {
+    fn block_entity_faces_are_lit_like_entities() {
         let up = [Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 1.0), Vec3::X];
         let below = Vec3::new(0.5, -0.5, 0.5);
         assert_eq!(face_shade(&up, below), 1.0);
         let down = [up[0], up[3], up[2], up[1]];
         assert_eq!(face_shade(&down, below), 1.0);
-        assert_eq!(face_shade(&down, Vec3::new(0.5, 0.5, 0.5)), 0.5);
+        let bottom = face_shade(&down, Vec3::new(0.5, 0.5, 0.5));
+        assert!((bottom - 0.4).abs() < 1e-6, "{bottom}");
+        let north = [Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y];
+        let east = [
+            Vec3::X,
+            Vec3::new(1.0, 0.0, 1.0),
+            Vec3::ONE,
+            Vec3::new(1.0, 1.0, 0.0),
+        ];
+        let centre = Vec3::splat(0.5);
+        assert!((face_shade(&north, centre) - 0.74).abs() < 0.005);
+        assert!((face_shade(&east, centre) - 0.497).abs() < 0.005);
+    }
+
+    #[test]
+    fn a_skull_faces_north_at_rotation_zero_and_turns_clockwise() {
+        let floor = BlockState::new(144, 1);
+        let face = |block, rotation| {
+            skull_matrix([0, 0, 0], block, rotation)
+                .transform_vector3(Vec3::NEG_Z)
+                .round()
+        };
+        assert_eq!(face(floor, 0), Vec3::NEG_Z);
+        assert_eq!(face(floor, 4), Vec3::X);
+        assert_eq!(face(floor, 8), Vec3::Z);
+        assert_eq!(face(floor, 12), Vec3::NEG_X);
+        for (meta, away) in [
+            (2, Vec3::NEG_Z),
+            (3, Vec3::Z),
+            (4, Vec3::NEG_X),
+            (5, Vec3::X),
+        ] {
+            assert_eq!(face(BlockState::new(144, meta), 0), away, "wall {meta}");
+        }
     }
 }

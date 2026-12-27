@@ -419,7 +419,7 @@ impl QuickSetup {
             });
             let step = format!(
                 "Testing {}, step {} of {total}",
-                api_label(api),
+                GraphicsApi::label(api),
                 runs.len() + 1
             );
             let result = job.work_dir.join(format!("run-{}.json", runs.len()));
@@ -488,6 +488,7 @@ impl QuickSetup {
             if started.elapsed() > RUN_TIMEOUT {
                 let _ = child.kill();
                 let _ = child.wait();
+                note("timeout");
                 return Ok(Some(Outcome::Timeout));
             }
             std::thread::sleep(POLL);
@@ -499,14 +500,6 @@ fn estimate(mode: Mode, apis: usize) -> usize {
     match mode {
         Mode::Balanced => apis + 1,
         Mode::Max | Mode::PowerSaver => apis,
-    }
-}
-
-fn api_label(api: GraphicsApi) -> &'static str {
-    match api {
-        GraphicsApi::Dx12 => "DirectX 12",
-        GraphicsApi::Vulkan => "Vulkan",
-        GraphicsApi::Gl => "OpenGL",
     }
 }
 

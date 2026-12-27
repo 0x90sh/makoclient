@@ -33,14 +33,20 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
     let s_rg = s * (sun * 0.65 + 0.35);
     let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
-    var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
+    // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
+    // (measured on the real client); 1.21.11 cuts first.
+    if frame.extra.w > 0.0 {
+        c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + c * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
-        c = clamp(mix(c, c / peak, frame.extra.y), vec3<f32>(0.0), vec3<f32>(1.0));
+        c = mix(c, c / peak, frame.extra.y);
     }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let inv = vec3<f32>(1.0) - c;
     let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
     c = mix(c, boosted, frame.light.y);
@@ -61,7 +67,11 @@ fn vs_main(
     let flat = light.w > 0.5;
     let across = select(frame.right.xyz, vec3<f32>(1.0, 0.0, 0.0), flat);
     let along = select(frame.up.xyz, vec3<f32>(0.0, 0.0, 1.0), flat);
-    let local = position - frame.origin.xyz + (across * cx + along * cy) * half_size;
+    // A turned square: 1/255..127/255 in the flag's byte is one whole turn.
+    let turn = select(0.0, (light.w * 255.0 - 1.0) / 126.0 * 6.2831853, light.w > 0.0 && !flat);
+    let x = cx * cos(turn) - cy * sin(turn);
+    let y = cx * sin(turn) + cy * cos(turn);
+    let local = position - frame.origin.xyz + (across * x + along * y) * half_size;
     var out: VertexOut;
     out.clip = frame.view_proj * vec4<f32>(local, 1.0);
     out.uv = vec2<f32>(

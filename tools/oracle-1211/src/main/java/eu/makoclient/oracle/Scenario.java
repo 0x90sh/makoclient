@@ -33,6 +33,8 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
+	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
@@ -71,6 +73,8 @@ final class Scenario {
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
+	@SerializedName("dump_sound_devices")
+	boolean dumpSoundDevices;
 	@SerializedName("dump_sound_catalog")
 	boolean dumpSoundCatalog;
 	/** Writes `particle-types.json`: the particle type registry with network ids. */
@@ -84,6 +88,9 @@ final class Scenario {
 	/** The master volume for this scenario; the run is silent otherwise. */
 	@SerializedName("master_volume")
 	Double masterVolume;
+	/** Writes `eye-heights.json`: eye height and height of every entity type. */
+	@SerializedName("dump_eyes")
+	boolean dumpEyes;
 	/** Writes `registry-biomes.json`: every biome and dimension type as the client holds them, in network form. */
 	@SerializedName("dump_biomes")
 	boolean dumpBiomes;
@@ -118,6 +125,9 @@ final class Scenario {
 	/** The FOV Effects option, 1 unless the scenario says otherwise. */
 	@SerializedName("fov_effects")
 	Double fovEffects;
+	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
+	@SerializedName("glint_speed")
+	Double glintSpeed;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -132,6 +142,9 @@ final class Scenario {
 	@SerializedName("tab_state")
 	boolean tabState;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
+	/** Records each tick the flying and walking speed, the abilities, the camera entity and the open screen. */
+	@SerializedName("spectator_state")
+	boolean spectatorState;
 	@SerializedName("camera_eye")
 	boolean cameraEye;
 	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
@@ -147,6 +160,9 @@ final class Scenario {
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
 	boolean allPackets;
+	/** Writes the frame each tick ran in, its time and the partial tick the frame left over. */
+	@SerializedName("frame_times")
+	boolean frameTimes;
 	/** Writes the position and motion of every scenario entity each tick. */
 	@SerializedName("record_targets")
 	boolean recordTargets;
@@ -169,6 +185,9 @@ final class Scenario {
 	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
+	/** The rotation is set only by steps that give one, so the game's own turns stay. */
+	@SerializedName("free_look")
+	boolean freeLook;
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
@@ -287,6 +306,9 @@ final class Scenario {
 		/** The integrated server puts the item's cooldown group on cooldown. */
 		Cooldown cooldown;
 		int tick;
+		/** Holds the client thread this long, as a slow frame would. */
+		@SerializedName("stall_ms")
+		int stallMs;
 		@SerializedName("send_particles")
 		ParticleSpec sendParticles;
 		@SerializedName("entity_event")
@@ -309,6 +331,18 @@ final class Scenario {
 		/** The integrated server takes the player off its vehicle. */
 		@SerializedName("server_dismount")
 		Boolean serverDismount;
+		/** The integrated server spawns this vehicle without seating anyone, to be ridden later by server_ride. */
+		@SerializedName("server_vehicle")
+		Mount serverVehicle;
+		/** The integrated server seats the player on the vehicle from server_vehicle. */
+		@SerializedName("server_ride")
+		Boolean serverRide;
+		/** The integrated server sends the rider a Move Vehicle with this place. */
+		@SerializedName("server_vehicle_move")
+		Position serverVehicleMove;
+		/** The integrated server sends the player a position without getting them off. */
+		@SerializedName("server_position")
+		Position serverPosition;
 		@SerializedName("server_motion")
 		double[] serverMotion;
 		@SerializedName("server_mob")
@@ -351,6 +385,12 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
+		@SerializedName("client_waypoint")
+		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Experience packet bodies (hex), handled the same way. */
+		@SerializedName("client_experience")
+		List<String> clientExperience = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
@@ -446,6 +486,8 @@ final class Scenario {
 
 	static final class Ui {
 		String open;
+		/** New window size in pixels, as a player dragging the window's corner. */
+		int[] window;
 		List<WorldFixture> worlds;
 		String close;
 		String mouse;
@@ -473,6 +515,23 @@ final class Scenario {
 		List<Integer> press = new ArrayList<>();
 		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
 		List<Integer> lift = new ArrayList<>();
+		/** X key names ("Shift_L") really held down on the display, for what the game asks the keyboard about. */
+		@SerializedName("hold_keys")
+		List<String> holdKeys = new ArrayList<>();
+		/** X key names from hold_keys let go of. */
+		@SerializedName("release_keys")
+		List<String> releaseKeys = new ArrayList<>();
+		/** Wheel notches through the real mouse handler, positive is away from the user. */
+		Double wheel;
+		/** Sideways wheel notches through the real mouse handler. */
+		@SerializedName("wheel_x")
+		Double wheelX;
+		/** GLFW mouse buttons pressed through the real mouse handler; they stay down. */
+		@SerializedName("buttons_press")
+		List<Integer> buttonsPress = new ArrayList<>();
+		/** GLFW mouse buttons let go of through the real mouse handler, after the presses. */
+		@SerializedName("buttons_lift")
+		List<Integer> buttonsLift = new ArrayList<>();
 	}
 
 	static final class ServerBlock {
@@ -516,10 +575,21 @@ final class Scenario {
 		boolean saddled;
 		/** Horses only: tamed, so a saddled horse takes the rider's keys. */
 		boolean tamed;
+		boolean harnessed;
+		/** Entity type seated on the vehicle before anyone else, so the player gets the next seat. */
+		String passenger;
 		/** Base value of the movement speed attribute, when it should not be the default. */
 		Double speed;
 		/** Base value of the jump strength attribute, when it should not be the default. */
 		Double jump;
+	}
+
+	static final class Position {
+		double x;
+		double y;
+		double z;
+		float yaw;
+		float pitch;
 	}
 
 	static final class Target {
@@ -541,6 +611,12 @@ final class Scenario {
 		String item;
 		/** Entity type carried as this target's passenger. */
 		String passenger;
+		/** End crystals: the base plate, on when absent. */
+		@SerializedName("show_bottom")
+		Boolean showBottom;
+		/** End crystals: the block the beam reaches to. */
+		@SerializedName("beam_target")
+		int[] beamTarget;
 	}
 
 	static final class Step {
@@ -550,6 +626,11 @@ final class Scenario {
 		Float pitch;
 		double[] velocity;
 		Integer slot;
+		/** Presses these hotbar keys (1 to 9) on the first tick of this step, in order. */
+		int[] hotbar_keys;
+		/** Presses the drop (Q) or swap hands (F) key on the first tick of this step. */
+		boolean drop_key;
+		boolean swap_key;
 		Integer input;
 		/**
 		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this
@@ -558,10 +639,19 @@ final class Scenario {
 		String screenshot;
 		/** Presses the perspective key (F5) this many times on the first tick of this step. */
 		int f5;
+		/** Presses F1 (hide the HUD) on the first tick of this step. */
+		boolean f1;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		/** Moves the mouse by [yaw, pitch] degrees on the first tick of this step. */
+		double[] turn;
+		@SerializedName("screenshot_key")
+		boolean screenshotKey;
+		double[] scroll;
+		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
+		double[] mouse;
 	}
 
 	void validate(String file) {
@@ -625,6 +715,9 @@ final class Scenario {
 			}
 			if (event.serverMount != null && (event.serverMount.name == null || event.serverMount.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mount needs an entity type name");
+			}
+			if (event.serverVehicle != null && (event.serverVehicle.name == null || event.serverVehicle.name.isEmpty())) {
+				throw new IllegalStateException(file + ": event server_vehicle needs an entity type name");
 			}
 			if (event.serverMob != null && (event.serverMob.name == null || event.serverMob.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mob needs an entity type name");

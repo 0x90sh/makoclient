@@ -3,6 +3,7 @@ use glam::{IVec3, Mat4};
 use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH};
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
 use crate::tile_mesh::TileVertex;
@@ -70,9 +71,13 @@ impl Stream {
     }
 }
 
+struct Pipelines {
+    opaque: wgpu::RenderPipeline,
+    beams: wgpu::RenderPipeline,
+}
+
 pub struct TileRenderer {
-    opaque_pipeline: wgpu::RenderPipeline,
-    beam_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     bind_group: wgpu::BindGroup,
     sheet: wgpu::Texture,
     fog: wgpu::Buffer,
@@ -178,57 +183,62 @@ impl TileRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("tiles.wgsl"));
-        let make = |label, vertex, fragment, blend, depth_write| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
-                        ],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("tiles.wgsl"));
+                let make = |label, vertex, fragment, blend, depth_write| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+                                ],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(depth_write),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let opaque = make("tile entities", "vs_main", "fs_main", None, true);
+                let beams = make(
+                    "beacon beams",
+                    "vs_beam",
+                    "fs_beam",
+                    Some(wgpu::BlendState::ALPHA_BLENDING),
+                    false,
+                );
+                Pipelines { opaque, beams }
             })
         };
-        let opaque_pipeline = make("tile entities", "vs_main", "fs_main", None, true);
-        let beam_pipeline = make(
-            "beacon beams",
-            "vs_beam",
-            "fs_beam",
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-            false,
-        );
         Self {
-            opaque_pipeline,
-            beam_pipeline,
+            pipelines,
             bind_group,
             sheet,
             fog,
@@ -354,7 +364,7 @@ impl TileRenderer {
         if self.statics.count == 0 && self.dynamics.count == 0 {
             return;
         }
-        pass.set_pipeline(&self.opaque_pipeline);
+        pass.set_pipeline(&self.pipelines.opaque);
         pass.set_bind_group(0, &self.bind_group, &[]);
         self.statics.draw(pass);
         self.dynamics.draw(pass);
@@ -364,7 +374,7 @@ impl TileRenderer {
         if self.beams.count == 0 {
             return;
         }
-        pass.set_pipeline(&self.beam_pipeline);
+        pass.set_pipeline(&self.pipelines.beams);
         pass.set_bind_group(0, &self.bind_group, &[]);
         self.beams.draw(pass);
     }

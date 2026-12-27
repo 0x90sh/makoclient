@@ -142,8 +142,9 @@ impl LoadingScreen {
         Some(now.saturating_duration_since(since).as_secs_f64())
     }
 
-    /// The frame of the portal texture to show while the screen is up over it: one a tick, as
-    /// the texture's metadata says, out of `frames`.
+    /// The frame of the portal texture to show while the screen is up over it, out of `frames`:
+    /// the next one each tick (run 51052406522, `portal`: 50 frames in a row each equal one
+    /// frame of the texture, stretched over the screen).
     pub fn portal_frame(&self, now: Instant, frames: usize) -> Option<usize> {
         if self.backdrop != LoadingBackdrop::Nether || frames == 0 {
             return None;
