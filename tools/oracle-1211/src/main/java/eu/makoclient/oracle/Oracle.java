@@ -370,6 +370,13 @@ public final class Oracle {
 			int[] size = scenario != null && scenario.window != null ? scenario.window : new int[] {854, 480};
 			if (mc.getWindow().getScreenWidth() != size[0] || mc.getWindow().getScreenHeight() != size[1]) {
 				mc.getWindow().setWindowed(size[0], size[1]);
+			} else if (scenario != null && scenario.options.containsKey("guiScale")) {
+				// The option takes only what the window holds, so a larger window has to be there first.
+				int wanted = (int) Math.round(scenario.options.get("guiScale"));
+				if (mc.options.guiScale().get() != wanted) {
+					mc.options.guiScale().set(wanted);
+					log("option guiScale = " + wanted + " in a " + size[0] + "x" + size[1] + " window (now " + mc.options.guiScale().get() + ")");
+				}
 			}
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);

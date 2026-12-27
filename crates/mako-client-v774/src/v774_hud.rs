@@ -1502,8 +1502,8 @@ pub fn selection_rect(width: f32, height: f32, slot: i16) -> (f32, f32) {
 
 pub fn crosshair_pos(width: f32, height: f32) -> (f32, f32) {
     (
-        ((width - CROSSHAIR_SIZE) / 2.0).floor(),
-        ((height - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((width.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((height.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
     )
 }
 
@@ -2481,6 +2481,7 @@ mod tests {
         assert_eq!(crosshair_pos(WIDTH, HEIGHT), (206.0, 112.0));
         assert_eq!(crosshair_pos(320.0, 240.0), (152.0, 112.0));
         assert_eq!(crosshair_pos(854.0, 480.0), (419.0, 232.0));
+        assert_eq!(crosshair_pos(1280.0 / 3.0, 320.0), (206.0, 152.0));
     }
 
     #[test]
