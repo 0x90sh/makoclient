@@ -1003,6 +1003,7 @@ impl Shots {
             for (key, internal) in [
                 ("client_waypoint", "waypoint_hex"),
                 ("client_experience", "experience_hex"),
+                ("client_crack", "crack_hex"),
             ] {
                 for hex in event[key].as_array().into_iter().flatten() {
                     if let Some(hex) = hex.as_str() {
@@ -4257,6 +4258,13 @@ impl Shots {
                     &mut hex_bytes(hex).as_slice(),
                 )?,
             )),
+            ("crack_hex", hex) => {
+                let mut packet = <hud_cb::BlockDestruction as mako_protocol::Packet>::decode_body(
+                    &mut hex_bytes(hex).as_slice(),
+                )?;
+                packet.location.y += Y_SHIFT;
+                out.push(PlayEvent::BlockDestruction(packet));
+            }
             ("server_close", _) => out.push(PlayEvent::CloseContainer(entity_cb::CloseContainer {
                 container_id: 0,
             })),

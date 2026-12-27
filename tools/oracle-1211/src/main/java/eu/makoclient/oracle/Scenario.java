@@ -423,6 +423,9 @@ final class Scenario {
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
 		@SerializedName("client_waypoint")
 		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
+		@SerializedName("client_crack")
+		List<String> clientCrack = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();

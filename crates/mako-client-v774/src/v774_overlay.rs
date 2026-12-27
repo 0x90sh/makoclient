@@ -5,6 +5,8 @@
 use glam::Vec3;
 use mako_physics_v774::outline as outline_shapes;
 use mako_render::crack::{Crack, FaceCrack};
+use mako_render::v774::block_entities::{ShapeQuad, banner_of, banner_quads};
+use mako_render::v774::block_things::{bell_quads, conduit_shell_quads};
 use mako_render::v774::{ModelSetV774, V774Model};
 use mako_world_v774::position::outline_offset;
 use mako_world_v774::{BlockRegistry, BlockState};
@@ -32,6 +34,26 @@ fn drawn_models(
     let placed = models.placed_models(state, at);
     let single = placed.is_none().then(|| models.model(state)).flatten();
     single.into_iter().chain(placed.into_iter().flatten())
+}
+
+/// The faces of a block the entity pass draws a part of, in block units; `None` for any other. A
+/// decorated pot shows no crack in the real client, nor does a block with nothing to draw
+/// (`1.21.11-shots-crack-others`). A banner's crack rests with the flag's middle position.
+fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32; 3]; 4]>> {
+    let name = registry.short_name(state)?;
+    let quads = match name {
+        "decorated_pot" | "end_portal" | "end_gateway" | "moving_piston" | "barrier" | "light"
+        | "structure_void" => Vec::new(),
+        "conduit" => conduit_shell_quads(),
+        "bell" => bell_quads(),
+        _ if name.ends_with("copper_golem_statue") => Vec::new(),
+        _ => {
+            let (_, wall) = banner_of(name)?;
+            banner_quads(wall, &registry.state(state)?.properties)
+        }
+    };
+    let face = |quad: &ShapeQuad| quad.corners.map(|corner| corner.map(|v| v / 16.0));
+    Some(quads.iter().map(face).collect())
 }
 
 /// The boxes to outline for a block state at `at`, in block units: the real client's outline
@@ -99,6 +121,12 @@ pub fn crack(
             .map(|face| face.map(|corner| (Vec3::from_array(corner) + shift).to_array()))
             .collect()
     });
+    let parts = state.and_then(|state| entity_faces(registry, state));
+    let whole = parts.is_some();
+    let faces: Vec<_> = faces.into_iter().chain(parts.unwrap_or_default()).collect();
+    if faces.is_empty() && whole {
+        return None;
+    }
     if faces.is_empty() {
         let min = Vec3::new(block[0] as f32, block[1] as f32, block[2] as f32);
         return Some(BlockCrack::Cube(Crack {

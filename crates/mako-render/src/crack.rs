@@ -49,12 +49,21 @@ struct CrackUniform {
     origin: [f32; 4],
 }
 
+struct Pipelines {
+    boxes: wgpu::RenderPipeline,
+    /// Cracks on a block's own faces: the back of a face shows none.
+    faces: wgpu::RenderPipeline,
+}
+
 pub struct CrackRenderer {
-    pipeline: Deferred<wgpu::RenderPipeline>,
+    pipelines: Deferred<Pipelines>,
     bind_group: wgpu::BindGroup,
+    /// The same with the stage texture repeating, for faces that reach out of their block.
+    face_bind_group: wgpu::BindGroup,
     vertices: Option<ArenaSlice>,
     scratch: Vec<CrackVertex>,
     count: u32,
+    face_count: u32,
 }
 
 fn tile_pixels(atlas: &BlockAtlas, name: &str) -> Option<(u32, u32, u32)> {
@@ -312,14 +321,16 @@ impl CrackRenderer {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("crack nearest"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
+        let sampler = |address_mode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("crack nearest"),
+                address_mode_u: address_mode,
+                address_mode_v: address_mode,
+                mag_filter: wgpu::FilterMode::Nearest,
+                min_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            })
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("crack"),
             entries: &[
@@ -351,96 +362,111 @@ impl CrackRenderer {
                 },
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("crack"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniforms
-                        .binding(Slot::Cracks, std::mem::size_of::<CrackUniform>() as u64),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let group = |address_mode| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("crack"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniforms
+                            .binding(Slot::Cracks, std::mem::size_of::<CrackUniform>() as u64),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&sampler(address_mode)),
+                    },
+                ],
+            })
+        };
+        let bind_group = group(wgpu::AddressMode::ClampToEdge);
+        let face_bind_group = group(wgpu::AddressMode::Repeat);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("crack"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = {
+        let pipelines = {
             let device = device.clone();
             Deferred::after_first_frame(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("crack.wgsl"));
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("crack"),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_main"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: VERTEX_SIZE,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![
-                                0 => Float32x3,
-                                1 => Float32x2,
-                                2 => Uint32,
-                            ],
-                        })],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: depth_format,
-                        depth_write_enabled: Some(false),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: wgpu::DepthBiasState {
-                            constant: -3,
-                            slope_scale: -3.0,
-                            clamp: 0.0,
+                let make = |cull_mode| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("crack"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3,
+                                    1 => Float32x2,
+                                    2 => Uint32,
+                                ],
+                            })],
                         },
-                    }),
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_main"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: color_format,
-                            blend: Some(wgpu::BlendState {
-                                color: wgpu::BlendComponent {
-                                    src_factor: wgpu::BlendFactor::Dst,
-                                    dst_factor: wgpu::BlendFactor::Src,
-                                    operation: wgpu::BlendOperation::Add,
-                                },
-                                alpha: wgpu::BlendComponent {
-                                    src_factor: wgpu::BlendFactor::Zero,
-                                    dst_factor: wgpu::BlendFactor::One,
-                                    operation: wgpu::BlendOperation::Add,
-                                },
-                            }),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: wgpu::DepthBiasState {
+                                constant: -3,
+                                slope_scale: -3.0,
+                                clamp: 0.0,
+                            },
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs_main"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(wgpu::BlendState {
+                                    color: wgpu::BlendComponent {
+                                        src_factor: wgpu::BlendFactor::Dst,
+                                        dst_factor: wgpu::BlendFactor::Src,
+                                        operation: wgpu::BlendOperation::Add,
+                                    },
+                                    alpha: wgpu::BlendComponent {
+                                        src_factor: wgpu::BlendFactor::Zero,
+                                        dst_factor: wgpu::BlendFactor::One,
+                                        operation: wgpu::BlendOperation::Add,
+                                    },
+                                }),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                Pipelines {
+                    boxes: make(None),
+                    faces: make(Some(wgpu::Face::Back)),
+                }
             })
         };
         Some(Self {
-            pipeline,
+            pipelines,
             bind_group,
+            face_bind_group,
             vertices: None,
             scratch: Vec::with_capacity(MAX_CRACKS * VERTICES_PER_CRACK),
             count: 0,
+            face_count: 0,
         })
     }
 
@@ -454,6 +480,7 @@ impl CrackRenderer {
     ) {
         self.scratch.clear();
         self.vertices = None;
+        (self.count, self.face_count) = (0, 0);
         // Built relative to the render origin from integer block positions,
         // so the shader subtracts nothing and far cracks stay precise.
         let base = uniforms.render_origin();
@@ -465,6 +492,7 @@ impl CrackRenderer {
                 _ => push_box(&mut self.scratch, crack, base),
             }
         }
+        let boxes = self.scratch.len() as u32;
         for crack in face_cracks
             .iter()
             .filter(|crack| usize::from(crack.stage) < STAGES)
@@ -472,15 +500,14 @@ impl CrackRenderer {
         {
             push_faces(&mut self.scratch, crack, base);
         }
-        self.count = self.scratch.len() as u32;
         if self.scratch.is_empty() {
             return;
         }
         self.vertices = arena.upload(bytemuck::cast_slice(&self.scratch));
         if self.vertices.is_none() {
-            self.count = 0;
             return;
         }
+        (self.count, self.face_count) = (boxes, self.scratch.len() as u32 - boxes);
         let uniform = CrackUniform {
             view_proj: view_proj.to_cols_array_2d(),
             origin: [0.0; 4],
@@ -492,13 +519,17 @@ impl CrackRenderer {
         let Some(vertices) = &self.vertices else {
             return;
         };
-        if self.count == 0 {
-            return;
-        }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice());
-        pass.draw(0..self.count, 0..1);
+        if self.count > 0 {
+            pass.set_pipeline(&self.pipelines.boxes);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.draw(0..self.count, 0..1);
+        }
+        if self.face_count > 0 {
+            pass.set_pipeline(&self.pipelines.faces);
+            pass.set_bind_group(0, &self.face_bind_group, &[]);
+            pass.draw(self.count..self.count + self.face_count, 0..1);
+        }
     }
 }
 
