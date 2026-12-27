@@ -21,6 +21,7 @@ join once more. Any other event is one of the pack server's kinds or one of the 
 server listens after a login or configuration event before the next one.
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -213,6 +214,11 @@ def event_bytes(event, state, extra):
         return frame(0x07, body)
     if kind == "teleport":
         return frame(0x46, teleport(event))
+    if kind == "player_chat":
+        body = varint(event["global"]) + bytes(range(16)) + varint(event["index"])
+        body += b"\x01" + bytes([event["signature"]]) * 256 if "signature" in event else b"\x00"
+        body += string(event["text"]) + struct.pack(">qq", 1700000000000, 0) + varint(0) + b"\x00" + varint(0)
+        return frame(0x3F, body + varint(1) + base.nbt_text("Someone") + b"\x00")
     if kind == "wait_event":
         return frame(0x26, bytes([13]) + struct.pack(">f", 0.0))
     if kind == "abilities":
@@ -255,7 +261,7 @@ def event_bytes(event, state, extra):
         return frame(0x5B, varint(event["id"]))
     if kind == "start_configuration":
         return frame(0x74)
-    return base.event_frame(event, play, "http://127.0.0.1:9/pack.zip", "0" * 40)
+    return base.event_frame(event, play, extra.get("url", "http://127.0.0.1:9/pack.zip"), extra.get("sha1", "0" * 40))
 
 
 def scripted(conn, event, extra):
@@ -435,7 +441,7 @@ def main():
     parser.add_argument("--port", type=int, default=25599)
     parser.add_argument("--also", type=int, action="append", default=[], help="listen on this port too")
     parser.add_argument("--join", default="crates/mako-difftest/traces/1.21.11-sound/join.json")
-    parser.add_argument("--zip", help="ignored")
+    parser.add_argument("--zip", help="the pack that 'pack' events offer")
     args = parser.parse_args()
     scenarios = json.load(open(args.scenarios))
     recorded = {}
@@ -451,6 +457,11 @@ def main():
         "dimensions": {name: base.registry_index(dimension_types, name) for name in names},
         "tags": bytes.fromhex(open(tags).read().strip()),
     }
+    if args.zip:
+        with open(args.zip, "rb") as pack:
+            zip_bytes = pack.read()
+        extra["url"] = f"http://127.0.0.1:{base.serve_http(zip_bytes, 0)}/pack.zip"
+        extra["sha1"] = hashlib.sha1(zip_bytes).hexdigest()
     listeners = []
     for port in [args.port, *args.also]:
         listener = socket.socket()
