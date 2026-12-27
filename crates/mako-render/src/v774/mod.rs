@@ -24,6 +24,7 @@ pub mod outline_edges;
 pub mod passing_elder;
 pub mod passive_models;
 mod passive_more;
+mod prebake;
 pub mod primed;
 pub mod projectiles;
 pub(crate) mod see_through;
