@@ -1885,8 +1885,10 @@ impl Renderer {
             .write_region(&self.queue, at, image)
     }
 
-    /// Whether the crumbs of items take their texels from the 1.21.11 sheet, not from 1.8.9's.
-    pub fn set_modern_crumbs(&mut self, modern: bool) {
+    /// Creates the sheet of the 1.21.11 entities, which only such a game needs, or drops it. The
+    /// crumbs of items take their texels from it, else from 1.8.9's.
+    pub fn use_modern_sheet(&mut self, modern: bool) {
+        self.entities_v774_renderer.use_sheet(&self.device, modern);
         let sheet = if modern {
             self.entities_v774_renderer.sheet_view()
         } else {
