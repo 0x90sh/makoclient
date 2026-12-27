@@ -1634,7 +1634,68 @@ pub fn load_assets_with(
     let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
         format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
     })?;
-    let registry = BlockRegistry::from_file(&report)
+    // Side by side the parts need more memory at once, so a small machine loads them in turn.
+    let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
+        && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
+    std::thread::scope(|scope| {
+        let blocks = Part::start(scope, split, || load_blocks(dir, &packs, &report, split))?;
+        load_pictures(dir, &packs, stamp, blocks)
+    })
+}
+
+/// A part of the assets: loaded already, or on its way on a thread of its own.
+enum Part<'scope, T> {
+    Done(T),
+    Running(std::thread::ScopedJoinHandle<'scope, Result<T>>),
+}
+
+impl<'scope, T: Send + 'scope> Part<'scope, T> {
+    /// Loads the part right here when `split` is off or no thread can be started.
+    fn start<'env>(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        split: bool,
+        load: impl FnOnce() -> Result<T> + Copy + Send + 'scope,
+    ) -> Result<Self> {
+        if split
+            && let Ok(thread) = std::thread::Builder::new()
+                .name("mako-assets".into())
+                .spawn_scoped(scope, load)
+        {
+            return Ok(Self::Running(thread));
+        }
+        load().map(Self::Done)
+    }
+
+    fn finish(self) -> Result<T> {
+        match self {
+            Self::Done(part) => Ok(part),
+            Self::Running(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        }
+    }
+}
+
+/// What the blocks and items are built from.
+struct Blocks {
+    registry: BlockRegistry,
+    items: ItemRegistry,
+    models: ModelSetV774,
+    atlas: BlockAtlas,
+    animations: Vec<mako_assets::TileAnimation>,
+    tiles: Vec<[f32; 4]>,
+    jar: VersionJar,
+}
+
+fn open_jar(dir: &MinecraftDir, packs: &[mako_assets::ResourcePack]) -> Result<VersionJar> {
+    let jar = dir
+        .version(VERSION_ID)
+        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?;
+    Ok(jar.with_packs(packs.to_vec()))
+}
+
+fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<(BlockRegistry, ItemRegistry)> {
+    let registry = BlockRegistry::from_file(blocks)
         .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
     let items = dir
         .items_report_path(VERSION_ID)
@@ -1642,13 +1703,27 @@ pub fn load_assets_with(
         .transpose()
         .map_err(|error| anyhow!("cannot read the items report: {error}"))?
         .unwrap_or_else(ItemRegistry::empty);
-    let mut jar = dir
-        .version(VERSION_ID)
-        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
-        .with_packs(packs.clone());
-    let atlas = jar
-        .block_atlas_with_entities()
-        .context("cannot build the block texture atlas")?;
+    Ok((registry, items))
+}
+
+fn load_blocks(
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+    report: &Path,
+    split: bool,
+) -> Result<Blocks> {
+    let ((registry, items), (mut jar, atlas)) = std::thread::scope(|scope| {
+        let reports = Part::start(scope, split, || load_reports(dir, report))?;
+        let textures = open_jar(dir, packs).and_then(|mut jar| {
+            let atlas = jar
+                .block_atlas_with_entities()
+                .context("cannot build the block texture atlas")?;
+            Ok((jar, atlas))
+        });
+        // When both fail, the reports are the ones to name.
+        let reports = reports.finish()?;
+        anyhow::Ok((reports, textures?))
+    })?;
     let animations = jar.block_animations(&atlas);
     let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
     mako_render::v774::biome_tint::install_from_jar(&mut jar);
@@ -1659,9 +1734,31 @@ pub fn load_assets_with(
         models.textures().len()
     );
     let tiles = models.tile_table(&atlas, true);
+    Ok(Blocks {
+        registry,
+        items,
+        models,
+        atlas,
+        animations,
+        tiles,
+        jar,
+    })
+}
+
+/// Loads everything that does not depend on the blocks, and puts the assets together.
+fn load_pictures(
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+    stamp: v774_packs::Stamp,
+    blocks: Part<'_, Blocks>,
+) -> Result<Assets> {
+    let mut jar = match open_jar(dir, packs) {
+        Ok(jar) => jar,
+        Err(error) => return Err(blocks.finish().err().unwrap_or(error)),
+    };
     let sprites = SpriteSheet::load(&mut jar);
     let locator = LocatorSprites::load(&mut jar);
-    let language = load_language(&mut jar, dir, &packs);
+    let language = load_language(&mut jar, dir, packs);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
         if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
@@ -1759,7 +1856,7 @@ pub fn load_assets_with(
             None
         }
     };
-    let text_font = load_text_font(&mut jar, dir, &packs);
+    let text_font = load_text_font(&mut jar, dir, packs);
     let particle_sheet = jar.particle_sprite_sheet_rows(
         &v774_effects::sheet_cells(),
         v774_effects::SHEET_ROWS as usize,
@@ -1811,7 +1908,7 @@ pub fn load_assets_with(
         .ok()
         .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
         .map_or_else(entities::shadow_texture, |image| image.rgba);
-    let panorama = load_panorama(dir, &packs);
+    let panorama = load_panorama(dir, packs);
     let portal_frames = load_portal_frames(&mut jar);
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
@@ -1824,7 +1921,16 @@ pub fn load_assets_with(
         .fire_texture(0)
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
-    let icons = ItemIcons::new(move |path| jar.read(path).ok());
+    let Blocks {
+        registry,
+        items,
+        models,
+        atlas,
+        animations,
+        tiles,
+        jar: mut icon_jar,
+    } = blocks.finish()?;
+    let icons = ItemIcons::new(move |path| icon_jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
         registry: Arc::new(registry),
@@ -1854,10 +1960,7 @@ pub fn load_assets_with(
         spyglass,
         portal_strip,
         nausea,
-        jar: dir
-            .version(VERSION_ID)
-            .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
-            .with_packs(packs),
+        jar,
         label_font,
         text_font,
         fire,
@@ -10497,6 +10600,26 @@ mod join_mouse_tests {
         assert!(takes_mouse(true, [false, false]));
         assert!(!takes_mouse(false, [false, false]));
         assert!(!takes_mouse(true, [false, true]));
+    }
+}
+
+#[cfg(test)]
+mod asset_part_tests {
+    use super::Part;
+
+    #[test]
+    fn a_part_gives_the_same_on_a_thread_and_without_one() {
+        for split in [false, true] {
+            let text = String::from("part");
+            std::thread::scope(|scope| {
+                let part = Part::start(scope, split, || Ok(text.len())).unwrap();
+                assert_eq!(part.finish().unwrap(), 4);
+                let error = Part::<usize>::start(scope, split, || anyhow::bail!("no {text}"))
+                    .and_then(Part::finish)
+                    .unwrap_err();
+                assert_eq!(error.to_string(), "no part");
+            });
+        }
     }
 }
 
