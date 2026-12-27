@@ -544,10 +544,28 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
         Ok(t) => t,
         Err(_) => return Ping::Failed("Can't resolve hostname".into()),
     };
-    let endpoint =
-        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    match mako_protocol::status::ping_version(&endpoint.host, endpoint.port, PING_TIMEOUT, version)
-    {
+    let port = target.explicit_port.then_some(target.port);
+    let answer = match version {
+        ProtocolVersion::V1_8_9 => {
+            let endpoint = mako_protocol::resolve::resolve(&target.host, port);
+            mako_protocol::status::ping_version(
+                &endpoint.host,
+                endpoint.port,
+                PING_TIMEOUT,
+                version,
+            )
+        }
+        ProtocolVersion::V1_21_11 => {
+            let address = mako_protocol::v774::address::find(&target.host, port);
+            mako_protocol::v774::server_list::ping(
+                &address.endpoint,
+                &target.host,
+                target.port,
+                PING_TIMEOUT,
+            )
+        }
+    };
+    match answer {
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {

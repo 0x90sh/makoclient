@@ -803,7 +803,6 @@ struct Fake {
     list_name: Option<Nbt>,
 }
 
-/// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
 /// The `UUID:[I;a,b,c,d]` of a summon command.
 /// `leash:{UUID:[I;a,b,c,d]}` in a summon: the holder's own UUID.
 const LEASHED_TO: &str = "leash:{UUID:[I;";
@@ -823,13 +822,6 @@ fn summon_uuid(line: &str) -> Option<u128> {
 /// The uuid whose default skin (slim ari, index 1) is the oracle player's.
 pub(crate) const ORACLE_OWN_UUID: u128 = 19;
 
-pub(crate) fn offline_uuid(name: &str) -> u128 {
-    let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
-    digest[6] = digest[6] & 0x0f | 0x30;
-    digest[8] = digest[8] & 0x3f | 0x80;
-    u128::from_be_bytes(digest)
-}
-
 /// Whether a `tp` or `kill` target (a name, or `@a[tag=x]` / `@e[tag=x]`) names this fake player.
 fn fake_selected(fake: &Fake, target: &str) -> bool {
     if target.starts_with('@') {
@@ -840,58 +832,6 @@ fn fake_selected(fake: &Fake, target: &str) -> bool {
             .is_some_and(|tag| fake.tags.iter().any(|t| t == tag));
     }
     fake.name == target
-}
-
-/// MD5 (RFC 1321), only for `offline_uuid`.
-fn md5(input: &[u8]) -> [u8; 16] {
-    const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-    let k: Vec<u32> = (0..64)
-        .map(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32)
-        .collect();
-    let mut state: [u32; 4] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
-    let mut data = input.to_vec();
-    data.push(0x80);
-    while data.len() % 64 != 56 {
-        data.push(0);
-    }
-    data.extend_from_slice(&((input.len() as u64) * 8).to_le_bytes());
-    for block in data.chunks(64) {
-        let m: Vec<u32> = block
-            .chunks(4)
-            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-            .collect();
-        let [mut a, mut b, mut c, mut d] = state;
-        for i in 0..64 {
-            let (f, g) = match i / 16 {
-                0 => ((b & c) | (!b & d), i),
-                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
-                2 => (b ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (b | !d), (7 * i) % 16),
-            };
-            let rotated = a
-                .wrapping_add(f)
-                .wrapping_add(k[i])
-                .wrapping_add(m[g])
-                .rotate_left(S[i]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(rotated);
-        }
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
-    }
-    let mut out = [0u8; 16];
-    for (i, word) in state.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    out
 }
 
 /// What a score entry shows besides its owner: the score, a replacement name and a number format.
@@ -5372,7 +5312,7 @@ impl Shots {
                 let skin = json["skin"].as_str().map(str::to_string);
                 let slim = flag("slim") == Some(true);
                 let mut fake = Fake {
-                    uuid: offline_uuid(&name),
+                    uuid: mako_protocol::v774::address::offline_uuid(&name),
                     name,
                     entity: None,
                     tags: json["tag"]
