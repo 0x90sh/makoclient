@@ -1116,7 +1116,13 @@ pub fn set_activity_hook(hook: fn(u8)) {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    let mut game = Game::new(start, freecam, load_assets()?)?;
+    run_with(start, freecam, None)
+}
+
+/// [`run`] with a measured run the caller set up; without one `MAKO_FRAME_STATS` decides.
+pub fn run_with(start: Start, freecam: bool, stats: Option<FrameStats>) -> Result<()> {
+    let stats = stats.or_else(FrameStats::from_env);
+    let mut game = Game::new(start, freecam, load_assets()?, stats)?;
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
@@ -1129,7 +1135,12 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
 impl Game {
     /// Builds the game state for a start; the window and renderer come later
     /// in `resumed`.
-    fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
+    fn new(
+        start: Start,
+        freecam: bool,
+        assets: Assets,
+        frame_stats: Option<FrameStats>,
+    ) -> Result<Self> {
         #[allow(unused_mut)]
         let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
         #[cfg(feature = "dev")]
@@ -1373,7 +1384,7 @@ impl Game {
             pack_screen: None,
             credits_link: false,
             pack_disconnect: None,
-            frame_stats: FrameStats::from_env(),
+            frame_stats,
             #[cfg(feature = "dev")]
             shots,
             #[cfg(feature = "dev")]
@@ -8464,7 +8475,7 @@ impl Game {
     /// A game shown by the title screen in its window: ending it returns
     /// there instead of closing the client.
     pub fn hosted(start: Start, assets: Assets) -> Result<Self> {
-        let mut game = Self::new(start, false, assets)?;
+        let mut game = Self::new(start, false, assets, FrameStats::from_env())?;
         game.shell = true;
         Ok(game)
     }
