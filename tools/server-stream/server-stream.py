@@ -17,6 +17,7 @@ import base64
 import gzip
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -128,19 +129,23 @@ class Camera:
         os.makedirs(folder, exist_ok=True)
 
     def find(self):
+        """The largest window; there is no window manager, and the title comes late."""
         try:
-            found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Minecraft|Mako Client"], capture_output=True, text=True).stdout.split()
+            tree = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True).stdout
         except OSError:
             return None
-        if found:
-            self.window = found[-1]
-            size = subprocess.run(["xdotool", "getwindowgeometry", self.window], capture_output=True, text=True).stdout
-            if "854x480" not in size:
-                subprocess.run(["xdotool", "windowsize", self.window, "854", "480"])
+        windows = [(int(w) * int(h), window, f"{w}x{h}") for window, w, h in re.findall(r"^\s+(0x\w+) .*?\s(\d+)x(\d+)\+", tree, re.M)]
+        if not windows or max(windows)[0] < 100_000:
+            print("no window:", tree)
+            return None
+        _, self.window, size = max(windows)
+        if size != "854x480":
+            subprocess.run(["xdotool", "windowsize", self.window, "854", "480"])
+            print("window", self.window, "was", size)
         return self.window
 
     def shoot(self, name):
-        if not self.window and not self.find():
+        if not self.find():
             return
         path = os.path.join(self.folder, name)
         with open(path + ".xwd", "wb") as out:
@@ -290,6 +295,7 @@ def replay(args):
             if before == "play":
                 if play is None:
                     play, first = time.monotonic(), ms
+                    threading.Timer(SETTLE - 2, camera.find).start()
                 while marks and marks[0]["ms"] <= ms:
                     mark = marks.pop(0)
                     time.sleep(max(0, play + (mark["ms"] - first) / 1000 - time.monotonic()))

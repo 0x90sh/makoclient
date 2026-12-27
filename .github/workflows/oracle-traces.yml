@@ -1,13 +1,17 @@
 name: Server stream
 
 # The same recorded packets of a vanilla 1.21.11 server, played to the real client and to ours: tools/server-stream.
-# Without a stream run a new stream is recorded first.
+# The packets are in tools/server-stream/stream.json.gz; `record` makes new ones from tools/server-stream/scenes.py.
 
 on:
   workflow_dispatch:
     inputs:
-      stream_run:
-        description: Run of this workflow whose stream and real pictures are used again (empty records a new one)
+      record:
+        description: Record a new stream from a vanilla server first (put it into tools/server-stream afterwards)
+        type: boolean
+        default: false
+      real_run:
+        description: Run of this workflow whose pictures of the real client are used again (only when the stream is the same)
         required: false
         default: ''
 
@@ -20,8 +24,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  record:
-    if: ${{ inputs.stream_run == '' }}
+  real:
+    if: ${{ inputs.real_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -62,16 +66,11 @@ jobs:
           MAKO_ACCEPT_EULA: '1'
           ALSOFT_DRIVERS: 'null'
           DISPLAY: ':77'
+          RECORD: ${{ inputs.record }}
         run: |
           set -o pipefail
           root="$PWD"; out="$root/stream"; mkdir -p "$out"
-          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
-          read -r url sha < <(curl -fsSL "$meta" | jq -r '.downloads.server | "\(.url) \(.sha1)"')
-          curl -fsSL "$url" -o "$RUNNER_TEMP/server.jar"
-          echo "$sha  $RUNNER_TEMP/server.jar" | sha1sum -c -
           Xvfb :77 -screen 0 1280x1024x24 > /dev/null 2>&1 &
-          server="$RUNNER_TEMP/server"
-          bash tools/server-stream/start-server.sh "$RUNNER_TEMP/server.jar" "$server" || { cp "$server/server.log" "$out/"; exit 1; }
           real() {
             mkdir -p tools/oracle-1211/run
             cp tools/server-stream/options.txt tools/oracle-1211/run/options.txt
@@ -79,14 +78,25 @@ jobs:
             (cd tools/oracle-1211 && timeout 900 ./gradlew --no-daemon runClient -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" \
               -PoracleOut="$out" -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$RUNNER_TEMP/scene.json" -PoracleShots=true > "$out/$1.log" 2>&1) || true
           }
-          python3 tools/server-stream/server-stream.py record --stream "$out/stream.json.gz" --shots "$out/live" --password stream > "$out/record.txt" 2>&1 &
-          for _ in $(seq 1 300); do grep -q "waiting for the client" "$out/record.txt" && break; sleep 1; done
-          cat "$out/record.txt"
-          real live-client
-          wait %2 || true
-          cat "$out/record.txt" | tail -n 60
-          cp "$server/server.log" "$out/"
-          [ -f "$out/stream.json.gz" ] || { tail -n 40 "$out/live-client.log"; exit 1; }
+          cp tools/server-stream/stream.json.gz "$out/"
+          if [ "$RECORD" = true ]; then
+            rm "$out/stream.json.gz"
+            meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+            read -r url sha < <(curl -fsSL "$meta" | jq -r '.downloads.server | "\(.url) \(.sha1)"')
+            curl -fsSL "$url" -o "$RUNNER_TEMP/server.jar"
+            echo "$sha  $RUNNER_TEMP/server.jar" | sha1sum -c -
+            server="$RUNNER_TEMP/server"
+            bash tools/server-stream/start-server.sh "$RUNNER_TEMP/server.jar" "$server" || { cp "$server/server.log" "$out/"; exit 1; }
+            python3 tools/server-stream/server-stream.py record --stream "$out/stream.json.gz" --shots "$out/live" --password stream > "$out/record.txt" 2>&1 &
+            recorder=$!
+            for _ in $(seq 1 300); do grep -q "waiting for the client" "$out/record.txt" && break; sleep 1; done
+            cat "$out/record.txt"
+            real live-client
+            wait "$recorder" || true
+            cat "$out/record.txt" | tail -n 60
+            cp "$server/server.log" "$out/"
+            [ -f "$out/stream.json.gz" ] || { tail -n 40 "$out/live-client.log"; exit 1; }
+          fi
           python3 tools/server-stream/server-stream.py replay --stream "$out/stream.json.gz" --shots "$out/real" > "$out/replay-real.txt" 2>&1 &
           sleep 1
           real real-client
@@ -119,8 +129,8 @@ jobs:
           retention-days: 7
 
   ours:
-    needs: [record, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.stream_run != '' || needs.record.result == 'success') }}
+    needs: [real, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.real_run != '' || needs.real.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -137,7 +147,7 @@ jobs:
         with:
           name: server-stream
           path: stream
-          run-id: ${{ inputs.stream_run || github.run_id }}
+          run-id: ${{ inputs.real_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
         run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
