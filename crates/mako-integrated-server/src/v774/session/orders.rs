@@ -8,7 +8,7 @@ use mako_protocol::v774::slot::Slot;
 
 use super::super::commands::{compound, string, who_it_is};
 use super::super::mobs::DAMAGE_GENERIC_KILL;
-use super::{EntityEvent, Output, PlayerMode, Session, SessionError, experience_level};
+use super::{Output, PlayerMode, Session, SessionError, experience_level};
 use crate::v774::world::ServerWorld;
 
 /// Game Event 3: a new game mode.
