@@ -5044,6 +5044,19 @@ impl Game {
             }
             self.level_sound(used.at, used.sound, 1.0, 1.0);
         }
+        let strokes: Vec<_> = self.local.drain_brush_strokes().collect();
+        for stroke in strokes {
+            let [x, y, z] = stroke.hit.pos;
+            let texture = self
+                .world
+                .block(x, y, z)
+                .and_then(|state| self.particle_texture(state));
+            if let Some(texture) = texture {
+                self.ready_effects();
+                self.effects
+                    .brush(&stroke.hit, stroke.yaw, stroke.offhand, texture);
+            }
+        }
         let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
         for bite in crumbs {
             if let Some(texture) = self.item_particle_texture(bite.item_id) {

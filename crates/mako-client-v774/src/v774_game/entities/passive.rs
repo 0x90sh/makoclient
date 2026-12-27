@@ -476,7 +476,11 @@ fn body_item_of(short: &str, item: &str) -> u8 {
     if short == "wolf" {
         return u8::from(item == "wolf_armor");
     }
-    if let Some(i) = armour.iter().position(|a| *a == item) {
+    // An asset named by the stack itself is called `diamond`, not `diamond_horse_armor`.
+    if let Some(i) = armour
+        .iter()
+        .position(|a| *a == item || a.split_once('_').is_some_and(|(metal, _)| metal == item))
+    {
         return i as u8 + 1;
     }
     let dyed = if short == "happy_ghast" {
@@ -551,7 +555,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let mut dyed = false;
     if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(short, item);
+        look.body_item =
+            super::armour::body_item(item, stack).map_or(0, |item| body_item_of(short, &item));
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)

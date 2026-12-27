@@ -942,6 +942,33 @@ fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent
     loaded.into_iter().chain(worn).chain(trim).collect()
 }
 
+/// `"minecraft:equippable":{slot:"chest",asset_id:"minecraft:diamond"}` of a worn item.
+fn worn_as_component(components: &str) -> Option<DataComponent> {
+    let (_, rest) = components.split_once("minecraft:equippable\":{")?;
+    let rest = rest.split('}').next()?;
+    let field = |key: &str| rest.split_once(key)?.1.split('"').next();
+    let slots = [
+        "mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle",
+    ];
+    let slot = field("slot:\"")?;
+    let no_sound = || mako_protocol::v774::hud::SoundHolder::Registry(0);
+    Some(DataComponent::Equippable(Box::new(
+        mako_protocol::v774::slot::Equippable {
+            slot: slots.iter().position(|name| *name == slot)? as i32,
+            sound: no_sound(),
+            model: field("asset_id:\"").map(str::to_string),
+            camera_overlay: None,
+            allowed_entities: None,
+            dispensable: true,
+            swappable: true,
+            damageable: true,
+            equip_on_interact: true,
+            shearable: false,
+            shearing_sound: no_sound(),
+        },
+    )))
+}
+
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
 /// the head slot.
 fn camera_overlay_component(components: &str) -> Option<DataComponent> {
@@ -4885,6 +4912,7 @@ impl Shots {
                         }
                         slot.added
                             .extend(colour_components(item_text, &self.names.potions));
+                        slot.added.extend(worn_as_component(item_text));
                         // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
                         if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
                             let field = |key: &str| {

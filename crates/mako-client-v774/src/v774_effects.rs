@@ -10,6 +10,7 @@ use mako_particles::spawn::{
     SMOKE_LARGE,
 };
 use mako_particles::{Anim, Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
+use mako_physics_v774::{BlockHit, Direction};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::play::clientbound::{Explosion, LevelParticles};
 use mako_protocol::v774::slot::FireworkExplosion;
@@ -554,6 +555,46 @@ impl Effects {
                 &ParticleData::None,
                 Some(&item),
             );
+        }
+    }
+
+    /// The pieces a brush throws off the block it strokes at `hit`: 7 to 11 of them, on a floor or a
+    /// ceiling to the left of the look and on a wall along it and a little off it, whatever the look.
+    /// From the off hand they fly the other way. Counts, places and directions are read off 266
+    /// strokes on the real client, how strongly they are thrown is fitted to the spread of their
+    /// directions (`1.21.11-particles-brush`, oracle run 52174212061).
+    pub fn brush(&mut self, hit: &BlockHit, yaw: f32, offhand: bool, texture: Texture) {
+        let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+        let ([x, z], [least, most]) = match hit.face {
+            Direction::Down | Direction::Up => ([cos, sin], [0.1, 1.2]),
+            Direction::North => ([1.0, -0.1], [0.0, 3.0]),
+            Direction::South => ([-1.0, 0.1], [0.0, 3.0]),
+            Direction::West => ([-0.1, -1.0], [0.0, 3.0]),
+            Direction::East => ([0.1, 1.0], [0.0, 3.0]),
+        };
+        let side = if offhand { -1.0 } else { 1.0 };
+        let sprite = Sprite::Block {
+            rect: texture.rect,
+            tint: texture.tint,
+        };
+        for _ in 0..7 + self.system.rng.below(5) {
+            if !self.system.allowed() {
+                continue;
+            }
+            let rng = &mut self.system.rng;
+            let push = side * (least + rng.unit() * (most - least));
+            let wish = [
+                x * push + rng.signed() * 0.4,
+                rng.signed() * 0.4,
+                z * push + rng.signed() * 0.4,
+            ];
+            let length = wish.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-6);
+            let speed = (rng.unit() + rng.unit() + 1.0) * 0.06;
+            if let Some(mut particle) = make(BLOCK_DUST, hit.hit, [0.0; 3], Some(sprite), rng) {
+                particle.vel = wish.map(|v| v / length * speed);
+                particle.vel[1] += 0.1;
+                self.system.push(particle);
+            }
         }
     }
 
@@ -1431,6 +1472,107 @@ mod tests {
                 assert!((-0.9 - 1e-9..=-0.3 + 1e-9).contains(&y), "down {y}");
                 assert!((z - 0.6).abs() < 1e-9, "ahead {z}");
                 assert!(p.vel[1] > 0.1 && p.vel[1] < 0.28, "rise {}", p.vel[1]);
+            }
+        }
+    }
+
+    /// Mean and spread of the start speeds of the crumbs of 19 strokes each (`1.21.11-particles-brush`,
+    /// oracle run 52174212061).
+    #[test]
+    fn a_brush_throws_crumbs_like_the_real_one() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 1.0, 1.0],
+            tint: [1.0; 3],
+        };
+        for (face, yaw, offhand, mean, spread) in [
+            (
+                Direction::Up,
+                0.0,
+                false,
+                [0.089, 0.104, -0.001],
+                [0.048, 0.050, 0.048],
+            ),
+            (
+                Direction::Up,
+                60.0,
+                false,
+                [0.051, 0.098, 0.086],
+                [0.049, 0.041, 0.037],
+            ),
+            (
+                Direction::Up,
+                180.0,
+                false,
+                [-0.085, 0.102, 0.001],
+                [0.053, 0.050, 0.049],
+            ),
+            (
+                Direction::Down,
+                90.0,
+                false,
+                [0.003, 0.097, 0.092],
+                [0.050, 0.051, 0.047],
+            ),
+            (
+                Direction::North,
+                40.0,
+                false,
+                [0.105, 0.100, -0.015],
+                [0.039, 0.036, 0.032],
+            ),
+            (
+                Direction::South,
+                180.0,
+                false,
+                [-0.105, 0.097, 0.012],
+                [0.040, 0.034, 0.034],
+            ),
+            (
+                Direction::West,
+                270.0,
+                false,
+                [-0.012, 0.101, -0.106],
+                [0.032, 0.029, 0.036],
+            ),
+            (
+                Direction::East,
+                90.0,
+                false,
+                [0.015, 0.102, 0.103],
+                [0.033, 0.033, 0.043],
+            ),
+            (
+                Direction::West,
+                270.0,
+                true,
+                [0.017, 0.106, 0.103],
+                [0.032, 0.036, 0.036],
+            ),
+        ] {
+            let hit = BlockHit {
+                pos: [0, 3, 1],
+                face,
+                hit: [0.5, 4.0, 1.3],
+                inside: false,
+            };
+            let mut speeds = Vec::new();
+            for seed in 0..300 {
+                let mut effects = Effects::new(seed);
+                effects.brush(&hit, yaw, offhand, texture);
+                assert!((7..=11).contains(&effects.particles().len()));
+                assert!(effects.particles().iter().all(|p| p.pos == hit.hit));
+                speeds.extend(effects.particles().iter().map(|p| p.vel));
+            }
+            let n = speeds.len() as f64;
+            for axis in 0..3 {
+                let ours = speeds.iter().map(|v| v[axis]).sum::<f64>() / n;
+                let squares = speeds.iter().map(|v| (v[axis] - ours).powi(2));
+                let wide = (squares.sum::<f64>() / n).sqrt();
+                assert!((ours - mean[axis]).abs() < 0.012, "{face:?} {axis}: {ours}");
+                assert!(
+                    (wide - spread[axis]).abs() < 0.012,
+                    "{face:?} {axis}: {wide}"
+                );
             }
         }
     }
