@@ -838,7 +838,9 @@ impl MesherV774 {
                             // every other one from its own.
                             let face =
                                 usize::from(if cull < 6 { quad.cull } else { quad.normal }).min(5);
-                            let flush = cull < 6 || on_cell_side(&quad.corners, face);
+                            // A block entity takes the light of its own cell everywhere.
+                            let flush = quad.entity_shade == 0
+                                && (cull < 6 || on_cell_side(&quad.corners, face));
                             let cell = if flush {
                                 i.wrapping_add_signed(FACE_OFFSETS[face])
                             } else {
@@ -868,7 +870,7 @@ impl MesherV774 {
                                         .tint(model.tint_kind, world, biome_tints, [x, y, z])
                                 })
                             } else {
-                                0
+                                quad.entity_shade
                             };
                             let slot = if quad.cull < 6 && quad.normal == quad.cull {
                                 usize::from(quad.cull)
