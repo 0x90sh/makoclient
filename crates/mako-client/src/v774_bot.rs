@@ -19,7 +19,7 @@ use crate::bot::route::{Frame, Route};
 use crate::net::Target;
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{LocalPlayer, Outgoing};
 
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
@@ -523,12 +523,12 @@ fn run_tick(
     }
     bot.steer(frame);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
-    let targets = || pick_targets(&bot.world, bot.local.scale_attribute_id());
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
+            let targets = bot.local.targets_in_reach(&bot.world);
             bot.local
-                .press_attack(&collider, targets(), &mut bot.outgoing);
+                .press_attack(&collider, targets, &mut bot.outgoing);
             bot.attack_down = true;
         }
         if !frame.left_held {
