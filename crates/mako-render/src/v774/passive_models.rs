@@ -1077,7 +1077,14 @@ fn llama_layers(look: &Look, out: &mut Layers) {
 fn trader_llama_layers(look: &Look, out: &mut Layers) {
     let mask = if look.chested { BASE | DECOR } else { BASE };
     out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]).on(mask, 0.0));
-    llama_extra(look, out);
+    if look.body_item >= 8 {
+        llama_extra(look, out);
+    } else {
+        out.push(Layer::base(
+            tex!("equipment/llama_body/trader_llama.png"),
+            [128, 64],
+        ));
+    }
 }
 
 // net: bear/polarbear.png

@@ -653,7 +653,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
-        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "axolotl" => look.variant = int(17).unwrap_or(0).clamp(0, 4) as u8,
         "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
         "tropical_fish" => {
             let v = int(17).unwrap_or(0);
