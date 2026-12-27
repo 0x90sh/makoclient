@@ -3,6 +3,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::iter::Peekable;
 use std::sync::Mutex;
 
 use crate::mob_model;
@@ -14,7 +16,7 @@ use mako_assets::{
 use mako_world::item_data::PLAYER_SKULL;
 use mako_world::light::light_tables;
 use mako_world::mob_size;
-use mako_world::tiles::{STANDING_BANNER, STANDING_SIGN, WALL_BANNER, WALL_SIGN};
+use mako_world::tiles::{ENDER_CHEST, STANDING_BANNER, STANDING_SIGN, WALL_BANNER, WALL_SIGN};
 use mako_world::{BlockState, TileData, TileKind, World, tiles::lid_rotation};
 
 pub const MAX_SIGN_WIDTH: f32 = 90.0;
@@ -82,10 +84,71 @@ pub struct StaticMesh {
     pub banners: Vec<BannerCloth>,
     pub heads: Vec<([i32; 3], Mat4)>,
     pub beacons: usize,
+    parts: Vec<Part>,
+    font: Option<(u32, bool)>,
 }
 
+/// The faces one block entity has in `StaticMesh::opaque`.
+#[derive(Debug, Clone, Copy)]
+struct Part {
+    at: [i32; 3],
+    start: u32,
+    end: u32,
+    /// Says what the faces were made from (`Shape::key`).
+    key: u64,
+}
+
+/// The faces of the last build, walked in build order next to the new one.
+struct Previous {
+    parts: Peekable<std::vec::IntoIter<Part>>,
+    vertices: Vec<TileVertex>,
+}
+
+impl Previous {
+    fn take(&mut self, at: [i32; 3], key: u64) -> Option<&[TileVertex]> {
+        let order = build_order(at);
+        while self
+            .parts
+            .next_if(|part| build_order(part.at) < order)
+            .is_some()
+        {}
+        let part = self
+            .parts
+            .next_if(|part| part.at == at)
+            .filter(|part| part.key == key)?;
+        self.vertices.get(part.start as usize..part.end as usize)
+    }
+}
+
+/// How far the render origin may move from the mesh origin before all faces are built anew. The
+/// positions stay below 256 blocks, exact to far less than a pixel.
+const ORIGIN_RANGE: i32 = 128;
+
 impl StaticMesh {
+    /// Empties the mesh for a new build and hands out the faces of the last one. They fit the new
+    /// mesh, which then keeps its origin, while the font is the same and `origin` is near.
+    fn restart(&mut self, origin: IVec3, font: Option<(u32, bool)>) -> Previous {
+        let near = (origin - self.origin).abs().max_element() <= ORIGIN_RANGE;
+        let mut parts = std::mem::take(&mut self.parts);
+        let mut vertices = std::mem::take(&mut self.opaque);
+        self.clear();
+        if near && self.font == font && !parts.is_empty() {
+            self.opaque.reserve_exact(vertices.len());
+        } else {
+            self.origin = origin;
+            self.font = font;
+            parts.clear();
+            vertices.clear();
+            self.opaque = std::mem::take(&mut vertices);
+        }
+        Previous {
+            parts: parts.into_iter().peekable(),
+            vertices,
+        }
+    }
+
     pub fn clear(&mut self) {
+        self.parts.clear();
         self.beacons = 0;
         self.opaque.clear();
         self.beams.clear();
@@ -601,6 +664,38 @@ fn chest_matrix(at: [i32; 3], side: Side, double_axis_z: Option<bool>) -> Mat4 {
     )
 }
 
+/// What the faces of a block entity at rest are made from, besides its place and light.
+#[derive(Hash)]
+enum Shape<'a> {
+    Chest {
+        block: BlockState,
+        double: Option<bool>,
+    },
+    Sign {
+        block: BlockState,
+        lines: Option<&'a [String; 4]>,
+    },
+    Skull {
+        block: BlockState,
+        kind: u8,
+        rotation: u8,
+    },
+    BannerStand {
+        block: BlockState,
+    },
+    Table,
+    Portal,
+}
+
+impl Shape<'_> {
+    fn key(&self, light: [u16; 2]) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.hash(&mut hasher);
+        light.hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
 struct SignFont<'a, U> {
     unicode: Option<&'a UnicodeFont>,
     glyphs: &'a mut SignGlyphs,
@@ -686,7 +781,9 @@ impl TileBuilder {
     }
 
     /// Builds the tile entities around `eye` with their vertices relative
-    /// to `origin` (zero for absolute world positions). Sign text uses
+    /// to `mesh.origin`: `origin`, or a place near it that the last build
+    /// of this mesh used, so that what did not change is copied from there.
+    /// Always build a mesh with the same builder. Sign text uses
     /// `unicode` for characters outside the `ascii.png` sheet; `glyph_region`
     /// copies a glyph into its sheet slot.
     pub fn build_static(
@@ -697,8 +794,8 @@ impl TileBuilder {
         (unicode, mut glyph_region): (Option<&UnicodeFont>, impl FnMut(SheetRect, &Image) -> bool),
         mut banner_slot: impl FnMut(u8, &[(String, u8)]) -> Option<usize>,
     ) {
-        mesh.clear();
-        mesh.origin = origin;
+        let mut previous = mesh.restart(origin, unicode.map(|font| (font.id(), font.forced())));
+        let origin = mesh.origin;
         let mut glyphs = self.glyphs.lock().unwrap_or_else(|e| e.into_inner());
         let mut font = SignFont {
             unicode,
@@ -712,29 +809,27 @@ impl TileBuilder {
             .collect();
         tiles.sort_unstable_by_key(|(at, _)| build_order(**at));
         for (&at, tile) in tiles {
+            let block = tile.block;
             let place = placed(at, origin);
             let light = light_at(world, at);
-            match tile.kind {
+            let shape = match tile.kind {
                 TileKind::Chest | TileKind::TrappedChest | TileKind::EnderChest => {
-                    if chest_animating(world, at, tile.block) {
+                    let other = partner(world, at, block);
+                    if is_second_half(at, other) || chest_animating(world, at, other) {
                         continue;
                     }
-                    self.chest(world, (at, place), tile.block, 0.0, light, &mut mesh.opaque);
-                }
-                TileKind::Sign => {
-                    if let TileData::Sign { lines } = &tile.data {
-                        self.sign(place, tile.block, lines, light, &mut mesh.opaque, &mut font);
-                    } else {
-                        self.sign(
-                            place,
-                            tile.block,
-                            &Default::default(),
-                            light,
-                            &mut mesh.opaque,
-                            &mut font,
-                        );
+                    Shape::Chest {
+                        block,
+                        double: double_axis_z(at, other),
                     }
                 }
+                TileKind::Sign => Shape::Sign {
+                    block,
+                    lines: match &tile.data {
+                        TileData::Sign { lines } => Some(lines),
+                        _ => None,
+                    },
+                },
                 TileKind::Skull => {
                     let (kind, rotation, has_owner) = match &tile.data {
                         TileData::Skull {
@@ -744,11 +839,14 @@ impl TileBuilder {
                         } => (*kind, *rotation, owner.is_some()),
                         _ => (0, 0, false),
                     };
-                    let matrix = skull_matrix(place, tile.block, rotation);
                     if kind == PLAYER_SKULL && has_owner {
-                        mesh.heads.push((at, matrix));
-                    } else {
-                        self.skull(&matrix, kind, light, &mut mesh.opaque);
+                        mesh.heads.push((at, skull_matrix(place, block, rotation)));
+                        continue;
+                    }
+                    Shape::Skull {
+                        block,
+                        kind,
+                        rotation,
                     }
                 }
                 TileKind::Banner => {
@@ -756,37 +854,74 @@ impl TileBuilder {
                         TileData::Banner { base, patterns } => (*base, patterns.as_slice()),
                         _ => (0, &[][..]),
                     };
-                    let model = banner_model(place, tile.block);
-                    let standing = tile.block.id() == STANDING_BANNER;
-                    self.banner_stand(&model, standing, light, &mut mesh.opaque);
                     mesh.banners.push(BannerCloth {
                         at,
-                        model,
+                        model: banner_model(place, block),
                         base,
                         texture: banner_slot(base, patterns).and_then(tile_banner_rect),
                         light,
                     });
+                    Shape::BannerStand { block }
                 }
                 TileKind::Beacon => {
                     mesh.beacons += 1;
                     if beacon_levels(world, at) > 0 {
                         self.beam(world, at, origin, &mut mesh.beams);
                     }
+                    continue;
                 }
                 TileKind::EnchantingTable => {
-                    self.table(place, light, &mut mesh.opaque);
                     mesh.books.push(at);
+                    Shape::Table
                 }
-                TileKind::EndPortal => self.portal(at, place, &mut mesh.opaque),
-                TileKind::FlowerPot => {}
+                TileKind::EndPortal => Shape::Portal,
+                TileKind::FlowerPot => continue,
                 TileKind::Spawner => {
                     let id = match &tile.data {
                         TileData::Spawner { mob } => mob_id(mob),
                         _ => PIG,
                     };
                     mesh.spawners.push((at, id));
+                    continue;
                 }
+            };
+            let key = shape.key(light);
+            let start = mesh.opaque.len() as u32;
+            match previous.take(at, key) {
+                Some(faces) => mesh.opaque.extend_from_slice(faces),
+                None => self.shape(&shape, (at, place), light, &mut mesh.opaque, &mut font),
             }
+            mesh.parts.push(Part {
+                at,
+                start,
+                end: mesh.opaque.len() as u32,
+                key,
+            });
+        }
+    }
+
+    fn shape(
+        &self,
+        shape: &Shape<'_>,
+        (at, place): ([i32; 3], [i32; 3]),
+        light: [u16; 2],
+        out: &mut Vec<TileVertex>,
+        font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
+    ) {
+        match *shape {
+            Shape::Chest { block, double } => self.chest(place, block, double, 0.0, light, out),
+            Shape::Sign { block, lines } => self.sign(place, block, lines, light, out, font),
+            Shape::Skull {
+                block,
+                kind,
+                rotation,
+            } => self.skull(&skull_matrix(place, block, rotation), kind, light, out),
+            Shape::BannerStand { block } => {
+                let standing = block.id() == STANDING_BANNER;
+                self.banner_stand(&banner_model(place, block), standing, light, out);
+            }
+            Shape::Table => self.table(place, light, out),
+            Shape::Portal => self.portal(at, place, out),
         }
     }
 
@@ -807,18 +942,18 @@ impl TileBuilder {
             let Some(tile) = world.tiles.get(at) else {
                 continue;
             };
-            let mut angle = lid.smoothed(partial);
-            if let Some(other) = partner(world, at, tile.block)
-                && let Some(other_lid) = world.tiles.lid(other)
-            {
-                angle = angle.max(other_lid.smoothed(partial));
-            }
-            if is_second_half(world, at, tile.block) {
+            let other = partner(world, at, tile.block);
+            if is_second_half(at, other) {
                 continue;
+            }
+            let mut angle = lid.smoothed(partial);
+            if let Some(other_lid) = other.and_then(|other| world.tiles.lid(other)) {
+                angle = angle.max(other_lid.smoothed(partial));
             }
             let light = light_at(world, at);
             let place = placed(at, mesh.origin);
-            self.chest(world, (at, place), tile.block, angle, light, out);
+            let double = double_axis_z(at, other);
+            self.chest(place, tile.block, double, angle, light, out);
         }
         for cloth in mesh.banners.iter().filter(|cloth| in_range(cloth.at, eye)) {
             self.banner_cloth(cloth, time, out);
@@ -849,27 +984,18 @@ impl TileBuilder {
         );
     }
 
-    /// `at` is the chest's block, `place` the same block relative to the
-    /// mesh origin.
+    /// `place` is the chest's block relative to the mesh origin.
     fn chest(
         &self,
-        world: &World,
-        (at, place): ([i32; 3], [i32; 3]),
+        place: [i32; 3],
         block: BlockState,
+        double: Option<bool>,
         angle: f32,
         light: [u16; 2],
         out: &mut Vec<TileVertex>,
     ) {
         let Some(kind) = mako_world::tiles::kind_of(block.id()) else {
             return;
-        };
-        if is_second_half(world, at, block) {
-            return;
-        }
-        let double = if kind == TileKind::EnderChest {
-            None
-        } else {
-            partner(world, at, block).map(|other| other[2] != at[2])
         };
         let side = side_of(block.meta());
         let name = chest_texture(kind, double.is_some());
@@ -911,7 +1037,7 @@ impl TileBuilder {
         &self,
         at: [i32; 3],
         block: BlockState,
-        lines: &[String; 4],
+        lines: Option<&[String; 4]>,
         light: [u16; 2],
         out: &mut Vec<TileVertex>,
         font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
@@ -947,9 +1073,9 @@ impl TileBuilder {
                 );
             }
         }
-        if lines.iter().all(String::is_empty) {
+        let Some(lines) = lines.filter(|lines| lines.iter().any(|line| !line.is_empty())) else {
             return;
-        }
+        };
         let text = frame
             * Mat4::from_translation(Vec3::new(0.0, 0.5 * SIGN_SCALE, 0.07 * SIGN_SCALE))
             * Mat4::from_scale(Vec3::new(TEXT_SCALE, -TEXT_SCALE, TEXT_SCALE));
@@ -1324,7 +1450,11 @@ pub fn banner_model(at: [i32; 3], block: BlockState) -> Mat4 {
     frame * Mat4::from_scale(Vec3::new(SIGN_SCALE, -SIGN_SCALE, -SIGN_SCALE))
 }
 
+/// The other half of a double chest. Ender chests side by side stay two chests.
 fn partner(world: &World, at: [i32; 3], block: BlockState) -> Option<[i32; 3]> {
+    if block.id() == ENDER_CHEST {
+        return None;
+    }
     let steps: &[[i32; 2]] = match side_of(block.meta()) {
         Side::North | Side::South => &[[1, 0], [-1, 0]],
         Side::East | Side::West => &[[0, 1], [0, -1]],
@@ -1336,16 +1466,19 @@ fn partner(world: &World, at: [i32; 3], block: BlockState) -> Option<[i32; 3]> {
     })
 }
 
-fn is_second_half(world: &World, at: [i32; 3], block: BlockState) -> bool {
-    if block.id() == 130 {
-        return false;
-    }
-    partner(world, at, block).is_some_and(|other| other[0] < at[0] || other[2] < at[2])
+/// The half that draws nothing: the other one draws both.
+fn is_second_half(at: [i32; 3], other: Option<[i32; 3]>) -> bool {
+    other.is_some_and(|other| other[0] < at[0] || other[2] < at[2])
 }
 
-fn chest_animating(world: &World, at: [i32; 3], block: BlockState) -> bool {
+/// For a double chest, whether its halves lie along the z axis.
+fn double_axis_z(at: [i32; 3], other: Option<[i32; 3]>) -> Option<bool> {
+    other.map(|other| other[2] != at[2])
+}
+
+fn chest_animating(world: &World, at: [i32; 3], other: Option<[i32; 3]>) -> bool {
     let live = |pos: [i32; 3]| world.tiles.lid(pos).is_some_and(|lid| !lid.at_rest());
-    live(at) || partner(world, at, block).is_some_and(live)
+    live(at) || other.is_some_and(live)
 }
 
 pub fn is_wall_block(id: u16) -> bool {
@@ -1880,6 +2013,119 @@ mod tests {
         assert_eq!(mesh.heads.len(), 1);
         assert_eq!(mesh.heads[0].0, [1, 5, 1]);
         assert_eq!(mesh.opaque.len(), 48);
+    }
+
+    fn sign_world() -> World {
+        let mut world = world_with_column();
+        for x in 0..6 {
+            let at = [x * 2, 5, 3];
+            world.set_block(at[0], at[1], at[2], BlockState::new(STANDING_SIGN, x as u8));
+            let lines = [format!("n{x}"), "ok".into(), String::new(), String::new()];
+            world.tiles.set_data(at, TileData::Sign { lines });
+        }
+        world.set_block(1, 5, 8, BlockState::new(54, 2));
+        world.set_block(2, 5, 8, BlockState::new(54, 2));
+        world.set_block(4, 5, 8, BlockState::new(116, 0));
+        world.set_block(6, 5, 8, BlockState::new(STANDING_BANNER, 3));
+        world.set_block(8, 5, 8, BlockState::new(144, 1));
+        world
+    }
+
+    fn sign_builder() -> TileBuilder {
+        let mut sheet = sheet_with(&[
+            "font",
+            "sign",
+            "chest/normal_double",
+            "chest/normal",
+            "banner_base",
+            "skull/skeleton",
+            "block/enchanting_table_top",
+        ]);
+        sheet.rects.get_mut("font").unwrap().width = 128;
+        TileBuilder::new(sheet)
+    }
+
+    fn rebuild(builder: &TileBuilder, world: &World, mesh: &mut StaticMesh, origin: IVec3) {
+        let eye = [4.0, 5.0, 4.0];
+        builder.build_static(world, mesh, (eye, origin), no_font(), no_slots);
+    }
+
+    fn fresh(builder: &TileBuilder, world: &World, origin: IVec3) -> StaticMesh {
+        let mut mesh = StaticMesh::default();
+        rebuild(builder, world, &mut mesh, origin);
+        mesh
+    }
+
+    #[test]
+    fn a_rebuild_that_copies_equals_a_fresh_build() {
+        let mut world = sign_world();
+        let builder = sign_builder();
+        let mut mesh = fresh(&builder, &world, IVec3::ZERO);
+        assert!(!mesh.opaque.is_empty());
+        let check = |mesh: &mut StaticMesh, world: &World, step: &str| {
+            rebuild(&builder, world, mesh, IVec3::ZERO);
+            let fresh = fresh(&builder, world, IVec3::ZERO);
+            assert_eq!(mesh.opaque, fresh.opaque, "{step}");
+            assert_eq!(mesh.banners, fresh.banners, "{step}");
+            assert_eq!(mesh.books, fresh.books, "{step}");
+        };
+        check(&mut mesh, &world, "nothing changed");
+        let lines = ["new".into(), String::new(), String::new(), String::new()];
+        world.tiles.set_data([4, 5, 3], TileData::Sign { lines });
+        check(&mut mesh, &world, "one text changed");
+        world.set_block(6, 5, 3, BlockState::AIR);
+        check(&mut mesh, &world, "one removed");
+        world.set_block(3, 5, 6, BlockState::new(116, 0));
+        check(&mut mesh, &world, "one added");
+        world.set_block(2, 5, 8, BlockState::AIR);
+        check(&mut mesh, &world, "half a chest removed");
+        world.tiles.open_lid([1, 5, 8], 1);
+        check(&mut mesh, &world, "a chest opened");
+    }
+
+    #[test]
+    fn unchanged_faces_are_copied_not_built() {
+        let mut world = sign_world();
+        let builder = sign_builder();
+        let mut mesh = fresh(&builder, &world, IVec3::ZERO);
+        mesh.opaque.iter_mut().for_each(|v| v.uv = [9.0; 2]);
+        let lines = ["new".into(), String::new(), String::new(), String::new()];
+        world.tiles.set_data([4, 5, 3], TileData::Sign { lines });
+        rebuild(&builder, &world, &mut mesh, IVec3::ZERO);
+        for part in &mesh.parts {
+            let faces = &mesh.opaque[part.start as usize..part.end as usize];
+            let copied = faces.iter().all(|v| v.uv == [9.0; 2]);
+            assert_eq!(copied, part.at != [4, 5, 3], "{:?}", part.at);
+        }
+    }
+
+    #[test]
+    fn the_mesh_keeps_its_origin_until_the_camera_is_far_from_it() {
+        let world = sign_world();
+        let builder = sign_builder();
+        let mut mesh = fresh(&builder, &world, IVec3::new(4, 5, 4));
+        let near = IVec3::new(-30, 5, 4);
+        rebuild(&builder, &world, &mut mesh, near);
+        assert_eq!(mesh.origin, IVec3::new(4, 5, 4));
+        let far = IVec3::new(4 + ORIGIN_RANGE + 1, 5, 4);
+        rebuild(&builder, &world, &mut mesh, far);
+        assert_eq!(mesh.origin, far);
+        assert_eq!(mesh.opaque, fresh(&builder, &world, far).opaque);
+    }
+
+    #[test]
+    fn an_ender_chest_next_to_an_open_one_stays() {
+        let mut world = world_with_column();
+        world.set_block(1, 5, 1, BlockState::new(ENDER_CHEST, 2));
+        world.set_block(2, 5, 1, BlockState::new(ENDER_CHEST, 2));
+        let builder = TileBuilder::new(sheet_with(&["chest/ender"]));
+        let closed = fresh(&builder, &world, IVec3::ZERO).opaque.len();
+        assert_eq!(closed, 2 * 3 * 24);
+        world.tiles.open_lid([1, 5, 1], 1);
+        assert_eq!(
+            fresh(&builder, &world, IVec3::ZERO).opaque.len(),
+            closed / 2
+        );
     }
 
     #[test]
