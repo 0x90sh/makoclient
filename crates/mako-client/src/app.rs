@@ -38,8 +38,8 @@ use mako_render::{
     ARMOUR_SLOTS, Boxes, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, DayClock,
     Dimension, EarlyGpu, EntityMesh, FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE,
     LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance,
-    MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState,
-    StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with,
+    MobKind, MobLook, OriginFrustum, PlayerDraw, PlayerInstance, PlayerPose, Renderer, Shadows,
+    SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -7628,6 +7628,7 @@ impl App {
         view: EntityView<'_>,
         lighting: Lighting,
         buckets: &EntityBuckets,
+        crowd: &mut MobCrowd,
     ) {
         mesh.clear();
         let camera = view.camera;
@@ -7650,6 +7651,8 @@ impl App {
                 .flag(mako_mods::HEALTH_INDICATOR, "players");
         let health_style = health_tag::Style::read(&self.mods.config);
         let style = self.name_tag_style();
+        // The bodies are built after the loop, as the mobs are; labels have layers of their own.
+        let mut draws = crowd.player_list();
         for &id in &buckets.players {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -7710,9 +7713,8 @@ impl App {
                     _ => self.item_icons.held(worn),
                 });
                 let crown = gear::head_item(&self.item_icons, &entity.equipment);
-                mesh.set_lamp(
-                    lighting.at(&self.world, sample.position + Vec3::Y * PLAYER_LIGHT_HEIGHT),
-                );
+                let lamp =
+                    lighting.at(&self.world, sample.position + Vec3::Y * PLAYER_LIGHT_HEIGHT);
                 let instance = PlayerInstance {
                     position: view.rel(sample.exact),
                     body_yaw: sample.body_yaw,
@@ -7737,28 +7739,23 @@ impl App {
                     local: false,
                     armour: gear::armour_from(&entity.equipment),
                 };
-                if !hide_skin && self.mods.cosmetics_allowed() {
-                    crate::model_cosmetics::wear(
-                        mesh,
-                        crate::model_cosmetics::hat_of(uuid).as_deref(),
-                        uuid,
-                    );
-                }
-                mesh.set_ghost(entity.is_invisible());
-                match entity.bed {
-                    Some(bed) => mesh.player_sleeping_dressed(
-                        &instance,
-                        held.as_ref(),
-                        crown.as_ref(),
-                        self.bed_head(bed),
+                let hat = (!hide_skin && self.mods.cosmetics_allowed())
+                    .then(|| crate::model_cosmetics::hat_of(uuid))
+                    .flatten()
+                    .and_then(|hat| crate::model_cosmetics::worn_by(&hat, uuid));
+                draws.push(PlayerDraw {
+                    held,
+                    crown,
+                    hat,
+                    bed: entity.bed.map(|bed| self.bed_head(bed)),
+                    arrows: (
+                        u8::try_from(entity.meta_int(META_STUCK_ARROWS)).unwrap_or(0),
+                        id,
                     ),
-                    None => mesh.player_dressed(&instance, held.as_ref(), crown.as_ref()),
-                }
-                if let Ok(arrows) = u8::try_from(entity.meta_int(META_STUCK_ARROWS)) {
-                    mesh.stuck_arrows(&instance, arrows, id);
-                }
-                mesh.set_ghost(false);
-                mesh.set_lamp([1.0; 3]);
+                    lamp,
+                    ghost: entity.is_invisible(),
+                    ..PlayerDraw::new(instance)
+                });
             }
             let Some(info) = info else {
                 continue;
@@ -7831,6 +7828,8 @@ impl App {
                 style,
             );
         }
+        crowd.draw_players(mesh, &draws);
+        crowd.recycle_players(draws);
         self.push_own_name_tag(mesh, (right, up));
         let origin = view.origin;
         if (self.view_perspective().is_third()
@@ -9344,7 +9343,7 @@ impl App {
         let mut label_scratch = std::mem::take(&mut self.label_scratch);
         let mut mob_crowd = std::mem::take(&mut self.mob_crowd);
         let frame_maps = self.frame_maps(&mut buckets.frame_maps);
-        self.push_players(&mut figures, view, lighting, &buckets);
+        self.push_players(&mut figures, view, lighting, &buckets, &mut mob_crowd);
         self.push_mobs(
             &mut figures,
             lighting,
@@ -12679,7 +12678,13 @@ mod tests {
         app.collect_entity_buckets(&mut boxes, 0.0, &frustum, camera.position);
         let buckets = std::mem::take(&mut app.entity_buckets);
         let mut mesh = EntityMesh::default();
-        app.push_players(&mut mesh, view, Lighting::FULL, &buckets);
+        app.push_players(
+            &mut mesh,
+            view,
+            Lighting::FULL,
+            &buckets,
+            &mut MobCrowd::default(),
+        );
         app.entity_buckets = buckets;
         !mesh.is_empty()
     }
@@ -12782,7 +12787,13 @@ mod tests {
             app.collect_entity_buckets(&mut boxes, 0.0, &frustum, camera.position);
             let buckets = std::mem::take(&mut app.entity_buckets);
             let mut mesh = EntityMesh::default();
-            app.push_players(&mut mesh, view, Lighting::FULL, &buckets);
+            app.push_players(
+                &mut mesh,
+                view,
+                Lighting::FULL,
+                &buckets,
+                &mut MobCrowd::default(),
+            );
             assert_eq!(!mesh.is_empty(), drawn, "yaw {yaw} pitch {pitch}");
         }
     }
