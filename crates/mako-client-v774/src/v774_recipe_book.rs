@@ -471,9 +471,10 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
 }
 
 /// The fuels a furnace's ghost shows in turn, a `#` for the items of a tag without those in
-/// `#non_flammable_wood`: the names of 150 turns of the real client (oracle run 52145649419,
-/// `ghost_fuels`). The fuels after the banners were not recorded.
-const GHOST_FUELS: [&str; 27] = [
+/// `#non_flammable_wood`: 151 turns of the real client (oracle runs 52147519512, `first_fuel`, and
+/// 52145649419, `ghost_fuels`). The fuels after the banners were not recorded.
+const GHOST_FUELS: [&str; 28] = [
+    "lava_bucket",
     "coal_block",
     "blaze_rod",
     "coal",

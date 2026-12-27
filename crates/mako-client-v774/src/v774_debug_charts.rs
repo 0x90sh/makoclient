@@ -13,7 +13,6 @@ const TEXT_SHADOW: u32 = 0x373737;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
 const LIMIT: u32 = 0x00ffff;
-const BANDWIDTH: u32 = 0x00ffff;
 const TICK_IDLE: u32 = 0x00ff00;
 const TICK_WORK: u32 = 0x991111;
 /// Milliseconds per server tick.
@@ -71,6 +70,26 @@ fn frame_colour(millis: f32) -> u32 {
     red << 16 | green << 8
 }
 
+/// Cyan without traffic, light purple at 10 kB/s and slowly redder from there (fitted to the bars
+/// of oracle run 52147120523, 200 B/s to 1.6 MB/s).
+fn bandwidth_colour(bytes: f32) -> u32 {
+    const STOPS: [(f32, [f32; 3]); 3] = [
+        (0.0, [0.0, 255.0, 255.0]),
+        (1.0e4, [160.0, 159.0, 255.0]),
+        (1.0e7, [245.0, 13.0, 11.0]),
+    ];
+    let [low, middle, high] = STOPS;
+    let (from, to) = if bytes < middle.0 {
+        (low, middle)
+    } else {
+        (middle, high)
+    };
+    let along = ((bytes - from.0) / (to.0 - from.0)).clamp(0.0, 1.0);
+    from.1.iter().zip(to.1).fold(0, |colour, (from, to)| {
+        colour << 8 | (from + (to - from) * along).round() as u32
+    })
+}
+
 impl Chart {
     /// How many pixels tall a sample is.
     fn tall(self, sample: f32) -> f32 {
@@ -126,7 +145,7 @@ impl Chart {
                     ui.rect(at, h - tall, 1.0, tall, color, 0.0);
                 }
                 Self::Bandwidth => {
-                    ui.rect(at, h - tall, 1.0, tall, rgb(BANDWIDTH), 0.0);
+                    ui.rect(at, h - tall, 1.0, tall, rgb(bandwidth_colour(millis)), 0.0);
                 }
                 Self::Ticks => {
                     let work = tall.min(HEIGHT);
@@ -247,6 +266,22 @@ mod tests {
         let last: Vec<f32> = samples.last(3).collect();
         assert_eq!(last, [243.0, 244.0, 0.0]);
         assert_eq!(samples.last(1000).count(), SAMPLES);
+    }
+
+    #[test]
+    fn bandwidth_colours_match_the_real_chart() {
+        for (bytes, colour) in [
+            (200.0, 0x03fcff),
+            (400.0, 0x07faff),
+            (820_000.0, 0xa793eb),
+            (1_640_000.0, 0xae87d7),
+        ] {
+            let ours = bandwidth_colour(bytes);
+            for shift in [16, 8, 0] {
+                let part = |colour: u32| (colour >> shift & 0xff) as i32;
+                assert!((part(ours) - part(colour)).abs() <= 2, "{ours:06x} {colour:06x}");
+            }
+        }
     }
 
     /// The lines of the real chart: 60, 42, 30 and 18 pixels up.
