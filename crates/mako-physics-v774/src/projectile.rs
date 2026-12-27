@@ -242,6 +242,7 @@ pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, 
     );
     let feet = bounds.min_y + 0.001;
     let mut touched = false;
+    let mut depth = 0.0f64;
     let mut push = [0.0f64; 3];
     for x in min_x..max_x {
         for y in min_y..max_y {
@@ -254,9 +255,12 @@ pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, 
                     continue;
                 }
                 touched = true;
+                // Shallow water counts by the depth found so far (`boat_river_up`).
+                depth = depth.max(top - feet);
+                let weight = if depth < 0.4 { depth } else { 1.0 };
                 let flow = water_flow(world, false, x, y, z);
                 for (sum, f) in push.iter_mut().zip(flow) {
-                    *sum += f;
+                    *sum += f * weight;
                 }
             }
         }
