@@ -3380,6 +3380,13 @@ impl Game {
                                 .registries
                                 .set_names("minecraft:enchantment", &names);
                         }
+                        // The hosted world sends no songs either; `harness_record` plays this one.
+                        self.world
+                            .registries
+                            .set_song(mako_world_v774::JukeboxSong {
+                                sound_event: "music_disc.cat".into(),
+                                description: Nbt::String("C418 - cat".into()),
+                            });
                     }
                     #[cfg(feature = "dev")]
                     if self.shots.is_some()
