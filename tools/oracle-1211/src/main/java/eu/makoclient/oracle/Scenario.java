@@ -197,6 +197,8 @@ final class Scenario {
 	boolean recordTargets;
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
+	/** With projectiles: dropped items are listed too. */
+	boolean items;
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
 	/**
 	 * Positions whose client light (sky, block) every screenshot's state records; the chunk and light update
