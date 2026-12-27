@@ -15,9 +15,10 @@ use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::glint_slot;
 use super::item_cells::{Item, Tiles};
 use super::projectiles::thrown_item;
-use super::{glint_slot, held_item_slot};
+use crate::v774_game::sheet::Area;
 use crate::v774_hand::{hand_model, push_item, split_colour};
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
@@ -36,9 +37,9 @@ const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
 const COPY_SPREAD: f32 = 0.075;
 
-/// The first texture cell for items: right after the held item.
+/// The first texture cell for items.
 pub fn item_ring_start() -> u16 {
-    held_item_slot() + 1
+    Area::Items.start()
 }
 
 /// How high the item floats above the ground: a slow sine between 0 and 0.2.

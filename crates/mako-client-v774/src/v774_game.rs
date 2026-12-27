@@ -165,6 +165,7 @@ pub(crate) mod entities;
 mod item_baker;
 mod lids;
 pub(crate) mod maps;
+mod sheet;
 mod signs;
 mod skulls;
 mod terrain;
