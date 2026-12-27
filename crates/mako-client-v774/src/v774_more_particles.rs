@@ -946,11 +946,17 @@ mod tests {
 
     #[test]
     fn a_sent_dust_has_the_colour_of_its_block() {
-        assert_eq!(sent_dust_colour("oak_log"), Some(rgb(0x8F7748)));
-        assert_eq!(sent_dust_colour("bedrock"), Some(rgb(0x707070)));
-        assert_eq!(sent_dust_colour("glass"), Some([0.0; 3]));
-        assert_eq!(sent_dust_colour("grass_block"), None);
-        assert_eq!(sent_dust_colour("some_mod_block"), None);
+        assert_eq!(
+            super::sent_dust_colour("oak_log"),
+            Some(super::rgb(0x8F7748))
+        );
+        assert_eq!(
+            super::sent_dust_colour("bedrock"),
+            Some(super::rgb(0x707070))
+        );
+        assert_eq!(super::sent_dust_colour("glass"), Some([0.0; 3]));
+        assert_eq!(super::sent_dust_colour("grass_block"), None);
+        assert_eq!(super::sent_dust_colour("some_mod_block"), None);
     }
 
     #[test]
