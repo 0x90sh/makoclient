@@ -89,8 +89,16 @@ fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
     return uv;
 }
 
+/// The shade of a block entity's face under the two lamps of the entity pass. The Nether's second
+/// lamp shines from below: faces that look up or down get 0.885 there, the sides stay (tops are
+/// 0.87 to 0.89 of the overworld's on real frames, run 52142095607).
+fn entity_lamps(shade: f32) -> f32 {
+    let level = shade > 0.97 || shade < 0.43;
+    return select(shade, 0.885, frame.extra.x < -0.5 && level);
+}
+
 fn face_shade(face: u32) -> f32 {
-    // Block entities bring the shade of their own lamps.
+    // Block entities bring the shade of their own lamps, see `entity_lamps`.
     if face == 7u {
         return 1.0;
     }
@@ -195,7 +203,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
         cuv = vec2<f32>(f32((w1 >> 12u) & 0x7Fu), f32((w1 >> 19u) & 0x7Fu)) * (1.0 / 64.0);
         shade_face = (w2 >> 28u) & 7u;
         if shade_face == 7u {
-            entity_shade = f32(tint_index) / 63.0;
+            entity_shade = entity_lamps(f32(tint_index) / 63.0);
             tint_index = 0u;
         }
     } else {
