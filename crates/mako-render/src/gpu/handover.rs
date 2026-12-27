@@ -196,6 +196,7 @@ mod tests {
             ("lighting", format!("{:?}", world.lighting())),
             ("boss bar", format!("{:?}", world.boss_darken())),
             ("tiles", format!("{:?}", world.has_tile_table())),
+            ("fades", format!("{:?}", world.fades())),
             ("sky", format!("{:?}", r.sky_state)),
             ("weather", format!("{:?}", r.weather)),
             ("cloud layer", format!("{:?}", r.clouds.layer())),
@@ -277,6 +278,7 @@ mod tests {
         r.set_boss_darken(1.0);
         r.set_torch_flicker(0.7);
         r.world_mut().set_tile_table(vec![[0.0; 4]]);
+        r.world_mut().advance_fades(0.75, glam::Vec3::ZERO, 0.1);
         r.set_weather(WeatherView {
             rain: 1.0,
             thunder: 1.0,
