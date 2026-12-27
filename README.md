@@ -46,6 +46,8 @@ curl -fsSL https://makoclient.com/install.sh | sh
 
 It downloads the newest AppImage from Releases, checks its SHA-256 and adds Mako Launcher to your app menu. Only download Mako from makoclient.com or this repository.
 
+macOS 11 and newer (Apple silicon and Intel) is new and has not been tested on a Mac yet. When a release has a `macos-universal.dmg`, open it and drag Mako Client to Applications, or run the same command as on Linux. The app is not notarised by Apple unless a release says so: if you downloaded the disk image with a browser and macOS blocks the app, choose **Open Anyway** under System Settings → Privacy & Security. It does not update itself. Details: [docs/macos.md](docs/macos.md).
+
 ## What is in this repository
 
 | Path | What |
@@ -62,6 +64,8 @@ It downloads the newest AppImage from Releases, checks its SHA-256 and adds Mako
 ## Build from source
 
 Rust stable (`rust-toolchain.toml`). On Linux you need `libxkbcommon`, `wayland`, ALSA, GTK 3, WebKitGTK 4.1 and OpenSSL development packages (Fedora: `libxkbcommon-devel wayland-devel alsa-lib-devel gtk3-devel webkit2gtk4.1-devel openssl-devel`).
+
+On macOS you need the Xcode command line tools (`xcode-select --install`). `tools/package-launcher-macos.sh` builds the app and disk image.
 
 To play, build both programs in release mode and start the launcher (it looks for `mako-client` next to itself, so build the client too):
 
