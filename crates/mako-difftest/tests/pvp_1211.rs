@@ -38,7 +38,13 @@ use serde_json::{Value, json};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SETS: &[&str] = &["1.21.11-pvp", "1.21.11-pvp-keys", "1.21.11-pvp-more"];
+const SETS: &[&str] = &[
+    "1.21.11-pvp",
+    "1.21.11-pvp-keys",
+    "1.21.11-pvp-more",
+    "1.21.11-pvp-moving",
+    "1.21.11-pvp-pushers",
+];
 const TICK: f32 = 0.05;
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
