@@ -16,6 +16,9 @@ use crate::pose::Pose;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const VELOCITY_CUTOFF: f64 = 0.003;
+/// A move shorter than this (squared) leaves the player where they are: in `current_past_wet` a
+/// step of 1.02e-7 still counts and one of 6.9e-8 does not.
+const MIN_MOVE_SQ: f64 = 1.0e-7;
 const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
@@ -593,7 +596,9 @@ impl Player {
             }
             (forward, strafe) = square_movement(forward, strafe);
         }
+        let start_box = self.aabb();
         self.step_travel(input, forward, strafe, world);
+        self.apply_bubble_columns(world, &start_box);
         self.position = seat;
         self.fall_distance = 0.0;
 
@@ -771,6 +776,10 @@ impl Player {
             self.jump_cooldown -= 1;
         }
 
+        // The sneak pull comes before the cut of small motion (`bubble_under_wet`).
+        if self.in_water && input.shift && !self.abilities.flying {
+            self.velocity[1] -= 0.03999999910593033;
+        }
         if self.velocity[0] * self.velocity[0] + self.velocity[2] * self.velocity[2]
             < VELOCITY_CUTOFF * VELOCITY_CUTOFF
         {
@@ -781,9 +790,6 @@ impl Player {
             self.velocity[1] = 0.0;
         }
 
-        if self.in_water && input.shift && !self.abilities.flying {
-            self.velocity[1] -= 0.03999999910593033;
-        }
         self.handle_jump(input, world);
 
         // Slow falling while moving down resets the fall distance each tick
@@ -1003,15 +1009,10 @@ impl Player {
     }
 
     fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
-        matches!(
-            world
-                .block_physics(
-                    floor_double(self.position[0]),
-                    floor_double(self.position[1]),
-                    floor_double(self.position[2]),
-                )
-                .kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        world.has_water(
+            floor_double(self.position[0]),
+            floor_double(self.position[1]),
+            floor_double(self.position[2]),
         )
     }
 
@@ -1037,15 +1038,10 @@ impl Player {
         for y in min_y..=max_y {
             for z in min_z..=max_z {
                 for x in min_x..=max_x {
-                    let phys = world.block_physics(x, y, z);
-                    match phys.kind {
-                        BlockKind::Water
-                        | BlockKind::BubbleColumnUp
-                        | BlockKind::BubbleColumnDown => {
-                            if water_reaches(world, x, y, z, box_now.min_y) {
-                                self.in_water = true;
-                            }
-                        }
+                    if world.has_water(x, y, z) && water_reaches(world, x, y, z, box_now.min_y) {
+                        self.in_water = true;
+                    }
+                    match world.block_physics(x, y, z).kind {
                         BlockKind::Lava => {
                             let top = f64::from(y)
                                 + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
@@ -1088,12 +1084,7 @@ impl Player {
         for y in floor_double(bounds.min_y)..=floor_double(bounds.max_y) {
             for z in floor_double(bounds.min_z)..=floor_double(bounds.max_z) {
                 for x in floor_double(bounds.min_x)..=floor_double(bounds.max_x) {
-                    let kind = world.block_physics(x, y, z).kind;
-                    if matches!(
-                        kind,
-                        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                    ) && water_reaches(world, x, y, z, bounds.min_y)
-                    {
+                    if world.has_water(x, y, z) && water_reaches(world, x, y, z, bounds.min_y) {
                         return true;
                     }
                 }
@@ -1319,17 +1310,22 @@ impl Player {
             if self.swimming {
                 let look_y = -f64::from(sin(self.pitch * DEG_TO_RAD));
                 let step = if look_y < -0.2 { 0.085 } else { 0.06 };
-                let head = world.block_physics(
+                let [hx, hy, hz] = [
                     floor_double(self.position[0]),
                     floor_double(self.position[1] + 0.9),
                     floor_double(self.position[2]),
-                );
-                if look_y <= 0.0 || input.jump || head.is_liquid() {
+                ];
+                if look_y <= 0.0
+                    || input.jump
+                    || world.has_water(hx, hy, hz)
+                    || world.block_physics(hx, hy, hz).is_liquid()
+                {
                     self.velocity[1] += (look_y - self.velocity[1]) * step;
                 }
             }
             let falling = self.velocity[1] <= 0.0;
             let res = self.move_and_collide(world, false);
+            self.slow_by_floor(world);
             if res.horizontal_collision && self.feet_climbable(world) {
                 self.velocity[1] = 0.2;
             }
@@ -1357,6 +1353,7 @@ impl Player {
             let falling = self.velocity[1] <= 0.0;
             self.move_relative(0.02, strafe, forward);
             let res = self.move_and_collide(world, false);
+            self.slow_by_floor(world);
             let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
             if self.lava_height <= threshold {
                 self.velocity[0] *= 0.5;
@@ -1461,9 +1458,7 @@ impl Player {
             self.fall_distance = 0.0;
         }
 
-        let speed_factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
-        self.velocity[0] *= speed_factor;
-        self.velocity[2] *= speed_factor;
+        self.slow_by_floor(world);
 
         // The bounce is decided by the block landed on, after the move: from above, `support`
         // still names the air the player fell through (`slime_landing`).
@@ -1692,7 +1687,7 @@ impl Player {
         for y in floor_double(shifted.min_y)..=floor_double(shifted.max_y) {
             for z in floor_double(shifted.min_z)..=floor_double(shifted.max_z) {
                 for x in floor_double(shifted.min_x)..=floor_double(shifted.max_x) {
-                    if world.block_physics(x, y, z).is_liquid() {
+                    if world.has_water(x, y, z) || world.block_physics(x, y, z).is_liquid() {
                         return false;
                     }
                 }
@@ -1740,6 +1735,14 @@ impl Player {
         None
     }
 
+    /// The speed factor of the floor, before any drag. Water and lava do not stop it
+    /// (`water_honey`, `lava_honey`), gliding does (`glide_honey`).
+    fn slow_by_floor(&mut self, world: &impl CollisionWorld) {
+        let factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
+        self.velocity[0] *= factor;
+        self.velocity[2] *= factor;
+    }
+
     fn movement_factor(
         &self,
         world: &impl CollisionWorld,
@@ -1749,7 +1752,11 @@ impl Player {
         let z = floor_double(self.position[2]);
         let here = world.block_physics(x, floor_double(self.position[1]), z);
         let factor = pick(here);
-        if factor != 1.0 || here.is_liquid() {
+        let in_water = matches!(
+            here.kind,
+            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        );
+        if factor != 1.0 || in_water {
             return factor;
         }
         let [bx, by, bz] = self.block_below_pos(world);
@@ -1903,9 +1910,11 @@ impl Player {
             self.on_ground,
             world,
         );
-        self.position[0] += res.dx;
-        self.position[1] += res.dy;
-        self.position[2] += res.dz;
+        if res.dx * res.dx + res.dy * res.dy + res.dz * res.dz > MIN_MOVE_SQ {
+            self.position[0] += res.dx;
+            self.position[1] += res.dy;
+            self.position[2] += res.dz;
+        }
         self.move_dy = res.dy;
         self.prev_horizontal_collision = self.horizontal_collision;
         self.horizontal_collision = res.horizontal_collision;

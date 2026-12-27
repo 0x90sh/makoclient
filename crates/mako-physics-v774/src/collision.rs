@@ -1,3 +1,4 @@
+use mako_world_v774::registry::holds_water;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, World};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
@@ -596,6 +597,12 @@ pub fn classify_fluid(registry: &BlockRegistry, state: BlockState) -> FluidState
             FluidState::from_level(level)
         }
         "bubble_column" => FluidState::SOURCE,
+        name if registry
+            .state(state)
+            .is_some_and(|info| holds_water(name, &info.properties)) =>
+        {
+            FluidState::SOURCE
+        }
         _ => FluidState::NONE,
     }
 }
@@ -839,6 +846,12 @@ pub trait CollisionWorld {
             }
             _ => FluidState::NONE,
         }
+    }
+
+    /// Whether the block has water in it: water itself, a bubble column, a water plant or a
+    /// waterlogged block.
+    fn has_water(&self, x: i32, y: i32, z: i32) -> bool {
+        !self.fluid_state(x, y, z).is_empty()
     }
 
     /// The lava in the block: like the water, a `level` 1 to 7 holds `8 - level` and lower than a
@@ -1104,6 +1117,9 @@ pub fn collide_swept(
     let expanded = aabb.expand_towards(dx, dy, dz);
     let mut boxes = Vec::new();
     collect_boxes(&expanded, world, &mut boxes);
+    // A block the move does not reach must not swallow a step below the epsilon
+    // (`seagrass_soul_sand`: 3.7e-8 sideways while rising off the floor).
+    boxes.retain(|b| expanded.intersects(b));
 
     let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, &boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;

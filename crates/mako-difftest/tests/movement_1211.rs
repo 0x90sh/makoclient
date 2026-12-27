@@ -1,3 +1,4 @@
+use mako_world_v774::registry::holds_water;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
@@ -47,6 +48,8 @@ const SETS: &[&str] = &[
     "1.21.11-creative-flight",
     "1.21.11-swim",
     "1.21.11-swim-more",
+    "1.21.11-water-plants",
+    "1.21.11-floor-speed",
     "1.21.11-flow",
     "1.21.11-poses",
     "1.21.11-eye",
@@ -126,6 +129,9 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
     Ok(match short {
         "air" => BlockPhysics::AIR,
         "stone" | "obsidian" | "sand" | "dirt" => BlockPhysics::SOLID,
+        "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" | "tube_coral" | "light" => {
+            kind(BlockKind::Passable)
+        }
         "water" => kind(BlockKind::Water),
         "bubble_column" => kind(if prop("drag") == Some("true") {
             BlockKind::BubbleColumnDown
@@ -177,7 +183,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
                 1.0,
             )
         }
-        "stone_stairs" => BlockPhysics {
+        "stone_stairs" | "oak_stairs" => BlockPhysics {
             kind: BlockKind::Stairs(
                 StairShape::from_properties(
                     prop("facing").ok_or("stairs facing")?,
@@ -221,7 +227,20 @@ fn fluid_of(state: &str) -> FluidState {
         }
         None if short == "water" => FluidState::SOURCE,
         _ if short.starts_with("bubble_column") => FluidState::SOURCE,
-        _ => FluidState::NONE,
+        wet => {
+            let (name, props) = wet.unwrap_or((short, ""));
+            let props: Vec<(Box<str>, Box<str>)> = props
+                .trim_end_matches(']')
+                .split(',')
+                .filter_map(|p| p.split_once('='))
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect();
+            if holds_water(name, &props) {
+                FluidState::SOURCE
+            } else {
+                FluidState::NONE
+            }
+        }
     }
 }
 
