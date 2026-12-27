@@ -861,7 +861,7 @@ fn liquid_heights(bits: &StateBits, states: &[BlockState; PAD_VOLUME], i: usize)
 }
 
 /// True when all four corners of the quad lie on the block boundary the face looks at.
-fn quad_flush(corners: &[[u16; 3]; 4], face: usize) -> bool {
+pub(crate) fn quad_flush(corners: &[[u16; 3]; 4], face: usize) -> bool {
     let axis = FACE_NORMAL_AXIS[face];
     let edge = if POSITIVE_FACES[face] {
         MODEL_BIAS + MODEL_UNITS
@@ -895,6 +895,18 @@ fn interpolate_light(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) 
     }
 }
 
+/// What [`interpolate_light`] gives for every vertex when the four corners are lit alike.
+fn even_light(lights: &[VertexLight; 4]) -> Option<VertexLight> {
+    let [first, rest @ ..] = lights;
+    if rest.iter().any(|light| light != first) {
+        return None;
+    }
+    Some(VertexLight {
+        ao: (first.ao * 2).min(7),
+        ..*first
+    })
+}
+
 struct ModelContext<'a> {
     light: &'a LightCells,
     /// Directions in which a neighbour hides the quads that lie against it.
@@ -913,8 +925,12 @@ fn emit_model(
     (tinter, dynamic): (&mut Tinter, Option<[u8; 3]>),
 ) {
     let mut tints = [None; tint::COUNT];
-    let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
-    let smooth_on = model.ambient_occlusion && ctx.smooth > 0;
+    let mut cached: [Option<[VertexLight; 4]>; 2 * FACES] = [None; 2 * FACES];
+    let smooth = if model.ambient_occlusion {
+        ctx.smooth
+    } else {
+        0
+    };
     let base = cell.origin.map(|o| o * MODEL_UNITS);
     for quad in set.quads(model) {
         if ctx.covered.get(usize::from(quad.cull)) == Some(&true) {
@@ -923,30 +939,24 @@ fn emit_model(
         // Light like the vanilla block model renderer: a quad that lies on the block boundary takes the
         // cell it faces, every other quad the cell of its own block.
         let face = usize::from(quad.normal).min(5);
-        let flush = quad_flush(&quad.corners, face);
-        let light_cell = if flush {
+        let light_cell = if quad.flush {
             cell.i.wrapping_add_signed(FACE_OFFSETS[face])
         } else {
             cell.i
         };
-        let smooth = smooth_on.then(|| {
-            *cached[face * 2 + usize::from(flush)].get_or_insert_with(|| {
-                ctx.light
-                    .corners(light_cell, face, ctx.smooth)
-                    .map(Corner::light)
-            })
+        let lights = *cached[face * 2 + usize::from(quad.flush)].get_or_insert_with(|| {
+            ctx.light
+                .corners(light_cell, face, smooth)
+                .map(Corner::light)
         });
-        let flat = ctx.light.flat(light_cell).light();
+        let even = even_light(&lights);
         let kind = usize::from(quad.tint) & (tint::COUNT - 1);
         let slot = *tints[kind].get_or_insert_with(|| match dynamic {
             Some(color) if kind == usize::from(tint::DYNAMIC) => tinter.intern(pack_rgb(color)),
             _ => tinter.slot(kind as u8, cell.origin),
         });
         for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
-            let light = match smooth {
-                Some(lights) => interpolate_light(&lights, face, corner),
-                None => flat,
-            };
+            let light = even.unwrap_or_else(|| interpolate_light(&lights, face, corner));
             list.push(PackedVertex::pack_model(ModelVertexFields {
                 x: base[0] + u32::from(corner[0]),
                 y: base[1] + u32::from(corner[1]),
@@ -1800,6 +1810,28 @@ mod tests {
         assert_eq!((middle.sky, middle.ao), (240, 0));
         let half = interpolate_light(&[dark; 4], 0, &corner_at(64, 0, 64));
         assert_eq!(half.ao, 4);
+    }
+
+    #[test]
+    fn four_equal_corners_need_no_mixing() {
+        for level in (0..=240).step_by(4) {
+            let light = VertexLight {
+                sky: level,
+                block: 240 - level,
+                ao: level / 4 % 5,
+            };
+            let even = even_light(&[light; 4]);
+            for (x, z) in (0..=128).flat_map(|x| [(x, 3 * x % 129), (x, 128 - x)]) {
+                let mixed = interpolate_light(&[light; 4], 0, &corner_at(x, 0, z));
+                assert_eq!(even, Some(mixed), "{light:?} at {x} {z}");
+            }
+        }
+        let [light, other] = [4, 8].map(|sky| VertexLight {
+            sky,
+            block: 0,
+            ao: 0,
+        });
+        assert_eq!(even_light(&[light, light, light, other]), None);
     }
 
     #[test]
