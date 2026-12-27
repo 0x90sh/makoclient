@@ -1,6 +1,8 @@
 //! The colour and the reach of the 1.21.11 clouds.
 
-use crate::clouds::{CloudLayer, MODERN_LAYER, Weather};
+use crate::clouds::{
+    CloudLayer, CloudVertex, MODERN_LAYER, SHADE_X, SHADE_Z, THICKNESS, Weather, push_quad,
+};
 
 const DAY: f64 = 24_000.0;
 /// `visual/cloud_color` in the game's `timeline/day.json`: white by day, (25, 25, 38) by night,
@@ -21,6 +23,34 @@ pub fn layer(time: f64, weather: Weather, chunks: i32) -> CloudLayer {
         color: color(time, weather),
         reach: MODERN_LAYER.reach.min(chunks.max(0) as f32 * CHUNK),
         ..MODERN_LAYER
+    }
+}
+
+/// The four walls of the cell the eye is in. From the inside of a cloud the real client shows
+/// them, however far the cloud goes on (`1.21.11-shots-cloud-inside`, run 52127069485).
+pub fn push_walls(out: &mut Vec<CloudVertex>, cell: f32) {
+    let top = THICKNESS;
+    for at in [0.0, cell] {
+        push_quad(
+            out,
+            [
+                [0.0, 0.0, at],
+                [cell, 0.0, at],
+                [cell, top, at],
+                [0.0, top, at],
+            ],
+            SHADE_Z,
+        );
+        push_quad(
+            out,
+            [
+                [at, 0.0, 0.0],
+                [at, top, 0.0],
+                [at, top, cell],
+                [at, 0.0, cell],
+            ],
+            SHADE_X,
+        );
     }
 }
 
@@ -68,6 +98,17 @@ mod tests {
             color(0.0, Weather::default()),
             color(24_000.0, Weather::default())
         );
+    }
+
+    #[test]
+    fn the_walls_stand_around_the_cell_of_the_eye() {
+        let mut out = Vec::new();
+        push_walls(&mut out, 12.0);
+        assert_eq!(out.len(), 24);
+        assert!(out.iter().all(|v| {
+            let [x, y, z] = v.pos;
+            [0.0, 4.0].contains(&y) && [0.0, 12.0].contains(&x) && [0.0, 12.0].contains(&z)
+        }));
     }
 
     #[test]
