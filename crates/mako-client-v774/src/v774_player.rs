@@ -42,7 +42,8 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
     AttributeInstance, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool, World,
-    motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
+    registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -4177,13 +4178,11 @@ impl LocalPlayer {
                 .dig_world()
                 .and_then(|view| {
                     let state = view.world.block(at[0], at[1], at[2])?;
-                    let info = view.registry.state(state)?;
-                    // A waterlogged block leaves its water behind.
-                    info.properties
-                        .iter()
-                        .any(|(name, value)| {
-                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
-                        })
+                    let name = &view.registry.block(state)?.short_name;
+                    let properties = &view.registry.state(state)?.properties;
+                    // Kelp, seagrass and waterlogged blocks leave their water behind
+                    // (`1.21.11-dig-wet`).
+                    holds_water(name, properties)
                         .then(|| view.registry.default_state("water"))
                         .flatten()
                 })

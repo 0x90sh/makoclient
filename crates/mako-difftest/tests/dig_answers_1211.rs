@@ -2,6 +2,10 @@
 //! the real 1.21.11 client (`traces/1.21.11-dig-answers`). The attack key stays down on a wall; the
 //! recorded block updates, section updates and acknowledgements go through the client in the tick
 //! the real client handled them, and every dig and swing packet must be the same.
+//!
+//! In `1.21.11-dig-wet` the player stands in a pool, breaks a plant, a waterlogged block or a dry one
+//! next to it and stays or walks on. There the place must be the same too: an air cell in the water
+//! would pull the player until the server's answer comes.
 
 use std::error::Error;
 use std::fs;
@@ -14,17 +18,19 @@ use mako_protocol::v774::entities::clientbound::AcknowledgeBlockChange;
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::play::clientbound::{BlockUpdate, SectionBlocksUpdate};
 use mako_world_v774::{
-    AIR, BiomeSection, BlockRegistry, Column, Dimension, LightSection, Section, World,
+    AIR, BiomeSection, BlockRegistry, BlockState, Column, Dimension, LightSection, Section, World,
 };
 use serde_json::{Value, json};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SET: &str = "1.21.11-dig-answers";
 const TICK: f32 = 0.05;
+/// Numbers of the real game as the recorded updates give them: still water, and kelp of any age.
+const WATER: i32 = 86;
+const KELP: std::ops::Range<i32> = 14859..14886;
 
-fn dir(kind: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+fn dir(kind: &str, set: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -68,9 +74,15 @@ fn build_world(scenario: &Value, blocks: &BlockRegistry) -> Result<World> {
             b[key].as_array().ok_or("corner")?.iter().map(int).collect()
         };
         let (from, to) = (corner("from")?, corner("to")?);
-        let state = blocks
-            .default_state(b["state"].as_str().ok_or("state")?)
-            .ok_or("no such test block")?;
+        let name = b["state"].as_str().ok_or("state")?;
+        let state = match name.split_once("[half=") {
+            Some((name, half)) => blocks.default_state(name).map(|lower| {
+                // The upper half is the number before the lower one.
+                lower - BlockState::from(half.starts_with("upper"))
+            }),
+            None => blocks.default_state(name.split('[').next().unwrap()),
+        }
+        .ok_or("no such test block")?;
         for x in from[0]..=to[0] {
             for y in from[1]..=to[1] {
                 for z in from[2]..=to[2] {
@@ -87,7 +99,7 @@ fn receive(world: &mut World, local: &mut LocalPlayer, packet: &Value) -> Result
         "recv_block_update" => {
             let update: BlockUpdate = body(packet)?;
             let at = [update.location.x, update.location.y, update.location.z];
-            if !local.hold_block_update(at, update.block_state as mako_world_v774::BlockState) {
+            if !local.hold_block_update(at, update.block_state as BlockState) {
                 world.apply_block_update(&update)?;
             }
         }
@@ -133,16 +145,44 @@ fn theirs(want: &Value) -> Result<Vec<String>> {
     Ok(list)
 }
 
-fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
-    let blocks = BlockRegistry::from_blocks_report(
+/// The states a scene names or a recorded update holds, with the numbers of the real game for the
+/// latter (`WATER` and `KELP`) and free ones for the rest.
+fn blocks() -> Result<BlockRegistry> {
+    let waterlogged =
+        |id: i32| json!([{"id": id, "default": true, "properties": {"waterlogged": "true"}}]);
+    let water: Vec<Value> = (0..16)
+        .map(|level| {
+            json!({"id": WATER + level, "default": level == 0,
+                "properties": {"level": level.to_string()}})
+        })
+        .collect();
+    let kelp: Vec<Value> = KELP
+        .map(|id| json!({"id": id, "default": id == KELP.start}))
+        .collect();
+    Ok(BlockRegistry::from_blocks_report(
         json!({
             "minecraft:air": {"states": [{"id": 0, "default": true}]},
             "minecraft:stone": {"states": [{"id": 1, "default": true}]},
             "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
+            "minecraft:water": {"states": water},
+            "minecraft:seagrass": {"states": [{"id": 1000, "default": true}]},
+            "minecraft:tall_seagrass": {"states": [
+                {"id": 1001, "properties": {"half": "upper"}},
+                {"id": 1002, "default": true, "properties": {"half": "lower"}},
+            ]},
+            "minecraft:kelp": {"states": kelp},
+            "minecraft:kelp_plant": {"states": [{"id": 1004, "default": true}]},
+            "minecraft:tube_coral": {"states": waterlogged(1005)},
+            "minecraft:sea_pickle": {"states": waterlogged(1006)},
+            "minecraft:slime_block": {"states": [{"id": 1007, "default": true}]},
         })
         .to_string()
         .as_bytes(),
-    )?;
+    )?)
+}
+
+fn replay(scenario: &Value, trace: &Value, places: bool) -> Result<Option<String>> {
+    let blocks = blocks()?;
     let mut world = build_world(scenario, &blocks)?;
     let (initial, ticks) = trace["ticks"]
         .as_array()
@@ -157,7 +197,12 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
         0.0,
         0.0,
     );
-    player.on_ground = true;
+    player.on_ground = initial["on_ground"] == true;
+    player.velocity = [
+        f64_at(initial, "motion_x")?,
+        f64_at(initial, "motion_y")?,
+        f64_at(initial, "motion_z")?,
+    ];
     local.replace_physics(player);
     local.replace_interactor(Interactor::with_sequence(int(
         &initial["interaction_sequence"],
@@ -170,7 +215,8 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     if script.len() != ticks.len() {
         return Err(format!("{} ticks for {} steps", ticks.len(), script.len()).into());
     }
-    let (mut yaw, mut pitch) = (0.0, 0.0);
+    let start = |key: &str| scenario["start"][key].as_f64().ok_or("start");
+    let (mut yaw, mut pitch) = (start("yaw")?, start("pitch")?);
     let mut out = Vec::new();
     for (tick, ((step, first), want)) in script.into_iter().zip(ticks).enumerate() {
         out.clear();
@@ -186,25 +232,40 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
             relative_pitch: false,
         });
         let collider = WorldCollider::new(&world, &blocks);
-        if step["keys"] != "L" {
+        let keys = step["keys"].as_str().unwrap_or("");
+        if keys.contains('C') {
+            local.press(Key::Attack);
+            local.release_attack();
+        } else if !keys.contains('L') {
             local.release_attack();
         } else if first && step["still_held"] != true {
             local.press(Key::Attack);
         }
-        local.advance(TICK, Input::default(), &collider, &mut out);
+        let input = Input {
+            forward: keys.contains('W'),
+            jump: keys.contains('J'),
+            ..Input::default()
+        };
+        local.advance(TICK, input, &collider, &mut out);
         local.commit_predicted_placements(&mut world);
         let (ours, theirs) = (ours(&out)?, theirs(want)?);
         if ours != theirs {
             return Ok(Some(format!("tick {tick}: ours {ours:?} vs {theirs:?}")));
         }
+        let place = local.position();
+        for (axis, ours) in ["x", "y", "z"].into_iter().zip(place) {
+            let theirs = f64_at(want, axis)?;
+            if places && ours.to_bits() != theirs.to_bits() {
+                return Ok(Some(format!("tick {tick}: {axis} ours {ours} vs {theirs}")));
+            }
+        }
     }
     Ok(None)
 }
 
-#[test]
-fn digs_match_the_real_client_whatever_the_server_answers() -> Result {
+fn check(set: &str, places: bool) -> Result {
     let mut paths = Vec::new();
-    for entry in fs::read_dir(dir("scenarios"))? {
+    for entry in fs::read_dir(dir("scenarios", set))? {
         paths.push(entry?.path());
     }
     paths.sort();
@@ -217,8 +278,8 @@ fn digs_match_the_real_client_whatever_the_server_answers() -> Result {
             continue;
         }
         count += 1;
-        let trace = fs::read(dir("traces").join(format!("{name}.json")))?;
-        if let Some(failure) = replay(&scenario, &serde_json::from_slice(&trace)?)? {
+        let trace = fs::read(dir("traces", set).join(format!("{name}.json")))?;
+        if let Some(failure) = replay(&scenario, &serde_json::from_slice(&trace)?, places)? {
             failures.push(format!("{name} {failure}"));
         }
     }
@@ -230,4 +291,14 @@ fn digs_match_the_real_client_whatever_the_server_answers() -> Result {
         failures.join("\n")
     );
     Ok(())
+}
+
+#[test]
+fn digs_match_the_real_client_whatever_the_server_answers() -> Result {
+    check("1.21.11-dig-answers", false)
+}
+
+#[test]
+fn a_block_broken_in_water_leaves_what_the_real_client_leaves() -> Result {
+    check("1.21.11-dig-wet", true)
 }

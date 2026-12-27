@@ -115,6 +115,7 @@ const PLANTS: &[&str] = &[
     "tall_seagrass",
     "kelp",
     "kelp_plant",
+    "sea_pickle",
     "lily_pad",
     "torch",
     "wall_torch",
