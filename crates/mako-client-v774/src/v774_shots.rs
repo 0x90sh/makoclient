@@ -6137,6 +6137,11 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(19, EntityDataValue::Long(i64::from(v))));
             }
         }
+        "minecraft:zombie_nautilus" => {
+            if nbt_text(line, "variant:") == Some("warm") {
+                out.push(entry(20, EntityDataValue::ZombieNautilusVariant(1)));
+            }
+        }
         "minecraft:snow_golem" => {
             if line.contains("Pumpkin:0b") {
                 out.push(entry(16, EntityDataValue::Byte(0)));

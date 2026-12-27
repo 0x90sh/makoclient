@@ -5,6 +5,7 @@ pub mod dev_pose;
 pub mod end_crystal;
 pub mod entities;
 pub mod flames;
+mod ghast_nautilus;
 pub mod glide;
 pub mod hand;
 pub mod hanging;
@@ -29,6 +30,7 @@ pub use entities::{
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
+pub use ghast_nautilus::{drop_lower_lip, state_model};
 pub use mesher::{
     CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
 };
