@@ -3,6 +3,9 @@
 //! and only while the client has never saved that file.
 
 use std::path::Path;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::game_options::GameOptions;
 
@@ -10,6 +13,7 @@ const GIB: u64 = 1 << 30;
 const MAX_FILE_BYTES: u64 = 1 << 20;
 const FULL_HD_PIXELS: u64 = 1920 * 1200;
 const HIGH_DPI_PIXELS: u64 = 4_500_000;
+const BATTERY_POLL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpuKind {
@@ -38,6 +42,7 @@ pub struct Machine {
     pub gpu_name: String,
     pub ram: Option<u64>,
     pub cores: usize,
+    /// As of the last look, see [`on_battery`].
     pub on_battery: bool,
     /// Physical pixels of the monitor the game opens on.
     pub screen: Option<(u32, u32)>,
@@ -56,9 +61,9 @@ impl Machine {
         Self {
             gpu: adapter.device_type.into(),
             gpu_name: adapter.name.clone(),
-            ram: total_memory(),
+            ram: mako_sysmem::total_memory(),
             cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
-            on_battery: mako_sysmem::power::on_battery(),
+            on_battery: on_battery(),
             screen,
         }
     }
@@ -142,17 +147,27 @@ impl Machine {
     }
 }
 
-fn total_memory() -> Option<u64> {
-    mako_sysmem::total_memory().or_else(|| {
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        meminfo_total(&text)
-    })
-}
-
-fn meminfo_total(text: &str) -> Option<u64> {
-    let line = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
-    let kib: u64 = line.trim().trim_end_matches("kB").trim().parse().ok()?;
-    kib.checked_mul(1024)
+/// Whether the machine ran on its battery a few seconds ago, cheap enough to ask every frame. Some
+/// laptops take milliseconds to answer, so a thread asks the system; the first call starts it and
+/// says no.
+pub fn on_battery() -> bool {
+    static START: Once = Once::new();
+    static ON_BATTERY: AtomicBool = AtomicBool::new(false);
+    START.call_once(|| {
+        let spawned = std::thread::Builder::new()
+            .name("mako-battery".into())
+            .spawn(|| {
+                mako_sysmem::background::lower_current_thread();
+                loop {
+                    ON_BATTERY.store(mako_sysmem::power::on_battery(), Ordering::Relaxed);
+                    std::thread::sleep(BATTERY_POLL);
+                }
+            });
+        if let Err(error) = spawned {
+            log::warn!("cannot watch the battery: {error}");
+        }
+    });
+    ON_BATTERY.load(Ordering::Relaxed)
 }
 
 /// The graphics of single-board computers such as the Raspberry Pi.
@@ -351,14 +366,5 @@ mod tests {
         std::fs::write(&path, GameOptions::default().to_text()).unwrap_or_default();
         assert_eq!(FirstStart::read(&path), None);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn meminfo_is_read_in_bytes() {
-        assert_eq!(
-            meminfo_total("MemTotal:  2048 kB\nMemFree: 1 kB\n"),
-            Some(2 << 20)
-        );
-        assert_eq!(meminfo_total("nothing"), None);
     }
 }
