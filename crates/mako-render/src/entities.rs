@@ -927,7 +927,22 @@ impl EntityMesh {
         let animation = model.animation();
         let motion = animation.map_or(Mat4::IDENTITY, |a| a.motion(worn.phase, model.pivot()));
         let glow = animation.and_then(|a| a.brightness(worn.phase));
+        // The parts drawn from records; one that glows is lit in its own way.
+        let mut drawn = 0u8;
+        if glow.is_none() {
+            let pixels = Mat4::from_scale(Vec3::splat(PIXEL)) * motion;
+            for part in PARTS {
+                let m = matrices[part as usize] * pixels;
+                let faces = &model.models()[part as usize];
+                if self.part_record(&m, faces, light, origin, [1.0; 4], [1.0, hurt]) {
+                    drawn |= 1 << part as u8;
+                }
+            }
+        }
         for quad in model.quads() {
+            if drawn & (1 << quad.part as u8) != 0 {
+                continue;
+            }
             let m = &matrices[quad.part as usize];
             let normal = m
                 .transform_vector3(motion.transform_vector3(quad.normal))
@@ -5531,6 +5546,29 @@ mod tests {
             );
             let off = want.color.iter().zip(got.color).map(|(a, b)| (a - b).abs());
             assert!(off.fold(0.0, f32::max) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn a_worn_model_looks_the_same_as_a_record() {
+        let worn = hat(true, 3);
+        let mut plain = EntityMesh::reference(true);
+        let mut fast = EntityMesh::with_box_instances();
+        for mesh in [&mut plain, &mut fast] {
+            for _ in 0..2 {
+                mesh.clear();
+                mesh.wear(worn.clone());
+                mesh.player(&player(SkinModel::Slim, true));
+            }
+        }
+        assert_eq!((plain.held_records(), fast.held_records()), (0, 1));
+        let [want, got] = [&plain, &fast].map(|mesh| mesh.flattened(Layer::Detail as usize));
+        assert!(!want.is_empty() && want.len() == got.len());
+        for (want, got) in want.iter().zip(&got) {
+            assert!((Vec3::from(want.pos) - Vec3::from(got.pos)).length() < 1e-4);
+            assert_eq!((want.uv, want.extra), (got.uv, got.extra));
+            let off = want.color.iter().zip(got.color).map(|(a, b)| (a - b).abs());
+            assert!(off.fold(0.0, f32::max) < 1e-4);
         }
     }
 
