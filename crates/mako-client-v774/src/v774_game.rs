@@ -4948,7 +4948,7 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        let outline = self.block_outline(target);
+        let outline = self.block_outline(target.filter(|_| !self.hud_hidden));
         let dig = self
             .local
             .dig_progress()
