@@ -95,6 +95,7 @@ strafe-diagonal 19
 strafe-hit 30
 swim 17
 swim-dive 15
+swim-kelp 30
 swing 13
 the 30
 tp-then-move 19
@@ -103,4 +104,3 @@ vines 19
 walk 13
 water-bucket 16
 water-current 25
-swim-kelp 30

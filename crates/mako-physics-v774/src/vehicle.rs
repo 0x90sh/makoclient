@@ -8,7 +8,7 @@
 use mako_protocol::v774::play::serverbound::{MoveVehicle, SteerBoat};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
-use crate::collision::{CollisionResult, CollisionWorld, collide_swept};
+use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept};
 use crate::math::{ceil_double, cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::Input;
 use crate::projectile::{FLOW_PUSH, water_touch};

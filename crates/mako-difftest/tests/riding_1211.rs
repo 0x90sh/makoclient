@@ -3,14 +3,14 @@
 //! packets, mounting and dismounting by the server, and a minecart that follows the server.
 //! Traces come from `tools/oracle-1211` (see docs/17-minecraft-1-21-11.md).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::ride_ready::Waiting;
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, Boat, BoatStatus, CollisionWorld, Input, Mount, MountKind,
+    Aabb, BlockKind, BlockPhysics, Boat, BoatStatus, CollisionWorld, FluidState, Input, Mount, MountKind,
     MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, WithEntityBoxes,
     movement_flags, passenger_attachment, rider_keys, turn_with_boat, vehicle,
 };
@@ -21,12 +21,17 @@ use mako_protocol::v774::entities::clientbound::{
 };
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
+use mako_world_v774::registry::holds_water;
 use mako_world_v774::{Entity, EntityStore};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SETS: &[&str] = &["1.21.11-ride", "1.21.11-ride-boat-pool"];
+const SETS: &[&str] = &[
+    "1.21.11-ride",
+    "1.21.11-ride-boat-pool",
+    "1.21.11-ride-boat-plants",
+];
 
 fn dir(kind: &str, set: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
@@ -70,7 +75,11 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         "stone" => BlockPhysics::SOLID,
         "water" => kind(BlockKind::Water),
         "lava" => kind(BlockKind::Lava),
-        "rail" => kind(BlockKind::Passable),
+        "rail" | "kelp" | "kelp_plant" | "seagrass" | "light" => kind(BlockKind::Passable),
+        "stone_slab" if state.contains("type=bottom") => BlockPhysics {
+            kind: BlockKind::SlabBottom,
+            ..BlockPhysics::SOLID
+        },
         "ice" => BlockPhysics {
             kind: BlockKind::Ice,
             friction: 0.98,
@@ -80,29 +89,50 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
     })
 }
 
+/// Whether a block that is not water itself holds water.
+fn is_wet(state: &str) -> bool {
+    let (name, props) = state.split_once('[').unwrap_or((state, ""));
+    let props: Vec<(Box<str>, Box<str>)> = props
+        .trim_end_matches(']')
+        .split(',')
+        .filter_map(|p| p.split_once('='))
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+    holds_water(name.trim_start_matches("minecraft:"), &props)
+}
+
 struct GridWorld {
     blocks: HashMap<(i32, i32, i32), BlockPhysics>,
+    wet: HashSet<(i32, i32, i32)>,
 }
 
 impl GridWorld {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut blocks = HashMap::new();
+        let mut wet = HashSet::new();
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
                 let list = b[key].as_array().ok_or("corner")?;
                 Ok([int(&list[0])?, int(&list[1])?, int(&list[2])?])
             };
             let (from, to) = (corner("from")?, corner("to")?);
-            let physics = physics_of(b["state"].as_str().ok_or("state")?)?;
+            let state = b["state"].as_str().ok_or("state")?;
+            let physics = physics_of(state)?;
+            let holds = is_wet(state);
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
                     for z in from[2].min(to[2])..=from[2].max(to[2]) {
                         blocks.insert((x, y, z), physics);
+                        if holds {
+                            wet.insert((x, y, z));
+                        } else {
+                            wet.remove(&(x, y, z));
+                        }
                     }
                 }
             }
         }
-        Ok(Self { blocks })
+        Ok(Self { blocks, wet })
     }
 }
 
@@ -116,6 +146,15 @@ impl CollisionWorld for GridWorld {
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         mako_physics_v774::collision::push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        let water = self.block_physics(x, y, z).kind == BlockKind::Water;
+        if water || self.wet.contains(&(x, y, z)) {
+            FluidState::SOURCE
+        } else {
+            FluidState::NONE
+        }
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
