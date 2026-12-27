@@ -22,9 +22,8 @@ pub enum Baby {
     Quad,
     /// A quadruped whose baby head shrinks less than its body (polar bear).
     Bear,
+    Hoglin,
     Chicken,
-    /// Its own head and body sizes, of a grown rabbit's before that is made smaller.
-    Rabbit,
     Whole,
 }
 
@@ -1016,14 +1015,16 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [128, 64],
         1.0,
         &HOGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Hoglin),
     model(
         "minecraft:zoglin",
         "assets/minecraft/textures/entity/hoglin/zoglin.png",
         [128, 64],
         1.0,
         &HOGLIN_PARTS,
-    ),
+    )
+    .with_baby(Baby::Hoglin),
     model(
         "minecraft:silverfish",
         "assets/minecraft/textures/entity/silverfish.png",
@@ -1980,11 +1981,10 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
             shift(0.0, 5.0, 2.0),
             Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
         )),
-        // The baby's part offsets in the model recorder (`1.21.11-shots-mob-scale/03_rabbits`,
-        // oracle run 52111570780) are the grown one's moved and scaled like this.
-        Baby::Rabbit => Some((
-            Mat4::from_scale(Vec3::splat(0.566_04)) * shift(0.0, 22.0, 2.0),
-            Mat4::from_scale(Vec3::splat(0.4)) * shift(0.0, 36.0, 0.0),
+        // The recorded parts of a baby (`1.21.11-model-mobs/a4_baby`).
+        Baby::Hoglin => Some((
+            Mat4::from_scale(Vec3::splat(0.7895)) * shift(0.0, 8.0, 6.0),
+            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
         )),
         Baby::Whole | Baby::None => None,
     }
@@ -2433,7 +2433,8 @@ static HOGLIN_PARTS: [MobPart; 11] = [
     part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0]).of(0),
     part("head", &HOGLIN_HEAD, [0.0, 2.0, -12.0])
         .rot(0.872_664_6, 0.0, 0.0)
-        .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6))),
+        .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6)))
+        .head(),
     part("right_ear", &HOGLIN_EAR_R, [-6.0, -2.0, -3.0])
         .rot(0.0, 0.0, -0.698_131_7)
         .of(2),

@@ -1,3 +1,4 @@
+mod animal_poses;
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
@@ -31,6 +32,7 @@ pub mod sky_light;
 pub mod starfield;
 mod swim_stroke;
 pub mod vehicles;
+mod young;
 
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,

@@ -654,7 +654,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
-        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "axolotl" => look.variant = int(17).unwrap_or(0).clamp(0, 4) as u8,
         "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
         "tropical_fish" => {
             let v = int(17).unwrap_or(0);
@@ -822,6 +822,7 @@ impl EntitiesV774Client {
             swing: motion.swing,
             swing_off_hand: motion.swing_off_hand,
             on_ground: entity.on_ground,
+            swim_in_water: swimming_water,
             baby,
             scale: self.attribute_scale(entity),
             ..MobPose::default()

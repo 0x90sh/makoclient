@@ -137,6 +137,13 @@ public final class ModelRecorder {
 		Map<String, Object> parts = new TreeMap<>();
 		Map<String, Object> scales = new TreeMap<>();
 		parts(model.root(), "", parts, scales);
+		ModelPart root = model.root();
+		List<Double> whole = new ArrayList<>(9);
+		for (float value : new float[] {root.x, root.y, root.z, root.xRot, root.yRot, root.zRot, root.xScale,
+				root.yScale, root.zScale}) {
+			whole.add(round(value));
+		}
+		frame.put("root", whole);
 		frame.put("parts", parts);
 		if (!scales.isEmpty()) {
 			frame.put("scales", scales);
