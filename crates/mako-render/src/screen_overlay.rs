@@ -28,6 +28,8 @@ const BLOCK_ALPHA: f32 = 0.5;
 const BLOCK_DEPTH: f32 = -0.5;
 const PORTAL_FLOOR: f32 = 0.2;
 const PORTAL_RANGE: f32 = 0.8;
+/// A vignette this weak takes less than half a step off a full 10 bit colour, so it changes no pixel.
+const VIGNETTE_FLOOR: f32 = 1.0 / 2048.0;
 pub const SLEEP_COLOR: [u8; 3] = [0x10, 0x10, 0x20];
 pub const SLEEP_MAX_ALPHA: f32 = 220.0 / 255.0;
 
@@ -257,6 +259,8 @@ pub struct ScreenOverlay {
     linear: wgpu::Sampler,
     pipelines: Deferred<Pipelines>,
     vertices: wgpu::Buffer,
+    /// What `vertices` holds.
+    sent: Vec<Vertex>,
     fire: Option<(wgpu::BindGroup, u64)>,
     pumpkin: Option<wgpu::BindGroup>,
     portal: Option<(wgpu::BindGroup, u64)>,
@@ -405,6 +409,7 @@ impl ScreenOverlay {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            sent: Vec::new(),
             layout,
             fire: None,
             pumpkin: None,
@@ -548,7 +553,9 @@ impl ScreenOverlay {
         match layer {
             Layer::Block => self.atlas.is_some() && self.view.block.is_some(),
             Layer::Fire => self.fire.is_some() && self.view.fire.is_some(),
-            Layer::Vignette => self.vignette.is_some() && self.view.vignette.is_some(),
+            Layer::Vignette => {
+                self.vignette.is_some() && self.view.vignette.is_some_and(vignette_shows)
+            }
             Layer::Pumpkin => {
                 self.pumpkin.is_some() && self.view.pumpkin && !self.shows(Layer::Spyglass)
             }
@@ -564,7 +571,7 @@ impl ScreenOverlay {
         LAYERS.into_iter().any(|layer| self.shows(layer))
     }
 
-    pub fn prepare(&self, queue: &GatedQueue, projection: &Mat4) {
+    pub fn prepare(&mut self, queue: &GatedQueue, projection: &Mat4) {
         if !self.is_active() {
             return;
         }
@@ -612,7 +619,12 @@ impl ScreenOverlay {
         if let Some(strength) = self.view.nausea {
             vertices[NAUSEA_START..].copy_from_slice(&nausea_quad(strength));
         }
-        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
+        // A settled vignette stays the same for as long as the light does.
+        if self.sent != vertices {
+            queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
+            self.sent.clear();
+            self.sent.extend_from_slice(&vertices);
+        }
     }
 
     fn layer(
@@ -700,6 +712,10 @@ impl ScreenOverlay {
             );
         }
     }
+}
+
+fn vignette_shows(strength: f32) -> bool {
+    strength > VIGNETTE_FLOOR
 }
 
 /// The nausea picture over the screen at strength `q`: a square `2 - q` times the screen's
@@ -871,6 +887,19 @@ mod tests {
         let quad = full_screen(0.6, 0.3, (0.25, 0.5));
         assert!(quad.iter().all(|v| v.alpha == 0.6 && v.tint == 0.3));
         assert!(quad.iter().all(|v| v.uv[1] == 0.25 || v.uv[1] == 0.5));
+    }
+
+    #[test]
+    fn a_vignette_too_weak_to_change_a_pixel_is_not_drawn() {
+        assert!(!vignette_shows(0.0));
+        assert!(!vignette_shows(VIGNETTE_FLOOR));
+        for steps in [255.0f32, 1023.0] {
+            for level in 0..=steps as u32 {
+                let level = level as f32;
+                assert_eq!((level * (1.0 - VIGNETTE_FLOOR)).round(), level);
+            }
+        }
+        assert!(vignette_shows(0.01));
     }
 
     #[test]
