@@ -1069,9 +1069,6 @@ struct Mount<'a> {
     count: usize,
 }
 
-/// Half the width of the widest entity there can be: a slime of size 127.
-const WIDEST_HALF: f64 = 34.0;
-
 /// Whether the player list has this player in spectator mode.
 fn is_spectating(world: &World, entity: &mako_world_v774::Entity) -> bool {
     let info = world.players.get(entity.uuid);
@@ -3382,9 +3379,6 @@ impl LocalPlayer {
             }
             let place = self.place_of(entity);
             let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
-            if away > WIDEST_HALF {
-                return None;
-            }
             let name = world.registries.entity_type_name(entity.kind)?;
             if away > 0.0 && away > PickTarget::half_width(name, entity, scale_attribute) {
                 return None;
@@ -3784,11 +3778,27 @@ impl LocalPlayer {
         // player's box overlaps the full-block target cell.
         boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
-                && !boxes.iter().any(|block| {
-                    self.pick_targets(view.world).any(|target| {
-                        target.id != self.entity_id && target.bounds.intersects(block)
-                    })
-                }))
+                && !self.somebody_in(view.world, &boxes))
+    }
+
+    /// Whether an entity is in the way of a block with these boxes. That is another question than
+    /// whether it can be hit: a frame is not, the own mount is (`1.21.11-place-into`).
+    fn somebody_in(&self, world: &World, boxes: &[Aabb]) -> bool {
+        let scale_attribute = self.scale_attribute_id();
+        world.entities.iter().any(|entity| {
+            let Some(name) = world.registries.entity_type_name(entity.kind) else {
+                return false;
+            };
+            if entity.id == self.entity_id
+                || !sizes::entity_size(name).is_some_and(|size| size.obstructs)
+                || name == "minecraft:player" && is_spectating(world, entity)
+            {
+                return false;
+            }
+            let place = self.place_of(entity);
+            PickTarget::from_entity(name, entity, place, scale_attribute)
+                .is_some_and(|body| boxes.iter().any(|block| body.bounds.intersects(block)))
+        })
     }
 
     /// A lily pad or frogspawn goes on top of the still water or ice the player looks at.
@@ -7355,13 +7365,12 @@ mod tests {
         assert_eq!(state_at(&world), Some(0));
     }
 
-    #[test]
-    fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
+    fn world_with(kind: &str, position: [f64; 3], data: i32) -> World {
         let mut world = empty_world();
         let kinds = [mako_protocol::v774::configuration::Registry {
             id: "minecraft:entity_type".into(),
             entries: vec![mako_protocol::v774::configuration::RegistryEntry {
-                id: "minecraft:zombie".into(),
+                id: kind.into(),
                 data: None,
             }],
         }];
@@ -7372,13 +7381,19 @@ mod tests {
                 entity_id: 10,
                 uuid: 10,
                 kind: 0,
-                position: [0.0, 0.0, 20.0],
+                position,
                 velocity: Default::default(),
                 pitch: 0,
                 yaw: 0,
                 head_yaw: 0,
-                data: 0,
+                data,
             });
+        world
+    }
+
+    #[test]
+    fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
+        let world = world_with("minecraft:zombie", [0.0, 0.0, 20.0], 0);
         let mut local = LocalPlayer::new();
         assert_eq!(local.pick_targets(&world).count(), 0);
         local.held_attack.range = Some(v774_item_attack::AttackRange {
@@ -7387,6 +7402,47 @@ mod tests {
             margin: 0.0,
         });
         assert_eq!(local.pick_targets(&world).count(), 1);
+    }
+
+    /// Their box is up to a block away from the block the server sends.
+    #[test]
+    fn what_hangs_is_found_up_to_the_full_reach() {
+        for (kind, facing, far_side) in [
+            ("minecraft:leash_knot", 0, 0.6875),
+            ("minecraft:item_frame", 1, 0.875),
+            ("minecraft:glow_item_frame", 0, 0.875),
+            ("minecraft:painting", 4, 1.0),
+        ] {
+            let world = world_with(kind, [0.0, 64.0, 0.0], facing);
+            let mut local = LocalPlayer::new();
+            local.player.attributes.entity_interaction_range = 5.0;
+            for axis in [0, 2] {
+                local.player.position = [0.5, 64.0, 0.5];
+                local.player.position[axis] = far_side + 4.9;
+                assert_eq!(local.pick_targets(&world).count(), 1, "{kind} {axis}");
+            }
+        }
+    }
+
+    #[test]
+    fn sizes_that_are_no_numbers_do_not_catch_every_click() {
+        let place = [0.0, 0.0, 3.0];
+        let mut world = world_with("minecraft:zombie", place, 0);
+        let zombie = world.entities.get_mut(10).unwrap();
+        let bounds = |entity: &mako_world_v774::Entity| {
+            PickTarget::from_entity("minecraft:zombie", entity, place, Some(5)).map(|t| t.bounds)
+        };
+        let plain = bounds(zombie);
+        let broken = AttributeInstance {
+            base: f64::NAN,
+            modifiers: Default::default(),
+        };
+        zombie.attributes.insert(5, broken);
+        assert_eq!(bounds(zombie), plain);
+
+        zombie.metadata.insert(8, EntityDataValue::Float(f32::NAN));
+        let target = PickTarget::from_entity("minecraft:interaction", zombie, place, None);
+        assert_eq!(target, None);
     }
 
     #[test]
