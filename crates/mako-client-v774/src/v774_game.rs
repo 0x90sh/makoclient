@@ -34,6 +34,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
+use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
@@ -183,6 +184,10 @@ const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
 const GAME_MODE_SPECTATOR: i8 = 3;
+/// The sound of an End flash (trace of run 52121594704): 30 ticks after it is picked, 10 blocks
+/// away towards the flash.
+const FLASH_SOUND_DELAY: f64 = 30.0;
+const FLASH_SOUND_DISTANCE: f64 = 10.0;
 /// Item icons with the player's cooldowns.
 struct Cooling<'a, F> {
     icon: F,
@@ -323,6 +328,7 @@ pub struct Assets {
     panorama: Option<[mako_assets::Image; 6]>,
     /// The pictures of the End's starfield: its stars and its ground.
     starfield: Option<(mako_assets::Image, mako_assets::Image)>,
+    end_flash: Option<mako_assets::Image>,
     /// The frames of the portal texture, which moves behind the loading screen.
     portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
@@ -967,6 +973,8 @@ pub struct Game {
     torch_flicker: mako_render::TorchFlicker,
     /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
     boss_darken: f32,
+    /// The world's age when the End's flashes were last looked at for their sound.
+    flash_age: f64,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -1312,6 +1320,7 @@ impl Game {
             dimension_light: DimensionLight::default(),
             torch_flicker: mako_render::TorchFlicker::new(0x4D41_4B4F_464C_494B),
             boss_darken: 0.0,
+            flash_age: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -1835,10 +1844,11 @@ pub fn load_assets_with(
     let mut end_picture = |name: &str| {
         jar.read(&format!("assets/minecraft/textures/{name}.png"))
             .and_then(|bytes| decode_png(&bytes))
-            .map_err(|error| log::warn!("cannot read {name}, the starfield is flat: {error}"))
+            .map_err(|error| log::warn!("cannot read {name}, the starfield is not drawn: {error}"))
             .ok()
     };
     let starfield = end_picture("entity/end_portal").zip(end_picture("environment/end_sky"));
+    let end_flash = end_picture("environment/celestial/end_flash");
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1874,6 +1884,7 @@ pub fn load_assets_with(
         underwater,
         panorama,
         starfield,
+        end_flash,
         portal_frames,
         vignette,
         cloud_mask,
@@ -2528,6 +2539,11 @@ impl Game {
             && !renderer.set_starfield_textures(stars, ground)
         {
             log::warn!("the starfield pictures were rejected");
+        }
+        if let Some(picture) = &self.assets.end_flash
+            && !renderer.set_end_flash_texture(picture)
+        {
+            log::warn!("the picture of the End's flashes was rejected");
         }
         if let Some(underwater) = &self.assets.underwater
             && !renderer.set_water_overlay_texture(underwater)
@@ -5121,6 +5137,25 @@ impl Game {
             .to_radians();
     }
 
+    fn sees_end_flashes(&self) -> bool {
+        self.in_world_view()
+            && self.dimension_light.end
+            && !self.options.modern.on(Setting::HideLightningFlashes)
+    }
+
+    /// The rumble of an End flash: it is chosen when the flash begins and heard a little later.
+    fn tick_end_flash(&mut self) {
+        let now = self.game_ticks;
+        let before = std::mem::replace(&mut self.flash_age, now);
+        let flash = EndFlash::at(now);
+        let due = flash.start + FLASH_SOUND_DELAY;
+        let jumped = now - before > FLASH_SOUND_DELAY;
+        if before < due && due <= now && !jumped && self.sees_end_flashes() {
+            let at = self.view_cam.eye() + flash.direction().as_dvec3() * FLASH_SOUND_DISTANCE;
+            self.sounds.end_flash(at.to_array());
+        }
+    }
+
     /// What the fog around a camera at `eye` depends on.
     fn sight(&self, eye: [f64; 3]) -> Sight {
         if !self.world_on_screen() {
@@ -5267,12 +5302,22 @@ impl Game {
         if self.shots.is_some() {
             self.dimension_light = DimensionLight::named(&self.dimension_name);
             self.dimension_air = DimensionAir::vanilla(&self.dimension_name);
-            self.dimension_light = DimensionLight::named(&self.dimension_name);
         }
         let skybox = self.dimension_air.skybox;
         let in_end = self.world_on_screen() && skybox == Skybox::End;
         let in_nether = self.world_on_screen() && skybox == Skybox::None;
         let sight = self.sight(eye.to_array());
+        let world_age = self.shot_world_time.unwrap_or_else(|| {
+            self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+        });
+        let flash = self
+            .sees_end_flashes()
+            .then(|| EndFlash::at(world_age))
+            .map(|flash| (flash, flash.strength(world_age)));
+        let mut dimension_light = self.dimension_light;
+        if let Some((_, strength)) = flash {
+            dimension_light.sky_factor = end_flash::light(strength, sight.dragon);
+        }
         let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
         let darkness = self.local.sight().dimming(pulsing);
         self.torch_flicker.advance(dt);
@@ -5331,7 +5376,7 @@ impl Game {
                 modern_sky: true,
                 biome_sky,
                 biome_fog,
-                dimension_light: Some(self.dimension_light),
+                dimension_light: Some(dimension_light),
                 night_vision,
                 ..SkyState::default()
             });
@@ -7236,10 +7281,8 @@ impl Game {
                 .any(|effect| self.local.has_effect(effect));
             gfx.renderer
                 .set_end_sky(self.dimension_name == "minecraft:the_end" && !blind);
-            gfx.renderer
-                .set_starfield_ticks(self.shot_world_time.unwrap_or_else(|| {
-                    self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-                }));
+            gfx.renderer.set_starfield_ticks(world_age);
+            gfx.renderer.set_end_flash(flash);
             // The panorama blurs itself; the scene blur would draw the world over it.
             let screen_look =
                 mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));
@@ -8137,6 +8180,7 @@ impl Game {
             self.tick_rain();
             let eye = self.view_cam.eye().to_array();
             self.weather.tick_haze(&self.world, eye);
+            self.tick_end_flash();
             self.tick_lids();
             self.block_things.tick();
             self.tick_signs();

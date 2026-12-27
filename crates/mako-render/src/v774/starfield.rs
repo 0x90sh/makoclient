@@ -113,6 +113,48 @@ pub fn surface(corners: [Vec3; 4], gateway: bool) -> [SurfaceVertex; 6] {
     })
 }
 
+/// A picture of the sky on the graphics card, `None` when it is no picture.
+pub(super) fn picture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &Image,
+) -> Option<wgpu::TextureView> {
+    let limit = device.limits().max_texture_dimension_2d;
+    let pixels = (image.width as usize).checked_mul(image.height as usize)?;
+    if pixels == 0
+        || image.width.max(image.height) > limit
+        || pixels.checked_mul(4) != Some(image.rgba.len())
+    {
+        return None;
+    }
+    let size = wgpu::Extent3d {
+        width: image.width,
+        height: image.height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("starfield"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &image.rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(image.width * 4),
+            rows_per_image: Some(image.height),
+        },
+        size,
+    );
+    Some(texture.create_view(&Default::default()))
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct SurfaceView {
@@ -296,7 +338,10 @@ impl Starfield {
 
     /// `end_portal.png` and `end_sky.png`. False when one of them is no picture.
     pub fn set_textures(&mut self, stars: &Image, ground: &Image) -> bool {
-        let (Some(stars), Some(ground)) = (self.picture(stars), self.picture(ground)) else {
+        let (Some(stars), Some(ground)) = (
+            picture(&self.device, &self.queue, stars),
+            picture(&self.device, &self.queue, ground),
+        ) else {
             return false;
         };
         let view = |binding, view| wgpu::BindGroupEntry {
@@ -320,43 +365,6 @@ impl Starfield {
             ],
         }));
         true
-    }
-
-    fn picture(&self, image: &Image) -> Option<wgpu::TextureView> {
-        let limit = self.device.limits().max_texture_dimension_2d;
-        let pixels = (image.width as usize).checked_mul(image.height as usize)?;
-        if pixels == 0
-            || image.width.max(image.height) > limit
-            || pixels.checked_mul(4) != Some(image.rgba.len())
-        {
-            return None;
-        }
-        let size = wgpu::Extent3d {
-            width: image.width,
-            height: image.height,
-            depth_or_array_layers: 1,
-        };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("starfield"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        self.queue.write_texture(
-            texture.as_image_copy(),
-            &image.rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width * 4),
-                rows_per_image: Some(image.height),
-            },
-            size,
-        );
-        Some(texture.create_view(&Default::default()))
     }
 
     /// Takes this frame's portal surfaces. `offset` leads from their origin to the camera's block, and
@@ -443,6 +451,28 @@ impl Starfield {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A field too few in the shader would turn the sky without a word from the graphics card.
+    #[test]
+    fn the_shader_reads_the_view_where_it_is_written() {
+        use wgpu::naga::TypeInner;
+        let module = wgpu::naga::front::wgsl::parse_str(include_str!("starfield.wgsl")).unwrap();
+        let named = |(_, kind): &(_, &wgpu::naga::Type)| kind.name.as_deref() == Some("View");
+        let (_, view) = module.types.iter().find(named).unwrap();
+        let TypeInner::Struct { members, span } = &view.inner else {
+            panic!("no struct");
+        };
+        let offset = |name: &str| {
+            let member = members.iter().find(|m| m.name.as_deref() == Some(name));
+            member.unwrap().offset as usize
+        };
+        let fog = std::mem::offset_of!(SurfaceView, fog);
+        assert_eq!(offset("fog_color_end"), fog);
+        let last_of_fog = std::mem::size_of::<FogUniform>() - std::mem::size_of::<[f32; 4]>();
+        assert_eq!(offset("fog_edge"), fog + last_of_fog);
+        assert_eq!(offset("look"), std::mem::offset_of!(SurfaceView, look));
+        assert_eq!(*span as usize, std::mem::size_of::<SurfaceView>());
+    }
 
     /// Turn in degrees (fitted to `wave_1000`), and the texture's place at the bottom left corner at tick 1
     /// (from the waves' phases in `wave_0`), of the copies in run 52103571643. The recording machine's

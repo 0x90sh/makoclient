@@ -3,6 +3,7 @@ pub mod block_entities;
 pub mod block_things;
 pub mod dev_pose;
 pub mod end_crystal;
+pub mod end_flash;
 pub mod entities;
 pub mod flames;
 pub mod fog;

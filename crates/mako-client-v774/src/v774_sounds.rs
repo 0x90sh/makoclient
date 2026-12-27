@@ -23,6 +23,9 @@ const DEATH_EVENT: &str = "entity.player.death";
 pub const HURT_VOLUME: f32 = 1.0;
 const PICKUP_EVENT: &str = "entity.item.pickup";
 const PICKUP_VOLUME: f32 = 0.2;
+const END_FLASH_EVENT: &str = "weather.end_flash";
+/// A range no sound thins out over.
+const EVERYWHERE: f32 = 1.0e6;
 const THUNDER_EVENT: &str = "entity.lightning_bolt.thunder";
 const THUNDER_VOLUME: f32 = 10_000.0;
 const THUNDER_PITCH: f32 = 0.8;
@@ -339,6 +342,19 @@ impl Sounds {
             category: Some(Category::Weather),
             seed: None,
             range: None,
+        });
+    }
+
+    /// The rumble of a flash in the End's sky. It is as loud at any distance.
+    pub fn end_flash(&self, at: [f64; 3]) {
+        self.play(PlayRequest {
+            event: END_FLASH_EVENT.to_string(),
+            at: Some(at),
+            volume: 1.0,
+            pitch: 1.0,
+            category: Some(Category::Weather),
+            seed: None,
+            range: Some(EVERYWHERE),
         });
     }
 
