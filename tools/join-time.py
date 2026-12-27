@@ -11,7 +11,10 @@ def answers():
     try: socket.create_connection(('127.0.0.1', PORT), 2).close(); return True
     except OSError: return False
 P = [(r'startup ([\d.]+) ms: first frame drawn', 'start to title'), (r'game has the window after (\d+)', 'click to game window'), (r'took the window in (\d+)', 'of this: taking the window'),
-     (r'loading screen closed after (\d+)', 'Join Game to world shown'), (r'were drawn after (\d+)', 'Join Game to all terrain drawn'), (r'terrain: (\d+) columns', 'columns'), (r'title drawn after (\d+)', 'leave to title')]
+     (r'loading screen closed after (\d+)', 'Join Game to world shown'), (r'were drawn after (\d+)', 'Join Game to all terrain drawn'), (r'title drawn after (\d+)', 'leave to title')]
+MUST = ('click to game window', 'Join Game to world shown', 'leave to title')
+HERE = [(r'speed: files loaded', 'start to files loaded')]
+EXTRA = ['longest frame while loading', 'frames while loading']
 server = subprocess.Popen([serve], env=env('server'), stdout=open('server.log', 'w'), stderr=subprocess.STDOUT)
 rows = []
 try:
@@ -23,11 +26,13 @@ try:
         for label, exe in builds:
             if server.poll() is not None or not answers(): sys.exit('the test server is gone')
             p = subprocess.Popen([exe, '--no-crash-reports', '--game-version', '1.21.11'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors='replace',
-                                 env=env('client', MAKO_SPEED_CONNECT=f'127.0.0.1:{PORT}', MAKO_SPEED_WAIT='8', MAKO_SPEED_LEAVE='25'))
-            killer = threading.Timer(150, p.kill); killer.start(); lines = []
+                                 env=env('client', MAKO_SPEED_CONNECT=f'127.0.0.1:{PORT}', MAKO_SPEED_WAIT='8', MAKO_SPEED_LEAVE=os.environ.get('LEAVE', '90')))
+            begun = time.monotonic(); files = None
+            killer = threading.Timer(200, p.kill); killer.start(); lines = []
             try:
                 for l in p.stdout:
                     lines.append(l.rstrip())
+                    if 'speed: files loaded' in l and files is None: files = (time.monotonic() - begun) * 1000
                     if 'start failed' in l or 'title drawn after' in l: break
             finally:
                 killer.cancel(); p.kill()
@@ -37,13 +42,21 @@ try:
             for pattern, name in P:
                 m = re.search(pattern, text)
                 if m: row[name] = float(m[1])
-            gone = [n for _, n in P if n not in row]
+            if files: row['start to files loaded'] = files
+            frames = re.findall(r'speed: (\d+) frames, longest (\d+) ms', text)
+            if frames: row['frames while loading'], row['longest frame while loading'] = map(float, frames[-1])
+            gone = [n for n in MUST if n not in row]
             if gone: sys.exit(f'round {i}, {label}: run without {gone}\n' + '\n'.join(lines[-40:]))
             print(json.dumps(row), flush=True)
             if i: rows.append(row)
 finally: server.kill()
 labels = [l for l, _ in builds]
 print('\n@@ | median (min to max) | ' + ' | '.join(labels) + ' |\n@@ |---|' + '---:|' * len(labels))
-for n in [n for _, n in P] + ['peak memory (MiB)']:
-    v = [[r[n] for r in rows if r['build'] == l] for l in labels]
-    print(f'@@ | {n} | ' + ' | '.join(f'{st.median(x):.0f} ({min(x):.0f} to {max(x):.0f}), {len(x)} runs' for x in v) + ' |')
+names = ['start to files loaded'] + [n for _, n in P] + EXTRA + ['peak memory (MiB)']
+for n in names:
+    cells = []
+    for l in labels:
+        mine = [r for r in rows if r['build'] == l]; x = [r[n] for r in mine if n in r]
+        lost = f', missing in {len(mine) - len(x)}' if len(x) < len(mine) else ''
+        cells.append(f'{st.median(x):.0f} ({min(x):.0f} to {max(x):.0f}), {len(x)} runs{lost}' if x else f'in none of {len(mine)} runs')
+    print(f'@@ | {n} | ' + ' | '.join(cells) + ' |')
