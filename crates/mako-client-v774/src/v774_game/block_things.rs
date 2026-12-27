@@ -136,13 +136,14 @@ pub fn book_readers(world: &World, local: &LocalPlayer) -> Vec<[f32; 3]> {
     own.into_iter().chain(others).collect()
 }
 
-/// The blocks a real client makes a block entity for without being told, which this module or
-/// its beam needs to find.
+/// The blocks a real client makes a block entity for without being told, which this module, its
+/// beam, the heads or the banners need to find.
 pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
             registry.short_name(state).is_some_and(|name| {
                 statue_age(name).is_some()
+                    || name.ends_with("_banner")
                     || matches!(
                         name,
                         "decorated_pot"
@@ -153,6 +154,10 @@ pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
                             | "beacon"
                             | "end_portal"
                             | "end_gateway"
+                            | "player_head"
+                            | "player_wall_head"
+                            | "dragon_head"
+                            | "dragon_wall_head"
                     )
             })
         })
