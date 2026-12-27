@@ -11186,6 +11186,7 @@ mod second_game_tests {
             sprites: SpriteSheet::load(&mut jar),
             locator: LocatorSprites::load(&mut jar),
             icons: ItemIcons::new(move |path| reader.read(path).ok()),
+            glint_sprites: Default::default(),
             containers: ContainerTextures::empty(),
             language: Lang::from([("key".into(), "English".into())]),
             locale: "en_us".into(),
