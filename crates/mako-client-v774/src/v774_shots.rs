@@ -5490,7 +5490,7 @@ impl Shots {
                     }));
                 }
             }
-            // `tp @e[tag=w,limit=1] x y z`: moves a summoned entity that has its own UUID.
+            // `tp @e[tag=w,limit=1] x y z [yaw pitch]`: moves a summoned entity that has its own UUID.
             ("tp", target) if !self.with_uuid.is_empty() && target.starts_with("@e[tag=") => {
                 let tag = target["@e[tag=".len()..]
                     .split([',', ']'])
@@ -5505,8 +5505,8 @@ impl Shots {
                         entity_id,
                         position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
                         motion: [0.0; 3],
-                        yaw: 0.0,
-                        pitch: 0.0,
+                        yaw: number(5) as f32,
+                        pitch: number(6) as f32,
                         relative: 0,
                         on_ground: false,
                     }));
