@@ -2,7 +2,8 @@
 //! rockets between two server updates.
 //!
 //! Every number is measured on the real 1.21.11 client, whose entities `shots_1211` replays from
-//! the packets of oracle runs 51203850660, 51205283107, 51206407406 and 52104676347.
+//! the packets of oracle runs 51203850660, 51205283107, 51206407406, 52104676347 and those of
+//! `1.21.11-shots-thrown-trails`.
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
@@ -13,7 +14,9 @@ use crate::collision::{CollisionWorld, collide_with};
 use crate::projectile::{FLOW_PUSH, unwrap_towards, water_touch};
 use crate::raycast::raycast_block_in;
 
-const PUSH: f64 = 0.1;
+/// How much a fireball or a skull pushes itself each tick until the server names another power; a
+/// wind charge does not until then (`a_power`).
+const POWER: f64 = 0.1;
 const DRAG: f64 = 0.95_f32 as f64;
 const CHARGED_DRAG: f64 = 0.73_f32 as f64;
 const WATER_DRAG: f64 = 0.8_f32 as f64;
@@ -130,8 +133,6 @@ pub struct Shot {
     prev_angles: [f32; 2],
     age: u32,
     wet: bool,
-    /// The server has named a speed since it appeared: a wind charge then pushes itself too.
-    driven: bool,
     seen: Seen,
 }
 
@@ -155,7 +156,6 @@ impl Shot {
             prev_angles: angles,
             age: 0,
             wet: false,
-            driven: false,
             seen: Seen::of(entity),
         }
     }
@@ -180,7 +180,6 @@ impl Shot {
         let now = self.seen;
         if now.motions != seen.motions && finite(entity.velocity) {
             self.velocity = entity.velocity;
-            self.driven = true;
         }
         if now.places == seen.places {
             return;
@@ -213,15 +212,13 @@ impl Shot {
                 } else {
                     DRAG
                 };
-                self.push(drag);
+                self.push(entity.power.unwrap_or(POWER), drag);
                 self.advance_to_block(world, scratch);
                 self.turn(TURN);
                 self.float(world);
             }
             ShotKind::WindCharge => {
-                if self.driven {
-                    self.push(1.0);
-                }
+                self.push(entity.power.unwrap_or(0.0), 1.0);
                 self.advance_to_block(world, scratch);
                 self.turn(TURN);
                 self.float(world);
@@ -268,10 +265,10 @@ impl Shot {
         }
     }
 
-    fn push(&mut self, drag: f64) {
+    fn push(&mut self, power: f64, drag: f64) {
         let speed = length(self.velocity);
         if speed > 0.0 {
-            self.velocity = self.velocity.map(|v| (v + v / speed * PUSH) * drag);
+            self.velocity = self.velocity.map(|v| (v + v / speed * power) * drag);
         }
     }
 

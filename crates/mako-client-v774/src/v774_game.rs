@@ -3184,6 +3184,9 @@ impl Game {
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
+        if let PlayEvent::ProjectilePower(power) = &event {
+            self.world.entities.set_power(power);
+        }
         if let PlayEvent::Position(sync) = &event
             && self.loading.waits_for_placement()
         {

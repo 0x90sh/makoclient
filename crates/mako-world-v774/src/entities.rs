@@ -1,3 +1,4 @@
+use mako_protocol::v774::debug::clientbound::ProjectilePower;
 use mako_protocol::v774::entities::clientbound::{
     ACTION_ADD_PLAYER, ACTION_UPDATE_DISPLAY_NAME, ACTION_UPDATE_GAME_MODE, ACTION_UPDATE_HAT,
     ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, AttachEntity,
@@ -110,6 +111,8 @@ pub struct Entity {
     pub places: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
+    /// How much a fireball, skull or wind charge pushes itself each tick, once the server said it.
+    pub power: Option<f64>,
     /// How many times the server has listed who sits on it.
     pub seatings: u32,
 }
@@ -160,6 +163,7 @@ impl EntityStore {
                 teleports: 0,
                 moves: 0,
                 motions: 0,
+                power: None,
                 places: 0,
                 seatings: 0,
             },
@@ -297,6 +301,14 @@ impl EntityStore {
         };
         e.velocity = p.velocity.0;
         e.motions = e.motions.wrapping_add(1);
+        true
+    }
+
+    pub fn set_power(&mut self, p: &ProjectilePower) -> bool {
+        let Some(e) = self.entities.get_mut(&p.entity_id) else {
+            return false;
+        };
+        e.power = p.power.is_finite().then_some(p.power);
         true
     }
 

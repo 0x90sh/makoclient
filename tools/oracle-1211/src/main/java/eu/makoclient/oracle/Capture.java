@@ -235,6 +235,10 @@ public final class Capture {
 		if (packet.type().flow() != PacketFlow.CLIENTBOUND) {
 			return;
 		}
+		if (packet instanceof net.minecraft.network.protocol.BundlePacket<?> bundle) {
+			bundle.subPackets().forEach(Capture::received);
+			return;
+		}
 		traffic("clientbound", packet);
 	}
 
