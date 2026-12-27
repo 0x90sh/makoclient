@@ -15,9 +15,11 @@ use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
-use mako_protocol::v774::entities::clientbound::SpawnEntity;
+use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen, SpawnEntity};
+use mako_protocol::v774::entities::serverbound::{ContainerClick, PlayerAction, UseItemOn};
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -85,6 +87,10 @@ impl Client {
     }
 
     fn join(server: &LocalServer) -> Self {
+        Self::join_as(server, NAME, UUID)
+    }
+
+    fn join_as(server: &LocalServer, name: &str, uuid: u128) -> Self {
         let client = Self(server.connect().unwrap());
         client.send(&Handshake {
             protocol_version: PROTOCOL,
@@ -93,8 +99,8 @@ impl Client {
             next_state: NextState::Login,
         });
         client.send(&LoginStart {
-            name: NAME.into(),
-            uuid: UUID,
+            name: name.into(),
+            uuid,
         });
         LoginSuccess::decode(&client.0.recv_timeout(WAIT).unwrap()).unwrap();
         client.send(&LoginAcknowledged);
@@ -310,8 +316,16 @@ fn a_new_default_game_mode_leaves_the_commands_alone() {
     }
 }
 
+const CHEST: BlockPos = BlockPos { x: 3, y: -60, z: 3 };
+
 /// Types a command over a chest that holds five stones; what the saved world still has there.
 fn chest_after(typed: &str) -> (usize, Vec<Vec<u8>>) {
+    with_chest(|_, client| client.run(typed))
+}
+
+/// Joins a world where a chest holds five stones in its fifth place; how many chests hold
+/// something in the saved world afterwards.
+fn with_chest<T>(play: impl FnOnce(&LocalServer, &Client) -> T) -> (usize, T) {
     let temp = tempfile::tempdir().unwrap();
     let folder = create(temp.path(), GameMode::Creative, Some(true));
     let dir = SavesV774::new(Some(temp.path().join("saves")))
@@ -338,19 +352,96 @@ fn chest_after(typed: &str) -> (usize, Vec<Vec<u8>>) {
     write_containers(&dir, &[chest]).unwrap();
     let server = start();
     let client = Client::join(&server);
-    let came = client.run(typed);
+    let came = play(&server, &client);
     drop(client);
     server.shutdown().unwrap();
     (read_containers(&dir).unwrap().len(), came)
 }
 
+fn container_click(id: i32, slot: i16) -> ContainerClick {
+    ContainerClick {
+        container_id: id,
+        state_id: 0,
+        slot,
+        button: 0,
+        mode: 0,
+        changed_slots: Vec::new(),
+        cursor: None,
+    }
+}
+
+impl Client {
+    /// Opens the chest; the number of its window.
+    fn open_chest(&self) -> i32 {
+        self.run("tp 2 -60 2");
+        self.send(&UseItemOn {
+            hand: 0,
+            location: CHEST,
+            direction: 1,
+            cursor: [0.5, 1.0, 0.5],
+            inside_block: false,
+            world_border_hit: false,
+            sequence: 1,
+        });
+        let came = self.run("seed");
+        let opened = came
+            .iter()
+            .find(|p| packet_id(p).unwrap() == OpenScreen::ID);
+        OpenScreen::decode(opened.unwrap()).unwrap().container_id
+    }
+}
+
+fn closes(came: &[Vec<u8>], id: i32) -> bool {
+    came.iter().any(|p| {
+        packet_id(p).unwrap() == CloseContainer::ID
+            && CloseContainer::decode(p).unwrap().container_id == id
+    })
+}
+
+fn spawns(came: &[Vec<u8>]) -> usize {
+    let spawned = |p: &&Vec<u8>| packet_id(p).unwrap() == SpawnEntity::ID;
+    came.iter().filter(spawned).count()
+}
+
+/// Whatever takes the chest away, a stack that was on the cursor must not be lost.
+#[test]
+fn a_carried_stack_without_room_falls_out_when_the_chest_goes() {
+    let (left, came) = with_chest(|_, client| {
+        let id = client.open_chest();
+        client.send(&container_click(id, 4));
+        client.run("give @s diamond 2304");
+        let came = client.run("setblock 3 -60 3 air");
+        assert!(closes(&came, id));
+        came
+    });
+    assert_eq!((left, spawns(&came)), (0, 1));
+}
+
+#[test]
+fn a_window_closes_when_somebody_else_breaks_the_chest() {
+    let (left, ()) = with_chest(|server, client| {
+        let id = client.open_chest();
+        client.send(&container_click(id, 4));
+        let other = Client::join_as(server, "Other", 7);
+        other.run("tp 2 -60 2");
+        other.send(&PlayerAction {
+            status: 0,
+            location: CHEST,
+            face: 1,
+            sequence: 1,
+        });
+        other.run("seed");
+        assert!(closes(&client.run("seed"), id));
+        // Too late: nothing may be stored at the empty place.
+        client.send(&container_click(id, 5));
+        client.run("seed");
+    });
+    assert_eq!(left, 0);
+}
+
 #[test]
 fn a_replaced_chest_leaves_nothing_for_the_next_one() {
     assert_eq!(chest_after("seed").0, 1);
-    let entities = |came: &[Vec<u8>]| {
-        let spawned = |p: &&Vec<u8>| packet_id(p).unwrap() == SpawnEntity::ID;
-        came.iter().filter(spawned).count()
-    };
     // What stays in the place, and how many stacks drop (`1.21.11-setblock-contents`, run
     // 52177251734).
     for (typed, left, dropped) in [
@@ -362,6 +453,6 @@ fn a_replaced_chest_leaves_nothing_for_the_next_one() {
         ("chest[facing=east]", 1, 0),
     ] {
         let (chests, came) = chest_after(&format!("setblock 3 -60 3 {typed}"));
-        assert_eq!((chests, entities(&came)), (left, dropped), "{typed}");
+        assert_eq!((chests, spawns(&came)), (left, dropped), "{typed}");
     }
 }
