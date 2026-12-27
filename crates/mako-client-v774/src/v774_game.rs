@@ -5055,7 +5055,11 @@ impl Game {
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
             let (outlined, shape) = &outline;
-            gfx.renderer.set_outline_shape(*outlined, shape);
+            gfx.renderer.set_outline_shape(
+                *outlined,
+                shape,
+                self.options.modern.on(Setting::HighContrastBlockOutline),
+            );
             let changed = self.cracks.update(
                 dig,
                 self.view_cam.eye().as_vec3(),
@@ -8549,7 +8553,7 @@ impl Game {
                 renderer.set_camera_overlay_texture(None);
                 renderer.set_cracks(&[]);
                 renderer.set_face_cracks(&[]);
-                renderer.set_outline_shape([0; 3], &[]);
+                renderer.set_outline_shape([0; 3], &[], false);
                 renderer.set_cloud_weather(0.0, 0.0);
                 renderer.set_cloud_layer(None);
                 renderer.set_weather(WeatherView::default());
