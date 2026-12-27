@@ -8046,7 +8046,9 @@ impl Game {
             .block(state)
             .map_or("", |entry| &entry.short_name);
         Some(Texture {
-            tint: v774_more_particles::dust_colour(name).unwrap_or(texture.tint),
+            tint: v774_more_particles::dust_colour(name)
+                .or_else(|| v774_more_particles::sent_dust_colour(name))
+                .unwrap_or(texture.tint),
             ..texture
         })
     }
