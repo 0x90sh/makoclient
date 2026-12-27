@@ -1508,6 +1508,13 @@ impl Game {
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
         game.sounds.set_volumes(&game.options);
+        if !game.singleplayer
+            && let Some(menu) = &mut game.mod_menu
+            && let Some(name) = menu.server_joined(&game.target_name, &mut game.mod_hud.mods)
+        {
+            let line = format!("Mako profile {name} for this server.");
+            game.chat.local_message(&line, Instant::now());
+        }
         Ok(game)
     }
 }
@@ -2850,8 +2857,20 @@ impl Game {
                 self.grabbed = true;
             }
         } else {
+            // The mouse starts in the middle of the window, as in the real client. Wayland moves
+            // it only while it is held, Windows only once it is free. A window in the background
+            // leaves it alone.
+            let middle = self.window_middle();
+            let was_held = self.grabbed && gfx.window.has_focus();
+            if was_held {
+                let _ = gfx.window.set_cursor_position(middle);
+            }
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
             gfx.window.set_cursor_visible(true);
+            if was_held {
+                let _ = gfx.window.set_cursor_position(middle);
+                self.cursor = (middle.x as f32, middle.y as f32);
+            }
             self.grabbed = false;
             self.server_hud.tab_held = false;
             self.highlights_players = false;
@@ -3335,6 +3354,13 @@ impl Game {
                     self.refresh_dialogs();
                     fill_entity_types(&mut self.world.registries);
                     fill_static_registries(&mut self.world.registries);
+                    let own_server = self.hosted.is_some() || self.in_harness();
+                    let registries = &mut self.world.registries;
+                    if own_server && registries.item_tag("planks").is_none() {
+                        for (tag, ids) in crate::v774_host::item_tags(&self.assets.items) {
+                            registries.set_tag("minecraft:item", &tag, &ids);
+                        }
+                    }
                     #[cfg(feature = "dev")]
                     if let Some(shots) = &self.shots {
                         self.world
@@ -4993,8 +5019,11 @@ impl Game {
         }
         self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
-        let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open();
-        self.local.set_screen(self.screen_wants_mouse(), by_key);
+        // Our own menu takes the keys like a screen the player opened.
+        let mods = self.mod_menu_open();
+        let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open() || mods;
+        self.local
+            .set_screen(self.screen_wants_mouse() || mods, by_key);
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -5535,6 +5564,7 @@ impl Game {
         let zoom_playing = self.playing();
         let toast_now = self.toast_clock(now);
         let bundle_hover = self.bundle_hovered();
+        let in_harness = self.in_harness();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -6283,7 +6313,7 @@ impl Game {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
             }
             if input.attack_indicator == AttackIndicator::Crosshair
-                && input.grabbed
+                && (input.grabbed || in_harness)
                 && input.attack_strength >= 1.0
             {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
@@ -6614,7 +6644,7 @@ impl Game {
                     items: &self.assets.items,
                     language: self.chat.lang(),
                 };
-                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.advance_to(self.local.screen_time());
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
                 self.containers.set_book_open(self.recipe_book.is_open());
             }
@@ -6739,7 +6769,7 @@ impl Game {
                 } else {
                     Screen::Inventory
                 };
-                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.advance_to(self.local.screen_time());
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
             let held = self.world.inventory.hotbar_item(self.local.named_slot());
@@ -7765,6 +7795,7 @@ impl Game {
             skin_parts,
             using: local.use_hand(),
             stuck: local.stuck(),
+            spinning: local.physics().spin_attack,
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),
@@ -8988,7 +9019,7 @@ impl Game {
             }
             if self.pause.is_open() && self.pack_screen.is_none() {
                 if !self.pause.typed(code, text.as_deref(), mods) {
-                    let action = self.pause.key(code, &mut self.options);
+                    let action = self.pause.key(code, mods, &mut self.options);
                     self.pause_action(action, event_loop);
                 }
                 continue;
@@ -10905,7 +10936,10 @@ impl ApplicationHandler for Game {
                         shift: self.shift,
                     };
                     if pressed && !self.pause.typed(code, event.text.as_deref(), mods) {
-                        let action = self.pause.key(code, &mut self.options);
+                        let action = self.pause.key(code, mods, &mut self.options);
+                        if self.pause.take_click() {
+                            self.sounds.play_button_click();
+                        }
                         self.pause_action(action, event_loop);
                     }
                     return;

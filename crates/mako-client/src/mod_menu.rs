@@ -49,6 +49,7 @@ const DANGER: u32 = 0xe5484d;
 const MAX_SEARCH_CHARS: usize = 32;
 const CARD_H: f32 = 98.0;
 const CARD_MIN_W: f32 = 110.0;
+const CARD_SLIM_W: f32 = 92.0;
 const RAIL_W: f32 = 36.0;
 const DRAWER_W: f32 = 122.0;
 const DRAWER_SECONDS: f32 = 0.16;
@@ -704,6 +705,15 @@ fn section_rows(section: Section) -> &'static [Row] {
     }
 }
 
+/// What a limited menu shows of a section: the options 1.21.11's widgets, menu and editor read.
+fn limited_rows(section: Section) -> &'static [Row] {
+    match section {
+        Section::General => &[Row::Accent, Row::Blur],
+        Section::Hud => &[Row::Guides, Row::Snap, Row::ResetLayout],
+        _ => &[],
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
     Backdrop,
@@ -1175,6 +1185,7 @@ pub struct ModMenu {
     wheel_rest: f32,
     anim_tick: Option<Instant>,
     drawer: f32,
+    drawer_held: Option<f32>,
     tab_anim: f32,
     locker_anim: f32,
     peakstone_anim: f32,
@@ -1298,19 +1309,32 @@ fn matches(info: &ModInfo, filter: Filter, query: &str, mods: &Mods) -> bool {
             || contains_query(info.category.name(), query))
 }
 
+/// `text`, or its start with "..." when it is wider than `max`. Advances add up, so one pass finds the cut.
 fn fit(ui: &mut Ui, text: &str, size: f32, weight: Weight, max: f32) -> String {
     if ui.text_width(text, size, weight) <= max {
         return text.to_string();
     }
-    let mut chars: Vec<char> = text.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let candidate: String = chars.iter().collect::<String>().trim_end().to_string() + "...";
-        if ui.text_width(&candidate, size, weight) <= max {
-            return candidate;
-        }
+    let mut used = ui.text_width("...", size, weight);
+    if used > max {
+        return String::new();
     }
-    String::new()
+    let mut end = 0;
+    let mut buffer = [0; 4];
+    for (at, c) in text.char_indices() {
+        used += ui.text_width(c.encode_utf8(&mut buffer), size, weight);
+        if used > max {
+            break;
+        }
+        end = at + c.len_utf8();
+    }
+    format!("{}...", text[..end].trim_end())
+}
+
+/// The same number of card columns with the sidebar closed and open, so cards only change width while it
+/// slides and none has to move to another row.
+fn card_columns(closed: f32, opened: f32) -> usize {
+    let fit = |width: f32, card: f32| (((width + GAP) / (card + GAP)).floor() as usize).max(1);
+    fit(closed, CARD_MIN_W).min(fit(opened, CARD_SLIM_W))
 }
 
 fn wrap(ui: &mut Ui, text: &str, size: f32, max: f32) -> Vec<String> {
@@ -1990,6 +2014,7 @@ impl ModMenu {
             wheel_rest: 0.0,
             anim_tick: None,
             drawer: 0.0,
+            drawer_held: None,
             tab_anim: 0.0,
             locker_anim: 0.0,
             peakstone_anim: 0.0,
@@ -2537,10 +2562,23 @@ impl ModMenu {
         self.open && mods.config.hud_editor.blur
     }
 
-    /// Offers only the mods `has` names, their settings and the HUD editor: no store,
-    /// locker, general settings, theme, profile or import pages.
+    /// Offers only the mods `has` names, their settings, the profiles, the HUD editor and the
+    /// general options these read: no store, locker, theme or import pages.
     pub fn limit_to(&mut self, has: fn(&str) -> bool) {
         self.only = Some(has);
+        self.settings_search.limit_to(has);
+    }
+
+    fn rows_of(&self, section: Section) -> &'static [Row] {
+        if self.only.is_some() {
+            limited_rows(section)
+        } else {
+            section_rows(section)
+        }
+    }
+
+    fn offers_section(&self, index: usize) -> bool {
+        self.only.is_none() || !limited_rows(SECTIONS[index].0).is_empty()
     }
 
     fn offers(&self, id: &str) -> bool {
@@ -2693,7 +2731,12 @@ impl ModMenu {
     }
 
     fn drawer_amount(&self) -> f32 {
-        smoothstep(self.drawer)
+        smoothstep(self.drawer_held.unwrap_or(self.drawer))
+    }
+
+    /// Stops the sidebar part way through its slide, for pictures of it.
+    pub fn hold_sidebar(&mut self, at: f32) {
+        self.drawer_held = Some(at.clamp(0.0, 1.0));
     }
 
     fn hub_fade(&mut self) -> f32 {
@@ -4193,7 +4236,7 @@ impl ModMenu {
                 1.0,
             ),
         ] {
-            if (self.only.is_some() && hit != Hit::TabMods)
+            if (self.only.is_some() && !matches!(hit, Hit::TabMods | Hit::TabSettings))
                 || (self.themes_only && hit != Hit::TabSettings)
                 || (self.shop_frame() && !matches!(hit, Hit::TabLocker | Hit::TabStore))
                 || (!self.shop_frame() && hit == Hit::TabLocker)
@@ -4581,6 +4624,9 @@ impl ModMenu {
             _ => FILTERS.len(),
         };
         for i in 0..items {
+            if self.page == Page::Settings && !self.offers_section(i) {
+                continue;
+            }
             let (hit, label, glyph, active, count) = match self.page {
                 Page::Settings => {
                     let (_, label, _, glyph) = SECTIONS[i];
@@ -4736,12 +4782,7 @@ impl ModMenu {
     }
 
     fn draw_mods(&mut self, ui: &mut Ui, body: Rect, mods: &Mods) {
-        let bar = if self.only.is_some() {
-            0.0
-        } else {
-            profiles::BAR_W + GAP
-        };
-        let search = Rect::new(body.x, body.y, body.w - bar, SEARCH_H);
+        let search = Rect::new(body.x, body.y, body.w - profiles::BAR_W - GAP, SEARCH_H);
         self.set_clip(ui, Some(search));
         self.draw_search(ui, search);
         self.set_clip(ui, None);
@@ -4751,9 +4792,7 @@ impl ModMenu {
             profiles::BAR_W,
             SEARCH_H,
         );
-        if self.only.is_none() {
-            self.draw_profile_chip(ui, chip, mods);
-        }
+        self.draw_profile_chip(ui, chip, mods);
 
         let chips_y = body.y + SEARCH_H + 5.0;
         let mut chip_x = body.x;
@@ -4784,13 +4823,19 @@ impl ModMenu {
         }
         self.visible
             .sort_by_key(|&i| !mods.config.favorite(BUILTIN[i].id));
-        self.columns = (((grid.w + GAP) / (CARD_MIN_W + GAP)).floor() as usize).max(1);
+        let open = self.drawer_amount();
+        let shift = DRAWER_W - RAIL_W;
+        let closed_w = grid.w + shift * open;
+        self.columns = card_columns(closed_w, closed_w - shift);
         let total_rows = self.visible.len().div_ceil(self.columns);
         let step = CARD_H + GAP;
         let content = (total_rows as f32 * step - GAP).max(0.0);
         self.grid_view = grid.h;
         self.grid_scroll.set_max(content - grid.h);
-        let card_w = ((grid.w - GAP * (self.columns as f32 - 1.0)) / self.columns as f32).floor();
+        let gaps = GAP * (self.columns as f32 - 1.0);
+        let width_at = |width: f32| ((width - gaps) / self.columns as f32).floor();
+        let (wide, slim) = (width_at(closed_w), width_at(closed_w - shift));
+        let card_w = wide + (slim - wide) * open;
         if self.visible.is_empty() {
             let text = match filter {
                 Filter::Server => "No mod is limited by this server.",
@@ -5347,7 +5392,7 @@ impl ModMenu {
                 .collect();
             (&themes_rows[..], Rect::new(x, body.y, w, body.h))
         } else {
-            (section_rows(section), body)
+            (self.rows_of(section), body)
         };
         let title_w = ui.text(
             column.x,
@@ -7042,9 +7087,10 @@ mod tests {
         click(&mut menu, &mut mods, &fixture, Hit::EditorMods);
         draw(&mut menu, &mods, &fixture);
         assert!(has(&menu, Hit::TabMods));
-        for hit in [Hit::TabSettings, Hit::TabStore, Hit::TabPeakstone] {
+        for hit in [Hit::TabStore, Hit::TabPeakstone] {
             assert!(!has(&menu, hit), "{hit:?}");
         }
+        assert!(has(&menu, Hit::Profile(profiles::ProfileHit::Chip)));
         assert!(
             menu.visible
                 .iter()
@@ -7057,6 +7103,37 @@ mod tests {
                 .filter(|info| crate::v774_mod_menu::has(info.id))
                 .count()
         );
+        click(&mut menu, &mut mods, &fixture, Hit::TabSettings);
+        draw(&mut menu, &mods, &fixture);
+        let sections: Vec<&str> = menu
+            .hits
+            .iter()
+            .filter_map(|&(_, hit)| match hit {
+                Hit::Section(i) => Some(SECTIONS[i].1),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sections, ["General", "HUD"]);
+        assert!(has(&menu, Hit::EditorBlur) && !has(&menu, Hit::EditTheme));
+        for query in ["guides", "vsync", "keystrokes", "motion blur"] {
+            menu.settings_search.edit.set(query);
+            menu.settings_search.refresh();
+            draw(&mut menu, &mods, &fixture);
+            for &(_, hit) in &menu.hits {
+                let Hit::SearchResult(target) = hit else {
+                    continue;
+                };
+                match target {
+                    settings_search::Target::Section(i) => assert!(menu.offers_section(i)),
+                    settings_search::Target::Row(i, slot) => {
+                        assert!(slot < limited_rows(SECTIONS[i].0).len());
+                    }
+                    settings_search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
+                }
+            }
+        }
+        menu.settings_search.clear();
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(!menu.is_open());
     }
@@ -8556,6 +8633,54 @@ mod tests {
         assert!(menu.hits.iter().all(|&(_, hit)| hit != filter));
         click(&mut menu, &mut mods, &fixture, Hit::TabMods);
         assert!(menu.hits.iter().any(|&(_, hit)| hit == filter));
+    }
+
+    #[test]
+    fn cards_keep_their_rows_and_glide_while_the_sidebar_slides() {
+        let fixture = Fixture::new();
+        let mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        let mut cards = |open: f32| {
+            menu.hold_sidebar(open);
+            draw(&mut menu, &mods, &fixture);
+            menu.hits
+                .iter()
+                .filter_map(|&(rect, hit)| match hit {
+                    Hit::Card(at) if at != usize::MAX => Some((at, rect)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut last = cards(0.0);
+        for step in 1..=50 {
+            let next = cards(step as f32 / 50.0);
+            assert_eq!(next.len(), last.len());
+            for (was, now) in last.iter().zip(&next) {
+                assert_eq!((now.0, now.1.y), (was.0, was.1.y));
+                assert!((now.1.x - was.1.x).abs() < 6.0);
+                assert!((now.1.w - was.1.w).abs() < 2.0);
+            }
+            last = next;
+        }
+    }
+
+    #[test]
+    fn card_columns_fit_both_ends_at_every_window_width() {
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        let room = CARD_SLIM_W - 14.0;
+        for info in BUILTIN {
+            let width = ui.text_width(info.name, 6.6, Weight::SemiBold);
+            assert!(width <= room, "{} is cut on a narrow card", info.name);
+        }
+        for panel in 300..=600 {
+            let closed = panel as f32 - RAIL_W - 2.0 * PAD - 8.0;
+            let opened = closed - (DRAWER_W - RAIL_W);
+            let columns = card_columns(closed, opened) as f32;
+            let narrowest = (opened - GAP * (columns - 1.0)) / columns;
+            assert!(narrowest >= CARD_SLIM_W, "panel {panel}: {narrowest}");
+        }
     }
 
     #[test]
