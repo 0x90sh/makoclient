@@ -1,0 +1,341 @@
+//! The renderer changes hands: a hosted 1.21.11 game gives it back to the title screen and to 1.8.9.
+
+use glam::Mat4;
+
+use super::Renderer;
+use crate::blur::BlurLook;
+use crate::clouds::Weather;
+use crate::daylight::{SkyState, WeatherView};
+use crate::first_person::Bobbing;
+use crate::screen_overlay::OverlayView;
+
+impl Renderer {
+    /// Takes back what a game has set for its world. What stays are the options and the textures,
+    /// which whoever comes next sets again.
+    ///
+    /// Every field is named, so that a new one does not compile until somebody has decided here
+    /// whether it may outlive the game.
+    pub fn leave_game(&mut self) {
+        let Self {
+            world,
+            ui,
+            blur_background,
+            blur_look,
+            entities,
+            entities_v774,
+            hand_v774,
+            gui_v774,
+            gui_v774_at,
+            gui_entities,
+            hand_entities,
+            outline_target,
+            water_overlay,
+            screen_overlay,
+            clouds,
+            cloud_ticks,
+            cloud_weather,
+            starfield_ticks,
+            starfield_backdrop,
+            end_sky,
+            flash_now,
+            view_bob,
+            view_roll,
+            view_warp,
+            hand_fov_scale,
+            hand_offset,
+            panorama_active,
+            panorama_plain,
+            panorama_time,
+            particle_batch,
+            crack_list,
+            face_crack_list,
+            sky_state: _,
+            weather: _,
+            surface: _,
+            starfield: _,
+            end_flash: _,
+            device: _,
+            queue: _,
+            config: _,
+            ui_renderer: _,
+            blur_regions: _,
+            background_blur: _,
+            blur_pipelines: _,
+            motion_weight: _,
+            motion_blur: _,
+            boxes: _,
+            box_renderer: _,
+            hd_capes: _,
+            entity_renderer: _,
+            entities_v774_renderer: _,
+            outline: _,
+            sky: _,
+            sky_preview: _,
+            weather_renderer: _,
+            cloud_settings: _,
+            particles: _,
+            shadows: _,
+            shadow_renderer: _,
+            entity_shadows: _,
+            view_bobbing: _,
+            panorama: _,
+            cracks: _,
+            tiles: _,
+            lod: _,
+            started: _,
+            depth_view: _,
+            render_scale: _,
+            scaled: _,
+            cull_readback: _,
+            suspended: _,
+            drew_frame: _,
+            adapter_info: _,
+            pacing: _,
+            offscreen: _,
+            capture_requested: _,
+            screenshot: _,
+            present_modes: _,
+            refresh_millihertz: _,
+            vsync: _,
+            low_latency: _,
+            latency: _,
+            fullscreen: _,
+            last_fog: _,
+            hit_colour: _,
+            frame_uniforms: _,
+            frame_arena: _,
+            gpu_timer: _,
+            gate: _,
+            worker: _,
+            presented: _,
+            last_timings: _,
+            input_stamps: _,
+            track_presents: _,
+            presents: _,
+        } = self;
+        world.leave_game();
+        ui.set_mc_font(None);
+        *blur_background = false;
+        *blur_look = BlurLook::default();
+        entities.clear();
+        entities_v774.clear();
+        hand_v774.clear();
+        gui_v774.clear();
+        *gui_v774_at = None;
+        gui_entities.clear();
+        hand_entities.clear();
+        outline_target.clear();
+        water_overlay.set_view(None);
+        screen_overlay.set_view(OverlayView::default());
+        clouds.set_layer(None);
+        *cloud_ticks = 0.0;
+        *cloud_weather = Weather::default();
+        *starfield_ticks = 0.0;
+        *starfield_backdrop = false;
+        *end_sky = false;
+        *flash_now = None;
+        *view_bob = Bobbing::default();
+        *view_roll = 0.0;
+        *view_warp = Mat4::IDENTITY;
+        *hand_fov_scale = 1.0;
+        *hand_offset = Mat4::IDENTITY;
+        *panorama_active = false;
+        *panorama_plain = false;
+        *panorama_time = 0.0;
+        particle_batch.clear();
+        crack_list.clear();
+        face_crack_list.clear();
+        self.set_camera_overlay_texture(None);
+        self.set_rain_columns(&[], 0);
+        self.set_bolts(&[]);
+        self.set_weather(WeatherView::default());
+        self.set_sky_state(SkyState::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mako_assets::Image;
+
+    use super::*;
+    use crate::clouds::MODERN_LAYER;
+    use crate::crack::Crack;
+    use crate::daylight::Dimension;
+    use crate::water_overlay::WaterView;
+
+    fn renderer() -> Renderer {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        pollster::block_on(Renderer::offscreen(
+            &instance,
+            (64, 64),
+            &crate::checker_atlas(),
+        ))
+        .unwrap()
+    }
+
+    /// All that a game can leave behind, by name.
+    fn state(r: &Renderer) -> Vec<(&'static str, String)> {
+        let world = &r.world;
+        vec![
+            ("light", format!("{:?}", world.light_params())),
+            ("more light", format!("{:?}", world.light_extra())),
+            ("lighting", format!("{:?}", world.lighting())),
+            ("boss bar", format!("{:?}", world.boss_darken())),
+            ("tiles", format!("{:?}", world.has_tile_table())),
+            ("sky", format!("{:?}", r.sky_state)),
+            ("weather", format!("{:?}", r.weather)),
+            ("cloud layer", format!("{:?}", r.clouds.layer())),
+            (
+                "cloud weather",
+                format!("{:?} {}", r.cloud_weather, r.cloud_ticks),
+            ),
+            (
+                "End",
+                format!(
+                    "{} {} {} {}",
+                    r.starfield_ticks,
+                    r.starfield_backdrop,
+                    r.end_sky,
+                    r.flash_now.is_some()
+                ),
+            ),
+            ("overlay", format!("{:?}", r.screen_overlay.view())),
+            (
+                "worn block",
+                format!("{}", r.screen_overlay.has_camera_overlay()),
+            ),
+            ("water", format!("{}", r.water_overlay.is_shown())),
+            ("blur", format!("{} {:?}", r.blur_background, r.blur_look)),
+            (
+                "view",
+                format!("{:?} {} {:?}", r.view_bob, r.view_roll, r.view_warp),
+            ),
+            ("hand", format!("{} {:?}", r.hand_fov_scale, r.hand_offset)),
+            (
+                "panorama",
+                format!(
+                    "{} {} {}",
+                    r.panorama_active, r.panorama_plain, r.panorama_time
+                ),
+            ),
+            (
+                "models",
+                format!(
+                    "{} {} {} {:?}",
+                    r.entities_v774.is_empty(),
+                    r.hand_v774.is_empty(),
+                    r.gui_v774.is_empty(),
+                    r.gui_v774_at
+                ),
+            ),
+            ("outline", format!("{:?}", r.outline_target)),
+            (
+                "cracks",
+                format!("{} {}", r.crack_list.len(), r.face_crack_list.len()),
+            ),
+        ]
+    }
+
+    /// Everything the 1.21.11 game sets while it runs, each to something a new renderer has not.
+    #[test]
+    fn a_game_that_ends_leaves_nothing_on_the_renderer() {
+        let mut r = renderer();
+        let new = state(&r);
+        let image = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+        };
+        let quad = crate::v774::MobQuad {
+            corners: [
+                glam::Vec3::ZERO,
+                glam::Vec3::X,
+                glam::Vec3::ONE,
+                glam::Vec3::Y,
+            ],
+            uvs: [[0.0; 2]; 4],
+            normal: glam::Vec3::Y,
+            part: "body",
+            overlay: false,
+            translucent: false,
+        };
+        r.set_darkness(0.4, 0.3);
+        r.set_boss_darken(1.0);
+        r.set_torch_flicker(0.7);
+        r.world_mut().set_tile_table(vec![[0.0; 4]]);
+        r.set_weather(WeatherView {
+            rain: 1.0,
+            thunder: 1.0,
+            ..WeatherView::default()
+        });
+        r.set_sky_state(SkyState {
+            time: 18000.0,
+            dimension: Dimension::Nether,
+            dimension_light: Some(crate::v774::sky_light::DimensionLight::named(
+                "minecraft:the_nether",
+            )),
+            night_vision: 1.0,
+            ..SkyState::default()
+        });
+        r.set_cloud_layer(Some(MODERN_LAYER));
+        r.set_cloud_weather(1.0, 1.0);
+        r.set_cloud_ticks(77.0);
+        r.set_starfield_ticks(5.0);
+        r.set_starfield_backdrop(true);
+        r.set_end_sky(true);
+        r.set_end_flash(Some((crate::v774::end_flash::EndFlash::at(100.0), 1.0)));
+        r.set_screen_overlay(OverlayView {
+            freeze: Some(1.0),
+            nausea: Some(1.0),
+            ..OverlayView::default()
+        });
+        r.set_camera_overlay_texture(Some((&image, false)));
+        r.set_water_view(Some(WaterView {
+            brightness: 1.0,
+            yaw_degrees: 0.0,
+            pitch_degrees: 0.0,
+            alpha: 1.0,
+        }));
+        r.set_background_blur(true);
+        r.set_background_look(BlurLook::MENU);
+        r.set_view_bob(Bobbing {
+            walked: 1.0,
+            amount: 1.0,
+            tilt: 1.0,
+        });
+        r.set_view_warp(Mat4::from_scale(glam::Vec3::splat(2.0)));
+        r.set_hand_fov_scale(0.5);
+        r.set_plain_panorama(Some(3.0));
+        r.set_outline_boxes(&[(glam::Vec3::ZERO, glam::Vec3::ONE)]);
+        r.set_cracks(&[Crack {
+            block: [0; 3],
+            min: glam::Vec3::ZERO,
+            max: glam::Vec3::ONE,
+            stage: 3,
+            model: None,
+        }]);
+        for mesh in [&mut r.entities_v774, &mut r.hand_v774, &mut r.gui_v774] {
+            mesh.push(&[quad], false, 0, [64, 64], 1.0, false);
+        }
+        r.set_gui_v774_at(Some((1.0, 2.0)));
+        let untouched: Vec<_> = state(&r)
+            .into_iter()
+            .zip(&new)
+            .filter(|(now, before)| now == *before)
+            .map(|(now, _)| now.0)
+            .collect();
+        assert!(untouched.is_empty(), "never set here: {untouched:?}");
+        r.leave_game();
+        assert_eq!(state(&r), new);
+    }
+}

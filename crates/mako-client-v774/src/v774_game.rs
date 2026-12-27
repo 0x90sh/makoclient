@@ -10,6 +10,7 @@ use mako_assets::{
 };
 use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::Packet;
+use mako_protocol::v774::dimension_air::{DimensionAir, Skybox};
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
 use mako_protocol::v774::entities::serverbound::{
     CloseContainer, ContainerClick, HashedSlot, PlayerAction,
@@ -37,7 +38,7 @@ use mako_render::screen_overlay::{
 };
 use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
-use mako_render::v774::fog::{AIR_RANGE, END_COLOR, FogMedium, NETHER_RANGE, Sight, rain_range};
+use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
@@ -251,6 +252,7 @@ pub enum NetMessage {
     DimensionType(i32),
     /// The light of the dimension type, sent with `Ultrawarm`.
     DimensionLight(DimensionLight),
+    DimensionAir(DimensionAir),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
@@ -1009,6 +1011,7 @@ pub struct Game {
     music: Music,
     music_places: Places,
     dimension_type: i32,
+    dimension_air: DimensionAir,
     own_break: Option<([i32; 3], Instant)>,
     hit_ticks: u32,
     debug: DebugScreen,
@@ -1340,6 +1343,7 @@ impl Game {
             music: Music::new(particle_seed()),
             music_places: Places::default(),
             dimension_type: 0,
+            dimension_air: DimensionAir::default(),
             own_break: None,
             hit_ticks: 0,
             debug: DebugScreen::default(),
@@ -2211,12 +2215,15 @@ pub fn spawn_network(
                     }
                     _ => {}
                 }
-                let dimension_type = match &event {
-                    PlayEvent::Joined(login) => Some(login.spawn.dimension_type),
-                    PlayEvent::Respawn(respawn) => Some(respawn.spawn.dimension_type),
+                let spawn = match &event {
+                    PlayEvent::Joined(login) => Some(&login.spawn),
+                    PlayEvent::Respawn(respawn) => Some(&respawn.spawn),
                     _ => None,
                 };
-                if let Some(kind) = dimension_type {
+                if let Some(spawn) = spawn {
+                    let kind = spawn.dimension_type;
+                    let types = play.configured().registry("minecraft:dimension_type");
+                    let air = DimensionAir::of(types, spawn);
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
                     let sky_light = play.configured().dimension_has_sky_light(kind);
                     let light = dimension_light(&play.configured().dimension_light(kind));
@@ -2224,6 +2231,7 @@ pub fn spawn_network(
                         || tx.send(NetMessage::SkyLight(sky_light)).is_err()
                         || tx.send(NetMessage::DimensionLight(light)).is_err()
                         || tx.send(NetMessage::DimensionType(kind)).is_err()
+                        || tx.send(NetMessage::DimensionAir(air)).is_err()
                     {
                         break "window closed".to_string();
                     }
@@ -3049,6 +3057,7 @@ impl Game {
                 Ok(NetMessage::SkyLight(flag)) => self.world.set_has_sky_light(flag),
                 Ok(NetMessage::DimensionLight(light)) => self.dimension_light = light,
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
+                Ok(NetMessage::DimensionAir(air)) => self.dimension_air = air,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
@@ -4944,7 +4953,7 @@ impl Game {
     }
 
     /// What the fog around a camera at `eye` depends on.
-    fn sight(&self, eye: [f64; 3], in_nether: bool) -> Sight {
+    fn sight(&self, eye: [f64; 3]) -> Sight {
         if !self.world_on_screen() {
             return Sight::default();
         }
@@ -4958,12 +4967,10 @@ impl Game {
             medium: self.view_medium,
             spectator: self.local.game_mode() == GAME_MODE_SPECTATOR,
             fire_resistance: self.local.has_effect("minecraft:fire_resistance"),
-            air_range: if in_nether {
-                NETHER_RANGE
-            } else if self.dimension_name == "minecraft:the_end" {
-                AIR_RANGE
-            } else {
+            air_range: if self.dimension_air == DimensionAir::default() {
                 rain_range(self.weather.haze())
+            } else {
+                self.dimension_air.fog_range
             },
             // The fog flag of a bar: the ender dragon's sends music and fog.
             dragon: self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0),
@@ -5086,9 +5093,16 @@ impl Game {
             }
             _ => (None, None),
         };
-        let in_end = self.world_on_screen() && self.dimension_name == "minecraft:the_end";
-        let in_nether = self.world_on_screen() && self.dimension_name == "minecraft:the_nether";
-        let sight = self.sight(eye.to_array(), in_nether);
+        // A replayed dimension change has no registry data of its own.
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            self.dimension_air = DimensionAir::vanilla(&self.dimension_name);
+            self.dimension_light = DimensionLight::named(&self.dimension_name);
+        }
+        let skybox = self.dimension_air.skybox;
+        let in_end = self.world_on_screen() && skybox == Skybox::End;
+        let in_nether = self.world_on_screen() && skybox == Skybox::None;
+        let sight = self.sight(eye.to_array());
         let world_age = self.shot_world_time.unwrap_or_else(|| {
             self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
         });
@@ -5102,11 +5116,6 @@ impl Game {
         }
         let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
         let darkness = self.local.sight().dimming(pulsing);
-        // A replayed dimension change has no registry data of its own.
-        #[cfg(feature = "dev")]
-        if self.shots.is_some() {
-            self.dimension_light = DimensionLight::named(&self.dimension_name);
-        }
         self.torch_flicker.advance(dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
@@ -8704,23 +8713,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
-                renderer.ui_mut().set_mc_font(None);
-                renderer.world_mut().forget_tile_table();
-                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
-                renderer.entities_mut().clear();
-                renderer.entities_v774_mut().clear();
-                renderer.hand_v774_mut().clear();
-                renderer.set_gui_v774_at(None);
-                renderer.gui_v774_mut().clear();
-                renderer.set_boss_darken(0.0);
-                renderer.set_camera_overlay_texture(None);
-                renderer.set_cracks(&[]);
-                renderer.set_face_cracks(&[]);
-                renderer.set_outline_boxes(&[]);
-                renderer.set_cloud_weather(0.0, 0.0);
-                renderer.set_cloud_layer(None);
-                renderer.set_weather(WeatherView::default());
-                renderer.set_sky_state(SkyState::default());
+                renderer.leave_game();
                 (window, renderer)
             },
         );
