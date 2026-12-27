@@ -424,22 +424,25 @@ impl Hanging {
         mesh: &mut EntityMeshV774,
     ) -> Mat4 {
         let direction = direction_of(entity);
+        let framed = !entity.is_invisible();
         let model = if holds_map && !self.map_model.is_empty() {
             &self.map_model
         } else {
             &self.model
         };
-        model.quads(position, direction, &mut self.front);
-        let cell = if glow { GLOW_CELL } else { FRAME_CELL };
-        mesh.push(
-            &self.front,
-            false,
-            cell_slot(cell),
-            FRAME_TEX_SIZE,
-            brightness,
-            false,
-        );
-        frame_item_matrix(position, direction, frame_rotation(entity), 0.5)
+        if framed {
+            model.quads(position, direction, &mut self.front);
+            let cell = if glow { GLOW_CELL } else { FRAME_CELL };
+            mesh.push(
+                &self.front,
+                false,
+                cell_slot(cell),
+                FRAME_TEX_SIZE,
+                brightness,
+                false,
+            );
+        }
+        frame_item_matrix(position, direction, frame_rotation(entity), 0.5, framed)
     }
 
     /// Draws an orb as a sprite facing the camera.

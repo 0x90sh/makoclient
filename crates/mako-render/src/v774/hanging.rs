@@ -247,13 +247,21 @@ impl FrameModel {
 
 /// The matrix that places a unit-cube item model (0 to 1 on every axis) in a
 /// frame: half a block big, centred on the box, a little in front of it,
-/// turned about the facing axis by `rotation` eighths of a turn.
-pub fn frame_item_matrix(center: Vec3, direction: i32, rotation: i32, scale: f32) -> Mat4 {
+/// turned about the facing axis by `rotation` eighths of a turn. Without the frame around it the
+/// middle of the item lies on the wall (`1.21.11-shots-frame-items/01_invisible`).
+pub fn frame_item_matrix(
+    center: Vec3,
+    direction: i32,
+    rotation: i32,
+    scale: f32,
+    framed: bool,
+) -> Mat4 {
+    let lift = if framed { FRAME_ITEM_LIFT } else { -HALF_DEPTH };
     let turn =
         Mat4::from_rotation_z(-(rotation.rem_euclid(8) as f32) * std::f32::consts::FRAC_PI_4);
     Mat4::from_translation(center)
         * facing_rotation(direction)
-        * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_ITEM_LIFT))
+        * Mat4::from_translation(Vec3::new(0.0, 0.0, -lift))
         * turn
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::splat(scale))
@@ -411,14 +419,17 @@ mod tests {
 
     #[test]
     fn items_in_a_frame_sit_in_front_of_the_back_and_turn_by_eighths() {
-        let m = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5);
+        let m = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5, true);
         let c = m.transform_point3(Vec3::splat(0.5));
         assert!(c.x.abs() < 1e-5 && c.y.abs() < 1e-5 && c.z < 0.0, "{c}");
-        let turned = frame_item_matrix(Vec3::ZERO, 2, 2, 0.5);
+        let bare = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5, false);
+        let on_the_wall = bare.transform_point3(Vec3::splat(0.5));
+        assert!((on_the_wall - Vec3::Z * HALF_DEPTH).length() < 1e-5);
+        let turned = frame_item_matrix(Vec3::ZERO, 2, 2, 0.5, true);
         let a = m.transform_vector3(Vec3::X);
         let b = turned.transform_vector3(Vec3::X);
         assert!((a.dot(b)).abs() < 1e-4, "two eighths is a quarter turn");
-        let wrapped = frame_item_matrix(Vec3::ZERO, 2, 8, 0.5);
+        let wrapped = frame_item_matrix(Vec3::ZERO, 2, 8, 0.5, true);
         assert!((wrapped.transform_vector3(Vec3::X) - a).length() < 1e-5);
     }
 

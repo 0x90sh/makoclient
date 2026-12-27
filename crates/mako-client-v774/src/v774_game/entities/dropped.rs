@@ -466,6 +466,21 @@ impl DroppedItems {
         )
     }
 
+    /// Draws an item in the item frame whose flat item matrix is `frame`, as large as its model's
+    /// `fixed` display makes it: a flat item fills it, a block is half as big.
+    pub fn draw_framed(
+        &mut self,
+        name: &str,
+        frame: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let pose = frame
+            * Mat4::from_translation(Vec3::splat(0.5))
+            * Mat4::from_rotation_y(-std::f32::consts::PI);
+        self.draw_display_item(name, 8, pose, brightness, mesh);
+    }
+
     /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
     /// in place of the flat default (a half turn about the vertical axis).
     pub fn skull_framed(&self, name: &str, frame: Mat4) -> Option<Mat4> {
