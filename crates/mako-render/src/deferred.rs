@@ -127,11 +127,6 @@ impl<T: Send + Sync + 'static> Deferred<T> {
         value
     }
 
-    /// The value, if it is built already.
-    pub fn ready(&self) -> Option<&T> {
-        LazyLock::get(&self.0)
-    }
-
     fn lazy(build: impl FnOnce() -> T + Send + 'static) -> Self {
         Self(Arc::new(LazyLock::new(Box::new(build) as Build<T>)))
     }

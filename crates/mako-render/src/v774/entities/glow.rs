@@ -7,6 +7,9 @@
 //! same steps, half as thick with each and never over one. This gives every pixel of a cube, a
 //! cobweb, glass and armour stands from 6 to 40 blocks away within one of 255.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::{
     Batch, EntitiesV774, EntityMeshV774, EntityVertex, MobQuad, SOLID_ALPHA, VERTEX_SIZE, sheet_uv,
 };
@@ -170,6 +173,7 @@ pub(crate) struct GlowOutline {
 struct Built {
     layout: wgpu::BindGroupLayout,
     pipelines: Deferred<Pipelines>,
+    ready: Arc<AtomicBool>,
 }
 
 struct Pipelines {
@@ -211,11 +215,21 @@ impl Built {
             })
         });
         let device = device.clone();
-        let pipelines = Deferred::now(move || Pipelines {
-            mask: mask_pipeline(&device, &mask_layout, depth_format),
-            steps: step_pipelines(&device, &step_layout, color_format),
+        let ready = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&ready);
+        let pipelines = Deferred::now(move || {
+            let pipelines = Pipelines {
+                mask: mask_pipeline(&device, &mask_layout, depth_format),
+                steps: step_pipelines(&device, &step_layout, color_format),
+            };
+            done.store(true, Ordering::Release);
+            pipelines
         });
-        Self { layout, pipelines }
+        Self {
+            layout,
+            pipelines,
+            ready,
+        }
     }
 }
 
@@ -337,7 +351,7 @@ impl GlowOutline {
         let built = self
             .built
             .get_or_insert_with(|| Built::new(device, entities, formats.0, formats.1));
-        if !wait && built.pipelines.ready().is_none() {
+        if !wait && !built.ready.load(Ordering::Acquire) {
             return false;
         }
         if self.targets.as_ref().is_some_and(|t| t.size == size) {
