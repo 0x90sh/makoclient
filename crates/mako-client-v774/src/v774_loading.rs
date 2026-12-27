@@ -445,8 +445,20 @@ mod tests {
         let mut screen = LoadingScreen::default();
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        screen.draw(&mut ui, &Lang::new(), &ContainerTextures::empty(), false);
+        screen.draw(
+            &mut ui,
+            &Lang::new(),
+            &ContainerTextures::empty(),
+            false,
+            true,
+        );
         screen.begin(Instant::now(), LoadingBackdrop::Nether);
-        screen.draw(&mut ui, &Lang::new(), &ContainerTextures::empty(), false);
+        screen.draw(
+            &mut ui,
+            &Lang::new(),
+            &ContainerTextures::empty(),
+            false,
+            true,
+        );
     }
 }
