@@ -7919,7 +7919,7 @@ impl Game {
             DebugAction::Options => {
                 if self.debug_options.is_some() {
                     self.close_debug_options();
-                } else if self.playing() {
+                } else if !self.screen_wants_mouse() {
                     self.debug_options = Some(DebugOptionsScreen::new());
                     self.set_grab(false);
                 }
@@ -8125,7 +8125,6 @@ impl Game {
             light,
             looked_block,
             looked_entity: looked_entity.map(str::to_string),
-            ..Default::default()
         }
     }
 
