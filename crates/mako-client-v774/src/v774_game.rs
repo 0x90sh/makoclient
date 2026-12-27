@@ -8615,9 +8615,7 @@ impl Game {
             Err(error) => {
                 log::warn!("cannot back up a world: {error}");
                 let title = text("selectWorld.edit.backupFailed", "Backup failed", "");
-                self.advancements
-                    .toasts
-                    .failure(title, error.to_string());
+                self.advancements.toasts.failure(title, error.to_string());
             }
         }
     }
