@@ -47,11 +47,15 @@ pub fn hide(app: &AppWindow) {
     app.global::<PlayState>().set_scene_awake(false);
     if app.hide().is_ok() {
         awake::set_hidden(true);
+        if awake::idle_pause() {
+            crate::ui_sound::window_hidden(true);
+        }
     }
 }
 
 pub fn show(app: &AppWindow) {
     awake::set_hidden(false);
+    crate::ui_sound::window_hidden(false);
     crate::appearance::game_exited();
     app.global::<PlayState>().set_scene_awake(true);
     if app.show().is_ok() {
