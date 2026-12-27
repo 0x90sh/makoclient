@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
+use crate::v774_spectator_view::Watched;
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
@@ -10,12 +11,12 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
-    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
-    Pusher, Rear, SpinTarget, UseAction, UseContext, Viewer, WithEntityBoxes, WorldCollider,
-    attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click, entity_hit_point,
-    held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, seat_offset, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
+    Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
+    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
+    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
+    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
+    seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -39,8 +40,8 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
-    AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
-    placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool, World,
+    motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -48,6 +49,7 @@ use serde_json::Value;
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
+use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
@@ -57,7 +59,6 @@ pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
 
 const TICK_US: u32 = 50_000;
-#[cfg(test)]
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 10;
 const MAX_PITCH_DEGREES: f32 = 90.0;
@@ -80,6 +81,7 @@ const ANIMATE_OFF_HAND: u8 = 3;
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
+const METADATA_POSE: u8 = 6;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_SCORE: u8 = 18;
@@ -95,6 +97,8 @@ const LIVING_FLAG_OFF_HAND: u8 = 0x02;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 /// Shared entity flags bit 7: gliding with an elytra.
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
+const SHARED_FLAG_SPRINTING: u8 = 0x08;
+const SHARED_FLAG_SWIMMING: u8 = 0x10;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
@@ -221,6 +225,8 @@ struct DigData {
     tools: FxHashMap<Box<str>, Tool>,
     /// Items with a held use (food, bows, shields) or non-default `use_effects`.
     uses: FxHashMap<Box<str>, HeldUse>,
+    /// Items that stab, need a charge or have their own reach.
+    attacks: FxHashMap<Box<str>, HeldAttack>,
     /// What a used up item leaves in the hand (`use_remainder`): its name and count.
     remainders: FxHashMap<Box<str>, (Box<str>, i32)>,
     /// Items whose report name translation is a block. This keeps wheat, whose item and
@@ -300,6 +306,7 @@ impl DigData {
         let mut item_names = Vec::with_capacity(items.item_count());
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
+        let mut attacks = FxHashMap::default();
         let mut remainders = FxHashMap::default();
         let mut gliders = FxHashSet::default();
         let mut camera_overlays = FxHashMap::default();
@@ -353,6 +360,10 @@ impl DigData {
             if held_use != HeldUse::default() {
                 uses.insert(item.name.as_str().into(), held_use);
             }
+            let attack = v774_item_attack::default_attack(&item.components);
+            if attack != HeldAttack::default() {
+                attacks.insert(item.name.as_str().into(), attack);
+            }
         }
         let scale_attribute = (0..attributes.len()).find_map(|id| {
             let id = i32::try_from(id).ok()?;
@@ -378,6 +389,7 @@ impl DigData {
             item_names,
             tools,
             uses,
+            attacks,
             remainders,
             block_items,
             attributes,
@@ -405,6 +417,19 @@ impl DigData {
     fn is_block_item(&self, item_id: i32, lookups: &RegistryLookups) -> bool {
         self.item_name(item_id, lookups)
             .is_some_and(|name| self.block_items.contains(name))
+    }
+
+    /// What a click of the attack key does with `slot` in the main hand.
+    fn held_attack(&self, slot: &Slot, lookups: &RegistryLookups) -> HeldAttack {
+        if slot.is_empty() {
+            return HeldAttack::default();
+        }
+        let base = self
+            .item_name(slot.item_id, lookups)
+            .and_then(|name| self.attacks.get(name))
+            .copied()
+            .unwrap_or_default();
+        v774_item_attack::patched(base, slot)
     }
 
     /// What stays in the hand when the last of `slot` is used up.
@@ -603,6 +628,8 @@ pub struct LocalPlayer {
     screen_ticks: u32,
     /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
     first_person: bool,
+    /// The other entities as the client has walked them since the server's last word.
+    others: Motions,
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
@@ -626,6 +653,7 @@ pub struct LocalPlayer {
     use_down: bool,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
+    held_attack: HeldAttack,
     /// The hotbar slot the server last heard about. A tick starts by telling it a new one, so a
     /// number key, handled inside a tick, is told one tick later (`1.21.11-held-key`).
     sent_slot: i16,
@@ -669,6 +697,7 @@ pub struct LocalPlayer {
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
     /// Entities close enough to push the player, gathered once a frame.
+    pushing: Vec<i32>,
     pushers: Vec<Pusher>,
     /// Entities a running spin attack can touch, gathered with the pushers.
     spin_targets: Vec<SpinTarget>,
@@ -707,6 +736,8 @@ pub struct LocalPlayer {
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
+    /// The entity the camera sits in instead of the player.
+    view: Option<Watched>,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// What the own hand did to a block with a tool, until the game plays it.
@@ -1010,6 +1041,9 @@ struct Mount<'a> {
 
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
+/// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
+/// 0.011 above its bottom, 0.009 is not enough (`boat_sides`, `boat_bottoms`).
+const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
 const GAME_MODE_SPECTATOR: i8 = 3;
@@ -1090,7 +1124,7 @@ impl LocalPlayer {
     /// Reads this frame's entities: the vehicle the player sits on (from Set Passengers, at
     /// any distance), the boats it can stand on and the entities that push it.
     pub fn gather_pushers(&mut self, world: &World, local_name: &str) {
-        self.pushers.clear();
+        self.pushing.clear();
         self.spin_targets.clear();
         self.vehicle_boxes.clear();
         self.rockets = 0;
@@ -1143,16 +1177,10 @@ impl LocalPlayer {
         let board = &world.ui.scoreboard;
         let mut mine = None;
         for entity in world.entities.iter() {
-            let [x, y, z] = entity.position;
-            if entity.id == self.entity_id
-                || (x - px).abs() > PUSH_REACH
-                || (z - pz).abs() > PUSH_REACH
-            {
-                continue;
-            }
             let Some(name) = world.registries.entity_type_name(entity.kind) else {
                 continue;
             };
+            // The server's place for a rocket falls behind a fast glider (`glide_hit`).
             if name == ROCKET {
                 if entity.metadata.get(&ROCKET_ATTACHED_TO)
                     == Some(&EntityDataValue::OptionalUnsignedInt(Some(self.entity_id)))
@@ -1161,24 +1189,25 @@ impl LocalPlayer {
                 }
                 continue;
             }
+            let [x, y, z] = self.place_of(entity);
+            if entity.id == self.entity_id
+                || (x - px).abs() > PUSH_REACH
+                || (z - pz).abs() > PUSH_REACH
+            {
+                continue;
+            }
             if self.player.spin_ticks > 0 {
                 self.add_spin_target(world, entity, name);
             }
-            if vehicle::is_boat(name) {
-                self.vehicle_boxes.push(Aabb::from_feet(
-                    x,
-                    y,
-                    z,
-                    vehicle::BOAT_WIDTH,
-                    vehicle::BOAT_HEIGHT,
-                ));
+            if (vehicle::is_boat(name) || name == "minecraft:shulker")
+                && let Some(size) = sizes::entity_size(name)
+            {
+                self.vehicle_boxes
+                    .push(Aabb::from_feet(x, y, z, size.width, size.height));
             }
             if !sizes::pushes_player(name) {
                 continue;
             }
-            let Some(size) = sizes::entity_size(name) else {
-                continue;
-            };
             if matches!(entity.metadata.get(&LIVING_HEALTH), Some(EntityDataValue::Float(h)) if *h <= 0.0)
             {
                 continue;
@@ -1194,12 +1223,7 @@ impl LocalPlayer {
                     continue;
                 }
             }
-            let (width, height) = self.box_size(name, entity, size);
-            self.pushers.push(Pusher {
-                x,
-                z,
-                bounds: Aabb::from_feet(x, y, z, width, height),
-            });
+            self.pushing.push(entity.id);
         }
     }
 
@@ -1286,7 +1310,7 @@ impl LocalPlayer {
         {
             return;
         }
-        let [x, y, z] = entity.position;
+        let [x, y, z] = self.place_of(entity);
         let (width, height) = self.box_size(name, entity, size);
         self.spin_targets.push(SpinTarget {
             bounds: Aabb::from_feet(x, y, z, width, height),
@@ -1618,6 +1642,7 @@ impl LocalPlayer {
             turn: [0.0; 2],
             screen_ticks: 0,
             first_person: true,
+            others: Motions::default(),
             entity_id: -1,
             uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -1635,6 +1660,7 @@ impl LocalPlayer {
             item_user: ItemUser::new(),
             use_down: false,
             held_use: HeldUse::default(),
+            held_attack: HeldAttack::default(),
             sent_slot: 0,
             held: Slot::empty(),
             dig_tool: Slot::empty(),
@@ -1666,6 +1692,7 @@ impl LocalPlayer {
             status: BTreeMap::new(),
             attribute_bases: BTreeMap::new(),
             pushers: Vec::new(),
+            pushing: Vec::new(),
             spin_targets: Vec::new(),
             rockets: 0,
             in_rain: false,
@@ -1691,6 +1718,7 @@ impl LocalPlayer {
             eat_crumbs: Vec::new(),
             tick_count: 0,
             loading: false,
+            view: None,
             placed: Cell::new(None),
             tool_use: None,
             placed_plan: RefCell::new(Vec::new()),
@@ -2209,7 +2237,7 @@ impl LocalPlayer {
         let walking = f64::from(self.player.abilities.walking_speed);
         let mut target = 1.0;
         if walking > 0.0 {
-            let sprint = if self.sprinting() {
+            let sprint = if self.player.sprint_speed {
                 1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
             } else {
                 1.0
@@ -2234,6 +2262,11 @@ impl LocalPlayer {
     /// by FOV Effects (real frames at 0.5 and 1, `1.21.11-shots-underfov`).
     pub fn water_fov_scale(&self) -> f32 {
         1.0 - self.fov_effects / 7.0
+    }
+
+    /// The Sprint Window option, in ticks; 0 turns the double tap off.
+    pub fn set_sprint_window(&mut self, ticks: u8) {
+        self.player.sprint_window = ticks;
     }
 
     /// The FOV Effects option, from 0 to 1.
@@ -2577,17 +2610,24 @@ impl LocalPlayer {
                 modifiers: attribute
                     .modifiers
                     .iter()
-                    // The physics adds the sprint bonus itself from its own
-                    // sprint state; the server's copy may lag behind it.
+                    // The physics adds the sprint bonus itself (`Player::sprint_speed`).
                     .filter(|m| m.id != SPRINTING_MODIFIER)
                     .map(|m| (m.id.clone(), (m.amount, m.operation)))
                     .collect(),
             };
-            let exact = instance.value();
+            let Some(exact) = mako_physics_v774::attribute_in_range(name, instance.value()) else {
+                continue;
+            };
             let value = exact as f32;
             let attributes = &mut self.player.attributes;
             match name {
-                "minecraft:movement_speed" => attributes.movement_speed = exact,
+                "minecraft:movement_speed" => {
+                    attributes.movement_speed = exact;
+                    self.player.sprint_speed = attribute
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier.id == SPRINTING_MODIFIER);
+                }
                 "minecraft:gravity" => attributes.gravity = exact,
                 "minecraft:jump_strength" => attributes.jump_strength = exact,
                 "minecraft:step_height" => attributes.step_height = exact,
@@ -2625,8 +2665,18 @@ impl LocalPlayer {
         for entry in &packet.entries {
             match (entry.index, &entry.value) {
                 (METADATA_SHARED_FLAGS, EntityDataValue::Byte(flags)) => {
+                    // A late answer overwrites what the keys said since (`sprint_hit_late`).
+                    self.player.sprinting = (*flags as u8) & SHARED_FLAG_SPRINTING != 0;
+                    self.player.swimming = (*flags as u8) & SHARED_FLAG_SWIMMING != 0;
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
+                }
+                // Sleeping and dying have their own handling.
+                (METADATA_POSE, EntityDataValue::Pose(id)) => {
+                    let pose = Pose::from_id(*id);
+                    if !matches!(pose, Pose::Sleeping | Pose::Dying) {
+                        self.player.pose = pose;
+                    }
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
                 (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
@@ -2743,13 +2793,7 @@ impl LocalPlayer {
     fn eye_in_water(&self, world: &impl CollisionWorld) -> bool {
         let [x, y, z] = self.player.position;
         let eye = y + f64::from(self.player.eye_height());
-        let kind = world
-            .block_physics(x.floor() as i32, eye.floor() as i32, z.floor() as i32)
-            .kind;
-        matches!(
-            kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-        )
+        crate::v774_view::point_in_water(world, [x, eye, z])
     }
 
     /// Restarts the attack charge when the main hand holds another item than in the last tick, as
@@ -2891,12 +2935,7 @@ impl LocalPlayer {
         if !self.positioned {
             return None;
         }
-        let eye = [
-            self.player.position[0],
-            self.player.position[1] + f64::from(self.player.eye_height()),
-            self.player.position[2],
-        ];
-        let direction = view_vector(self.player.yaw, self.player.pitch);
+        let (eye, direction) = self.view_ray();
         raycast_pick_block_in(
             world,
             eye,
@@ -2927,10 +2966,23 @@ impl LocalPlayer {
             }
             return;
         }
-        if self.miss_delay > 0 {
+        if self.miss_delay > 0 || self.interactor.attack_strength(0.0) < self.held_attack.min_charge
+        {
             return;
         }
-        let Aim { block, entity } = aim;
+        // A spear stabs whatever is in front of it; the server finds out whom it hits
+        // (`spear_mid`, `spear_out`, `spear_mine`).
+        if self.held_attack.stabs {
+            self.send_selected_before(out.len(), out);
+            let packets = self.interactor.stab();
+            out.extend(packets.map(Outgoing::Interact));
+            return;
+        }
+        if aim.entity.is_some() && aim.not_hit {
+            out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+            return;
+        }
+        let Aim { block, entity, .. } = aim;
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
         let block = block.filter(|_| !gone);
@@ -2963,7 +3015,7 @@ impl LocalPlayer {
             speed,
             &mut self.interaction_scratch,
         );
-        if entity.is_some()
+        if entity.is_some_and(|hit| self.is_player(world, hit.id))
             && attack_knocks_back(
                 self.player.attributes.attack_knockback,
                 self.player.sprinting,
@@ -2978,6 +3030,16 @@ impl LocalPlayer {
         if entity.is_some() {
             self.send_selected_before(at, out);
         }
+    }
+
+    /// Only a hit on another player slows the attacker on the client; mobs, armor stands and
+    /// mannequins do not (`1.21.11-sprint-hit`).
+    fn is_player(&self, world: &impl CollisionWorld, id: i32) -> bool {
+        world.dig_world().is_some_and(|view| {
+            view.world.entities.get(id).is_some_and(|entity| {
+                view.world.registries.entity_type_name(entity.kind) == Some("minecraft:player")
+            })
+        })
     }
 
     /// A spectator starts no dig. One that ran when the game mode changed goes on while the
@@ -2996,6 +3058,10 @@ impl LocalPlayer {
 
     /// The attack key after the clicks of the tick: held it digs on, let go it stops.
     fn keep_attacking(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
+        // With a spear in the hand a dig neither goes on nor stops (`spear_mine`).
+        if self.held_attack.stabs {
+            return;
+        }
         let stopped = std::mem::take(&mut self.suppress_dig_continue);
         if !self.attack_held {
             self.miss_delay = 0;
@@ -3067,7 +3133,7 @@ impl LocalPlayer {
         is_living: impl Fn(i32) -> bool,
     ) -> bool
     where
-        T: FnOnce() -> I,
+        T: Fn() -> I,
         I: IntoIterator<Item = PickTarget>,
     {
         if !self.positioned
@@ -3077,16 +3143,29 @@ impl LocalPlayer {
             return false;
         }
         let hit = self.crosshair_hit(world);
-        self.crosshair_entity(hit.as_ref(), targets())
+        self.weapon_target(hit.as_ref(), targets())
+            .or_else(|| self.crosshair_entity(hit.as_ref(), targets()))
             .is_some_and(|entity| is_living(entity.id))
     }
 
+    /// Where a click aims from and to: the player's eyes and look, or those of the entity the
+    /// camera sits in (`aim_*` in `scenarios/1.21.11-network/camera_aim.json`).
+    fn view_ray(&self) -> ([f64; 3], [f64; 3]) {
+        let (feet, eye, yaw, pitch) = match &self.view {
+            Some(view) => (view.feet, view.eye, view.yaw, view.pitch),
+            None => (
+                self.player.position,
+                self.player.eye_height(),
+                self.player.yaw,
+                self.player.pitch,
+            ),
+        };
+        let [x, y, z] = feet;
+        ([x, y + f64::from(eye), z], view_vector(yaw, pitch))
+    }
+
     fn eye_array(&self) -> [f64; 3] {
-        [
-            self.player.position[0],
-            self.player.position[1] + f64::from(self.player.eye_height()),
-            self.player.position[2],
-        ]
+        self.view_ray().0
     }
 
     /// Whether there is a crosshair to draw. A spectator only has one over something whose
@@ -3118,6 +3197,14 @@ impl LocalPlayer {
         }
     }
 
+    /// Where the client has an entity: it walks toward the place the server gave it in three
+    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
+    fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
+        self.others
+            .get(entity.id)
+            .map_or(entity.position, |motion| motion.position())
+    }
+
     /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
     /// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
     pub fn pick_targets<'a>(
@@ -3127,8 +3214,51 @@ impl LocalPlayer {
         let scale_attribute = self.scale_attribute_id();
         world.entities.iter().filter_map(move |entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
-            PickTarget::from_entity(name, entity, scale_attribute)
+            PickTarget::from_entity(name, entity, self.place_of(entity), scale_attribute)
         })
+    }
+
+    /// Follows the entities the server moved, as the real client does after its own player.
+    fn follow_others(&mut self, world: &impl CollisionWorld) {
+        if let Some(view) = world.dig_world() {
+            self.others.track_rules(&view.world.entities, |entity| {
+                let name = view.world.registries.entity_type_name(entity.kind);
+                motion_rules_for(name.unwrap_or(""), entity)
+            });
+            self.others.advance(TICK_SECONDS, &view.world.entities);
+        }
+    }
+
+    /// Every entity pushes the player as it takes its own step, from the place it stepped to
+    /// (`push_moving`).
+    fn push_apart(&mut self, world: &impl CollisionWorld) {
+        let mut pushers = std::mem::take(&mut self.pushers);
+        pushers.clear();
+        if let Some(view) = world.dig_world() {
+            pushers.extend(self.pushing.iter().filter_map(|id| {
+                let entity = view.world.entities.get(*id)?;
+                let name = view.world.registries.entity_type_name(entity.kind)?;
+                let place = self.place_of(entity);
+                let target =
+                    PickTarget::from_entity(name, entity, place, self.scale_attribute_id())?;
+                let reach = if vehicle::is_boat(name) {
+                    // Whoever stands higher than its bottom is not pushed (`boat_feet`).
+                    if place[1] < self.player.position[1] {
+                        return None;
+                    }
+                    BOAT_PUSH_REACH
+                } else {
+                    [0.0; 3]
+                };
+                Some(Pusher {
+                    x: place[0],
+                    z: place[2],
+                    bounds: target.bounds.expand(reach[0], reach[1], reach[2]),
+                })
+            }));
+        }
+        self.player.push_apart(&pushers);
+        self.pushers = pushers;
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
@@ -3138,21 +3268,64 @@ impl LocalPlayer {
         block: Option<&BlockHit>,
         targets: impl IntoIterator<Item = PickTarget>,
     ) -> Option<EntityHit> {
-        let eye = self.eye_array();
-        let block_distance = block.map(|hit| {
-            let dx = hit.hit[0] - eye[0];
-            let dy = hit.hit[1] - eye[1];
-            let dz = hit.hit[2] - eye[2];
-            (dx * dx + dy * dy + dz * dz).sqrt()
-        });
+        let (eye, direction) = self.view_ray();
+        let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
+        let through = self.view.as_ref().and_then(Watched::entity);
+        // Seen from outside the own body is a target like any other (`self_in_view_survival` in
+        // `scenarios/1.21.11-network/camera_more.json`), but a spectator has none (`aim` in
+        // `scenarios/1.21.11-spectator-camera`).
+        let seen = self.view.is_some() && self.game_mode != GAME_MODE_SPECTATOR;
+        let body = seen.then(|| PickTarget {
+            id: own,
+            bounds: self.player.aabb(),
+        });
         pick_entity(
             eye,
-            view_vector(self.player.yaw, self.player.pitch),
+            direction,
             self.player.attributes.entity_interaction_range,
             block_distance,
-            targets.into_iter().filter(|target| target.id != own),
+            targets
+                .into_iter()
+                .filter(|target| target.id != own && Some(target.id) != through)
+                .chain(body),
         )
+    }
+
+    /// The entity a weapon with its own reach would hit.
+    fn weapon_target(
+        &self,
+        block: Option<&BlockHit>,
+        targets: impl IntoIterator<Item = PickTarget>,
+    ) -> Option<EntityHit> {
+        let range = self.held_attack.range?;
+        let own = self.entity_id;
+        let through = self.view.as_ref().and_then(Watched::entity);
+        let (eye, direction) = self.view_ray();
+        pick_in_reach(
+            eye,
+            direction,
+            self.reach(range).map(f64::from),
+            f64::from(range.margin),
+            block.map(|hit| self.block_distance(hit)),
+            targets
+                .into_iter()
+                .filter(|target| target.id != own && Some(target.id) != through),
+        )
+    }
+
+    fn block_distance(&self, hit: &BlockHit) -> f64 {
+        let eye = self.eye_array();
+        let [dx, dy, dz] = std::array::from_fn(|axis| hit.hit[axis] - eye[axis]);
+        (dx * dx + dy * dy + dz * dz).sqrt()
+    }
+
+    fn reach(&self, range: v774_item_attack::AttackRange) -> [f32; 2] {
+        if self.player.abilities.instabuild {
+            range.creative
+        } else {
+            range.survival
+        }
     }
 
     /// Network id of the `minecraft:scale` attribute in the built-in attribute table.
@@ -3200,11 +3373,19 @@ impl LocalPlayer {
         // item then does what it would do on plain stone.
         let reacts = click(view.registry, state, Some("stick")).is_some()
             && faces_front(view.registry, state, hit.face);
+        // One more candle goes into the block like any placement.
+        let own_kind = item_name.is_some_and(|item| {
+            view.registry
+                .default_state(placed_block_name(item))
+                .is_some_and(|placed| {
+                    view.registry.block_name(placed) == view.registry.block_name(state)
+                })
+        });
         let clicked = if bypass_actions && reacts {
             view.registry
                 .default_state("minecraft:stone")
                 .and_then(|stone| click(view.registry, stone, item_name))
-        } else if reacts || !front_only(view.registry, state) {
+        } else if reacts || !(own_kind || front_only(view.registry, state)) {
             click(view.registry, state, item_name)
         } else {
             None
@@ -3232,7 +3413,7 @@ impl LocalPlayer {
         {
             return takes;
         }
-        let Some(item_name) = item_name.filter(|_| block_item) else {
+        let Some(item_name) = item_name.filter(|item| block_item && !floats(item)) else {
             return HitUseResult::Pass;
         };
         let Some(placed) = view.registry.default_state(placed_block_name(item_name)) else {
@@ -3245,12 +3426,25 @@ impl LocalPlayer {
         }
     }
 
-    /// Works out the state a block gets from this click with the server's own
-    /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
-    /// client shows at once. The real client's world holds, on the tick of the click, the placed
-    /// block with the state its own placement code chose: for a rail the default shape (the
-    /// server turns it a tick later) and for a bed only the foot (the head follows with the
-    /// server's update); a door shows both halves.
+    fn placement_click(
+        &self,
+        hit: &BlockHit,
+        target: [i32; 3],
+    ) -> mako_integrated_server::v774::PlacementClick {
+        let cell = |[x, y, z]: [i32; 3]| BlockPos { x, y, z };
+        mako_integrated_server::v774::PlacementClick {
+            clicked: cell(hit.pos),
+            target: cell(target),
+            face: hit.face.id(),
+            cursor: [0, 1, 2].map(|i| hit.hit[i] - f64::from(hit.pos[i])),
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            sneaking: self.player.crouching,
+        }
+    }
+
+    /// Works out the cells the real client shows on the tick of the click, with the server's own
+    /// rules (`mako_integrated_server::v774::predict_placement`).
     fn plan_placement(
         &self,
         view: &WorldCollider<'_>,
@@ -3267,64 +3461,18 @@ impl LocalPlayer {
             plan_wire(view, target, &mut plan);
             return;
         }
-        let click = mako_integrated_server::v774::PlacementClick {
-            clicked: BlockPos {
-                x: hit.pos[0],
-                y: hit.pos[1],
-                z: hit.pos[2],
-            },
-            target: BlockPos {
-                x: target[0],
-                y: target[1],
-                z: target[2],
-            },
-            face: hit.face.id(),
-            cursor: [
-                hit.hit[0] - f64::from(hit.pos[0]),
-                hit.hit[1] - f64::from(hit.pos[1]),
-                hit.hit[2] - f64::from(hit.pos[2]),
-            ],
-            yaw: self.player.yaw,
-        };
-        let is_rail = matches!(
-            name,
-            "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+        let click = self.placement_click(hit, target);
+        let placement = mako_integrated_server::v774::predict_placement(
+            view.registry,
+            Some(&view.world.registries),
+            &mut ClientPlacementWorld { player: self, view },
+            state,
+            click,
         );
-        // A rail shows the way the player faces on that tick; joining the rails around it is
-        // the server's work (the next update turns it).
-        let placement = if is_rail {
-            mako_integrated_server::v774::resolve_placement(
-                view.registry,
-                &mut EmptyPlacementWorld,
-                state,
-                click,
-            )
-        } else {
-            mako_integrated_server::v774::resolve_placement(
-                view.registry,
-                &mut ClientPlacementWorld(view.world),
-                state,
-                click,
-            )
-        };
-        let Some(placement) = placement else {
-            return;
-        };
-        for (at, cell) in placement.cells {
-            let at = [at.x, at.y, at.z];
-            // A bed's head follows with the server's update; stairs that change shape next to a
-            // new one change at once.
-            if at != target && (name.ends_with("_bed") || is_rail) {
-                continue;
-            }
-            plan.push((cell, at));
-        }
+        let cells = placement.into_iter().flat_map(|placement| placement.cells);
+        plan.extend(cells.map(|(at, cell)| (cell, [at.x, at.y, at.z])));
     }
 
-    /// Whether the client predicts that placing `state` against `hit` succeeds. This is
-    /// intentionally limited to facts the client itself can know: a replaceable target
-    /// cell and the inside-player collision check. Directional block properties are
-    /// chosen by the server and are not inferred here.
     /// The block at `at` after the clicks of this tick so far: the world only takes what they
     /// placed and broke once the tick is over (`click_twice_place`, `click_dig_place`).
     fn block_now(
@@ -3340,44 +3488,74 @@ impl LocalPlayer {
         }
     }
 
+    /// Whether the client predicts that placing `state` against `hit` succeeds. This is
+    /// intentionally limited to facts the client itself can know: a replaceable target
+    /// cell, what holds the block and the inside-player collision check.
     fn placement_succeeds(
         &self,
         view: &WorldCollider<'_>,
         hit: &BlockHit,
         state: mako_world_v774::BlockState,
     ) -> bool {
-        let (dx, dy, dz) = hit.face.offset();
-        let clicked = self.block_now(view, hit.pos);
-        let snow_target = snow_layer_target_override(view.registry, hit.face, clicked, state);
-        let use_clicked = snow_target.unwrap_or_else(|| {
-            clicked.is_some_and(|current| view.registry.is_replaceable(current))
-        });
-        let (x, y, z) = if use_clicked {
-            (hit.pos[0], hit.pos[1], hit.pos[2])
-        } else {
-            (hit.pos[0] + dx, hit.pos[1] + dy, hit.pos[2] + dz)
+        let click = self.placement_click(hit, hit.pos);
+        let found = mako_integrated_server::v774::find_target(
+            view.registry,
+            Some(&view.world.registries),
+            &mut ClientPlacementWorld { player: self, view },
+            state,
+            click,
+        );
+        let Some(found) = found else {
+            return false;
         };
-        // Missing/out-of-height cells are not evidence of air, so they fail closed here.
-        // The oracle-pinned snow-stacking target is already occupied by the layer it
-        // increments (`stack_snow_layer_two` and `stack_snow_layer_seven`); that does
-        // not make layers two through eight replaceable for other items. A same-type
-        // slab target is also occupied when the click fills its missing half
-        // (`audit_slab_separated_merge`).
-        let target_state = self.block_now(view, [x, y, z]);
-        let slab_merge = slab_merge_target(view.registry, hit.face, state, target_state);
-        let replaceable = snow_target == Some(true)
-            || slab_merge
-            || target_state.is_some_and(|current| view.registry.is_replaceable(current));
-        if !replaceable
-            || !placement_supported(
-                view.registry,
-                |x, y, z| self.block_now(view, [x, y, z]),
-                state,
-                x,
-                y,
-                z,
-            )
-        {
+        let at = [found.at.x, found.at.y, found.at.z];
+        if !self.can_stand(view, state, at, hit.face) {
+            return false;
+        }
+        if let Some(grown) = found.grown {
+            self.plan_single(grown, at);
+        } else {
+            self.plan_placement(view, hit, state, at);
+            let bed = view
+                .registry
+                .short_name(state)
+                .is_some_and(|name| name.ends_with("_bed"));
+            // No room for the head.
+            if bed && self.placed_plan.borrow().is_empty() {
+                return false;
+            }
+        }
+        self.placed.set(Some((state, at)));
+        true
+    }
+
+    fn plan_single(&self, state: mako_world_v774::BlockState, at: [i32; 3]) {
+        let mut plan = self.placed_plan.borrow_mut();
+        plan.clear();
+        plan.push((state, at));
+    }
+
+    /// Whether `state` stays in the cell and nobody stands in its way.
+    fn can_stand(
+        &self,
+        view: &WorldCollider<'_>,
+        state: mako_world_v774::BlockState,
+        [x, y, z]: [i32; 3],
+        face: Dir,
+    ) -> bool {
+        let light = view
+            .world
+            .sky_light(x, y, z)
+            .max(view.world.block_light(x, y, z));
+        let mut spot = Spot {
+            registry: view.registry,
+            tags: Some(&view.world.registries),
+            block_at: |x, y, z| self.block_now(view, [x, y, z]),
+            at: [x, y, z],
+            light: light.map_or(0..=15, |light| light..=light),
+            face,
+        };
+        if !spot.holds(state) {
             return false;
         }
         let physics = classify_block(view.registry, state);
@@ -3387,18 +3565,42 @@ impl LocalPlayer {
         let player = self.player.aabb();
         // `place_inside_remote_player` sends Use Item On without a swing when another
         // player's box overlaps the full-block target cell.
-        let fits = boxes.is_empty()
+        boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
                 && !boxes.iter().any(|block| {
                     self.pick_targets(view.world).any(|target| {
                         target.id != self.entity_id && target.bounds.intersects(block)
                     })
-                }));
-        if fits {
-            self.placed.set(Some((state, [x, y, z])));
-            self.plan_placement(view, hit, state, [x, y, z]);
+                }))
+    }
+
+    /// A lily pad or frogspawn goes on top of the still water or ice the player looks at.
+    fn float_succeeds(&self, world: &impl CollisionWorld, item: &str) -> bool {
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let hit = raycast_still_water(
+            world,
+            view,
+            self.eye_array(),
+            view_vector(self.player.yaw, self.player.pitch),
+            self.player.attributes.block_interaction_range,
+            &mut self.raycast_scratch.borrow_mut(),
+        );
+        let (Some(hit), Some(state)) = (hit, view.registry.default_state(item)) else {
+            return false;
+        };
+        let at = [hit.pos[0], hit.pos[1] + 1, hit.pos[2]];
+        let free = view
+            .world
+            .block(at[0], at[1], at[2])
+            .is_some_and(|current| view.registry.can_replace(current, state));
+        if !free || !self.can_stand(&view, state, at, Dir::Up) {
+            return false;
         }
-        fits
+        self.placed.set(Some((state, at)));
+        self.plan_single(state, at);
+        true
     }
 
     /// What waxing, unwaxing, scraping or stripping the block under the crosshair looks and
@@ -3433,6 +3635,30 @@ impl LocalPlayer {
         self.tool_use.take()
     }
 
+    /// Puts the block of the last successful placement into the client's world.
+    fn show_placed(&mut self, sequence: i32, offhand: bool) {
+        if let Some((state, at)) = self.placed.take() {
+            self.hand_motion.used(offhand);
+            self.spend(offhand);
+            // The real client puts the block in its world right away, so a sneaking bridger stands
+            // on it the same tick. The server's block update, which it also sends to reject a
+            // placement, replaces the predicted state.
+            let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
+            for (cell, at) in plan {
+                self.predicted_placements.push((cell, at, sequence));
+                if let Ok(mut cells) = self.predicted_cells.lock() {
+                    cells.push(at);
+                }
+            }
+            self.motion_sounds.push(MotionSound {
+                kind: MotionKind::Place { state },
+                at: at.map(|v| f64::from(v) + 0.5),
+                probe: at.map(|v| f64::from(v) + 0.5),
+                tick: self.tick_count,
+            });
+        }
+    }
+
     /// One use attempt. Each hand first sends Use Item On for a block under the
     /// crosshair, including an empty hand (`empty_plain`). A block action or placement
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
@@ -3440,7 +3666,8 @@ impl LocalPlayer {
     /// `offhand_miss_stone`).
     fn use_item(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
-        let hit = aim.block;
+        // An entity only the weapon reaches still hides the block behind it.
+        let hit = aim.block.filter(|_| aim.entity.is_none());
         if let Some(target) = self.entity_to_use(world, aim) {
             self.use_on_entity(world, target, out);
             return;
@@ -3485,44 +3712,7 @@ impl LocalPlayer {
                         if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
                             self.tool_use = Some(used);
                         }
-                        if let Some((state, at)) = self.placed.take() {
-                            self.hand_motion.used(offhand);
-                            self.spend(offhand);
-                            // The real client puts the block in its world right away, so
-                            // a sneaking bridger stands on it the same tick. Only plain full
-                            // cubes are predicted: a block whose shape depends on the placement
-                            // (stairs, slabs, fences, doors, logs) waits for the server's state,
-                            // since a wrong guess would change collision for a tick. The
-                            // server's block update, which it also sends to reject a
-                            // placement, replaces the predicted state in the world.
-                            let plain = world.dig_world().is_some_and(|view| {
-                                view.registry
-                                    .state(state)
-                                    .is_some_and(|info| info.properties.is_empty())
-                                    && classify_block(view.registry, state).kind
-                                        == mako_physics_v774::BlockKind::Solid
-                            });
-                            let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
-                            if plain {
-                                self.predicted_placements.push((state, at, sequence));
-                                if let Ok(mut cells) = self.predicted_cells.lock() {
-                                    cells.push(at);
-                                }
-                            } else {
-                                for (cell, at) in plan {
-                                    self.predicted_placements.push((cell, at, sequence));
-                                    if let Ok(mut cells) = self.predicted_cells.lock() {
-                                        cells.push(at);
-                                    }
-                                }
-                            }
-                            self.motion_sounds.push(MotionSound {
-                                kind: MotionKind::Place { state },
-                                at: at.map(|v| f64::from(v) + 0.5),
-                                probe: at.map(|v| f64::from(v) + 0.5),
-                                tick: self.tick_count,
-                            });
-                        }
+                        self.show_placed(sequence, offhand);
                         return;
                     }
                     HitUseResult::Fail => return,
@@ -3566,7 +3756,7 @@ impl LocalPlayer {
             && !view.world.entities.iter().any(|entity| {
                 let name = view.world.registries.entity_type_name(entity.kind);
                 name.and_then(sizes::entity_size).is_some_and(|size| {
-                    let [x, y, z] = entity.position;
+                    let [x, y, z] = self.place_of(entity);
                     Aabb::from_feet(x, y, z, size.width, size.height).intersects(&space)
                 })
             })
@@ -3589,11 +3779,14 @@ impl LocalPlayer {
         if stack.is_empty() {
             return false;
         }
-        out.push(Outgoing::Interact(self.interactor.use_item_in(
-            hand,
-            self.player.yaw,
-            self.player.pitch,
-        )));
+        let packet = self
+            .interactor
+            .use_item_in(hand, self.player.yaw, self.player.pitch);
+        let sequence = match &packet {
+            InteractionPacket::UseItem(packet) => packet.sequence,
+            _ => 0,
+        };
+        out.push(Outgoing::Interact(packet));
         if self.cooling_down(stack, world) {
             return false;
         }
@@ -3605,6 +3798,11 @@ impl LocalPlayer {
         let pours = on_block && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
+        if name.is_some_and(|item| floats(item) && self.float_succeeds(world, item)) {
+            out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            self.show_placed(sequence, offhand);
+            return true;
+        }
         // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
         // `water_bucket_floor`).
         if thrown || pours || rocket {
@@ -3637,33 +3835,41 @@ impl LocalPlayer {
     /// item frames).
     fn entity_to_use(&self, world: &impl CollisionWorld, aim: Aim) -> Option<(i32, [f32; 3])> {
         let view = world.dig_world()?;
-        let hit = aim.entity?;
-        let entity = view.world.entities.get(hit.id)?;
-        let [x, y, z] = entity.position;
-        let eye = self.eye_array();
-        let length = match aim.block {
-            Some(block) => {
-                let d = [
-                    block.hit[0] - eye[0],
-                    block.hit[1] - eye[1],
-                    block.hit[2] - eye[2],
-                ];
-                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
-            }
-            None => self
-                .player
+        let hit = aim.entity.filter(|_| !aim.too_far)?;
+        if self.view.is_some() && !self.reaches(&hit.bounds) {
+            return None;
+        }
+        let [x, y, z] = if hit.id == self.entity_id {
+            self.player.position
+        } else {
+            self.place_of(view.world.entities.get(hit.id)?)
+        };
+        let (eye, look) = self.view_ray();
+        let length = aim.block.as_ref().map_or(
+            self.player
                 .attributes
                 .block_interaction_range
                 .max(self.player.attributes.entity_interaction_range),
-        };
-        let look = view_vector(self.player.yaw, self.player.pitch);
-        let point = entity_hit_point(eye, look, length, &hit.bounds);
+            |block| self.block_distance(block),
+        );
+        let start = std::array::from_fn(|axis| eye[axis] + look[axis] * aim.from);
+        let point = entity_hit_point(start, look, length - aim.from, &hit.bounds);
         let location = [
             (point[0] - x) as f32,
             (point[1] - y) as f32,
             (point[2] - z) as f32,
         ];
         Some((hit.id, location))
+    }
+
+    /// The own eyes are near enough to use what stands there. An attack from another entity's eyes
+    /// has no such limit (`use_near_*`, `use_far_*` in `camera_more.json`).
+    fn reaches(&self, bounds: &Aabb) -> bool {
+        let [x, y, z] = self.player.position;
+        let eye = [x, y + f64::from(self.player.eye_height()), z];
+        let near = bounds.closest_point(eye[0], eye[1], eye[2]);
+        let square: f64 = (0..3).map(|axis| (eye[axis] - near[axis]).powi(2)).sum();
+        square <= self.player.attributes.entity_interaction_range.powi(2)
     }
 
     /// Vanilla `startUseItem` on an entity: each hand in turn interacts with it, then uses
@@ -3891,6 +4097,17 @@ impl LocalPlayer {
         self.play_tick(input, world, moving, out);
     }
 
+    /// The entity the camera sits in; `None` puts it back into the player.
+    pub fn set_watched(&mut self, view: Option<Watched>) {
+        self.player.watched_eye = view.as_ref().map(|view| view.eye);
+        self.view = view;
+    }
+
+    /// The eased height of the camera above the feet of what it sits in.
+    pub fn camera_height(&self) -> f32 {
+        self.player.camera_eye_height_at(self.tick_fraction())
+    }
+
     fn play_tick(
         &mut self,
         input: Input,
@@ -3969,6 +4186,10 @@ impl LocalPlayer {
             dead: self.dead,
             riding: self.riding.is_some(),
         });
+        self.follow_others(world);
+        // By id, also when one with a lower id came into view later (`order_a`, `order_ab`).
+        self.pushing.sort_unstable();
+        self.push_apart(world);
     }
 
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
@@ -4031,12 +4252,13 @@ impl LocalPlayer {
                 }
                 let packet = ride.mount.move_packet();
                 ride.mount.set_keys(rider_keys(input));
+                let tapped = self.player.tap_forward(input, false);
                 ride.sprint = ride.mount.kind == MountKind::Camel
                     && input.forward
                     && !input.backward
-                    && (ride.sprint || input.sprint);
+                    && (ride.sprint || input.sprint || tapped);
                 ride.mount.sprinting = ride.sprint;
-                self.player.sprinting = ride.sprint;
+                self.player.set_sprinting(ride.sprint);
                 (tick, Some(packet))
             }
             RideKind::Passive(ride) => {
@@ -4095,7 +4317,7 @@ impl LocalPlayer {
         self.player.spectator = self.game_mode == GAME_MODE_SPECTATOR;
         let tick = self
             .player
-            .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
+            .tick_pushed(input, moving, &[], &self.spin_targets);
         self.report_flight(out);
         self.track_motion_sounds(world, tick.fall_damage);
         for _ in 0..self.rockets {
@@ -4374,6 +4596,11 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
         }
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        // A block that would hold the player cannot be placed into them.
+        !self.has_cell(x, y, z) && self.world.suffocates(x, y, z)
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         !self.hold_chunk && self.world.is_loaded(chunk_x, chunk_z)
     }
@@ -4472,20 +4699,14 @@ impl BlockPredictions {
 }
 
 /// The world the client has drawn, seen by the placement rules.
-struct ClientPlacementWorld<'a>(&'a World);
-
-impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_> {
-    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
-        self.0.block(x, y, z)
-    }
+struct ClientPlacementWorld<'a, 'w> {
+    player: &'a LocalPlayer,
+    view: &'a WorldCollider<'w>,
 }
 
-/// A world of air, for the rules that only look at the click.
-struct EmptyPlacementWorld;
-
-impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
-    fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
-        Some(mako_world_v774::AIR)
+impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_, '_> {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
+        self.player.block_now(self.view, [x, y, z])
     }
 }
 
@@ -5503,7 +5724,7 @@ mod tests {
     #[test]
     fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
         let (mut local, _) = joined();
-        local.player.sprinting = true;
+        local.player.set_sprinting(true);
         for real in [1.075, 1.1125, 1.13125, 1.140625] {
             local.tick_fov();
             assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
@@ -6234,8 +6455,8 @@ mod tests {
         let mut out = Vec::new();
         local.select_slot(4);
         let aim = Aim {
-            block: None,
             entity: Some(entity),
+            ..Aim::default()
         };
         local.attack(&world(), aim, &mut out);
         let packets = interactions(&out);

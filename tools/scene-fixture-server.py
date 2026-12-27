@@ -2,7 +2,7 @@
 """Offline 1.8.9 server that builds a screenshot scenario's world, for our side of the comparison.
 
 It reads a scenario from `crates/mako-difftest/scenarios/1.8.9-shots` (blocks, start pose, time,
-weather), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
+weather, hotbar items without enchantments or names), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
 and the start position, and then only keeps the connection open.
 
     python3 tools/scene-fixture-server.py PORT scenario.json
@@ -99,6 +99,9 @@ def serve(sock):
     sock.sendall(frame(0x05, struct.pack(">q", 0)))
     start = scenario["start"]
     sock.sendall(fx.position_look(start["x"], start["y"], start["z"], start["yaw"], start["pitch"]))
+    for stack in scenario.get("hotbar", []):
+        item = struct.pack(">hbhb", stack["item"], stack.get("count", 1), stack.get("damage", 0), 0)
+        sock.sendall(frame(0x2F, struct.pack(">bh", 0, 36 + stack["slot"]) + item))
     blocks = world_blocks()
     for cx in range(-RADIUS, RADIUS + 1):
         for cz in range(-RADIUS, RADIUS + 1):

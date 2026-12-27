@@ -187,6 +187,8 @@ struct Inner {
     uploads: Vec<(u16, Option<Image>)>,
     /// The 64 x 64 skin in each skin slot, for building 3D skin layers again when the mod changes.
     skin_images: FxHashMap<u16, Image>,
+    /// The face written into the GUI atlas for each skin slot, to write again after a new atlas.
+    faces: FxHashMap<u16, Image>,
 }
 
 #[derive(Debug)]
@@ -336,6 +338,7 @@ impl Skins {
                 others: FxHashMap::default(),
                 uploads: Vec::new(),
                 skin_images: FxHashMap::default(),
+                faces: FxHashMap::default(),
             }),
         }
     }
@@ -559,23 +562,36 @@ impl Skins {
                     None => inner.skin_images.remove(&slot),
                 };
                 inner.uploads.push((slot, skin));
-                if key.0 == Kind::Skin
-                    && let (Some(face), Some(origin)) =
-                        (heads::face(&image), heads::slot_origin(slot))
-                {
-                    let face = mako_assets::Image {
+                let face = (key.0 == Kind::Skin)
+                    .then(|| heads::face(&image))
+                    .flatten()
+                    .map(|face| Image {
                         width: heads::HEAD_SIZE,
                         height: heads::HEAD_SIZE,
                         rgba: face.to_vec(),
-                    };
-                    renderer.set_gui_region(origin.0, origin.1, &face);
-                }
+                    });
+                match face {
+                    Some(face) => {
+                        write_face(renderer, slot, &face);
+                        inner.faces.insert(slot, face)
+                    }
+                    None => inner.faces.remove(&slot),
+                };
                 let frame = inner.frame;
                 inner.slots[usize::from(slot)] = Some((key.clone(), frame));
                 inner.states.insert(key, State::Ready(slot));
             } else {
                 inner.states.insert(key, State::Missing);
             }
+        }
+    }
+
+    pub fn redraw_faces(&self, renderer: &Renderer) {
+        let Ok(inner) = self.inner.lock() else {
+            return;
+        };
+        for (slot, face) in &inner.faces {
+            write_face(renderer, *slot, face);
         }
     }
 
@@ -611,6 +627,12 @@ impl Skins {
         inner.decoded.push(key.clone());
         inner.states.insert(key, State::Decoded(image));
         true
+    }
+}
+
+fn write_face(renderer: &Renderer, slot: u16, face: &Image) {
+    if let Some((x, y)) = heads::slot_origin(slot) {
+        renderer.set_gui_region(x, y, face);
     }
 }
 

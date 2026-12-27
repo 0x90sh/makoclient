@@ -282,7 +282,7 @@ pub fn worn(item: &str) -> Option<WornModel> {
     worn_by(item, 0)
 }
 
-fn worn_by(item: &str, owner: u128) -> Option<WornModel> {
+pub fn worn_by(item: &str, owner: u128) -> Option<WornModel> {
     let item = get(item)?;
     let texture = slots().want(&item)?;
     Some(WornModel {

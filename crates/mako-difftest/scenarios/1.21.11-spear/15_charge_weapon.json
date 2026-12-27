@@ -1,0 +1,32 @@
+{
+ "name": "charge_weapon",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]},
+  {"tick": 5, "commands": ["item replace entity @p weapon.mainhand with minecraft:diamond_sword[minimum_attack_charge=0.8f]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 40, "keys": "C"},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 1, "keys": "C", "yaw": 180},
+  {"ticks": 2, "keys": ""},
+  {"ticks": 20, "keys": "C"},
+  {"ticks": 10, "keys": "", "yaw": 0},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 12, "keys": "L", "pitch": 60},
+  {"ticks": 10, "keys": ""}
+ ]
+}

@@ -16,6 +16,7 @@ pub const HOTBAR_SLOTS: i16 = 9;
 const ACTION_START_DESTROY: i32 = 0;
 const ACTION_CANCEL_DESTROY: i32 = 1;
 const ACTION_STOP_DESTROY: i32 = 2;
+const ACTION_STAB: i32 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InteractionPacket {
@@ -266,6 +267,19 @@ impl Interactor {
                 }
             }
         }
+    }
+
+    /// A click with a spear: the stab and a swing.
+    pub fn stab(&mut self) -> [InteractionPacket; 2] {
+        self.cooldown.reset();
+        self.attacks = self.attacks.wrapping_add(1);
+        let stab = InteractionPacket::Action(PlayerAction {
+            status: ACTION_STAB,
+            location: BlockPos { x: 0, y: 0, z: 0 },
+            face: 0,
+            sequence: 0,
+        });
+        [stab, self.swing()]
     }
 
     pub fn continue_attack(
