@@ -117,8 +117,14 @@ fn wire(packet: &Outgoing) -> Result<(i64, String)> {
 /// The chunks of a scene: stone in the four layers above height 0.
 fn world(scene: &Value, blocks: &BlockRegistry) -> Result<World> {
     let mut names: Vec<String> = (0..ENTITY_TYPES).map(|id| format!("mako:{id}")).collect();
-    names[5] = "minecraft:armor_stand".into();
-    names[150] = "minecraft:zombie".into();
+    for (id, name) in [
+        (5, "armor_stand"),
+        (30, "cow"),
+        (100, "pig"),
+        (150, "zombie"),
+    ] {
+        names[id] = format!("minecraft:{name}");
+    }
     let types = Registry {
         id: "minecraft:entity_type".into(),
         entries: names
@@ -312,10 +318,12 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
             }
         }
         motions.track(&world.entities);
+        motions.advance(TICK, &world.entities);
         if let Some(watched) = &mut watched {
             watched.follow(&world, &motions);
         }
         local.set_watched(watched.clone());
+        local.gather_pushers(&world, "MakoOracle");
         {
             let collider = WorldCollider::new(&world, &blocks);
             local.advance(TICK, input, &collider, &mut out);
@@ -374,6 +382,6 @@ fn a_camera_in_an_entity_stops_the_reports_and_aims_the_clicks() -> Result {
     }
     println!("{scenes} scenes, {ticks} ticks, {packets} packets");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(scenes >= 25, "{scenes}");
+    assert_eq!(scenes, 34);
     Ok(())
 }
