@@ -755,8 +755,12 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
     MotionRules {
         head_limit: if matches!(name, "minecraft:player" | "minecraft:mannequin") {
             AVATAR_HEAD_LIMIT
-        } else if name == "minecraft:happy_ghast" {
-            // The body is always where it looks (`ride_gaps`: turned 30, 60, 90 by packets).
+        } else if matches!(
+            name,
+            "minecraft:happy_ghast" | "minecraft:nautilus" | "minecraft:zombie_nautilus"
+        ) {
+            // The body is always where it looks (`ride_gaps`: turned 30, 60, 90 by packets;
+            // `1.21.11-shots-newmobs/nautilus_*`: no head turn in 984 recorded frames).
             0.0
         } else {
             HEAD_LIMIT

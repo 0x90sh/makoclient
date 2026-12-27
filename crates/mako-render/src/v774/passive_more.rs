@@ -833,9 +833,9 @@ fn pig_layers(look: &Look, out: &mut Layers) {
         2 => tex!("pig/warm_pig.png"),
         _ => tex!("pig/temperate_pig.png"),
     };
-    out.push(Layer::base(path, [64, 32]));
+    out.push(Layer::base(path, [64, 64]));
     if look.saddled {
-        out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 32]).on(SADDLE, 0.0));
+        out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 64]).on(SADDLE, 0.0));
     }
 }
 
@@ -940,7 +940,7 @@ pub static MORE_MODELS: &[PModel] = &[
         tropical_layers,
         0.0,
     ),
-    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.5).with_baby(Baby::Quad),
+    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.7).with_baby(Baby::Quad),
     model(
         "minecraft:copper_golem",
         1.0,
