@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{Direction, placement_supported, snow_layer_target_override};
@@ -154,11 +156,41 @@ pub enum SessionError {
     Closed,
 }
 
+/// How far around a player the server sends the world and lets it live, in chunks. The player's
+/// Render Distance and Simulation Distance change it while the server runs.
+#[derive(Debug)]
+pub struct Distances {
+    view: AtomicI32,
+    simulation: AtomicI32,
+}
+
+impl Distances {
+    pub fn new(view: i32, simulation: i32) -> Self {
+        Self {
+            view: AtomicI32::new(view),
+            simulation: AtomicI32::new(simulation),
+        }
+    }
+
+    pub fn set(&self, view: i32, simulation: i32) {
+        self.view.store(view, Ordering::Relaxed);
+        self.simulation.store(simulation, Ordering::Relaxed);
+    }
+}
+
+/// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks.
+const AT_ONCE: i32 = 8;
+/// How much of a tick the chunks beyond may take, and how many they are at most.
+const STREAM_TIME: Duration = Duration::from_millis(10);
+const STREAM_CHUNKS: usize = 64;
+
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     pub brand: String,
     pub dimension: Dimension,
     pub view_distance: i32,
+    /// Takes the place of `view_distance` where the player sets the distances.
+    pub distances: Option<Arc<Distances>>,
     pub place_state: u32,
     pub item_blocks: HashMap<i32, u32>,
     pub motd: String,
@@ -180,6 +212,7 @@ impl Default for ServerConfig {
             brand: "mako".into(),
             dimension: Dimension::OVERWORLD,
             view_distance: 8,
+            distances: None,
             place_state: 1,
             item_blocks: HashMap::new(),
             motd: "Mako Client".into(),
@@ -192,6 +225,19 @@ impl Default for ServerConfig {
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
         }
+    }
+}
+
+impl ServerConfig {
+    fn view(&self) -> i32 {
+        let live = self.distances.as_ref();
+        live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
+    }
+
+    /// How far things live around a player.
+    pub fn simulation(&self) -> i32 {
+        let live = self.distances.as_ref();
+        live.map_or(self.view_distance, |d| d.simulation.load(Ordering::Relaxed))
     }
 }
 
@@ -293,6 +339,7 @@ pub struct Session {
     on_ground: bool,
     center: (i32, i32),
     radius: i32,
+    simulation: i32,
     loaded: HashSet<(i32, i32)>,
     next_teleport: i32,
     inventory: InventoryState,
@@ -492,6 +539,7 @@ impl Session {
             on_ground: false,
             center: (0, 0),
             radius: 0,
+            simulation: 0,
             loaded: HashSet::new(),
             next_teleport: 1,
             inventory: InventoryState::default(),
@@ -1144,8 +1192,11 @@ impl Session {
         save: Option<&SaveTarget>,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let client = i32::from(self.client_view_distance).max(2);
-        self.radius = self.config.view_distance.clamp(2, 32).min(client);
+        self.radius = self.wanted_radius();
+        self.simulation = match &self.config.distances {
+            Some(_) => self.config.simulation().clamp(2, 32),
+            None => self.radius,
+        };
         self.position = world.spawn_point();
         if let Some(save) = save {
             self.restore(save);
@@ -1161,7 +1212,7 @@ impl Session {
             world_names: vec![registries::OVERWORLD.into()],
             max_players: 20,
             view_distance: self.radius,
-            simulation_distance: self.radius,
+            simulation_distance: self.simulation,
             reduced_debug_info: false,
             respawn_screen: true,
             limited_crafting: false,
@@ -1496,6 +1547,64 @@ impl Session {
         })
     }
 
+    /// The distance the player set, or the server's, no more than the client asked for at login.
+    fn wanted_radius(&self) -> i32 {
+        let view = self.config.view().clamp(2, 32);
+        if self.config.distances.is_some() {
+            return view;
+        }
+        view.min(i32::from(self.client_view_distance).max(2))
+    }
+
+    /// Follows the player's distances and sends some of the chunks that are still missing.
+    pub fn follow_distances(
+        &mut self,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.phase != Phase::Play || self.config.distances.is_none() {
+            return Ok(());
+        }
+        let radius = self.wanted_radius();
+        if radius != self.radius {
+            self.radius = radius;
+            out.send(&play_cb::SetChunkCacheRadius {
+                view_distance: radius,
+            })?;
+            self.stream_chunks(world, out)?;
+        }
+        let simulation = self.config.simulation().clamp(2, 32);
+        if simulation != self.simulation {
+            self.simulation = simulation;
+            out.send(&play_cb::SetSimulationDistance {
+                distance: simulation,
+            })?;
+        }
+        let side = 2 * self.radius as usize + 1;
+        if self.loaded.len() >= side * side {
+            return Ok(());
+        }
+        let (cx, cz) = self.center;
+        let r = self.radius;
+        let mut missing: Vec<(i32, i32)> = (cx - r..=cx + r)
+            .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
+            .filter(|chunk| !self.loaded.contains(chunk))
+            .collect();
+        missing.sort_by_key(|&(x, z)| (x - cx).pow(2) + (z - cz).pow(2));
+        let begun = Instant::now();
+        let mut size = 0;
+        out.send(&play_cb::ChunkBatchStart)?;
+        for (x, z) in missing.into_iter().take(STREAM_CHUNKS) {
+            out.send(&world.chunk_packet(x, z))?;
+            self.loaded.insert((x, z));
+            size += 1;
+            if begun.elapsed() >= STREAM_TIME {
+                break;
+            }
+        }
+        out.send(&play_cb::ChunkBatchFinished { size })
+    }
+
     fn stream_chunks(
         &mut self,
         world: &mut ServerWorld,
@@ -1525,6 +1634,7 @@ impl Session {
         let fresh: Vec<(i32, i32)> = wanted
             .into_iter()
             .filter(|c| !self.loaded.contains(c))
+            .filter(|&(x, z)| (x - cx).abs().max((z - cz).abs()) <= AT_ONCE)
             .collect();
         if fresh.is_empty() {
             return Ok(());
@@ -2875,6 +2985,37 @@ mod tests {
             play_cb::Login::decode(&out.own[0]).unwrap().view_distance,
             3
         );
+        assert_eq!(session.loaded_chunks(), 7 * 7);
+    }
+
+    #[test]
+    fn the_players_distances_are_followed_while_playing() {
+        let distances = Arc::new(Distances::new(10, 5));
+        let mut session = Session::new(ServerConfig {
+            distances: Some(distances.clone()),
+            ..ServerConfig::default()
+        });
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let login = play_cb::Login::decode(&out.own[0]).unwrap();
+        assert_eq!((login.view_distance, login.simulation_distance), (10, 5));
+        assert_eq!(session.loaded_chunks(), 17 * 17, "the near ones at once");
+        let run = |session: &mut Session, world: &mut ServerWorld| {
+            let mut out = Output::default();
+            session.follow_distances(world, &mut out).unwrap();
+            out
+        };
+        let mut turns = 0;
+        while session.loaded_chunks() < 21 * 21 {
+            run(&mut session, &mut world);
+            turns += 1;
+            assert!(turns <= 21 * 21);
+        }
+        assert!(run(&mut session, &mut world).own.is_empty());
+        distances.set(3, 7);
+        let ids = ids(&run(&mut session, &mut world));
+        assert_eq!(ids[0], play_cb::SetChunkCacheRadius::ID);
+        assert_eq!(*ids.last().unwrap(), play_cb::SetSimulationDistance::ID);
         assert_eq!(session.loaded_chunks(), 7 * 7);
     }
 
