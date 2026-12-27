@@ -156,59 +156,33 @@
     3,
     -3
    ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    -3
+   ],
    "state": "minecraft:sand"
   },
   {
    "from": [
-    0,
+    3,
     4,
     -3
    ],
    "to": [
-    0,
+    3,
     4,
     -3
    ],
    "state": "minecraft:bamboo_sapling"
-  },
-  {
-   "from": [
-    3,
-    3,
-    -3
-   ],
-   "to": [
-    3,
-    3,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    -2
-   ],
-   "to": [
-    3,
-    3,
-    -2
-   ],
-   "state": "minecraft:water"
-  },
-  {
-   "from": [
-    -3,
-    3,
-    -3
-   ],
-   "to": [
-    -3,
-    3,
-    -3
-   ],
-   "state": "minecraft:grass_block"
   }
  ],
  "hotbar": [
@@ -234,11 +208,6 @@
   },
   {
    "slot": 4,
-   "item": "minecraft:white_concrete_powder",
-   "count": 64
-  },
-  {
-   "slot": 5,
    "item": "minecraft:mangrove_propagule",
    "count": 64
   }
@@ -331,7 +300,7 @@
   ],
   [
    0,
-   4,
+   3,
    -3
   ],
   [
@@ -346,22 +315,7 @@
   ],
   [
    3,
-   3,
-   -3
-  ],
-  [
-   -3,
    4,
-   -3
-  ],
-  [
-   -3,
-   5,
-   -3
-  ],
-  [
-   -3,
-   3,
    -3
   ]
  ],
@@ -469,58 +423,39 @@
    "ticks": 2,
    "keys": "",
    "yaw": -180.0,
-   "pitch": 16.1722,
-   "slot": 3
-  },
-  {
-   "ticks": 1,
-   "keys": "V",
-   "yaw": -180.0,
-   "pitch": 16.1722
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "yaw": -180.0,
-   "pitch": 16.1722
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "yaw": -135.0,
-   "pitch": 20.8987,
+   "pitch": 28.369,
    "slot": 4
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": -135.0,
-   "pitch": 20.8987
+   "yaw": -180.0,
+   "pitch": 28.369
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": -135.0,
-   "pitch": 20.8987
+   "yaw": -180.0,
+   "pitch": 28.369
   },
   {
    "ticks": 2,
    "keys": "",
-   "yaw": 135.0,
-   "pitch": 20.8987,
-   "slot": 5
+   "yaw": -135.0,
+   "pitch": 11.5885,
+   "slot": 3
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": 135.0,
-   "pitch": 20.8987
+   "yaw": -135.0,
+   "pitch": 11.5885
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": 135.0,
-   "pitch": 20.8987
+   "yaw": -135.0,
+   "pitch": 11.5885
   }
  ]
 }

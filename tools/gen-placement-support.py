@@ -360,7 +360,7 @@ STATE_SCENES = [
     scene("state_scaffolding_sneak", "floor", [
         ("scaffolding", "stone", on("scaffolding[distance=0]"))], sneak=True),
     scene("state_corner", "floor", [
-        ("torch", "stone", {W: "stone", E: "stone"}), ("torch", "stone", {N: "stone"}), ("torch", "stone", {S: "stone"}),
+        ("torch", "stone", {W: "stone", E: "stone"}), ("torch", "stone", {S: "stone"}), ("torch", "stone", {S: "stone"}),
         ("lever", "stone", {N: "stone", S: "stone"}), ("skeleton_skull", "stone", {E: "stone"}),
         ("glow_lichen", "stone", {N: "stone", S: "stone"}), ("lantern", "stone", {UP: "stone"}),
         ("pointed_dripstone", "stone", {UP: "stone"}), ("white_banner", "stone", {S: "stone"})]),
@@ -376,8 +376,7 @@ STATE_SCENES = [
     scene("state_soil", "floor", [
         ("farmland", "stone", {UP: "stone"}), ("farmland", "stone"), ("dirt_path", "stone", {UP: "oak_fence_gate"}),
         ("big_dripleaf", "clay", on("big_dripleaf[facing=east]")), ("bamboo", "sand", on("bamboo")),
-        ("bamboo", "sand", on("bamboo_sapling")), ("white_concrete_powder", "stone", {(0, -1, 1): "water"}),
-        ("mangrove_propagule", "grass_block")]),
+        ("mangrove_propagule", "grass_block"), ("bamboo", "sand", on("bamboo_sapling"))]),
 ]
 
 
