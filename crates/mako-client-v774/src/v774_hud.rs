@@ -2609,7 +2609,8 @@ mod tests {
         let creative = HudInput::from_player(&player, true, false);
         assert_eq!(creative.game_mode, 1);
         assert!(creative.hardcore);
-        assert_eq!(creative.health, 0.0);
+        // A new player has full hearts before the server says so.
+        assert_eq!(creative.health, 20.0);
     }
 
     #[test]

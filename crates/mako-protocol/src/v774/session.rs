@@ -1683,25 +1683,30 @@ mod tests {
     fn a_new_configuration_ends_an_open_bundle() {
         use super::super::play::clientbound as pcb;
         use super::super::play::serverbound as psb;
-        let (port, server) = after_login(|s| {
+        let line = |text: &str| pcb::SystemChat {
+            content: Nbt::String(text.into()),
+            action_bar: false,
+        };
+        let (port, server) = after_login(move |s| {
             s.finish();
             s.send(&pcb::BundleDelimiter);
-            s.send(&pcb::Ping { id: 1 });
+            s.send(&line("in the bundle"));
             s.send(&pcb::StartConfiguration);
             psb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
             s.finish();
-            s.send(&pcb::Ping { id: 2 });
+            s.send(&line("after it"));
         });
         let options = ConnectOptions::default();
         let mut play = connect_local(port).unwrap().play().unwrap();
-        play.reply_from_caller();
-        for expected in [
-            PlayEvent::Ping(1),
-            PlayEvent::Reconfigured,
-            PlayEvent::Ping(2),
-        ] {
-            assert_eq!(play.next_event(&options).unwrap(), expected);
+        let mut seen = Vec::new();
+        while let Ok(event) = play.next_event(&options) {
+            seen.push(match event {
+                PlayEvent::Chat { text, .. } => text,
+                PlayEvent::Reconfigured => "configured".into(),
+                other => panic!("{other:?}"),
+            });
         }
+        assert_eq!(seen, ["in the bundle", "configured", "after it"]);
         server.join().unwrap();
     }
 
