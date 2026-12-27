@@ -16,7 +16,7 @@ First filled in on 2026-12-10 from main at #229.
 | 2. Combat | 86 % | 91 % |
 | 3. World and blocks | 73 % | 64 % |
 | 4. Entities | 97 % | 76 % |
-| 5. Inventory and items | 82 % | 72 % |
+| 5. Inventory and items | 82 % | 68 % |
 | 6. HUD | 85 % | 76 % |
 | 7. Screens and menus | 76 % | 80 % |
 | 8. Sound | 93 % | 100 % |
