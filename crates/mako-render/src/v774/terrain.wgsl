@@ -41,10 +41,9 @@ fn block_texel(along: vec2<f32>, middles: vec4<f32>) -> vec4<f32> {
     let texel = mix(tile.xy, tile.zw, along);
     let dx = dpdx(texel);
     let dy = dpdy(texel);
-    let width = clamp(
+    let width = max(
         vec2<f32>(length(vec2<f32>(dx.x, dy.x)), length(vec2<f32>(dx.y, dy.y))),
         vec2<f32>(1e-6),
-        vec2<f32>(1.0),
     );
     let border = floor(texel + 0.5);
     let sharp = border + clamp((texel - border) / width, vec2<f32>(-0.5), vec2<f32>(0.5));

@@ -278,7 +278,10 @@ impl Animator {
                     y: animation.y,
                     size: animation.size,
                     rgba: &animation.frames[frame as usize],
-                    mips: animation.mips.get(frame as usize).map_or(&[], Vec::as_slice),
+                    mips: animation
+                        .mips
+                        .get(frame as usize)
+                        .map_or(&[], Vec::as_slice),
                 });
             }
         }
