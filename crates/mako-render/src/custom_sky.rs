@@ -2,11 +2,15 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use mako_assets::Image;
+use rayon::prelude::*;
 use thiserror::Error;
 
 pub const MAX_LAYERS: usize = 16;
 pub const MAX_PROPERTIES_BYTES: usize = 16 * 1024;
 pub const MAX_TOTAL_TEXELS: u64 = 48 * 1024 * 1024;
+/// The widest texture every graphics card we support takes.
+const MAX_EDGE: u32 = 8192;
+const DECODE_TEXELS: u64 = 64 * 1024 * 1024;
 const MAX_LAYER_INDEX: u32 = 31;
 const MAX_SOURCE_LEN: usize = 256;
 const MAX_SPEED: f32 = 100.0;
@@ -304,17 +308,60 @@ fn load_with_budget(read: &mut impl FnMut(&str) -> Option<Vec<u8>>, budget: u64)
     Vec::new()
 }
 
+/// A sky picture of a pack, not decoded yet.
+struct Source {
+    path: String,
+    bytes: Vec<u8>,
+    texels: u64,
+    face: u32,
+    halvings: u32,
+}
+
+impl Source {
+    fn texels(&self) -> u64 {
+        self.texels >> (2 * self.halvings)
+    }
+
+    fn can_halve(&self) -> bool {
+        (self.face >> self.halvings).is_multiple_of(2)
+    }
+
+    fn decode(&self) -> Option<Arc<Image>> {
+        let mut image = mako_assets::decode_png_limited(&self.bytes, MAX_EDGE)
+            .inspect_err(|error| log::warn!("skipping custom sky {}: {error}", self.path))
+            .ok()?;
+        for _ in 0..self.halvings {
+            image = crate::atlas::downsample(&image);
+        }
+        valid_cube(&image).then(|| Arc::new(image))
+    }
+}
+
+/// Halves the largest pictures until all of them fit into `budget`; smaller faces look softer, but
+/// a pack with big skies still shows them.
+fn fit(sources: &mut [Source], budget: u64) {
+    while sources.iter().map(Source::texels).sum::<u64>() > budget {
+        let Some(largest) = sources
+            .iter_mut()
+            .filter(|source| source.can_halve())
+            .max_by_key(|source| source.texels())
+        else {
+            return;
+        };
+        largest.halvings += 1;
+    }
+}
+
 fn load_root(
     root: &str,
     read: &mut impl FnMut(&str) -> Option<Vec<u8>>,
     budget: u64,
 ) -> Vec<PackLayer> {
     let folder = format!("{root}/sky/world0");
-    let mut layers = Vec::new();
-    let mut images: Vec<(String, Arc<Image>)> = Vec::new();
-    let mut texels = 0u64;
+    let mut layers: Vec<(LayerProps, usize)> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     for index in 0..=MAX_LAYER_INDEX {
-        if layers.len() == MAX_LAYERS || texels >= budget {
+        if layers.len() == MAX_LAYERS {
             break;
         }
         let file = format!("{folder}/sky{index}.properties");
@@ -328,46 +375,85 @@ fn load_root(
                 continue;
             }
         };
-        let Some(source) = resolve_source(root, &folder, index, props.source.as_deref()) else {
+        let Some(path) = resolve_source(root, &folder, index, props.source.as_deref()) else {
             log::warn!("skipping custom sky layer {file}: bad source path");
             continue;
         };
-        let image = match images.iter().find(|(path, _)| *path == source) {
-            Some((_, image)) => image.clone(),
-            None => {
-                let Some(bytes) = read(&source) else {
-                    log::warn!("skipping custom sky layer {file}: {source} is missing");
-                    continue;
-                };
-                let image = match mako_assets::decode_png(&bytes) {
-                    Ok(image) if valid_cube(&image) => image,
-                    Ok(image) => {
-                        log::warn!(
-                            "skipping custom sky layer {file}: {source} is {}x{}, not a 3x2 cube",
-                            image.width,
-                            image.height
-                        );
-                        continue;
-                    }
-                    Err(error) => {
-                        log::warn!("skipping custom sky layer {file}: {error}");
-                        continue;
-                    }
-                };
-                let size = u64::from(image.width) * u64::from(image.height);
-                if texels + size > budget {
-                    log::warn!("skipping custom sky layer {file}: sky textures are too large");
-                    continue;
-                }
-                texels += size;
-                let image = Arc::new(image);
-                images.push((source, image.clone()));
-                image
-            }
+        if let Some(known) = sources.iter().position(|source| source.path == path) {
+            layers.push((props, known));
+            continue;
+        }
+        let Some(bytes) = read(&path) else {
+            log::warn!("skipping custom sky layer {file}: {path} is missing");
+            continue;
         };
-        layers.push(PackLayer { props, image });
+        let Some((width, height)) = mako_assets::png_size(&bytes) else {
+            log::warn!("skipping custom sky layer {file}: {path} is not a PNG");
+            continue;
+        };
+        let face = width / 3;
+        if face == 0 || width > MAX_EDGE || width != face * 3 || height != face * 2 {
+            log::warn!(
+                "skipping custom sky layer {file}: {path} is {width}x{height}, not a 3x2 cube of at most {MAX_EDGE}"
+            );
+            continue;
+        }
+        layers.push((props, sources.len()));
+        sources.push(Source {
+            path,
+            bytes,
+            texels: u64::from(width) * u64::from(height),
+            face,
+            halvings: 0,
+        });
     }
+    fit(&mut sources, budget);
+    let images = decode(&sources, budget);
     layers
+        .into_iter()
+        .filter_map(|(props, source)| {
+            let image = images.get(source)?.clone()?;
+            Some(PackLayer { props, image })
+        })
+        .collect()
+}
+
+/// The pictures that fit into `budget`. Several are decoded at once, but only as many as take
+/// `DECODE_TEXELS` before they are halved.
+fn decode(sources: &[Source], budget: u64) -> Vec<Option<Arc<Image>>> {
+    let mut images = Vec::with_capacity(sources.len());
+    let mut used = 0;
+    let mut rest = sources;
+    while !rest.is_empty() {
+        let mut texels = 0;
+        let batch = rest
+            .iter()
+            .take_while(|source| {
+                texels += source.texels;
+                texels <= DECODE_TEXELS
+            })
+            .count()
+            .max(1);
+        let (now, later) = rest.split_at(batch);
+        let fits: Vec<(&Source, bool)> = now
+            .iter()
+            .map(|source| {
+                let fits = used + source.texels() <= budget;
+                if fits {
+                    used += source.texels();
+                } else {
+                    log::warn!("skipping custom sky {}: too large", source.path);
+                }
+                (source, fits)
+            })
+            .collect();
+        images.par_extend(
+            fits.into_par_iter()
+                .map(|(source, fits)| fits.then(|| source.decode()).flatten()),
+        );
+        rest = later;
+    }
+    images
 }
 
 pub fn approach(current: f32, target: f32, dt: f32, transition: f32) -> f32 {
@@ -849,13 +935,55 @@ mod tests {
                 Some(png(6, 4))
             }
         };
-        assert_eq!(load_with_budget(&mut read, 50).len(), 2);
-        assert_eq!(load_with_budget(&mut read, 23).len(), 0);
+        // Sixteen pictures of 24 texels: all halved to 6, and only as many as fit.
+        let halved = load_with_budget(&mut read, 50);
+        assert_eq!(halved.len(), 8);
+        assert!(
+            halved
+                .iter()
+                .all(|l| (l.image.width, l.image.height) == (3, 2))
+        );
+        assert_eq!(load_with_budget(&mut read, 5).len(), 0);
+        assert_eq!(load_with_budget(&mut read, 1000)[0].image.width, 6);
     }
 
     #[test]
-    fn oversized_textures_are_refused_by_the_decoder() {
-        let huge = png(mako_assets::MAX_IMAGE_SIZE + 3, 2);
+    fn only_the_largest_skies_are_halved() {
+        let mut read = |path: &str| match path.rsplit('/').next()? {
+            "sky0.properties" | "sky1.properties" => Some(Vec::new()),
+            "sky0.png" => Some(png(24, 16)),
+            "sky1.png" => Some(png(6, 4)),
+            _ => None,
+        };
+        let widths = |layers: Vec<PackLayer>| -> Vec<u32> {
+            layers.iter().map(|layer| layer.image.width).collect()
+        };
+        assert_eq!(widths(load_with_budget(&mut read, 408)), [24, 6]);
+        assert_eq!(widths(load_with_budget(&mut read, 407)), [12, 6]);
+    }
+
+    /// PvP packs ship skies of 6144x4096; they were refused.
+    #[test]
+    fn a_sky_wider_than_other_textures_is_shown() {
+        let wide = png(4098, 2732);
+        let layers = load_pack_layers(|path| match path.rsplit('/').next()? {
+            "sky1.properties" => Some(Vec::new()),
+            "sky1.png" => Some(wide.clone()),
+            _ => None,
+        });
+        assert_eq!(layers.len(), 1);
+        assert_eq!(
+            (layers[0].image.width, layers[0].image.height),
+            (4098, 2732)
+        );
+    }
+
+    #[test]
+    fn oversized_textures_are_refused() {
+        // Only the start of the file is looked at before it is refused.
+        let mut huge = png(3, 2);
+        huge[16..20].copy_from_slice(&(MAX_EDGE + 1).to_be_bytes());
+        huge[20..24].copy_from_slice(&((MAX_EDGE + 1) / 3 * 2).to_be_bytes());
         let layers = load_pack_layers(|path| {
             if path.ends_with(".properties") {
                 Some(Vec::new())

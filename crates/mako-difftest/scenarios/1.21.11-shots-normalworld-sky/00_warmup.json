@@ -1,0 +1,51 @@
+{
+ "name": "00_warmup",
+ "start": {
+  "x": 600.5,
+  "y": 90,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    599,
+    89,
+    -1
+   ],
+   "to": [
+    601,
+    89,
+    1
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "settle": 200,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival",
+    "time set noon",
+    "effect give @a minecraft:resistance 1000 5 true",
+    "clear @a"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode creative"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "loaded"
+  }
+ ],
+ "selected": 0,
+ "loose": true,
+ "harness_normal_world": true,
+ "harness_view_distance": 16
+}
