@@ -226,6 +226,11 @@ impl DroppedItems {
             let Some(kind) = world.entity_name(entity.id) else {
                 continue;
             };
+            if let Some(state) = super::carried_block(kind, entity) {
+                let key = self.state_key(state);
+                self.ensure(&key, bake);
+                self.key = key;
+            }
             if kind == super::fishing::BOBBER {
                 self.ensure(super::fishing::CAST_ROD, bake);
             }
