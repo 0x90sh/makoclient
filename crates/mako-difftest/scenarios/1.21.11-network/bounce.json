@@ -390,5 +390,969 @@
     1
    ]
   ]
+ },
+ {
+  "name": "bounce_id_50",
+  "stage": "play",
+  "track": true,
+  "end": 4800,
+  "end_ticks": 496,
+  "script": [
+   {
+    "at": 600,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 71,
+      "pos": [
+       0.5,
+       4.5,
+       0.5
+      ]
+     },
+     {
+      "kind": "raw",
+      "id": 97,
+      "hex": "32080701010000ff"
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 2250,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3750,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bounce_id_51",
+  "stage": "play",
+  "track": true,
+  "end": 4800,
+  "end_ticks": 496,
+  "script": [
+   {
+    "at": 600,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 51,
+      "type": 71,
+      "pos": [
+       0.5,
+       4.5,
+       0.5
+      ]
+     },
+     {
+      "kind": "raw",
+      "id": 97,
+      "hex": "33080701010000ff"
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 51,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport_entity",
+    "id": 51,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 2250,
+    "kind": "teleport_entity",
+    "id": 51,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "teleport_entity",
+    "id": 51,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3750,
+    "kind": "teleport_entity",
+    "id": 51,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bounce_id_52",
+  "stage": "play",
+  "track": true,
+  "end": 4800,
+  "end_ticks": 496,
+  "script": [
+   {
+    "at": 600,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 52,
+      "type": 71,
+      "pos": [
+       0.5,
+       4.5,
+       0.5
+      ]
+     },
+     {
+      "kind": "raw",
+      "id": 97,
+      "hex": "34080701010000ff"
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 52,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport_entity",
+    "id": 52,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 2250,
+    "kind": "teleport_entity",
+    "id": 52,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "teleport_entity",
+    "id": 52,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3750,
+    "kind": "teleport_entity",
+    "id": 52,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bounce_id_53",
+  "stage": "play",
+  "track": true,
+  "end": 4800,
+  "end_ticks": 496,
+  "script": [
+   {
+    "at": 600,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 53,
+      "type": 71,
+      "pos": [
+       0.5,
+       4.5,
+       0.5
+      ]
+     },
+     {
+      "kind": "raw",
+      "id": 97,
+      "hex": "35080701010000ff"
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 53,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport_entity",
+    "id": 53,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 2250,
+    "kind": "teleport_entity",
+    "id": 53,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "teleport_entity",
+    "id": 53,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3750,
+    "kind": "teleport_entity",
+    "id": 53,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bounce_id_50_later",
+  "stage": "play",
+  "track": true,
+  "end": 4800,
+  "end_ticks": 496,
+  "script": [
+   {
+    "at": 1650,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 71,
+      "pos": [
+       0.5,
+       4.5,
+       0.5
+      ]
+     },
+     {
+      "kind": "raw",
+      "id": 97,
+      "hex": "32080701010000ff"
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 2550,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 3300,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 4050,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 4800,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.02,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     -0.3,
+     0.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "slide_speeds",
+  "stage": "play",
+  "track": true,
+  "end": 11550,
+  "end_ticks": 631,
+  "script": [
+   {
+    "at": 600,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 71,
+      "pos": [
+       0.5,
+       4.1,
+       0.5
+      ]
+     },
+     {
+      "kind": "raw",
+      "id": 97,
+      "hex": "32080701010000ff"
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.1,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2250,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.05,
+     0.0,
+     0.0
+    ],
+    "ground": false
+   },
+   {
+    "at": 3000,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.02,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3750,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.012,
+     0.0,
+     0.0
+    ],
+    "ground": false
+   },
+   {
+    "at": 4500,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.008,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   },
+   {
+    "at": 5250,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.006,
+     0.0,
+     0.0
+    ],
+    "ground": false
+   },
+   {
+    "at": 6000,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.005,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   },
+   {
+    "at": 6750,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.004,
+     0.0,
+     0.0
+    ],
+    "ground": false
+   },
+   {
+    "at": 7500,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.0035,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   },
+   {
+    "at": 8250,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.003,
+     0.0,
+     0.0
+    ],
+    "ground": false
+   },
+   {
+    "at": 9000,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.0025,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   },
+   {
+    "at": 9750,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.002,
+     0.0,
+     0.0
+    ],
+    "ground": false
+   },
+   {
+    "at": 10500,
+    "kind": "teleport_entity",
+    "id": 50,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "motion": [
+     0.001,
+     0.0,
+     0.0
+    ],
+    "ground": true
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
  }
 ]
