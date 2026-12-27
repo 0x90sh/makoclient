@@ -37,6 +37,8 @@ use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
 use crate::render_scale::{self, ScaledScene};
 use crate::v774::end_flash::{EndFlash, FlashRenderer};
 
+mod handover;
+
 pub const POST_MOTION_BLUR: u8 = 1;
 pub const POST_PANORAMA: u8 = 2;
 pub const POST_MENU_BLUR: u8 = 4;

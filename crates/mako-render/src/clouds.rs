@@ -409,6 +409,11 @@ impl CloudRenderer {
         }
     }
 
+    #[cfg(test)]
+    pub fn layer(&self) -> Option<CloudLayer> {
+        self.layer
+    }
+
     pub fn set_layer(&mut self, layer: Option<CloudLayer>) {
         self.layer = layer;
     }

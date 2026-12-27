@@ -3818,7 +3818,7 @@ fn modern_session(renderer: &mut Renderer, atlas: &mako_assets::BlockAtlas) -> R
             .advance_fades(0.75, Vec3::new(0.0, 80.0, 0.0), 1.0);
         renderer.capture(&camera)?;
     }
-    crate::v774_game::leave_renderer(renderer);
+    renderer.leave_game();
     renderer.set_block_atlas(atlas)?;
     // What the 1.8.9 game sets again when it joins and on every frame.
     renderer.set_ambient_light(0.0);
