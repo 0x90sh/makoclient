@@ -127,10 +127,16 @@ fn read_frame(stream: &mut TcpStream) -> Option<(i64, Vec<u8>)> {
     Some((i64::from(data[0]), data[1..].to_vec()))
 }
 
+/// What a client sent to `replay`: the handshake's body and the packets in the shape of
+/// `sent_before_play`.
+pub struct Served {
+    pub handshake: Vec<u8>,
+    pub sent: Vec<Sent>,
+}
+
 /// Plays the server's side of a recorded connection up to the end of configuration to whoever
-/// connects to the port; the handle gives what it sent, in the shape of `sent_before_play`, and
-/// the handshake's body.
-pub fn replay(connection: &Value) -> (u16, JoinHandle<(Vec<Sent>, Vec<u8>)>) {
+/// connects to the port.
+pub fn replay(connection: &Value) -> (u16, JoinHandle<Served>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let events = connection["events"].as_array().unwrap().clone();
@@ -173,7 +179,7 @@ pub fn replay(connection: &Value) -> (u16, JoinHandle<(Vec<Sent>, Vec<u8>)>) {
                 hex: hex(&body),
             });
         }
-        (sent, handshake)
+        Served { handshake, sent }
     });
     (port, handle)
 }

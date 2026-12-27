@@ -39,7 +39,7 @@ fn the_offered_packs_we_have_are_confirmed_like_the_real_client_does() {
             ..ConnectOptions::default()
         };
         let session = v774::connect("127.0.0.1", port, "MakoOracle", 0, None, &options).unwrap();
-        let (sent, _) = server.join().unwrap();
+        let sent = server.join().unwrap().sent;
         let answers = |sent: &[network_fixture::Sent]| -> Vec<String> {
             sent.iter()
                 .filter(|p| p.state == "config" && p.id == CONFIG_KNOWN_PACKS)
@@ -79,7 +79,7 @@ fn without_the_games_data_no_pack_is_confirmed() {
         &ConnectOptions::default(),
     )
     .unwrap();
-    let (sent, _) = server.join().unwrap();
+    let sent = server.join().unwrap().sent;
     let answer = sent
         .iter()
         .find(|p| p.state == "config" && p.id == CONFIG_KNOWN_PACKS)
