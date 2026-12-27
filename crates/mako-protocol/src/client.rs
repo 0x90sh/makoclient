@@ -54,6 +54,8 @@ const MOB_ARMOR_STAND: u8 = 30;
 const MAX_BOSSES: usize = 64;
 const CHAT_ACTION_BAR: i8 = 2;
 
+/// One change for the game. The rare large payloads are boxed, because every event takes the size
+/// of the largest one in the channel to the game thread.
 #[derive(Debug, Clone)]
 pub enum ServerEvent {
     ResourcePack(crate::play::clientbound::ResourcePackSend),
@@ -262,7 +264,7 @@ pub enum ServerEvent {
     },
     SignText {
         position: [i32; 3],
-        lines: [String; 4],
+        lines: Box<[String; 4]>,
     },
     BlockAction {
         position: [i32; 3],
@@ -314,7 +316,7 @@ pub enum ServerEvent {
     },
     Team {
         name: String,
-        action: TeamAction,
+        action: Box<TeamAction>,
     },
     TabHeaderFooter {
         header: String,
@@ -1320,7 +1322,7 @@ impl ReadLoop {
             })?,
             ClientboundPacket::UpdateSign(p) => self.emit(ServerEvent::SignText {
                 position: [p.position.x, p.position.y, p.position.z],
-                lines: p.lines,
+                lines: Box::new(p.lines),
             })?,
             ClientboundPacket::BlockAction(p) => self.emit(ServerEvent::BlockAction {
                 position: [p.position.x, p.position.y, p.position.z],
@@ -1345,7 +1347,7 @@ impl ReadLoop {
             }
             ClientboundPacket::Teams(p) => self.emit(ServerEvent::Team {
                 name: p.name,
-                action: p.action,
+                action: Box::new(p.action),
             })?,
             ClientboundPacket::PlayerListHeaderFooter(p) => {
                 self.emit(ServerEvent::TabHeaderFooter {
@@ -1488,6 +1490,11 @@ mod tests {
             }
         );
         assert_eq!(spawned_mob_kind(53), EntityKind::Mob { kind: 53 });
+    }
+
+    #[test]
+    fn events_stay_small_in_the_channel() {
+        assert!(size_of::<ServerEvent>() <= 96);
     }
 
     #[test]
@@ -2647,13 +2654,10 @@ mod tests {
             expect_event(&conn),
             ServerEvent::DisplayObjective { slot: 1, .. }
         ));
-        assert!(matches!(
-            expect_event(&conn),
-            ServerEvent::Team {
-                action: TeamAction::Remove,
-                ..
-            }
-        ));
+        let ServerEvent::Team { action, .. } = expect_event(&conn) else {
+            panic!("expected Team");
+        };
+        assert_eq!(*action, TeamAction::Remove);
         assert!(matches!(
             expect_event(&conn),
             ServerEvent::TabHeaderFooter { .. }

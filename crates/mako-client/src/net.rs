@@ -988,7 +988,7 @@ impl NetSession {
                 apply_tile_entity(world, position, &data, &mut changes.dirty);
             }
             ServerEvent::SignText { position, lines } => {
-                apply_sign(world, position, lines);
+                apply_sign(world, position, *lines);
             }
             ServerEvent::BlockAction {
                 position,
@@ -1070,7 +1070,7 @@ impl NetSession {
             ServerEvent::DisplayObjective { slot, objective } => {
                 world.scoreboard.set_display(slot, &objective);
             }
-            ServerEvent::Team { name, action } => world.scoreboard.apply_team(&name, action),
+            ServerEvent::Team { name, action } => world.scoreboard.apply_team(&name, *action),
             ServerEvent::TabHeaderFooter { header, footer } => {
                 changes.ui.push(UiEvent::TabHeaderFooter { header, footer });
             }
