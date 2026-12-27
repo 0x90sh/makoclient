@@ -2,7 +2,7 @@
 //! options have some and where the box goes is recorded on the real client
 //! (`1.21.11-screens-tips`, run 52135532123).
 
-use mako_render::Ui;
+use mako_render::{Ui, Weight};
 
 use crate::game_options::GameOptions;
 use crate::v774_chat::{FlatSpan, draw_tooltip, wrap_spans};
@@ -12,6 +12,7 @@ use crate::widgets::Rect;
 
 /// Real tooltips keep a 170 wide line (runs 50960239749, 50995912492).
 const LINE_W: f32 = 170.0;
+const TEXT_SIZE: f32 = 8.0;
 /// From the box's place to the cursor that [`draw_tooltip`] wants for it.
 const TO_CURSOR: f32 = 14.0;
 /// A box that would end below this distance from the bottom goes above the widget: one ending 37
