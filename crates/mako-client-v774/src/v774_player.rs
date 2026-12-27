@@ -4276,9 +4276,7 @@ impl LocalPlayer {
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
             // and off the ground until the tick the screen closes). A slot the server does not know
             // is told all the same (`state_rejoin` in `scenarios/1.21.11-network`).
-            if let Some(packet) = self.owed_slot() {
-                out.push(Outgoing::Interact(InteractionPacket::HeldSlot(packet)));
-            }
+            self.send_selected_before(out.len(), out);
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
