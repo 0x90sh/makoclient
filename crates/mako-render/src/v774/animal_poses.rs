@@ -366,10 +366,6 @@ pub fn bat(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
             j.angles.x = turn(line);
         });
     }
-    rig.with("head", |j| {
-        j.angles.x += pose.head_pitch.to_radians();
-        j.angles.y = pose.head_yaw.to_radians();
-    });
     rig.with("feet", |j| j.angles.x = turn(FEET));
     rig.pair("wing", |j, side| j.angles.y = -side * turn(WING));
     rig.pair("wing_tip", |j, side| j.angles.y = -side * turn(TIP));
@@ -422,117 +418,171 @@ pub fn salmon(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 
 pub fn pufferfish(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.lean = Mat4::from_translation(Vec3::Y * (pose.age * 0.05).cos() * 0.08);
+    let wave = (pose.age * 0.2).sin() * 0.4 - 0.2;
+    for name in ["small_left_fin", "mid_left_blue_fin", "left_blue_fin"] {
+        rig.with(name, |j| j.angles.z = wave);
+    }
+    for name in ["small_right_fin", "mid_right_blue_fin", "right_blue_fin"] {
+        rig.with(name, |j| j.angles.z = -wave);
+    }
 }
 
 pub fn tadpole(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.with("tail", |j| j.angles.y = tail_beat(pose, 0.3, 0.25));
 }
 
-/// A frog's walk: 1.25 seconds over 16.7 units of walking, full at two fifths of a run.
+/// A frog's walk: 1.25 seconds over 16.7 units of walking, full at two fifths of a run. Straight
+/// lines between the points went through 159 recorded frames within 0.2 degrees
+/// (`1.21.11-model-animals/04_moves`, oracle run 52126931690). Its head never turns.
 pub fn frog(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
-    rig.with("head", |j| {
-        j.angles.x = pose.head_pitch.to_radians();
-        j.angles.y = pose.head_yaw.to_radians();
-    });
     let amount = (pose.limb_amount * 2.5).min(1.0);
     if amount <= 0.0 {
         return;
     }
-    const LENGTH: f32 = 1.25;
-    let t = (pose.limb_swing * 0.075).rem_euclid(LENGTH);
-    let half = (t + LENGTH / 2.0).rem_euclid(LENGTH);
-    const PITCH: Line = &[
-        (0.0, 0.0),
-        (0.2917, -7.5),
-        (0.625, 0.0),
-        (0.9583, -7.5),
-        (1.25, 0.0),
-    ];
-    const TURN: Line = &[(0.0, 5.0), (0.625, -5.0), (1.25, 5.0)];
-    const ROLL: Line = &[
-        (0.0, 0.0),
-        (0.2917, 7.5),
-        (0.625, 0.0),
-        (0.9583, -7.5),
-        (1.25, 0.0),
-    ];
-    let turn = |line: Line, t: f32| along(line, t).to_radians() * amount;
-    rig.with("body", |j| {
-        j.angles.x = turn(PITCH, t);
-        j.angles.y = turn(TURN, t);
-        j.angles.z = turn(ROLL, t);
-    });
-    // The left arm and the right leg; the others follow half a walk later.
-    const ARM: [Line; 6] = [
-        &[
-            (0.0, 0.0),
-            (0.2917, -0.5),
-            (0.625, -0.5),
-            (0.9583, 0.5),
-            (1.25, 0.0),
-        ],
-        &[
-            (0.0, -0.1),
-            (0.2917, 0.25),
-            (0.625, -0.1),
-            (0.9583, -1.0),
-            (1.25, -0.1),
-        ],
-        &[(0.0, -2.0), (0.625, 2.0), (1.25, -2.0)],
-        &[
-            (0.0, 0.0),
-            (0.2917, 7.5),
-            (0.625, 0.0),
-            (0.7917, 22.5),
-            (1.125, -45.0),
-            (1.25, 0.0),
-        ],
-        &[(0.0, -5.0), (0.625, 0.0), (1.125, 0.0), (1.25, -5.0)],
-        &[(0.0, 0.0), (0.2917, -7.5), (0.625, 0.0), (1.25, 0.0)],
-    ];
-    const LEG: [Line; 4] = [
-        &[
-            (0.0, 0.0),
-            (0.1667, 0.0),
-            (0.4583, -2.0),
-            (0.7917, 0.0),
-            (1.25, 0.0),
-        ],
-        &[
-            (0.0, 1.2),
-            (0.1667, 2.0),
-            (0.4583, 1.0),
-            (0.7917, -1.0),
-            (1.25, 1.2),
-        ],
-        &[
-            (0.0, 0.0),
-            (0.1667, 0.0),
-            (0.2917, 45.0),
-            (0.625, -45.0),
-            (0.7917, 0.0),
-            (1.25, 0.0),
-        ],
-        &[(0.0, 0.0), (1.25, 0.0)],
-    ];
-    for (name, side, t) in [("left_arm", 1.0, t), ("right_arm", -1.0, half)] {
+    let t = (pose.limb_swing * 0.075).rem_euclid(1.25);
+    for (name, walk) in &FROG_WALK {
+        let [x, y, z, rx, ry, rz] = walk.map(|line| along(line, t) * amount);
         rig.with(name, |j| {
-            j.pivot.x += side * along(ARM[0], t) * amount;
-            j.pivot.y += along(ARM[1], t) * amount;
-            j.pivot.z += along(ARM[2], t) * amount;
-            j.angles.x = turn(ARM[3], t);
-            j.angles.y = side * turn(ARM[4], t);
-            j.angles.z = side * turn(ARM[5], t);
-        });
-    }
-    for (name, t) in [("left_leg", t), ("right_leg", half)] {
-        rig.with(name, |j| {
-            j.pivot.y += along(LEG[0], t) * amount;
-            j.pivot.z += along(LEG[1], t) * amount;
-            j.angles.x = turn(LEG[2], t);
+            j.pivot += Vec3::new(x, y, z);
+            j.angles += Vec3::new(rx, ry, rz) * PI / 180.0;
         });
     }
 }
+
+/// Pixels along x, y and z, then degrees about them.
+const FROG_WALK: [(&str, [Line; 6]); 5] = [
+    (
+        "body",
+        [
+            &[],
+            &[],
+            &[],
+            &[
+                (0.0, 0.0),
+                (0.2917, -7.5),
+                (0.625, 0.0),
+                (0.9583, -7.5),
+                (1.25, 0.0),
+            ],
+            &[(0.0, 5.0), (0.625, -5.0), (1.25, 5.0)],
+            &[(0.0, 0.0), (0.2917, 7.5), (0.9583, -7.5), (1.25, 0.0)],
+        ],
+    ),
+    (
+        "left_arm",
+        [
+            &[
+                (0.0, 0.0),
+                (0.2917, -0.5),
+                (0.625, -0.5),
+                (0.9583, 0.5),
+                (1.25, 0.0),
+            ],
+            &[
+                (0.0, -0.1),
+                (0.2917, 0.25),
+                (0.625, -0.1),
+                (0.9583, -1.0),
+                (1.25, -0.1),
+            ],
+            &[(0.0, -2.0), (0.625, 2.0), (1.25, -2.0)],
+            &[
+                (0.0, 0.0),
+                (0.2917, 7.5),
+                (0.625, 0.0),
+                (0.7917, 22.5),
+                (1.125, -45.0),
+                (1.25, 0.0),
+            ],
+            &[(0.0, -5.0), (0.625, 0.0), (1.125, 0.0), (1.25, -5.0)],
+            &[(0.0, 0.0), (0.2917, -7.5), (0.625, 0.0), (1.25, 0.0)],
+        ],
+    ),
+    (
+        "right_arm",
+        [
+            &[(0.0, 0.5), (0.2917, -0.5), (0.9583, 0.5), (1.25, 0.5)],
+            &[
+                (0.0, -0.1),
+                (0.2917, -1.0),
+                (0.625, -0.1),
+                (0.9583, 0.25),
+                (1.25, -0.1),
+            ],
+            &[(0.0, 2.0), (0.625, -2.0), (1.25, 2.0)],
+            &[
+                (0.0, 0.0),
+                (0.125, 22.5),
+                (0.4583, -45.0),
+                (0.625, 0.0),
+                (0.9583, 7.5),
+                (1.25, 0.0),
+            ],
+            &[(0.0, 0.0), (0.4583, 0.0), (0.625, 5.0), (1.25, 0.0)],
+            &[(0.0, 0.0), (0.625, 0.0), (0.9583, 7.5), (1.25, 0.0)],
+        ],
+    ),
+    (
+        "left_leg",
+        [
+            &[],
+            &[
+                (0.0, -0.1),
+                (0.1667, -0.1),
+                (0.4583, -2.0),
+                (0.7917, -0.1),
+                (1.25, -0.1),
+            ],
+            &[
+                (0.0, 1.2),
+                (0.1667, 2.0),
+                (0.4583, 1.06),
+                (0.7917, -1.0),
+                (1.25, 1.2),
+            ],
+            &[
+                (0.0, 0.0),
+                (0.1667, 0.0),
+                (0.2917, 45.0),
+                (0.625, -45.0),
+                (0.7917, 0.0),
+                (1.25, 0.0),
+            ],
+            &[],
+            &[],
+        ],
+    ),
+    (
+        "right_leg",
+        [
+            &[],
+            &[
+                (0.0, -1.14),
+                (0.1667, -0.1),
+                (0.7917, -0.1),
+                (1.125, -2.0),
+                (1.25, -1.14),
+            ],
+            &[
+                (0.0, 0.11),
+                (0.1667, -1.0),
+                (0.7917, 2.0),
+                (1.125, 0.95),
+                (1.25, 0.11),
+            ],
+            &[
+                (0.0, -33.75),
+                (0.0417, -45.0),
+                (0.1667, 0.0),
+                (0.7917, 0.0),
+                (0.9583, 45.0),
+                (1.25, -33.75),
+            ],
+            &[],
+            &[],
+        ],
+    ),
+];
 
 pub fn parrot(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     const LEG: f32 = -0.0299;
@@ -639,7 +689,7 @@ pub fn camel(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
     });
 }
 
-/// A strider waddles: it sinks and rolls with every step and lifts its feet, and its bristles
+/// A strider turns its whole body to look and waddles: it sinks and rolls with every step and lifts its feet, and its bristles
 /// sway and bounce. Each number went through the recorded models within 0.0005
 /// (`1.21.11-model-mobs`, oracle run 52117287179).
 pub fn strider(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
@@ -648,7 +698,11 @@ pub fn strider(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     let (hop, roll) = ((step * 2.0).cos() * amount, (step * 2.0).sin() * amount);
     rig.with("body", |j| {
         j.pivot.y -= 4.0 * hop;
-        j.angles.z = 0.4 * roll;
+        j.angles = Vec3::new(
+            pose.head_pitch.to_radians(),
+            pose.head_yaw.to_radians(),
+            0.4 * roll,
+        );
     });
     rig.pair("leg", |j, side| {
         j.pivot.y -= side * 4.0 * step.sin() * amount;

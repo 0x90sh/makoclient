@@ -2278,8 +2278,6 @@ fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
             joint.pivot.y = pose.guardian.eye[1];
         }
         HostileAnim::BreezeHead => {
-            joint.angles.x = pose.head_pitch.to_radians();
-            joint.angles.y = pose.head_yaw.to_radians();
             joint.pivot.y -= breeze_rise(breeze_idle(pose.age));
         }
         HostileAnim::BreezeRods => {
@@ -2934,9 +2932,8 @@ const BREEZE_WIND_D: [Cube; 1] = [c([0.0, 40.0], [-9.20, -4.0, 0.0], [18.4, 8.0,
 const BREEZE_WIND_E: [Cube; 1] = [c([0.0, 18.0], [-7.25, -4.0, 0.0], [14.5, 8.0, 0.0])];
 
 static BREEZE_PARTS: [MobPart; 25] = [
-    part("head", &BREEZE_HEAD, [0.0, 4.0, 0.0])
-        .head()
-        .anim(PartAnim::Hostile(HostileAnim::BreezeHead)),
+    // Its head does not follow its look.
+    part("head", &BREEZE_HEAD, [0.0, 4.0, 0.0]).anim(PartAnim::Hostile(HostileAnim::BreezeHead)),
     part("rods", &[], [0.0, 8.0, 0.0]).anim(PartAnim::Hostile(HostileAnim::BreezeRods)),
     part("rod_1", &BREEZE_ROD, [2.5981, -3.0, 1.5])
         .rot(-PI + FRAC_PI_8, -FRAC_PI_3, PI)
@@ -3217,6 +3214,7 @@ const CREAKING_WALK_LEG_R: WalkLines = [
         (0.125, -49.6),
         (0.25, 0.0),
         (0.4583, 0.0),
+        (0.9167, 29.9),
         (1.0417, 54.9),
         (1.125, 25.6),
     ],

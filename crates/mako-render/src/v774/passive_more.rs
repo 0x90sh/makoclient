@@ -428,34 +428,34 @@ fn puffer_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: fish/tropical_a.png
-const TROP_A_BODY: [Cube; 1] = [c([0.0, 0.0], [-1.0, -1.5, 0.0], [2.0, 3.0, 6.0])];
+const TROP_A_BODY: [Cube; 1] = [c([0.0, 0.0], [-1.0, -1.5, -3.0], [2.0, 3.0, 6.0])];
 const TROP_A_TAIL: [Cube; 1] = [c([22.0, -6.0], [0.0, -1.5, 0.0], [0.0, 3.0, 6.0])];
-const TROP_A_FIN_R: [Cube; 1] = [c([2.0, 16.0], [-2.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
-const TROP_A_FIN_L: [Cube; 1] = [c([2.0, 12.0], [0.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
+const TROP_FIN_R: [Cube; 1] = [c([2.0, 16.0], [-2.0, -1.0, 0.0], [2.0, 2.0, 0.0])];
+const TROP_FIN_L: [Cube; 1] = [c([2.0, 12.0], [0.0, -1.0, 0.0], [2.0, 2.0, 0.0])];
 const TROP_A_TOP: [Cube; 1] = [c([10.0, -5.0], [0.0, -3.0, 0.0], [0.0, 3.0, 6.0])];
 
 // net: fish/tropical_b.png
-const TROP_B_BODY: [Cube; 1] = [c([0.0, 20.0], [-1.0, -3.0, 0.0], [2.0, 6.0, 6.0])];
+const TROP_B_BODY: [Cube; 1] = [c([0.0, 20.0], [-1.0, -3.0, -3.0], [2.0, 6.0, 6.0])];
 const TROP_B_TAIL: [Cube; 1] = [c([21.0, 16.0], [0.0, -3.0, 0.0], [0.0, 6.0, 5.0])];
-const TROP_B_FIN_R: [Cube; 1] = [c([2.0, 16.0], [-2.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
-const TROP_B_FIN_L: [Cube; 1] = [c([2.0, 12.0], [0.0, 0.0, 0.0], [2.0, 2.0, 0.0])];
-const TROP_B_TOP: [Cube; 1] = [c([20.0, 11.0], [0.0, -3.0, 0.0], [0.0, 5.0, 6.0])];
+const TROP_B_TOP: [Cube; 1] = [c([20.0, 11.0], [0.0, -4.0, 0.0], [0.0, 4.0, 6.0])];
+const TROP_B_LOW: [Cube; 1] = [c([20.0, 21.0], [0.0, 0.0, 0.0], [0.0, 5.0, 6.0])];
 
-static TROP_PARTS: [PPart; 10] = [
-    pp("body", &TROP_A_BODY, [0.0, 22.5, -3.0]),
-    pp("tail", &TROP_A_TAIL, [0.0, 22.5, 3.0]),
-    pp("right_fin", &TROP_A_FIN_R, [-1.0, 23.0, 0.0]).rot(0.0, 0.0, 0.7),
-    pp("left_fin", &TROP_A_FIN_L, [1.0, 23.0, 0.0]).rot(0.0, 0.0, -0.7),
-    pp("top_fin", &TROP_A_TOP, [0.0, 21.0, -3.0]),
-    pp("b_body", &TROP_B_BODY, [0.0, 19.0, -3.0]).mask(STATE_A),
+static TROP_PARTS: [PPart; 11] = [
+    pp("body", &TROP_A_BODY, [0.0, 22.0, 0.0]),
+    pp("tail", &TROP_A_TAIL, [0.0, 22.0, 3.0]),
+    pp("right_fin", &TROP_FIN_R, [-1.0, 22.5, 0.0]).rot(0.0, FRAC_PI_4, 0.0),
+    pp("left_fin", &TROP_FIN_L, [1.0, 22.5, 0.0]).rot(0.0, -FRAC_PI_4, 0.0),
+    pp("top_fin", &TROP_A_TOP, [0.0, 20.5, -3.0]),
+    pp("b_body", &TROP_B_BODY, [0.0, 19.0, 0.0]).mask(STATE_A),
     pp("b_tail", &TROP_B_TAIL, [0.0, 19.0, 3.0]).mask(STATE_A),
-    pp("b_right_fin", &TROP_B_FIN_R, [-1.0, 20.0, 0.0])
+    pp("b_right_fin", &TROP_FIN_R, [-1.0, 20.0, 0.0])
         .mask(STATE_A)
-        .rot(0.0, 0.0, 0.7),
-    pp("b_left_fin", &TROP_B_FIN_L, [1.0, 20.0, 0.0])
+        .rot(0.0, FRAC_PI_4, 0.0),
+    pp("b_left_fin", &TROP_FIN_L, [1.0, 20.0, 0.0])
         .mask(STATE_A)
-        .rot(0.0, 0.0, -0.7),
-    pp("b_top_fin", &TROP_B_TOP, [0.0, 15.0, -3.0]).mask(STATE_A),
+        .rot(0.0, -FRAC_PI_4, 0.0),
+    pp("b_top_fin", &TROP_B_TOP, [0.0, 16.0, -3.0]).mask(STATE_A),
+    pp("b_bottom_fin", &TROP_B_LOW, [0.0, 22.0, -3.0]).mask(STATE_A),
 ];
 
 const TROP_A_PATTERNS: [&str; 6] = [
@@ -610,8 +610,8 @@ fn camel_husk_layers(look: &Look, out: &mut Layers) {
 }
 
 // net: armadillo.png
-const ARMA_BODY: [Cube; 1] = [c([0.0, 20.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0])];
-const ARMA_SHELL: [Cube; 1] = [c([0.0, 40.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0]).grow(0.3)];
+const ARMA_SHELL: [Cube; 1] = [c([0.0, 20.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0]).grow(0.3)];
+const ARMA_BODY: [Cube; 1] = [c([0.0, 40.0], [-4.0, -7.0, -10.0], [8.0, 8.0, 12.0])];
 const ARMA_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, -10.0, -6.0], [10.0, 10.0, 10.0])];
 const ARMA_HEAD: [Cube; 1] = [c([43.0, 15.0], [-1.5, -1.0, -1.0], [3.0, 5.0, 2.0])];
 const ARMA_EAR_R: [Cube; 1] = [c([43.0, 10.0], [-2.0, -3.0, 0.0], [2.0, 5.0, 0.0])];
