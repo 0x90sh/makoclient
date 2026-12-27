@@ -103,8 +103,30 @@ pub fn shrink_panorama(faces: [Image; 6]) -> Option<[Image; 6]> {
     }))
 }
 
+/// The line the screen shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Label {
+    #[default]
+    Terrain,
+    /// Before the first Join Game, while the server configures the client.
+    Joining,
+    /// The same, for a player the server takes out of a world.
+    Reconfiguring,
+}
+
+impl Label {
+    fn text(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Terrain => ("multiplayer.downloadingTerrain", "Loading terrain..."),
+            Self::Joining => ("connect.joining", "Joining world..."),
+            Self::Reconfiguring => ("connect.reconfiguring", "Reconfiguring..."),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct LoadingScreen {
+    label: Label,
     since: Option<Instant>,
     waiting_since: Option<Instant>,
     placed_in_air: Option<bool>,
@@ -121,6 +143,13 @@ impl LoadingScreen {
         self.waiting_since = None;
         self.placed_in_air = None;
         self.backdrop = backdrop;
+        self.label = Label::Terrain;
+    }
+
+    /// No world until the next Join Game: the screen stays open for the configuration.
+    pub fn wait_for_server(&mut self, now: Instant, label: Label) {
+        self.begin(now, LoadingBackdrop::Plain);
+        self.label = label;
     }
 
     /// Game event 13, "start waiting for level chunks".
@@ -192,8 +221,16 @@ impl LoadingScreen {
         None
     }
 
-    /// `behind` says the renderer draws the panorama or the starfield under the interface.
-    pub fn draw(&self, ui: &mut Ui, lang: &Lang, art: &ContainerTextures, behind: bool) {
+    /// `behind` says the renderer draws the panorama or the starfield under the interface,
+    /// `labelled` that the line is not covered by another screen.
+    pub fn draw(
+        &self,
+        ui: &mut Ui,
+        lang: &Lang,
+        art: &ContainerTextures,
+        behind: bool,
+        labelled: bool,
+    ) {
         if !self.is_open() {
             return;
         }
@@ -212,12 +249,17 @@ impl LoadingScreen {
         if let Some(src) = texture {
             ui.sprite(0.0, 0.0, w, h, src, rgba(0xffffff, 1.0));
         }
-        let text = lang
-            .get("multiplayer.downloadingTerrain")
-            .map_or("Loading terrain...", String::as_str);
+        if !labelled {
+            return;
+        }
+        let (key, english) = self.label.text();
+        let text = lang.get(key).map_or(english, String::as_str);
         let width = ui.text_width(text, TITLE_SIZE, Weight::Regular);
         let x = (w / 2.0 - width / 2.0).floor();
-        let y = (h / 2.0 - 50.0).floor();
+        let y = match self.label {
+            Label::Reconfiguring => (h / 2.0).floor() - 25.0,
+            _ => (h / 2.0 - 50.0).floor(),
+        };
         // The real screen's line has the usual one pixel drop shadow.
         for (dx, colour) in [(1.0, SHADOW), (0.0, WHITE)] {
             ui.text(
@@ -385,8 +427,20 @@ mod tests {
         let mut screen = LoadingScreen::default();
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        screen.draw(&mut ui, &Lang::new(), &ContainerTextures::empty(), false);
+        screen.draw(
+            &mut ui,
+            &Lang::new(),
+            &ContainerTextures::empty(),
+            false,
+            true,
+        );
         screen.begin(Instant::now(), LoadingBackdrop::Nether);
-        screen.draw(&mut ui, &Lang::new(), &ContainerTextures::empty(), false);
+        screen.draw(
+            &mut ui,
+            &Lang::new(),
+            &ContainerTextures::empty(),
+            false,
+            true,
+        );
     }
 }
