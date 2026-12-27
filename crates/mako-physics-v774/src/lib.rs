@@ -52,7 +52,7 @@ pub use mount::{
     JumpCharge, Mount, MountKind, MountStats, Posture, Rear, RiderKeys, default_stats, mob_seat,
     rider_keys,
 };
-pub use placement::{one_more, slab_merge_target, snow_layer_target_override, wire_state};
+pub use placement::{one_more, snow_layer_target_override, wire_state};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
@@ -65,7 +65,7 @@ pub use raycast::{
 };
 pub use shot::{Shot, ShotKind, ShotPose};
 pub use still_water::{floats, raycast_still_water};
-pub use support::Spot;
+pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_wet};
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
     passenger_attachment, seat_offset, turn_with_boat,

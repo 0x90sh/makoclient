@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
-use mako_physics_v774::{Direction, Spot, snow_layer_target_override};
+use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
@@ -87,6 +87,8 @@ const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
 mod held;
 
+/// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
+const INPUT_SNEAK: u8 = 0x20;
 const HOTBAR_MENU_FIRST: usize = 36;
 const MAIN_HAND: i32 = 0;
 const EYE_HEIGHT: f64 = 1.62;
@@ -290,6 +292,7 @@ pub struct Session {
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
+    sneaking: bool,
     on_ground: bool,
     center: (i32, i32),
     radius: i32,
@@ -489,6 +492,7 @@ impl Session {
             position: [0.0; 3],
             yaw: 0.0,
             pitch: 0.0,
+            sneaking: false,
             on_ground: false,
             center: (0, 0),
             radius: 0,
@@ -1699,6 +1703,11 @@ impl Session {
                 }
                 Ok(())
             }
+            play_sb::PlayerInput::ID => {
+                let input = play_sb::PlayerInput::decode(payload)?;
+                self.sneaking = input.inputs & INPUT_SNEAK != 0;
+                Ok(())
+            }
             play_sb::SetHeldSlot::ID => {
                 let held = play_sb::SetHeldSlot::decode(payload)?;
                 self.inventory.set_held_slot(i32::from(held.slot));
@@ -2398,26 +2407,6 @@ impl Session {
         self.config.item_blocks.get(&held.item_id).copied()
     }
 
-    fn snow_layers(&self, state: u32) -> Option<u8> {
-        if self.config.blocks.short_name(state) != Some("snow") {
-            return None;
-        }
-        self.config.blocks.property(state, "layers")?.parse().ok()
-    }
-
-    fn stacked_snow_state(&self, clicked: Option<u32>, placed: u32) -> Option<u32> {
-        if self.config.blocks.short_name(placed) != Some("snow") {
-            return None;
-        }
-        let layers = self.snow_layers(clicked?)?;
-        if !(1..=7).contains(&layers) {
-            return None;
-        }
-        self.config
-            .blocks
-            .state_by_name(&format!("minecraft:snow[layers={}]", layers + 1))
-    }
-
     fn place_block(
         &mut self,
         action: &UseItemOn,
@@ -2458,53 +2447,39 @@ impl Session {
         let Some(face) = Direction::from_id(action.direction) else {
             return Ok(());
         };
-        let (dx, dy, dz) = face.offset();
         let state = self.held_state(action.hand);
-        if face == Direction::Up
-            && let Some(stacked) = state.and_then(|placed| self.stacked_snow_state(clicked, placed))
-            && self.within_reach(action.location)
-        {
-            self.change_block(action.location, stacked, world, out)?;
-            self.consume_held(out)?;
-            return out.send(&AcknowledgeBlockChange {
-                sequence: action.sequence,
-            });
-        }
-        // A snow layer item is the exception to one-layer snow replacement: clicking
-        // its top stacks it (`stack_snow_layer`), while a side click uses the ordinary
-        // neighbor cell (`stack_snow_layer_side`).
-        let use_clicked = state
-            .and_then(|placed| {
-                snow_layer_target_override(&self.config.blocks, face, clicked, placed)
-            })
-            .unwrap_or_else(|| {
-                state.zip(clicked).is_some_and(|(placed, current)| {
-                    self.config.blocks.can_replace(current, placed)
-                })
-            });
-        let target = if use_clicked {
-            action.location
-        } else {
+        let click = placement::PlacementClick {
+            clicked: action.location,
+            target: action.location,
+            face: action.direction,
+            cursor: action.cursor.map(f64::from),
+            yaw: self.yaw,
+            pitch: self.pitch,
+            sneaking: self.sneaking,
+        };
+        let blocks = &self.config.blocks;
+        let found =
+            state.and_then(|state| placement::find_target(blocks, None, world, state, click));
+        let (dx, dy, dz) = face.offset();
+        let target = found.map_or(
             BlockPos {
                 x: action.location.x + dx,
                 y: action.location.y + dy,
                 z: action.location.z + dz,
-            }
-        };
-        let placement = state.and_then(|state| {
-            placement::resolve(
-                &self.config.blocks,
-                world,
-                state,
-                placement::PlacementClick {
-                    clicked: action.location,
-                    target,
-                    face: action.direction,
-                    cursor: action.cursor.map(f64::from),
-                    yaw: self.yaw,
-                },
-            )
-        });
+            },
+            |found| found.at,
+        );
+        let placement = state
+            .zip(found)
+            .and_then(|(state, found)| match found.grown {
+                Some(grown) => Some(placement::Placement {
+                    cells: vec![(found.at, grown)],
+                }),
+                None => {
+                    let click = placement::PlacementClick { target, ..click };
+                    placement::resolve(blocks, None, world, state, click)
+                }
+            });
         let can_survive = state.is_some_and(|state| {
             Spot {
                 registry: &self.config.blocks,

@@ -36,6 +36,8 @@ use mako_world_v774::{
 };
 use serde_json::{Map, Value, json};
 
+mod game_blocks;
+
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-placement";
@@ -51,10 +53,13 @@ const SPECIAL: &str = "1.21.11-placement-special";
 /// server's tags.
 const SUPPORT: &str = "1.21.11-placement-support";
 const SUPPORT_TAGS: &str = "1.21.11-placement-support-tags";
-const FOLDERS: [&str; 4] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS];
+/// What a placed block turns to and builds on.
+const STATES: &str = "1.21.11-placement-states";
+/// Fences, panes and bars beside other blocks.
+const JOINS: &str = "1.21.11-placement-joins";
+const FOLDERS: [&str; 6] = [MORE, SPECIAL, SUPPORT, SUPPORT_TAGS, STATES, JOINS];
 
-/// Every block of the game with its properties, and the block every item places.
-const GAME_BLOCKS: &str = include_str!("../traces/1.21.11-block-place-probe/blocks.txt");
+/// The block every item places.
 const GAME_ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
 
 fn dir(kind: &str) -> PathBuf {
@@ -73,38 +78,6 @@ fn trace_path(name: &str) -> PathBuf {
     } else {
         dir("traces").join(format!("{name}.json"))
     }
-}
-
-/// Every block of the game with its real state ids, which light and tags go by.
-fn game_blocks() -> Result<Vec<u8>> {
-    let mut report = Map::new();
-    for line in GAME_BLOCKS.lines() {
-        let fields: Vec<&str> = line.split('|').collect();
-        let [name, properties, first, default] = fields[..] else {
-            return Err(line.into());
-        };
-        let properties: Vec<(&str, Vec<&str>)> = properties
-            .split(';')
-            .filter_map(|property| property.split_once(':'))
-            .map(|(key, values)| (key, values.split(',').collect()))
-            .collect();
-        let (first, default): (usize, usize) = (first.parse()?, default.parse()?);
-        let count: usize = properties.iter().map(|(_, values)| values.len()).product();
-        let states: Vec<Value> = (0..count)
-            .map(|index| {
-                let mut rest = index;
-                let mut given = Map::new();
-                for (key, values) in properties.iter().rev() {
-                    given.insert((*key).into(), values[rest % values.len()].into());
-                    rest /= values.len();
-                }
-                let id = first + index;
-                json!({"id": id, "default": id == default, "properties": given})
-            })
-            .collect();
-        report.insert(format!("minecraft:{name}"), json!({ "states": states }));
-    }
-    Ok(serde_json::to_vec(&Value::Object(report))?)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -278,7 +251,7 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
 
 /// The default state of a block in the real client's list.
 fn game_properties(short: &str) -> BTreeMap<String, String> {
-    let Some(line) = GAME_BLOCKS
+    let Some(line) = game_blocks::BLOCKS
         .lines()
         .find(|line| line.split('|').next() == Some(short))
     else {
@@ -569,14 +542,16 @@ impl Fixture {
             }
         }
         let items = scenario_items(scenario);
-        let whole_game = scenario["name"]
-            .as_str()
-            .is_some_and(|name| name.starts_with("support_"));
-        let blocks = BlockRegistry::from_blocks_report(&if whole_game {
-            game_blocks()?
+        let whole_game = scenario["name"].as_str().is_some_and(|name| {
+            ["support_", "state_", "join_"]
+                .iter()
+                .any(|start| name.starts_with(start))
+        });
+        let blocks = if whole_game {
+            game_blocks::game()?.registry
         } else {
-            block_report(&items, &states)
-        })?;
+            BlockRegistry::from_blocks_report(&block_report(&items, &states))?
+        };
         let items_report = item_report(&items);
         let items = ItemRegistry::from_items_report(&items_report)?;
 
@@ -1207,22 +1182,27 @@ fn client_state(fixture: &Fixture, pos: BlockPos) -> String {
         .unwrap_or_else(|| "<none>".to_string())
 }
 
-/// What a replay compares of a cell on the tick of the click.
-#[derive(Clone, Copy, PartialEq)]
-enum Compare {
-    State,
-    /// Only whether something was placed.
-    Placed,
+/// Kelp and hanging or climbing vines start at a random age.
+fn without_random_age(state: &str) -> String {
+    let name = state.split('[').next().unwrap_or(state);
+    if name != "minecraft:kelp" && !name.ends_with("_vines") {
+        return state.to_string();
+    }
+    let digits = |rest: &str| {
+        rest.find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len())
+    };
+    match state.split_once("age=") {
+        Some((before, rest)) => format!("{before}age=?{}", &rest[digits(rest)..]),
+        None => state.to_string(),
+    }
 }
 
 /// Replays one scenario. With `predictions`, the client shows its own placements at once as
 /// the real one does, and on every tick where the real client's world (the `probe` of the
 /// trace, read on the client) changes a cell or ours does, the two states of that cell are
 /// compared and a difference is added to the list.
-fn replay_checking(
-    path: &Path,
-    mut predictions: Option<(&mut Vec<String>, Compare)>,
-) -> Result<Vec<String>> {
+fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
     let trace_path = trace_path(name);
@@ -1364,7 +1344,7 @@ fn replay_checking(
                 player.crouching = false;
                 local.replace_physics(player);
             }
-            if let Some((list, compare)) = &mut predictions {
+            if let Some(list) = predictions.as_deref_mut() {
                 let oracle: Vec<String> = want["probe"]
                     .as_array()
                     .ok_or("probe")?
@@ -1383,11 +1363,8 @@ fn replay_checking(
                     let oracle_changed = previous_oracle
                         .get(index)
                         .is_some_and(|before| *before != oracle[index]);
-                    let ours_changed = ours != previous_ours[index];
-                    let differs = match compare {
-                        Compare::State => (ours_changed || oracle_changed) && ours != oracle[index],
-                        Compare::Placed => ours_changed != oracle_changed,
-                    };
+                    let differs = (ours != previous_ours[index] || oracle_changed)
+                        && without_random_age(&ours) != without_random_age(&oracle[index]);
                     if clicked && differs {
                         list.push(format!(
                             "{name} tick {tick} probe[{index}] at {} {} {}: client {ours} vs real client {}",
@@ -1814,7 +1791,11 @@ fn numbered_directional(path: &Path) -> bool {
 fn is_support(path: &Path) -> bool {
     path.parent()
         .and_then(Path::file_name)
-        .is_some_and(|folder| folder == SUPPORT || folder == SUPPORT_TAGS)
+        .is_some_and(|folder| {
+            [SUPPORT, SUPPORT_TAGS, STATES, JOINS]
+                .iter()
+                .any(|known| folder == *known)
+        })
 }
 
 fn server_replay(path: &Path) -> Result<Vec<String>> {
@@ -2078,7 +2059,7 @@ fn client_predicted_placements_match_the_real_clients_world() -> Result {
         .filter(|p| numbered_directional(p) && !is_support(p))
     {
         scenarios += 1;
-        match replay_checking(&path, Some((&mut predictions, Compare::State))) {
+        match replay_checking(&path, Some(&mut predictions)) {
             Ok(diffs) => failures.extend(diffs),
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
@@ -2089,7 +2070,8 @@ fn client_predicted_placements_match_the_real_clients_world() -> Result {
     Ok(())
 }
 
-/// A block that cannot stay is not shown, and one that can is there on the tick of the click.
+/// A block that cannot stay is not shown, and one that can is there on the tick of the click, turned
+/// and joined as in the real client's world.
 #[test]
 fn the_client_shows_only_blocks_that_stay() -> Result {
     let mut predictions = Vec::new();
@@ -2097,12 +2079,12 @@ fn the_client_shows_only_blocks_that_stay() -> Result {
     let mut scenarios = 0usize;
     for path in scenario_paths()?.into_iter().filter(|p| is_support(p)) {
         scenarios += 1;
-        match replay_checking(&path, Some((&mut predictions, Compare::Placed))) {
+        match replay_checking(&path, Some(&mut predictions)) {
             Ok(diffs) => failures.extend(diffs),
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 30, "support scenario count");
+    assert_eq!(scenarios, 44, "support scenario count");
     failures.extend(predictions);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())

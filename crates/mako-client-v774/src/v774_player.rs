@@ -13,10 +13,9 @@ use mako_physics_v774::{
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
     Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
     WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, one_more,
-    passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water,
-    rider_keys, seat_offset, slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle,
-    view_vector, wire_state,
+    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
+    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys, seat_offset,
+    turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -3337,12 +3336,25 @@ impl LocalPlayer {
         }
     }
 
-    /// Works out the state a block gets from this click with the server's own
-    /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
-    /// client shows at once. The real client's world holds, on the tick of the click, the placed
-    /// block with the state its own placement code chose: for a rail the default shape (the
-    /// server turns it a tick later) and for a bed only the foot (the head follows with the
-    /// server's update); a door shows both halves.
+    fn placement_click(
+        &self,
+        hit: &BlockHit,
+        target: [i32; 3],
+    ) -> mako_integrated_server::v774::PlacementClick {
+        let cell = |[x, y, z]: [i32; 3]| BlockPos { x, y, z };
+        mako_integrated_server::v774::PlacementClick {
+            clicked: cell(hit.pos),
+            target: cell(target),
+            face: hit.face.id(),
+            cursor: [0, 1, 2].map(|i| hit.hit[i] - f64::from(hit.pos[i])),
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            sneaking: self.player.crouching,
+        }
+    }
+
+    /// Works out the cells the real client shows on the tick of the click, with the server's own
+    /// rules (`mako_integrated_server::v774::predict_placement`).
     fn plan_placement(
         &self,
         view: &WorldCollider<'_>,
@@ -3359,105 +3371,46 @@ impl LocalPlayer {
             plan_wire(view, target, &mut plan);
             return;
         }
-        let click = mako_integrated_server::v774::PlacementClick {
-            clicked: BlockPos {
-                x: hit.pos[0],
-                y: hit.pos[1],
-                z: hit.pos[2],
-            },
-            target: BlockPos {
-                x: target[0],
-                y: target[1],
-                z: target[2],
-            },
-            face: hit.face.id(),
-            cursor: [
-                hit.hit[0] - f64::from(hit.pos[0]),
-                hit.hit[1] - f64::from(hit.pos[1]),
-                hit.hit[2] - f64::from(hit.pos[2]),
-            ],
-            yaw: self.player.yaw,
-        };
-        let is_rail = matches!(
-            name,
-            "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+        let click = self.placement_click(hit, target);
+        let placement = mako_integrated_server::v774::predict_placement(
+            view.registry,
+            Some(&view.world.registries),
+            &mut ClientPlacementWorld(view.world),
+            state,
+            click,
         );
-        // A rail shows the way the player faces on that tick; joining the rails around it is
-        // the server's work (the next update turns it).
-        let placement = if is_rail {
-            mako_integrated_server::v774::resolve_placement(
-                view.registry,
-                &mut EmptyPlacementWorld,
-                state,
-                click,
-            )
-        } else {
-            mako_integrated_server::v774::resolve_placement(
-                view.registry,
-                &mut ClientPlacementWorld(view.world),
-                state,
-                click,
-            )
-        };
-        let Some(placement) = placement else {
-            return;
-        };
-        for (at, cell) in placement.cells {
-            let at = [at.x, at.y, at.z];
-            // A bed's head follows with the server's update; stairs that change shape next to a
-            // new one change at once.
-            if at != target && (name.ends_with("_bed") || is_rail) {
-                continue;
-            }
-            plan.push((cell, at));
-        }
+        let cells = placement.into_iter().flat_map(|placement| placement.cells);
+        plan.extend(cells.map(|(at, cell)| (cell, [at.x, at.y, at.z])));
     }
 
     /// Whether the client predicts that placing `state` against `hit` succeeds. This is
     /// intentionally limited to facts the client itself can know: a replaceable target
-    /// cell and the inside-player collision check. Directional block properties are
-    /// chosen by the server and are not inferred here.
+    /// cell, what holds the block and the inside-player collision check.
     fn placement_succeeds(
         &self,
         view: &WorldCollider<'_>,
         hit: &BlockHit,
         state: mako_world_v774::BlockState,
     ) -> bool {
-        let (dx, dy, dz) = hit.face.offset();
-        let clicked = view.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
-        let snow_target = snow_layer_target_override(view.registry, hit.face, clicked, state);
-        let sneaking = self.player.crouching;
-        let one_more = |current| one_more(view.registry, state, current, sneaking);
-        let use_clicked = snow_target.unwrap_or_else(|| {
-            clicked.is_some_and(|current| {
-                view.registry.can_replace(current, state) || one_more(current).is_some()
-            })
-        });
-        let (x, y, z) = if use_clicked {
-            (hit.pos[0], hit.pos[1], hit.pos[2])
-        } else {
-            (hit.pos[0] + dx, hit.pos[1] + dy, hit.pos[2] + dz)
+        let click = self.placement_click(hit, hit.pos);
+        let found = mako_integrated_server::v774::find_target(
+            view.registry,
+            Some(&view.world.registries),
+            &mut ClientPlacementWorld(view.world),
+            state,
+            click,
+        );
+        let Some(found) = found else {
+            return false;
         };
-        // Missing/out-of-height cells are not evidence of air, so they fail closed here.
-        // The oracle-pinned snow-stacking target is already occupied by the layer it
-        // increments (`stack_snow_layer_two` and `stack_snow_layer_seven`); that does
-        // not make layers two through eight replaceable for other items. A same-type
-        // slab target is also occupied when the click fills its missing half
-        // (`audit_slab_separated_merge`).
-        let target_state = view.world.block(x, y, z);
-        let slab_merge = slab_merge_target(view.registry, hit.face, state, target_state);
-        let grown = target_state.and_then(one_more);
-        let replaceable = snow_target == Some(true)
-            || slab_merge
-            || grown.is_some()
-            || target_state.is_some_and(|current| view.registry.can_replace(current, state));
-        if !replaceable || !self.can_stand(view, state, [x, y, z], hit.face) {
+        let at = [found.at.x, found.at.y, found.at.z];
+        if !self.can_stand(view, state, at, hit.face) {
             return false;
         }
-        if let Some(grown) = grown {
-            self.plan_single(grown, [x, y, z]);
+        if let Some(grown) = found.grown {
+            self.plan_single(grown, at);
         } else {
-            self.plan_placement(view, hit, state, [x, y, z]);
+            self.plan_placement(view, hit, state, at);
             let bed = view
                 .registry
                 .short_name(state)
@@ -3467,7 +3420,7 @@ impl LocalPlayer {
                 return false;
             }
         }
-        self.placed.set(Some((state, [x, y, z])));
+        self.placed.set(Some((state, at)));
         true
     }
 
@@ -3578,36 +3531,18 @@ impl LocalPlayer {
     }
 
     /// Puts the block of the last successful placement into the client's world.
-    fn show_placed(&mut self, world: &impl CollisionWorld, sequence: i32, offhand: bool) {
+    fn show_placed(&mut self, sequence: i32, offhand: bool) {
         if let Some((state, at)) = self.placed.take() {
             self.hand_motion.used(offhand);
             self.spend(offhand);
-            // The real client puts the block in its world right away, so
-            // a sneaking bridger stands on it the same tick. Only plain full
-            // cubes are predicted: a block whose shape depends on the placement
-            // (stairs, slabs, fences, doors, logs) waits for the server's state,
-            // since a wrong guess would change collision for a tick. The
-            // server's block update, which it also sends to reject a
-            // placement, replaces the predicted state in the world.
-            let plain = world.dig_world().is_some_and(|view| {
-                view.registry
-                    .state(state)
-                    .is_some_and(|info| info.properties.is_empty())
-                    && classify_block(view.registry, state).kind
-                        == mako_physics_v774::BlockKind::Solid
-            });
+            // The real client puts the block in its world right away, so a sneaking bridger stands
+            // on it the same tick. The server's block update, which it also sends to reject a
+            // placement, replaces the predicted state.
             let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
-            if plain {
-                self.predicted_placements.push((state, at, sequence));
+            for (cell, at) in plan {
+                self.predicted_placements.push((cell, at, sequence));
                 if let Ok(mut cells) = self.predicted_cells.lock() {
                     cells.push(at);
-                }
-            } else {
-                for (cell, at) in plan {
-                    self.predicted_placements.push((cell, at, sequence));
-                    if let Ok(mut cells) = self.predicted_cells.lock() {
-                        cells.push(at);
-                    }
                 }
             }
             self.motion_sounds.push(MotionSound {
@@ -3672,7 +3607,7 @@ impl LocalPlayer {
                         if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
                             self.tool_use = Some(used);
                         }
-                        self.show_placed(world, sequence, offhand);
+                        self.show_placed(sequence, offhand);
                         return;
                     }
                     HitUseResult::Fail => return,
@@ -3756,7 +3691,7 @@ impl LocalPlayer {
         });
         if name.is_some_and(|item| floats(item) && self.float_succeeds(world, item)) {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            self.show_placed(world, sequence, offhand);
+            self.show_placed(sequence, offhand);
             return true;
         }
         let thrown = name.is_some_and(v774_item_use::is_thrown);
@@ -4636,15 +4571,6 @@ struct ClientPlacementWorld<'a>(&'a World);
 impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_> {
     fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
         self.0.block(x, y, z)
-    }
-}
-
-/// A world of air, for the rules that only look at the click.
-struct EmptyPlacementWorld;
-
-impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
-    fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
-        Some(mako_world_v774::AIR)
     }
 }
 
