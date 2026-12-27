@@ -227,10 +227,35 @@ pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
     }
 }
 
+/// How much larger than its entry in the size table an entity says it is: slimes and magma cubes
+/// and phantoms by their size, a pufferfish by how far it is puffed up (`size_*` traces).
+fn grown_factor(name: &str, entity: &Entity) -> f32 {
+    let number = |index: u8, default: i32| match entity.metadata.get(&index) {
+        Some(EntityDataValue::Int(value)) => *value,
+        _ => default,
+    };
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "slime" | "magma_cube" => number(16, 1).clamp(1, 127) as f32,
+        "phantom" => 1.0 + 0.15 * number(16, 0).clamp(0, 64) as f32,
+        "pufferfish" => match number(17, 0) {
+            0 => 0.5,
+            1 => 0.7,
+            _ => 1.0,
+        },
+        _ => 1.0,
+    }
+}
+
 impl PickTarget {
     /// The crosshair target for one client entity, resolving its metadata and scale attribute
     /// through the same network state the client received.
-    pub fn from_entity(name: &str, entity: &Entity, scale_attribute: Option<i32>) -> Option<Self> {
+    /// `position` is where the client has the entity, on its way to the server's place for it.
+    pub fn from_entity(
+        name: &str,
+        entity: &Entity,
+        position: [f64; 3],
+        scale_attribute: Option<i32>,
+    ) -> Option<Self> {
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
             return None;
         }
@@ -246,10 +271,11 @@ impl PickTarget {
         let bounds = if crate::pose::is_posed_player(name) {
             // A player's box follows the pose (entity data index 6) and the scale attribute.
             let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
-            let [x, y, z] = entity.position;
+            let [x, y, z] = position;
             Aabb::from_feet(x, y, z, size.width, size.height)
         } else {
-            target_bounds(name, entity.position, baby, scale, hanging_direction)?
+            let grown = grown_factor(name, entity);
+            target_bounds(name, position, baby, scale, grown, hanging_direction)?
         };
         Some(Self {
             id: entity.id,
@@ -328,12 +354,13 @@ pub fn entity_hit_point(eye: [f64; 3], look: [f64; 3], length: f64, bounds: &Aab
 /// and the base size table; item frames use the center position sent for hanging entities and
 /// a thin box in their facing direction. `baby` applies the type-specific factor pinned by
 /// the `babyprobe_*` traces, and `scale` multiplies both dimensions (`scale` is the entity
-/// attribute documented on minecraft.wiki).
+/// attribute documented on minecraft.wiki). `grown` is what the entity's own size adds.
 pub fn target_bounds(
     name: &str,
     position: [f64; 3],
     baby: bool,
     scale: f32,
+    grown: f32,
     hanging_direction: Option<i32>,
 ) -> Option<Aabb> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -363,7 +390,7 @@ pub fn target_bounds(
     // 0.51000002 that double arithmetic would give.
     let scale = scale.clamp(0.0625, 16.0);
     let baby_factor = mako_world_v774::sizes::baby_hitbox_scale(short);
-    let factor = scale * if baby { baby_factor } else { 1.0 };
+    let factor = scale * if baby { baby_factor } else { 1.0 } * grown;
     let scaled = |base: f32| base * factor;
     Some(Aabb::from_feet(
         x,
@@ -394,20 +421,24 @@ mod tests {
 
     #[test]
     fn baby_and_scale_change_target_boxes() {
-        let baby = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 1.0, None).unwrap();
+        let baby =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 1.0, 1.0, None).unwrap();
         assert_eq!(baby.max_x - baby.min_x, f64::from(0.6f32 * 0.5));
         assert_eq!(baby.max_y - baby.min_y, f64::from(1.95f32 * 0.5));
 
-        let scaled = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 1.7, None).unwrap();
+        let scaled =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 1.7, 1.0, None).unwrap();
         assert_eq!((scaled.min_z - 2.2) as f32, -0.51000005);
 
         let baby_scaled =
-            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 2.0, None).unwrap();
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], true, 2.0, 1.0, None).unwrap();
         assert_eq!((baby_scaled.min_z - 2.2) as f32, -0.3);
 
-        let high = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 20.0, None).unwrap();
+        let high =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 20.0, 1.0, None).unwrap();
         assert_eq!(high.max_x - high.min_x, f64::from(0.6f32 * 16.0));
-        let low = target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 0.01, None).unwrap();
+        let low =
+            target_bounds("minecraft:zombie", [0.5, 4.0, 2.2], false, 0.01, 1.0, None).unwrap();
         assert_eq!(low.max_x - low.min_x, f64::from(0.6f32 * 0.0625));
     }
 
@@ -417,6 +448,7 @@ mod tests {
             "minecraft:item_frame",
             [0.5, 5.5, 2.03125],
             false,
+            1.0,
             1.0,
             Some(2),
         )
@@ -432,6 +464,7 @@ mod tests {
             "minecraft:item_frame",
             [2.03125, 5.5, 0.5],
             false,
+            1.0,
             1.0,
             Some(5),
         )
