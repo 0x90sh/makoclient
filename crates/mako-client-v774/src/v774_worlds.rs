@@ -54,6 +54,8 @@ pub enum WorldAction {
     Play(String),
     /// Show a world's folder in the system's file manager.
     OpenFolder(PathBuf),
+    /// Pack the world in this folder into a zip.
+    Backup(PathBuf),
     Quit,
 }
 
@@ -341,10 +343,7 @@ impl WorldScreen {
             (Page::List, Button::Delete) => self.selected.is_some(),
             (Page::List, Button::Edit | Button::Recreate) => self.selected_folder().is_some(),
             (Page::Edit(name), Button::Save) => !name.trim().is_empty(),
-            (
-                Page::Edit(_),
-                Button::ResetIcon | Button::Backup | Button::BackupsFolder | Button::Optimize,
-            ) => false,
+            (Page::Edit(_), Button::ResetIcon | Button::Optimize) => false,
             (Page::Create(draft), Button::Confirm) => draft.playable(),
             (Page::Create(draft), Button::Difficulty) => draft.mode != Mode::Hardcore,
             (
@@ -443,6 +442,15 @@ impl WorldScreen {
             (Page::Edit(_), Button::Folder) => self
                 .selected_folder()
                 .and_then(|folder| self.saves.dir(&folder).ok())
+                .map_or(WorldAction::None, WorldAction::OpenFolder),
+            (Page::Edit(_), Button::Backup) => self
+                .selected_folder()
+                .and_then(|folder| self.saves.dir(&folder).ok())
+                .map_or(WorldAction::None, WorldAction::Backup),
+            (Page::Edit(_), Button::BackupsFolder) => self
+                .selected_folder()
+                .and_then(|folder| self.saves.dir(&folder).ok())
+                .and_then(|world| Some(crate::v774_world_backup::folder(world.parent()?)))
                 .map_or(WorldAction::None, WorldAction::OpenFolder),
             (Page::Edit(_), Button::Save) => {
                 self.rename();
