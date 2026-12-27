@@ -3111,6 +3111,10 @@ impl EntitiesV774Client {
             } else {
                 1.0
             };
+            let wings = accessories & 2 != 0;
+            if wings {
+                mesh.toggle_worn();
+            }
             mesh.push_alpha(
                 &self.accessory_quads,
                 false,
@@ -3123,6 +3127,9 @@ impl EntitiesV774Client {
                 [1.0; 3],
                 alpha,
             );
+            if wings {
+                mesh.toggle_worn();
+            }
             if elytra.is_some_and(|stack| crate::v774_hud::glints(stack, &world.registries)) {
                 mesh.push_armour_glint(&self.accessory_quads, glint_slot());
             }
@@ -3159,9 +3166,11 @@ impl EntitiesV774Client {
             }
         }
         // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
+        mesh.toggle_worn();
         if let Some(eyes) = mob_eyes_slot(index).filter(|_| shown || model.name != CREAKING) {
             mesh.push_emissive(&self.quads, eyes, tex_size);
         }
+        mesh.toggle_worn();
         for (layer, glow) in model.glow.iter().enumerate().filter(|_| shown) {
             let Some(slot) = mob_glow_slot(index, layer) else {
                 continue;
@@ -3212,6 +3221,7 @@ impl EntitiesV774Client {
                 );
             }
         }
+        mesh.toggle_worn();
         // Armour and worn heads never take the red hurt flash (measured,
         // `1.21.11-shots-flash3` and `flash4`).
         for piece in ArmourPiece::ALL {
@@ -3337,6 +3347,7 @@ impl EntitiesV774Client {
                 }
             }
         }
+        mesh.toggle_worn();
     }
 }
 

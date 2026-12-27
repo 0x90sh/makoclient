@@ -755,6 +755,9 @@ impl EntitiesV774Client {
             } else if layer.emissive {
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
+                if layer.is_worn() {
+                    mesh.toggle_worn();
+                }
                 mesh.push_tinted(
                     &self.passive.quads,
                     false,
@@ -764,6 +767,9 @@ impl EntitiesV774Client {
                     motion.hurt,
                     layer.tint,
                 );
+                if layer.is_worn() {
+                    mesh.toggle_worn();
+                }
             }
         }
         let _ = BASE;
