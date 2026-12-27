@@ -7454,13 +7454,15 @@ impl Game {
 
     /// Runs the particles at 20 ticks a second and, while a block is being
     /// mined, adds a speck on the face under the crosshair each tick.
-    /// How strongly Night Vision lifts the light. An endless effect has a negative time.
+    /// How strongly Night Vision lifts the light. An endless effect has a negative time. The
+    /// real client blinks as 1.8.9 does, from tick 199 on (226 frames, one a tick, run
+    /// 52124394573).
     fn night_vision(&self) -> f32 {
         self.local
             .status_effects()
             .find(|(name, _)| *name == "minecraft:night_vision")
             .map_or(0.0, |(_, effect)| {
-                if effect.duration < 0 {
+                if !(0..200).contains(&effect.duration) {
                     1.0
                 } else {
                     mako_render::daylight::night_vision_strength(effect.duration, 0.0)
