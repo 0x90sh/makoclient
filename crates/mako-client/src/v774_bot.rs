@@ -358,7 +358,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         NetMessage::Dimension(dimension) => bot.world.reset(dimension),
         NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
         NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
-        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) => {}
+        NetMessage::DimensionType(_) | NetMessage::DimensionAir(_) | NetMessage::ChatTypes(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
             // Only the local player's mount lookup gets the names: the rest of the bot keeps
