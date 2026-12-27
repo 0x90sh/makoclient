@@ -57,12 +57,12 @@
   {
    "from": [
     -3,
-    3,
+    4,
     3
    ],
    "to": [
     -3,
-    3,
+    4,
     3
    ],
    "state": "minecraft:end_rod"
@@ -91,7 +91,7 @@
     3,
     0
    ],
-   "state": "minecraft:oak_leaves"
+   "state": "minecraft:oak_leaves[persistent=true]"
   },
   {
    "from": [
@@ -108,6 +108,19 @@
   },
   {
    "from": [
+    0,
+    2,
+    -3
+   ],
+   "to": [
+    0,
+    2,
+    -3
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
     3,
     3,
     -3
@@ -117,7 +130,7 @@
     3,
     -3
    ],
-   "state": "minecraft:oak_leaves"
+   "state": "minecraft:oak_leaves[persistent=true]"
   },
   {
    "from": [
@@ -279,17 +292,17 @@
   ],
   [
    -3,
-   4,
-   3
-  ],
-  [
-   -3,
    5,
    3
   ],
   [
    -3,
-   3,
+   6,
+   3
+  ],
+  [
+   -3,
+   4,
    3
   ],
   [
@@ -475,20 +488,20 @@
    "ticks": 2,
    "keys": "",
    "yaw": 45.0,
-   "pitch": 25.1841,
+   "pitch": 13.1987,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": 45.0,
-   "pitch": 25.1841
+   "pitch": 13.1987
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": 45.0,
-   "pitch": 25.1841
+   "pitch": 13.1987
   },
   {
    "ticks": 2,

@@ -43,8 +43,8 @@ def outline(state):
     props, values = BLOCKS[name]
     index = 0
     for key, options in props:
-        value = given.get(key, DEFAULTS.get(key, options[0]))
-        index = index * len(options) + options.index(value)
+        value = given.get(key, DEFAULTS.get(key))
+        index = index * len(options) + (options.index(value) if value in options else 0)
     return BOXES[values[index]] or [(0, 0, 0, 1, 1, 1)]
 
 
@@ -72,8 +72,9 @@ def full(state):
 
 def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
     """A placed sign opens its screen, so it comes last. `clicks`: (item, support state, {offset from the target: state}, where) for each place of the
-    ring; the last two may be left out. "sunk" has the target in the floor, "behind" clicks the wall
-    behind a block that is already in the target."""
+    ring; the last two may be left out. "sunk" has the target in the floor, "raised" one block
+    above it (for supports lower than a full block), "behind" clicks the wall behind a block that is
+    already in the target."""
     items = []
     placed, probe, steps = [], [], [{"ticks": 30, "keys": "N" if sneak else ""}]
     keys = "N" if sneak else ""
@@ -86,6 +87,8 @@ def scene(name, where, clicks, commands=(), blocks=(), sneak=False):
             items.append(item)
         if kind == "floor":
             at, face, target = (x, 3, z), "up", (x, 4, z)
+        elif kind == "raised":
+            at, face, target = (x, 4, z), "up", (x, 5, z)
         elif kind == "sunk":
             if (abs(x), abs(z)) != (1, 1):
                 raise SystemExit(f"{name}: a sunk place is next to the player")
@@ -151,20 +154,20 @@ def on(state):
     return {(0, 0, 0): state}
 
 
-def dark(level):
-    return [*ROOM, {"from": [0, 8, 0], "to": [0, 8, 0], "state": f"minecraft:light[level={level}]"}]
+def lit(item, support, level):
+    """The cell above the target shines, so the target has one level less."""
+    return item, support, {UP: f"light[level={level}]"} if level else {}
 
 
-LIGHT_PLANTS = [
-    ("brown_mushroom", "stone"), ("wheat_seeds", "farmland"), ("oak_sapling", "grass_block"),
-    ("brown_mushroom", "oak_slab"), ("red_mushroom", "podzol"), ("sweet_berries", "grass_block"),
-    ("carrot", "farmland"), ("melon_seeds", "farmland"), ("red_mushroom", "glass"),
-]
+LEAVES = "oak_leaves[persistent=true]"
+# These need their own ground two below the target.
+AZALEA = {(0, -2, 0): "dirt"}
+CACTUS = {(0, -2, 0): "sand"}
 
 SCENES = [
     scene("support_soil_a", "floor", [
         ("oak_sapling", "grass_block"), ("oak_sapling", "stone"), ("poppy", "farmland"), ("short_grass", "sand"),
-        ("azalea", "clay"), ("azalea", "stone"), ("dead_bush", "terracotta"), ("dead_bush", "gravel"),
+        ("azalea", "clay"), ("azalea", "stone"), ("dead_bush", "terracotta"), ("dead_bush", "clay"),
         ("wither_rose", "netherrack"), ("crimson_fungus", "crimson_nylium"), ("sweet_berries", "stone"),
         ("sweet_berries", "grass_block")]),
     scene("support_soil_b", "floor", [
@@ -179,70 +182,96 @@ SCENES = [
     scene("support_water", "floor", [
         ("sugar_cane", "sand", {(0, -1, 1): "water"}), ("sugar_cane", "sand"), ("cactus", "sand"),
         ("cactus", "sand", {S: "stone"}), ("cactus", "stone"), ("small_dripleaf", "clay"), ("small_dripleaf", "dirt"),
-        ("sugar_cane", "grass_block", {(0, -1, -1): "water"}), ("kelp", "gravel", WATER, "sunk"),
+        ("sugar_cane", "grass_block", {(0, -1, -1): "water"}), ("kelp", "dirt", WATER, "sunk"),
         ("seagrass", "dirt", WATER, "sunk"), ("small_dripleaf", "dirt", WATER, "sunk"),
         ("seagrass", "magma_block", WATER, "sunk")]),
     scene("support_water_b", "floor", [
-        ("sea_pickle", "stone"), ("sea_pickle", "oak_fence"), ("sea_pickle", "end_rod"), ("tube_coral", "stone"),
-        ("tube_coral", "oak_leaves"), ("cactus_flower", "cactus"), ("cactus_flower", "oak_leaves"),
+        ("sea_pickle", "stone"), ("sea_pickle", "oak_fence"), ("sea_pickle", "end_rod", {}, "raised"), ("tube_coral", "stone"),
+        ("tube_coral", LEAVES), ("cactus_flower", "cactus", CACTUS), ("cactus_flower", LEAVES),
         ("cactus_flower", "oak_fence"), ("sea_pickle", "stone", WATER, "sunk"), ("tube_coral", "stone", WATER, "sunk"),
         ("kelp", "magma_block", WATER, "sunk"), ("kelp", "stone")]),
     scene("support_full", "floor", [
-        ("leaf_litter", "glass"), ("leaf_litter", "oak_leaves"), ("oak_door", "stone"), ("oak_door", "oak_slab"),
-        ("oak_door", "stone", {UP: "glass"}), ("lever", "stone"), ("lever", "oak_fence"), ("stone_button", "hopper"),
-        ("stone_button", "stone"), ("small_amethyst_bud", "stone"), ("small_amethyst_bud", "oak_leaves"),
-        ("bell", "oak_leaves")]),
+        ("leaf_litter", "glass"), ("leaf_litter", LEAVES), ("oak_door", "stone"),
+        ("oak_door", "oak_slab", {}, "raised"), ("oak_door", "stone", {UP: "glass"}), ("lever", "stone"),
+        ("lever", "oak_fence"), ("stone_button", LEAVES), ("stone_button", "stone"), ("small_amethyst_bud", "stone"),
+        ("small_amethyst_bud", LEAVES), ("bell", LEAVES)]),
     scene("support_solid", "floor", [
-        ("oak_sign", "azalea"), ("white_banner", "oak_slab"), ("white_banner", "end_rod"),
-        ("cake", "oak_leaves"), ("cake", "azalea"), ("candle", "oak_fence"), ("candle", "oak_leaves"),
-        ("white_carpet", "azalea"), ("oak_pressure_plate", "hopper"), ("oak_pressure_plate", "oak_slab"),
-        ("oak_pressure_plate", "oak_fence"), ("oak_sign", "oak_leaves")]),
+        ("oak_sign", "azalea", AZALEA), ("white_banner", "oak_slab", {}, "raised"),
+        ("white_banner", "end_rod", {}, "raised"), ("cake", LEAVES), ("cake", "azalea", AZALEA),
+        ("candle", "oak_fence"), ("candle", LEAVES), ("white_carpet", "azalea", AZALEA),
+        ("oak_pressure_plate", "oak_slab", {}, "raised"), ("oak_pressure_plate", "oak_fence"),
+        ("oak_pressure_plate", LEAVES), ("oak_sign", LEAVES)]),
     scene("support_more", "floor", [
-        ("twisting_vines", "stone"), ("twisting_vines", "oak_slab"), ("scaffolding", "glass"),
-        ("scaffolding", "oak_slab"), ("redstone", "hopper"), ("redstone", "oak_leaves"), ("rail", "hopper"),
-        ("rail", "oak_leaves"), ("chorus_flower", "end_stone"), ("chorus_flower", "stone"),
-        ("pointed_dripstone", "stone"), ("pointed_dripstone", "oak_leaves")]),
+        ("twisting_vines", "stone"), ("twisting_vines", "oak_slab", {}, "raised"), ("scaffolding", "glass"),
+        ("scaffolding", "oak_slab", {}, "raised"), ("redstone", LEAVES), ("redstone", "glass"), ("rail", LEAVES),
+        ("rail", "oak_slab", {}, "raised"), ("chorus_flower", "end_stone"), ("chorus_flower", "stone"),
+        ("pointed_dripstone", "stone"), ("pointed_dripstone", LEAVES)]),
+    scene("support_containers_sneak", "floor", [
+        ("redstone", "hopper"), ("rail", "hopper"), ("oak_pressure_plate", "hopper"), ("stone_button", "hopper"),
+        ("lever", "chest"), ("candle", "chest"), ("torch", "hopper"), ("rail", "chest"),
+        ("redstone", "crafting_table"), ("snow", "hopper"), ("snow", "crafting_table")], sneak=True),
     scene("support_beds", "floor", [
         ("red_bed", "stone", {S: "glass"}), ("red_bed", "stone"), ("red_bed", "stone", {(-1, 0, 0): "glass"}),
-        ("red_bed", "oak_fence"), ("red_bed", "stone", {(1, 0, 0): "poppy"}), ("red_bed", "oak_slab"),
-        ("snow", "oak_leaves"), ("snow", "oak_slab"), ("snow", "soul_sand"), ("snow", "ice"), ("snow", "packed_ice"),
+        ("red_bed", "oak_fence"), ("red_bed", "stone", {(1, 0, 0): "poppy"}), ("red_bed", "oak_slab", {}, "raised"),
+        ("snow", LEAVES), ("snow", "oak_slab", {}, "raised"), ("snow", "soul_sand"), ("snow", "ice"), ("snow", "packed_ice"),
         ("snow", "honey_block")]),
     scene("support_wall_a", "wall", [
-        ("lever", "stone"), ("lever", "oak_leaves"), ("ladder", "glass"), ("tripwire_hook", "oak_leaves"),
-        ("tripwire_hook", "stone"), ("vine", "oak_leaves"), ("vine", "oak_fence"), ("stone_button", "oak_leaves")]),
+        ("lever", "stone"), ("lever", LEAVES), ("ladder", "glass"), ("tripwire_hook", LEAVES),
+        ("tripwire_hook", "stone"), ("vine", LEAVES), ("vine", "oak_fence"), ("stone_button", LEAVES)]),
     scene("support_wall_b", "wall", [
-        ("oak_sign", "azalea"), ("oak_hanging_sign", "oak_leaves"), ("white_banner", "oak_fence"),
-        ("tube_coral_fan", "stone"), ("tube_coral_fan", "oak_leaves"), ("small_amethyst_bud", "oak_leaves"),
-        ("white_banner", "azalea"), ("oak_hanging_sign", "stone")]),
+        ("oak_sign", "end_rod"), ("oak_hanging_sign", LEAVES), ("white_banner", "oak_fence"),
+        ("tube_coral_fan", "stone"), ("tube_coral_fan", LEAVES), ("small_amethyst_bud", LEAVES),
+        ("white_banner", "end_rod"), ("oak_hanging_sign", "stone")]),
     scene("support_wall_c", "wall", [
-        ("cocoa_beans", "jungle_log"), ("cocoa_beans", "oak_log"), ("bell", "stone"), ("bell", "oak_leaves"),
-        ("glow_lichen", "oak_leaves"), ("glow_lichen", "oak_fence"), ("small_amethyst_bud", "stone"),
+        ("cocoa_beans", "jungle_log"), ("cocoa_beans", "oak_log"), ("bell", "stone"), ("bell", LEAVES),
+        ("glow_lichen", LEAVES), ("glow_lichen", "oak_fence"), ("small_amethyst_bud", "stone"),
         ("oak_door", "stone")]),
     scene("support_wall_d", "wall", [
         ("chorus_plant", "stone"), ("lantern", "stone"), ("candle", "stone"), ("white_carpet", "stone"),
-        ("torch", "oak_leaves"), ("poppy", "stone", {(0, -1, 0): "grass_block"}), ("torch", "glass"),
+        ("torch", LEAVES), ("poppy", "stone", {(0, -1, 0): "grass_block"}), ("torch", "glass"),
         ("oak_sign", "oak_fence")]),
     scene("support_ceiling_a", "ceiling", [
-        ("vine", "stone"), ("vine", "oak_stairs"), ("spore_blossom", "oak_fence"), ("spore_blossom", "oak_leaves"),
-        ("weeping_vines", "glass"), ("weeping_vines", "oak_leaves"), ("hanging_roots", "oak_leaves"),
-        ("hanging_roots", "stone"), ("pale_hanging_moss", "oak_leaves"), ("pale_hanging_moss", "oak_fence"),
-        ("glow_berries", "stone"), ("glow_berries", "oak_leaves")]),
+        ("vine", "stone"), ("vine", "oak_stairs"), ("spore_blossom", "oak_fence"), ("spore_blossom", LEAVES),
+        ("weeping_vines", "glass"), ("weeping_vines", LEAVES), ("hanging_roots", LEAVES),
+        ("hanging_roots", "stone"), ("pale_hanging_moss", LEAVES), ("pale_hanging_moss", "oak_fence"),
+        ("glow_berries", "stone"), ("glow_berries", LEAVES)]),
     scene("support_ceiling_b", "ceiling", [
         ("stone_button", "oak_slab[type=top]"),
-        ("lantern", "oak_fence"), ("lantern", "oak_leaves"), ("oak_hanging_sign", "oak_leaves"), ("bell", "oak_fence"), ("bell", "oak_leaves"), ("lever", "stone"),
-        ("lever", "oak_leaves"), ("pointed_dripstone", "stone"),
+        ("lantern", "oak_fence"), ("lantern", LEAVES), ("oak_hanging_sign", LEAVES), ("bell", "oak_fence"), ("bell", LEAVES), ("lever", "stone"),
+        ("lever", LEAVES), ("pointed_dripstone", "stone"),
         ("torch", "stone"), ("small_amethyst_bud", "stone"), ("oak_hanging_sign", "oak_fence")]),
-    scene("support_light_12", "floor", LIGHT_PLANTS, blocks=dark(15)),
-    scene("support_light_mid", "floor", LIGHT_PLANTS, blocks=dark(12)),
-    scene("support_light_low", "floor", LIGHT_PLANTS, blocks=dark(10)),
-    scene("support_light_none", "floor", LIGHT_PLANTS, blocks=ROOM),
-    scene("support_light_night", "floor", LIGHT_PLANTS, commands=["time set midnight"]),
+    scene("support_light_mushroom", "floor", [
+        lit("brown_mushroom", "stone", 15), lit("brown_mushroom", "stone", 14), lit("brown_mushroom", "stone", 13),
+        lit("red_mushroom", "stone", 14), lit("red_mushroom", "stone", 13), lit("red_mushroom", "podzol", 15),
+        lit("red_mushroom", "glass", 13), lit("brown_mushroom", LEAVES, 13), lit("brown_mushroom", "oak_fence", 13)],
+        blocks=ROOM),
+    scene("support_light_crops", "floor", [
+        lit("wheat_seeds", "farmland", 8), lit("wheat_seeds", "farmland", 9), lit("wheat_seeds", "farmland", 10),
+        lit("carrot", "farmland", 8), lit("carrot", "farmland", 9), lit("potato", "farmland", 8),
+        lit("potato", "farmland", 9), lit("beetroot_seeds", "farmland", 8), lit("beetroot_seeds", "farmland", 9)],
+        blocks=ROOM),
+    scene("support_light_dark", "floor", [
+        lit("pitcher_pod", "farmland", 0), lit("torchflower_seeds", "farmland", 0), lit("melon_seeds", "farmland", 0),
+        lit("pumpkin_seeds", "farmland", 0), lit("oak_sapling", "grass_block", 0), lit("poppy", "grass_block", 0),
+        lit("sweet_berries", "grass_block", 0), lit("nether_wart", "soul_sand", 0),
+        lit("brown_mushroom", "stone", 0)], blocks=ROOM),
+    scene("support_light_edge", "floor", [
+        lit("pitcher_pod", "farmland", 8), lit("pitcher_pod", "farmland", 9), lit("torchflower_seeds", "farmland", 8),
+        lit("torchflower_seeds", "farmland", 9), lit("sugar_cane", "sand", 0), lit("bamboo", "sand", 0),
+        lit("cactus", "sand", 0), lit("big_dripleaf", "clay", 0)], blocks=ROOM),
+    scene("support_light_night", "floor", [
+        ("brown_mushroom", "stone"), ("wheat_seeds", "farmland"), ("carrot", "farmland"),
+        ("red_mushroom", "podzol"), ("pitcher_pod", "farmland"), ("torchflower_seeds", "farmland")],
+        commands=["time set midnight"]),
     scene("support_lily", "floor", [
-        ("lily_pad", "stone"), ("frogspawn", "stone"), ("lily_pad", "ice"), ("lily_pad", "dirt"),
-        ("powder_snow_bucket", "stone"), ("powder_snow_bucket", "oak_slab"), ("frogspawn", "ice"),
+        ("lily_pad", "stone"), ("frogspawn", "stone"), ("lily_pad", "ice"), ("lily_pad", "packed_ice"),
+        ("powder_snow_bucket", "stone"), ("lily_pad", "frosted_ice"), ("frogspawn", "ice"),
         ("structure_void", "stone"), ("lily_pad", "stone", WATER, "sunk"), ("frogspawn", "stone", WATER, "sunk"),
         ("lily_pad", "stone", {(0, 0, 0): "water", UP: "short_grass"}, "sunk"),
         ("frogspawn", "stone", {(0, 0, 0): "water", UP: "short_grass"}, "sunk")]),
+    scene("support_lily_side", "wall", [
+        ("lily_pad", "ice"), ("frogspawn", "ice"), ("lily_pad", "stone"),
+        ("lily_pad", "ice", {(0, 1, -1): "stone"})]),
     scene("support_stack", "floor", [
         ("candle", "stone", on("candle")), ("candle", "stone", on("candle[candles=4]")),
         ("sea_pickle", "stone", on("sea_pickle")), ("turtle_egg", "sand", on("turtle_egg[eggs=3]")),
@@ -283,7 +312,7 @@ TAG_SCENES = [
         ("sweet_berries", "stone"), ("snow", "ice"), ("wither_rose", "stone"), ("big_dripleaf", "stone")]),
     scene("support_tags_c", "wall", [
         ("cocoa_beans", "coal_block"), ("cocoa_beans", "jungle_log"), ("vine", "glass_pane"),
-        ("glow_lichen", "glass_pane"), ("vine", "oak_leaves"), ("vine", "oak_fence")]),
+        ("glow_lichen", "glass_pane"), ("vine", LEAVES), ("vine", "oak_fence")]),
 ]
 
 

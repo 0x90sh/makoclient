@@ -91,7 +91,7 @@
     5,
     0
    ],
-   "state": "minecraft:oak_leaves"
+   "state": "minecraft:oak_leaves[persistent=true]"
   },
   {
    "from": [

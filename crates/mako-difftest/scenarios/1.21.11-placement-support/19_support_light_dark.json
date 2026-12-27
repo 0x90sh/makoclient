@@ -1,5 +1,5 @@
 {
- "name": "support_ceiling_b",
+ "name": "support_light_dark",
  "creative": true,
  "wire": true,
  "held_state": true,
@@ -30,383 +30,330 @@
   },
   {
    "from": [
-    0,
-    8,
-    3
+    -7,
+    4,
+    -7
    ],
    "to": [
-    0,
-    8,
-    3
-   ],
-   "state": "minecraft:oak_slab[type=top]"
-  },
-  {
-   "from": [
-    3,
-    8,
-    3
-   ],
-   "to": [
-    3,
-    8,
-    3
-   ],
-   "state": "minecraft:oak_fence"
-  },
-  {
-   "from": [
-    -3,
-    8,
-    3
-   ],
-   "to": [
-    -3,
-    8,
-    3
-   ],
-   "state": "minecraft:oak_leaves"
-  },
-  {
-   "from": [
-    3,
-    8,
-    0
-   ],
-   "to": [
-    3,
-    8,
-    0
-   ],
-   "state": "minecraft:oak_leaves"
-  },
-  {
-   "from": [
-    -3,
-    8,
-    0
-   ],
-   "to": [
-    -3,
-    8,
-    0
-   ],
-   "state": "minecraft:oak_fence"
-  },
-  {
-   "from": [
-    0,
-    8,
-    -3
-   ],
-   "to": [
-    0,
-    8,
-    -3
-   ],
-   "state": "minecraft:oak_leaves"
-  },
-  {
-   "from": [
-    3,
-    8,
-    -3
-   ],
-   "to": [
-    3,
-    8,
-    -3
+    7,
+    9,
+    7
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
-    -3,
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
     8,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    3,
+    3
+   ],
+   "to": [
+    0,
+    3,
+    3
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    3,
+    3,
+    3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    3
+   ],
+   "to": [
+    -3,
+    3,
+    3
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    3,
+    3,
+    0
+   ],
+   "to": [
+    3,
+    3,
+    0
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    0
+   ],
+   "to": [
+    -3,
+    3,
+    0
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -3
+   ],
+   "to": [
+    0,
+    3,
+    -3
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    -3
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -3,
+    3,
     -3
    ],
    "to": [
     -3,
-    8,
+    3,
     -3
    ],
-   "state": "minecraft:oak_leaves"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
     -1,
-    8,
+    3,
     -1
    ],
    "to": [
     -1,
-    8,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    8,
-    -1
-   ],
-   "to": [
-    1,
-    8,
+    3,
     -1
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    8,
-    1
-   ],
-   "to": [
-    -1,
-    8,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    8,
-    1
-   ],
-   "to": [
-    1,
-    8,
-    1
-   ],
-   "state": "minecraft:oak_fence"
   }
  ],
  "hotbar": [
   {
    "slot": 0,
-   "item": "minecraft:stone_button",
+   "item": "minecraft:pitcher_pod",
    "count": 64
   },
   {
    "slot": 1,
-   "item": "minecraft:lantern",
+   "item": "minecraft:torchflower_seeds",
    "count": 64
   },
   {
    "slot": 2,
-   "item": "minecraft:oak_hanging_sign",
+   "item": "minecraft:melon_seeds",
    "count": 64
   },
   {
    "slot": 3,
-   "item": "minecraft:bell",
+   "item": "minecraft:pumpkin_seeds",
    "count": 64
   },
   {
    "slot": 4,
-   "item": "minecraft:lever",
+   "item": "minecraft:oak_sapling",
    "count": 64
   },
   {
    "slot": 5,
-   "item": "minecraft:pointed_dripstone",
+   "item": "minecraft:poppy",
    "count": 64
   },
   {
    "slot": 6,
-   "item": "minecraft:torch",
+   "item": "minecraft:sweet_berries",
    "count": 64
   },
   {
    "slot": 7,
-   "item": "minecraft:small_amethyst_bud",
+   "item": "minecraft:nether_wart",
+   "count": 64
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:brown_mushroom",
    "count": 64
   }
  ],
  "probe": [
   [
    0,
-   7,
+   4,
    3
   ],
   [
    0,
-   8,
+   5,
    3
   ],
   [
    0,
-   8,
+   3,
    3
   ],
   [
    3,
-   7,
+   4,
    3
   ],
   [
    3,
-   8,
+   5,
    3
   ],
   [
    3,
-   8,
+   3,
    3
   ],
   [
    -3,
-   7,
+   4,
    3
   ],
   [
    -3,
-   8,
+   5,
    3
   ],
   [
    -3,
-   8,
+   3,
    3
   ],
   [
    3,
-   7,
+   4,
    0
   ],
   [
    3,
-   8,
+   5,
    0
   ],
   [
    3,
-   8,
+   3,
    0
   ],
   [
    -3,
-   7,
+   4,
    0
   ],
   [
    -3,
-   8,
+   5,
    0
   ],
   [
    -3,
-   8,
+   3,
    0
   ],
   [
    0,
-   7,
+   4,
    -3
   ],
   [
    0,
-   8,
+   5,
    -3
   ],
   [
    0,
-   8,
+   3,
    -3
   ],
   [
    3,
-   7,
+   4,
    -3
   ],
   [
    3,
-   8,
+   5,
    -3
   ],
   [
    3,
-   8,
+   3,
    -3
   ],
   [
    -3,
-   7,
+   4,
    -3
   ],
   [
    -3,
-   8,
+   5,
    -3
   ],
   [
    -3,
-   8,
+   3,
    -3
   ],
   [
    -1,
-   7,
+   4,
    -1
   ],
   [
    -1,
-   8,
+   5,
    -1
   ],
   [
    -1,
-   8,
+   3,
    -1
-  ],
-  [
-   1,
-   7,
-   -1
-  ],
-  [
-   1,
-   8,
-   -1
-  ],
-  [
-   1,
-   8,
-   -1
-  ],
-  [
-   -1,
-   7,
-   1
-  ],
-  [
-   -1,
-   8,
-   1
-  ],
-  [
-   -1,
-   8,
-   1
-  ],
-  [
-   1,
-   7,
-   1
-  ],
-  [
-   1,
-   8,
-   1
-  ],
-  [
-   1,
-   8,
-   1
   ]
  ],
  "steps": [
@@ -418,229 +365,172 @@
    "ticks": 2,
    "keys": "",
    "yaw": -0.0,
-   "pitch": -43.8309,
+   "pitch": 29.2852,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -0.0,
-   "pitch": -43.8309
+   "pitch": 29.2852
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -0.0,
-   "pitch": -43.8309
+   "pitch": 29.2852
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": -45.0,
-   "pitch": -29.2912,
+   "pitch": 21.6317,
    "slot": 1
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -45.0,
-   "pitch": -29.2912
+   "pitch": 21.6317
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -45.0,
-   "pitch": -29.2912
+   "pitch": 21.6317
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": 45.0,
-   "pitch": -29.2912,
-   "slot": 1
-  },
-  {
-   "ticks": 1,
-   "keys": "V",
-   "yaw": 45.0,
-   "pitch": -29.2912
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "yaw": 45.0,
-   "pitch": -29.2912
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "yaw": -90.0,
-   "pitch": -38.4261,
+   "pitch": 21.6317,
    "slot": 2
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": -90.0,
-   "pitch": -38.4261
+   "yaw": 45.0,
+   "pitch": 21.6317
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": -90.0,
-   "pitch": -38.4261
+   "yaw": 45.0,
+   "pitch": 21.6317
   },
   {
    "ticks": 2,
    "keys": "",
-   "yaw": 90.0,
-   "pitch": -38.4261,
+   "yaw": -90.0,
+   "pitch": 29.2852,
    "slot": 3
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": 90.0,
-   "pitch": -38.4261
+   "yaw": -90.0,
+   "pitch": 29.2852
   },
   {
    "ticks": 5,
    "keys": "",
+   "yaw": -90.0,
+   "pitch": 29.2852
+  },
+  {
+   "ticks": 2,
+   "keys": "",
    "yaw": 90.0,
-   "pitch": -38.4261
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "yaw": -180.0,
-   "pitch": -38.4261,
-   "slot": 3
-  },
-  {
-   "ticks": 1,
-   "keys": "V",
-   "yaw": -180.0,
-   "pitch": -38.4261
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "yaw": -180.0,
-   "pitch": -38.4261
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "yaw": -135.0,
-   "pitch": -29.2912,
+   "pitch": 28.369,
    "slot": 4
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": -135.0,
-   "pitch": -29.2912
+   "yaw": 90.0,
+   "pitch": 28.369
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": -135.0,
-   "pitch": -29.2912
+   "yaw": 90.0,
+   "pitch": 28.369
   },
   {
    "ticks": 2,
    "keys": "",
-   "yaw": 135.0,
-   "pitch": -29.2912,
-   "slot": 4
-  },
-  {
-   "ticks": 1,
-   "keys": "V",
-   "yaw": 135.0,
-   "pitch": -29.2912
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "yaw": 135.0,
-   "pitch": -29.2912
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "yaw": 135.0,
-   "pitch": -59.2809,
+   "yaw": -180.0,
+   "pitch": 28.369,
    "slot": 5
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": 135.0,
-   "pitch": -59.2809
+   "yaw": -180.0,
+   "pitch": 28.369
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": 135.0,
-   "pitch": -59.2809
+   "yaw": -180.0,
+   "pitch": 28.369
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": -135.0,
-   "pitch": -59.2809,
+   "pitch": 20.8987,
    "slot": 6
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -135.0,
-   "pitch": -59.2809
+   "pitch": 20.8987
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -135.0,
-   "pitch": -59.2809
+   "pitch": 20.8987
   },
   {
    "ticks": 2,
    "keys": "",
-   "yaw": 45.0,
-   "pitch": -59.2809,
+   "yaw": 135.0,
+   "pitch": 20.8987,
    "slot": 7
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": 45.0,
-   "pitch": -59.2809
+   "yaw": 135.0,
+   "pitch": 20.8987
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": 45.0,
-   "pitch": -59.2809
+   "yaw": 135.0,
+   "pitch": 20.8987
   },
   {
    "ticks": 2,
    "keys": "",
-   "yaw": -45.0,
-   "pitch": -59.2809,
-   "slot": 2
+   "yaw": 135.0,
+   "pitch": 48.88,
+   "slot": 8
   },
   {
    "ticks": 1,
    "keys": "V",
-   "yaw": -45.0,
-   "pitch": -59.2809
+   "yaw": 135.0,
+   "pitch": 48.88
   },
   {
    "ticks": 5,
    "keys": "",
-   "yaw": -45.0,
-   "pitch": -59.2809
+   "yaw": 135.0,
+   "pitch": 48.88
   }
  ]
 }

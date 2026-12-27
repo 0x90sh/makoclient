@@ -1,5 +1,5 @@
 {
- "name": "support_light_night",
+ "name": "support_light_mushroom",
  "creative": true,
  "wire": true,
  "held_state": true,
@@ -30,6 +30,32 @@
   },
   {
    "from": [
+    -7,
+    4,
+    -7
+   ],
+   "to": [
+    7,
+    9,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    8,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
     0,
     3,
     3
@@ -43,6 +69,19 @@
   },
   {
    "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:light[level=15]"
+  },
+  {
+   "from": [
     3,
     3,
     3
@@ -52,7 +91,20 @@
     3,
     3
    ],
-   "state": "minecraft:farmland"
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    3
+   ],
+   "to": [
+    3,
+    5,
+    3
+   ],
+   "state": "minecraft:light[level=14]"
   },
   {
    "from": [
@@ -65,7 +117,20 @@
     3,
     3
    ],
-   "state": "minecraft:grass_block"
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    3
+   ],
+   "to": [
+    -3,
+    5,
+    3
+   ],
+   "state": "minecraft:light[level=13]"
   },
   {
    "from": [
@@ -78,7 +143,20 @@
     3,
     0
    ],
-   "state": "minecraft:oak_slab"
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    0
+   ],
+   "to": [
+    3,
+    5,
+    0
+   ],
+   "state": "minecraft:light[level=14]"
   },
   {
    "from": [
@@ -90,21 +168,47 @@
     -3,
     3,
     0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -3
+   ],
+   "to": [
+    0,
+    3,
+    -3
    ],
    "state": "minecraft:podzol"
   },
   {
    "from": [
     0,
-    3,
+    5,
     -3
    ],
    "to": [
     0,
-    3,
+    5,
     -3
    ],
-   "state": "minecraft:grass_block"
+   "state": "minecraft:light[level=15]"
   },
   {
    "from": [
@@ -116,34 +220,73 @@
     3,
     3,
     -3
-   ],
-   "state": "minecraft:farmland"
-  },
-  {
-   "from": [
-    -3,
-    3,
-    -3
-   ],
-   "to": [
-    -3,
-    3,
-    -3
-   ],
-   "state": "minecraft:farmland"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    -1
-   ],
-   "to": [
-    -1,
-    3,
-    -1
    ],
    "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    3,
+    5,
+    -3
+   ],
+   "to": [
+    3,
+    5,
+    -3
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    -3,
+    3,
+    -3
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -3
+   ],
+   "to": [
+    -3,
+    5,
+    -3
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    -1
+   ],
+   "to": [
+    -1,
+    3,
+    -1
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    -1
+   ],
+   "to": [
+    -1,
+    5,
+    -1
+   ],
+   "state": "minecraft:light[level=13]"
   }
  ],
  "hotbar": [
@@ -154,32 +297,7 @@
   },
   {
    "slot": 1,
-   "item": "minecraft:wheat_seeds",
-   "count": 64
-  },
-  {
-   "slot": 2,
-   "item": "minecraft:oak_sapling",
-   "count": 64
-  },
-  {
-   "slot": 3,
    "item": "minecraft:red_mushroom",
-   "count": 64
-  },
-  {
-   "slot": 4,
-   "item": "minecraft:sweet_berries",
-   "count": 64
-  },
-  {
-   "slot": 5,
-   "item": "minecraft:carrot",
-   "count": 64
-  },
-  {
-   "slot": 6,
-   "item": "minecraft:melon_seeds",
    "count": 64
   }
  ],
@@ -348,65 +466,65 @@
    "ticks": 2,
    "keys": "",
    "yaw": -45.0,
-   "pitch": 21.6317,
-   "slot": 1
+   "pitch": 20.8987,
+   "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -45.0,
-   "pitch": 21.6317
+   "pitch": 20.8987
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -45.0,
-   "pitch": 21.6317
+   "pitch": 20.8987
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": 45.0,
    "pitch": 20.8987,
-   "slot": 2
-  },
-  {
-   "ticks": 1,
-   "keys": "V",
-   "yaw": 45.0,
-   "pitch": 20.8987
-  },
-  {
-   "ticks": 5,
-   "keys": "",
-   "yaw": 45.0,
-   "pitch": 20.8987
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "yaw": -90.0,
-   "pitch": 35.2476,
    "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
+   "yaw": 45.0,
+   "pitch": 20.8987
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 20.8987
+  },
+  {
+   "ticks": 2,
+   "keys": "",
    "yaw": -90.0,
-   "pitch": 35.2476
+   "pitch": 28.369,
+   "slot": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -90.0,
+   "pitch": 28.369
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -90.0,
-   "pitch": 35.2476
+   "pitch": 28.369
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": 90.0,
    "pitch": 28.369,
-   "slot": 3
+   "slot": 1
   },
   {
    "ticks": 1,
@@ -425,7 +543,7 @@
    "keys": "",
    "yaw": -180.0,
    "pitch": 28.369,
-   "slot": 4
+   "slot": 1
   },
   {
    "ticks": 1,
@@ -443,46 +561,46 @@
    "ticks": 2,
    "keys": "",
    "yaw": -135.0,
-   "pitch": 21.6317,
-   "slot": 5
+   "pitch": 20.8987,
+   "slot": 1
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": -135.0,
-   "pitch": 21.6317
+   "pitch": 20.8987
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": -135.0,
-   "pitch": 21.6317
+   "pitch": 20.8987
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": 135.0,
-   "pitch": 21.6317,
-   "slot": 6
+   "pitch": 20.8987,
+   "slot": 0
   },
   {
    "ticks": 1,
    "keys": "V",
    "yaw": 135.0,
-   "pitch": 21.6317
+   "pitch": 20.8987
   },
   {
    "ticks": 5,
    "keys": "",
    "yaw": 135.0,
-   "pitch": 21.6317
+   "pitch": 20.8987
   },
   {
    "ticks": 2,
    "keys": "",
    "yaw": 135.0,
    "pitch": 48.88,
-   "slot": 3
+   "slot": 0
   },
   {
    "ticks": 1,
@@ -496,16 +614,5 @@
    "yaw": 135.0,
    "pitch": 48.88
   }
- ],
- "events": [
-  {
-   "tick": 1,
-   "commands": [
-    "time set midnight"
-   ]
-  }
- ],
- "cleanup": [
-  "time set noon"
  ]
 }
