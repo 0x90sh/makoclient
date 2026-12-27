@@ -25,6 +25,18 @@ function Invoke-Wrangler {
   if ($LASTEXITCODE -ne 0) { throw "wrangler $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
+# Where a file of the live channel goes in the site folder. The address comes from the update server, so it may only
+# name a plain path below the site: no "..", no hidden files, no drive.
+function Get-SiteFile {
+  param([string]$Url, [string]$What)
+  if (-not $Url.StartsWith("$BaseUrl/", [StringComparison]::Ordinal)) { throw "Unexpected $What URL in a live channel: $Url" }
+  $parts = $Url.Substring($BaseUrl.Length + 1).Split("/")
+  foreach ($part in $parts) {
+    if ($part -notmatch "\A[A-Za-z0-9_-][A-Za-z0-9._-]*\z") { throw "Unexpected $What URL in a live channel: $Url" }
+  }
+  return Join-Path $site ($parts -join "\")
+}
+
 function Test-Older {
   param([string]$Candidate, [string]$Than)
   $candidateBase, $candidatePre = $Candidate.Split("-", 2)
@@ -55,16 +67,14 @@ foreach ($other in @("stable", "experimental") | Where-Object { $_ -ne $Channel 
   $live | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $dir "latest.json") -Encoding utf8
   foreach ($platform in $live.platforms.PSObject.Properties) {
     $url = $platform.Value.url
-    if (-not $url.StartsWith("$BaseUrl/")) { throw "Unexpected artifact URL in the live $other channel: $url" }
-    $file = Join-Path $site ($url.Substring($BaseUrl.Length + 1).Replace("/", "\"))
+    $file = Get-SiteFile $url "artifact"
     if (-not (Test-Path $file)) {
       New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
       Invoke-WebRequest $url -OutFile $file -TimeoutSec 600
     }
     $files = $platform.Value.files
     if ($files) {
-      if (-not $files.url.StartsWith("$BaseUrl/")) { throw "Unexpected file list URL in the live $other channel: $($files.url)" }
-      $listFile = Join-Path $site ($files.url.Substring($BaseUrl.Length + 1).Replace("/", "\"))
+      $listFile = Get-SiteFile $files.url "file list"
       if (-not (Test-Path $listFile)) {
         New-Item -ItemType Directory -Force (Split-Path $listFile) | Out-Null
         Invoke-WebRequest $files.url -OutFile $listFile -TimeoutSec 60
@@ -109,3 +119,14 @@ Invoke-Wrangler @("deploy", "--config", (Join-Path $root "tools\updates-worker\w
 
 Write-Host ""
 Write-Host "Published $Version to the $Channel channel: $BaseUrl/$Channel/latest.json"
+
+if ($Channel -eq "stable") {
+  $repo = "makoclient/makoclient"
+  $assets = "MakoClient-$Version-windows-x64-setup.exe", "MakoClient-$Version-windows-x64.zip", "SHA256SUMS-windows" |
+    ForEach-Object { Join-Path $release $_ }
+  & gh release view "v$Version" --repo $repo --json tagName | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "No GitHub release v$Version, so the x64 files are not on GitHub. Create it, then run this script again." }
+  & gh release upload "v$Version" @assets --repo $repo --clobber
+  if ($LASTEXITCODE -ne 0) { throw "Upload of the x64 files to GitHub release v$Version failed" }
+  Write-Host "Added the x64 files to GitHub release v$Version."
+}
