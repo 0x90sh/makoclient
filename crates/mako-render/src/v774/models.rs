@@ -140,7 +140,7 @@ pub struct ModelSetV774 {
     textures: Vec<String>,
     /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
     fluids: Vec<u8>,
-    /// Per state: `EMITS`, `EMISSIVE` and `BLOCKS_MOTION`.
+    /// Per state: `EMITS`, `EMISSIVE`, `HOLDS_FLUID_UP` and `STILLS_WATER`.
     flags: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
@@ -210,8 +210,8 @@ impl ModelSetV774 {
                 continue;
             };
             set.flags[state_id as usize] = light_flags(&entry.short_name, &info.properties)
-                | if classify_block(registry, state_id).is_solid_support() {
-                    BLOCKS_MOTION
+                | if holds_fluid_up(registry, state_id, &entry.short_name) {
+                    HOLDS_FLUID_UP
                 } else {
                     0
                 }
@@ -335,8 +335,8 @@ impl ModelSetV774 {
     }
 
     /// Whether water and lava stay as high beside the block as they are, instead of sloping down.
-    pub fn blocks_motion(&self, state: BlockState) -> bool {
-        self.flags(state) & BLOCKS_MOTION != 0
+    pub fn holds_fluid_up(&self, state: BlockState) -> bool {
+        self.flags(state) & HOLDS_FLUID_UP != 0
     }
 
     /// Whether the side of water behind the block shows the still overlay, from outside only.
@@ -448,6 +448,23 @@ impl ModelSetV774 {
     }
 }
 
+/// The blocks that stop a player, except where the real client's water shows otherwise.
+fn holds_fluid_up(registry: &BlockRegistry, state: BlockState, short_name: &str) -> bool {
+    let ends = |suffixes: &[&str]| suffixes.iter().any(|end| short_name.ends_with(end));
+    if matches!(short_name, "candle" | "sea_pickle" | "heavy_core")
+        || ends(&["_candle", "copper_golem_statue"])
+    {
+        return false;
+    }
+    if matches!(short_name, "pointed_dripstone" | "amethyst_cluster")
+        || ends(&["_amethyst_bud"])
+        || short_name.starts_with("dead_") && ends(&["_coral", "_coral_fan", "_coral_wall_fan"])
+    {
+        return true;
+    }
+    classify_block(registry, state).is_solid_support()
+}
+
 fn stills_water(short_name: &str) -> bool {
     short_name.ends_with("glass")
         || short_name.ends_with("_leaves")
@@ -460,7 +477,7 @@ fn stills_water(short_name: &str) -> bool {
 
 const EMITS: u8 = 1;
 const EMISSIVE: u8 = 2;
-const BLOCKS_MOTION: u8 = 4;
+const HOLDS_FLUID_UP: u8 = 4;
 const STILLS_WATER: u8 = 8;
 
 /// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.

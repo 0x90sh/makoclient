@@ -1089,7 +1089,7 @@ fn emit_fluid(
             .filter(|f| f.lava == fluid.lava)
     };
     let solid = |n: usize| cells.is_solid(cells.padded[n]);
-    let wall = |n: usize| cells.models.blocks_motion(cells.padded[n]);
+    let wall = |n: usize| cells.models.holds_fluid_up(cells.padded[n]);
     // -1 for a wall, which takes no part in the average.
     let height = |dx: isize, dz: isize| -> f32 {
         let n = at(dx, 0, dz);
@@ -1617,7 +1617,7 @@ mod tests {
     }
 
     #[test]
-    fn water_stays_high_beside_blocks_that_stop_a_player() {
+    fn water_stays_high_beside_the_blocks_that_hold_it_up() {
         let report = br#"{
             "minecraft:air": {"states": [{"id": 0, "default": true}]},
             "minecraft:water": {"states": [{"id": 1, "default": true, "properties": {"level": "0"}}]},
@@ -1625,7 +1625,9 @@ mod tests {
             "minecraft:glass": {"states": [{"id": 3, "default": true}]},
             "minecraft:oak_leaves": {"states": [{"id": 4, "default": true}]},
             "minecraft:oak_sign": {"states": [{"id": 5, "default": true}]},
-            "minecraft:torch": {"states": [{"id": 6, "default": true}]}
+            "minecraft:torch": {"states": [{"id": 6, "default": true}]},
+            "minecraft:white_candle": {"states": [{"id": 7, "default": true}]},
+            "minecraft:amethyst_cluster": {"states": [{"id": 8, "default": true}]}
         }"#;
         let around = |beside: u32| {
             let mut blocks = vec![([5, -62, 5], 1)];
@@ -1644,6 +1646,8 @@ mod tests {
             (4, true),
             (5, true),
             (6, false),
+            (7, false),
+            (8, true),
         ] {
             let (_, vertices) = around(beside);
             let top = vertices.iter().filter(|v| v.shade == 0);
