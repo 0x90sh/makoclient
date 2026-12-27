@@ -6,9 +6,13 @@
 //! (`1.21.11-loading-starfield`, run 52103571643).
 
 use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
+use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
+use crate::frame_arena::{ArenaSlice, FrameArena};
+use crate::frame_uniforms::ViewUniform;
 
 const LAYERS: usize = 16;
 
@@ -32,6 +36,9 @@ const TINTS: [[f32; 3]; LAYERS] = [
     [0.0810, 0.3130, 0.6600],
 ];
 const GROUND_TINT: [f32; 3] = [0.0221, 0.0984, 0.1108];
+
+/// The copies an End portal shows, and the End behind the loading screen; a gateway shows all of them.
+const PORTAL_LAYERS: u32 = 15;
 
 /// The movement starts again after this many ticks (the frames of ticks 0, 24000 and 48000 are equal).
 const PERIOD: f64 = 24_000.0;
@@ -84,6 +91,39 @@ fn uniform(ticks: f64) -> Uniform {
     }
 }
 
+/// A corner of a portal's surface, relative to the mesh's origin, with the number of copies it shows.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct SurfaceVertex {
+    pos: [f32; 3],
+    layers: u32,
+}
+
+/// The two triangles of a surface of an End portal or a gateway.
+pub fn surface(corners: [Vec3; 4], gateway: bool) -> [SurfaceVertex; 6] {
+    let layers = if gateway {
+        LAYERS as u32
+    } else {
+        PORTAL_LAYERS
+    };
+    [0, 1, 2, 0, 2, 3].map(|i: usize| SurfaceVertex {
+        pos: corners[i].to_array(),
+        layers,
+    })
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct SurfaceView {
+    view: ViewUniform,
+    fog: FogUniform,
+}
+
+struct Pipelines {
+    backdrop: wgpu::RenderPipeline,
+    surface: wgpu::RenderPipeline,
+}
+
 pub struct Starfield {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -91,11 +131,19 @@ pub struct Starfield {
     sampler: wgpu::Sampler,
     uniform: wgpu::Buffer,
     group: Option<wgpu::BindGroup>,
-    backdrop: Deferred<wgpu::RenderPipeline>,
+    view: wgpu::Buffer,
+    view_group: wgpu::BindGroup,
+    surfaces: Option<(ArenaSlice, u32)>,
+    pipelines: Deferred<Pipelines>,
 }
 
 impl Starfield {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+    ) -> Self {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("starfield"),
             size: std::mem::size_of::<Uniform>() as u64,
@@ -140,36 +188,89 @@ impl Starfield {
                 ),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("starfield"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
+        let view = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("starfield view"),
+            size: std::mem::size_of::<SurfaceView>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
-        let backdrop = {
+        let view_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("starfield view"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let view_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("starfield view"),
+            layout: &view_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: view.as_entire_binding(),
+            }],
+        });
+        let pipeline_layout = |groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("starfield"),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            })
+        };
+        let backdrop_layout = pipeline_layout(&[Some(&layout)]);
+        let surface_layout = pipeline_layout(&[Some(&layout), Some(&view_layout)]);
+        let pipelines = {
             let device = device.clone();
             Deferred::now(move || {
                 let shader = device.create_shader_module(wgpu::include_wgsl!("starfield.wgsl"));
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("starfield backdrop"),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_backdrop"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_backdrop"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(format.into())],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                let pipeline = |layout, vertex, buffers: &[_], depth_stencil, fragment| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(vertex),
+                        layout: Some(layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex),
+                            compilation_options: Default::default(),
+                            buffers,
+                        },
+                        primitive: Default::default(),
+                        depth_stencil,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(format.into())],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                Pipelines {
+                    backdrop: pipeline(&backdrop_layout, "vs_backdrop", &[], None, "fs_backdrop"),
+                    surface: pipeline(
+                        &surface_layout,
+                        "vs_surface",
+                        &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<SurfaceVertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32],
+                        })],
+                        Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(true),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        "fs_surface",
+                    ),
+                }
             })
         };
         Self {
@@ -179,7 +280,10 @@ impl Starfield {
             sampler,
             uniform,
             group: None,
-            backdrop,
+            view,
+            view_group,
+            surfaces: None,
+            pipelines,
         }
     }
 
@@ -248,18 +352,50 @@ impl Starfield {
         Some(texture.create_view(&Default::default()))
     }
 
-    /// Fills `output` with the sky as it looks after `ticks` of the world's age.
-    pub fn draw_backdrop(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        output: &wgpu::TextureView,
+    /// Takes this frame's portal surfaces. `offset` leads from their origin to the camera's block, and
+    /// `ticks` is the world's age.
+    pub fn prepare(
+        &mut self,
+        arena: &mut FrameArena,
+        surfaces: &[SurfaceVertex],
+        view_proj: &Mat4,
+        offset: Vec3,
+        fog: &FogUniform,
         ticks: f64,
     ) {
+        self.surfaces = None;
+        self.queue
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform(ticks)));
+        if surfaces.is_empty() {
+            return;
+        }
+        let view = SurfaceView {
+            view: ViewUniform::new(view_proj, offset),
+            fog: *fog,
+        };
+        self.queue
+            .write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+        self.surfaces = arena
+            .upload(bytemuck::cast_slice(surfaces))
+            .map(|slice| (slice, surfaces.len() as u32));
+    }
+
+    pub fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let (Some(group), Some((vertices, count))) = (&self.group, &self.surfaces) else {
+            return;
+        };
+        pass.set_pipeline(&self.pipelines.surface);
+        pass.set_bind_group(0, group, &[]);
+        pass.set_bind_group(1, &self.view_group, &[]);
+        pass.set_vertex_buffer(0, vertices.slice());
+        pass.draw(0..*count, 0..1);
+    }
+
+    /// Fills `output` with the sky as it looks at the age [`Self::prepare`] was given.
+    pub fn draw_backdrop(&self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView) {
         let Some(group) = &self.group else {
             return;
         };
-        self.queue
-            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform(ticks)));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("starfield"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -273,7 +409,7 @@ impl Starfield {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.backdrop);
+        pass.set_pipeline(&self.pipelines.backdrop);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
     }
@@ -329,33 +465,62 @@ mod tests {
     }
 
     #[test]
-    fn the_shader_takes_the_layers_and_a_picture_must_be_whole() {
+    fn both_shaders_take_their_layers_and_a_picture_must_be_whole() {
         let (device, queue) = crate::v774::entities::noop_device();
-        let mut field = Starfield::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
-        let whole = Image {
+        let format = wgpu::TextureFormat::Bgra8Unorm;
+        let depth = wgpu::TextureFormat::Depth32Float;
+        let mut field = Starfield::new(&device, &queue, format, depth);
+        let picture = |bytes| Image {
             width: 2,
             height: 2,
-            rgba: vec![255; 16],
+            rgba: vec![255; bytes],
         };
-        let torn = Image {
-            width: 2,
-            height: 2,
-            rgba: vec![255; 15],
+        assert!(!field.set_textures(&picture(16), &picture(15)));
+        assert!(field.set_textures(&picture(16), &picture(16)));
+        let corners = [Vec3::ZERO, Vec3::X, Vec3::ONE, Vec3::Y];
+        let mut arena = FrameArena::new(&device);
+        field.prepare(
+            &mut arena,
+            &surface(corners, true),
+            &Mat4::IDENTITY,
+            Vec3::ZERO,
+            &FogUniform::new([0.0; 3], Vec3::ZERO, 0.0, 1.0),
+            5.0,
+        );
+        let target = |format| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d::default(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
         };
-        assert!(!field.set_textures(&whole, &torn));
-        assert!(field.set_textures(&whole, &whole));
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d::default(),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let (color, depth) = (target(format), target(depth));
         let mut encoder = device.create_command_encoder(&Default::default());
-        field.draw_backdrop(&mut encoder, &target.create_view(&Default::default()), 5.0);
+        field.draw_backdrop(&mut encoder, &color);
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Default::default(),
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth,
+                    depth_ops: Some(Default::default()),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            field.draw_surfaces(&mut pass);
+        }
         queue.submit([encoder.finish()]);
     }
 }

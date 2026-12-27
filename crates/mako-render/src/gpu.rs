@@ -202,8 +202,10 @@ pub struct Renderer {
     panorama_time: f64,
     /// The End's starfield, once a 1.21.11 client has given its pictures.
     starfield: Option<crate::v774::starfield::Starfield>,
-    /// The world's age in ticks the starfield covers the screen with, or none.
-    starfield_backdrop: Option<f64>,
+    /// The world's age in ticks the starfield moves with.
+    starfield_ticks: f64,
+    /// The starfield covers the whole screen.
+    starfield_backdrop: bool,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -1142,7 +1144,8 @@ impl Renderer {
             panorama_plain: false,
             panorama_time: 0.0,
             starfield: None,
-            starfield_backdrop: None,
+            starfield_ticks: 0.0,
+            starfield_backdrop: false,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1641,8 +1644,12 @@ impl Renderer {
 
     /// The End's starfield pictures, `end_portal.png` and `end_sky.png`.
     pub fn set_starfield_textures(&mut self, stars: &Image, ground: &Image) -> bool {
-        let mut field =
-            crate::v774::starfield::Starfield::new(&self.device, &self.queue, self.config.format);
+        let mut field = crate::v774::starfield::Starfield::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+        );
         let whole = field.set_textures(stars, ground);
         self.starfield = whole.then_some(field);
         whole
@@ -1652,14 +1659,19 @@ impl Renderer {
         self.starfield.is_some()
     }
 
-    /// Covers the world with the starfield as it is at this world age (ticks), or with nothing.
-    pub fn set_starfield_backdrop(&mut self, ticks: Option<f64>) {
-        self.starfield_backdrop = ticks;
+    /// The world's age in ticks the starfield moves with.
+    pub fn set_starfield_ticks(&mut self, ticks: f64) {
+        self.starfield_ticks = ticks;
+    }
+
+    /// Whether the starfield covers the world.
+    pub fn set_starfield_backdrop(&mut self, active: bool) {
+        self.starfield_backdrop = active;
     }
 
     /// Something other than the world fills the screen under the interface.
     fn backdrop_active(&self) -> bool {
-        self.panorama_active || self.starfield_backdrop.is_some()
+        self.panorama_active || self.starfield_backdrop
     }
 
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
@@ -2287,6 +2299,16 @@ impl Renderer {
             &view_proj,
             &self.entities_v774,
         );
+        if let Some(field) = &mut self.starfield {
+            field.prepare(
+                &mut self.frame_arena,
+                self.entities_v774.starfield(),
+                &view_proj,
+                self.frame_uniforms.offset(self.entities_v774.origin()),
+                &fog,
+                self.starfield_ticks,
+            );
+        }
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
@@ -2476,6 +2498,9 @@ impl Renderer {
             if self.entity_shadows {
                 self.shadow_renderer.draw(&mut pass);
             }
+            if let Some(field) = &self.starfield {
+                field.draw_surfaces(&mut pass);
+            }
             // 1.21.11 bodies first: its name tags live in the shared entity
             // pass and their see-through layer has to land on top of them.
             self.entities_v774_renderer.draw(&mut pass);
@@ -2604,8 +2629,8 @@ impl Renderer {
                 &self.queue,
             );
         }
-        if let (Some(field), Some(ticks)) = (&self.starfield, self.starfield_backdrop) {
-            field.draw_backdrop(&mut encoder, view, ticks);
+        if let Some(field) = self.starfield.as_ref().filter(|_| self.starfield_backdrop) {
+            field.draw_backdrop(&mut encoder, view);
         }
         if let Some(blur) = blur {
             blur.draw(
