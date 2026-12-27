@@ -1,38 +1,40 @@
 pub mod background;
+pub mod cache_groups;
+pub mod cores;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod power;
 pub mod threads;
+mod trim;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+mod other;
 #[cfg(windows)]
 mod windows;
 
-/// Makes the allocator (mimalloc, the client's global one) return freed
-/// memory to the system now, including the heaps of threads that ended.
-/// Without it a closed world's pages stay in the process for a long while.
-#[allow(unsafe_code)]
-pub fn release_freed_memory() {
-    // SAFETY: `mi_collect` takes no pointers and may be called at any time from any thread.
-    unsafe { libmimalloc_sys::mi_collect(true) };
-}
-
+#[cfg(target_os = "linux")]
+use self::linux as os;
+#[cfg(target_os = "macos")]
+use self::macos as os;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+use self::other as os;
 #[cfg(windows)]
+use self::windows as os;
+
+pub use trim::{memory_is_short, release_freed_memory, start_returning_memory};
+
+/// The memory this process holds in RAM now.
 pub fn process_memory() -> Option<u64> {
-    windows::process_memory()
+    os::process_memory()
 }
 
-#[cfg(windows)]
+/// The RAM of the machine that the system can use.
 pub fn total_memory() -> Option<u64> {
-    windows::total_memory()
-}
-
-#[cfg(not(windows))]
-pub fn process_memory() -> Option<u64> {
-    None
-}
-
-#[cfg(not(windows))]
-pub fn total_memory() -> Option<u64> {
-    None
+    os::total_memory()
 }
 
 /// What Windows says about itself: the version `RtlGetVersion` reports (it is not changed by compatibility
@@ -66,7 +68,35 @@ pub fn windows_edition(product: u32) -> &'static str {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// A version number that can be compared: the Windows version (`patch` is the build), the Linux kernel release
+/// or the macOS product version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SystemVersion {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+pub fn system_version() -> Option<SystemVersion> {
+    os::system_version()
+}
+
+/// Reads `7.3.8-300.fc45.x86_64`, `15.1.1` or `26.0`: parts that are missing count as 0.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn parse_version(text: &str) -> Option<SystemVersion> {
+    let mut parts = text.trim().splitn(3, '.').map(|part| {
+        let end = part.find(|c: char| !c.is_ascii_digit());
+        part[..end.unwrap_or(part.len())].parse::<u32>().ok()
+    });
+    Some(SystemVersion {
+        major: parts.next()??,
+        minor: parts.next().flatten().unwrap_or(0),
+        patch: parts.next().flatten().unwrap_or(0),
+    })
+}
+
+/// The CPU time the calling thread has used.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(unsafe_code)]
 pub fn thread_cpu_time() -> Option<std::time::Duration> {
     let mut now = libc::timespec {
@@ -83,7 +113,7 @@ pub fn thread_cpu_time() -> Option<std::time::Duration> {
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn thread_cpu_time() -> Option<std::time::Duration> {
     None
 }
@@ -91,6 +121,38 @@ pub fn thread_cpu_time() -> Option<std::time::Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn this_process_uses_some_memory_below_the_machine_total() {
+        let used = process_memory().unwrap_or(0);
+        let total = total_memory().unwrap_or(0);
+        assert!(used > 0);
+        assert!(total > used);
+    }
+
+    #[test]
+    fn versions_are_read_from_kernel_releases_and_product_versions() {
+        let version = |major, minor, patch| {
+            Some(SystemVersion {
+                major,
+                minor,
+                patch,
+            })
+        };
+        assert_eq!(parse_version("7.3.8-300.fc45.x86_64\n"), version(7, 3, 8));
+        assert_eq!(parse_version("6.17-rc2"), version(6, 17, 0));
+        assert_eq!(parse_version("15.1.1"), version(15, 1, 1));
+        assert_eq!(parse_version("26"), version(26, 0, 0));
+        assert_eq!(parse_version("unknown"), None);
+        assert!(version(15, 0, 0) > version(14, 6, 1));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn this_system_has_a_version() {
+        assert!(system_version().is_some_and(|version| version.major > 0));
+    }
 
     #[test]
     fn the_editions_a_player_has_are_named() {
