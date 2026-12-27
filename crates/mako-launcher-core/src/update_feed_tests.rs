@@ -218,7 +218,10 @@ fn platform_keys_try_the_installer_key_first() {
         platform_keys(&Target::new("linux", "aarch64"), InstallKind::Other),
         ["linux-aarch64"]
     );
-    assert_eq!(Target::new("darwin", "aarch64").name(), "darwin-aarch64");
+    assert_eq!(
+        platform_keys(&Target::new("darwin", "aarch64"), InstallKind::App),
+        ["darwin-aarch64-app", "darwin-aarch64"]
+    );
 }
 
 #[test]
@@ -606,6 +609,11 @@ fn a_signed_file_of_the_wrong_kind_is_refused() {
     ));
     assert!(check_payload(InstallKind::AppImage, IMAGE).is_ok());
     assert!(check_payload(InstallKind::Nsis, INSTALLER).is_ok());
+    assert!(check_payload(InstallKind::App, b"\x1f\x8b\x08 app").is_ok());
+    assert!(matches!(
+        check_payload(InstallKind::App, IMAGE),
+        Err(FeedError::Format)
+    ));
     assert!(matches!(
         check_payload(InstallKind::Other, INSTALLER),
         Err(FeedError::Unsupported)

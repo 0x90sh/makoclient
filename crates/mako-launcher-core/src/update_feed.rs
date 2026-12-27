@@ -30,6 +30,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const IO_CHUNK: usize = 64 * 1024;
 const ELF_MAGIC: &[u8] = b"\x7fELF";
 const EXE_MAGIC: &[u8] = b"MZ";
+const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b, 0x08];
 
 #[derive(Debug, Error)]
 pub enum FeedError {
@@ -74,6 +75,11 @@ impl FeedError {
                 "The update did not pass the signature check and was discarded."
             }
             Self::Network | Self::ReleaseNotFound => "Could not reach the update server.",
+            Self::Io(error)
+                if cfg!(target_os = "macos") && error.kind() == io::ErrorKind::PermissionDenied =>
+            {
+                "macOS did not let Mako Client replace itself. Allow it in System Settings under Privacy & Security, App Management, and try again."
+            }
             Self::NoPlatform(_) | Self::UnsupportedTarget => {
                 "No update is published for this system."
             }
@@ -138,6 +144,7 @@ pub fn installer_name(kind: InstallKind) -> Option<&'static str> {
     match kind {
         InstallKind::Nsis => Some("nsis"),
         InstallKind::AppImage => Some("appimage"),
+        InstallKind::App => Some("app"),
         InstallKind::Other => None,
     }
 }
@@ -482,6 +489,7 @@ pub fn check_payload(kind: InstallKind, bytes: &[u8]) -> Result<(), FeedError> {
     let magic = match kind {
         InstallKind::Nsis => EXE_MAGIC,
         InstallKind::AppImage => ELF_MAGIC,
+        InstallKind::App => GZIP_MAGIC,
         InstallKind::Other => return Err(FeedError::Unsupported),
     };
     if bytes.starts_with(magic) {
@@ -602,6 +610,7 @@ pub fn install(kind: InstallKind, version: &str, bytes: &[u8]) -> Result<(), Fee
     match kind {
         InstallKind::Nsis => install_nsis(version, bytes),
         InstallKind::AppImage => install_appimage(bytes),
+        InstallKind::App => install_app(version, bytes),
         InstallKind::Other => Err(FeedError::Unsupported),
     }
 }
@@ -627,6 +636,27 @@ fn install_appimage(bytes: &[u8]) -> Result<(), FeedError> {
 
 #[cfg(not(target_os = "linux"))]
 fn install_appimage(_bytes: &[u8]) -> Result<(), FeedError> {
+    Err(FeedError::Unsupported)
+}
+
+#[cfg(target_os = "macos")]
+fn install_app(version: &str, bytes: &[u8]) -> Result<(), FeedError> {
+    use crate::app_bundle::{AppBundle, AppError, verify_signature};
+
+    let app = AppBundle::current().ok_or(FeedError::Unsupported)?;
+    app.install(version, bytes, verify_signature)
+        .map_err(|error| {
+            eprintln!("Could not replace {}: {error}", app.root().display());
+            match error {
+                AppError::Invalid(_) => FeedError::Format,
+                AppError::Signature(_) => FeedError::Signature,
+                AppError::Io(error) => FeedError::Io(error),
+            }
+        })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_app(_version: &str, _bytes: &[u8]) -> Result<(), FeedError> {
     Err(FeedError::Unsupported)
 }
 
