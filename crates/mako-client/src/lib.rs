@@ -138,9 +138,18 @@ fn test_panic(stage: &str) {
 pub fn run() -> Result<()> {
     let result = run_client();
     if let Err(error) = &result {
-        telemetry::startup_failed(&format!("{error:#}"));
+        match startup_report(error) {
+            Some(text) => telemetry::startup_failed(&text),
+            None => telemetry::deliberate_exit(),
+        }
     }
     result
+}
+
+/// What a crash report may say about an error that ended the game. A lost or refused connection is no crash, and
+/// its text names the server, so nothing is sent for it.
+fn startup_report(error: &anyhow::Error) -> Option<String> {
+    (!connect_error::is_connection_end(error)).then(|| format!("{error:#}"))
 }
 
 fn run_client() -> Result<()> {
@@ -424,4 +433,26 @@ fn run_client() -> Result<()> {
     startup::mark("app created");
     event_loop.run_app(&mut app)?;
     app.finish()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod startup_report_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_or_ended_connection_is_not_reported() {
+        let target = Target::parse("127.0.0.1:1", "Steve").unwrap();
+        let options = mako_protocol::v774::ConnectOptions::default();
+        let refused = v774_join::connect(&target, &options).err().unwrap();
+        assert!(format!("{refused:#}").starts_with("cannot configure 127.0.0.1:1: "));
+        assert_eq!(startup_report(&refused), None);
+        let refused = net::NetSession::connect(&target).err().unwrap();
+        assert!(format!("{refused:#}").starts_with("cannot join 127.0.0.1:1: "));
+        assert_eq!(startup_report(&refused), None);
+        assert_eq!(
+            startup_report(&anyhow::anyhow!("no graphics card")).as_deref(),
+            Some("no graphics card")
+        );
+    }
 }
