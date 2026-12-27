@@ -666,6 +666,7 @@ impl EntitiesV774Client {
             swing_off_hand: motion.swing_off_hand,
             on_ground: entity.on_ground,
             baby,
+            scale: self.attribute_scale(entity),
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
