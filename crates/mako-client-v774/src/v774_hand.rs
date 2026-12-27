@@ -106,6 +106,7 @@ pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
 pub fn hand_model(item: &str) -> &str {
     match item {
         TRIDENT => "minecraft:trident_in_hand",
+        "minecraft:spyglass" => "minecraft:spyglass_in_hand",
         "minecraft:wooden_spear" => "minecraft:wooden_spear_in_hand",
         "minecraft:stone_spear" => "minecraft:stone_spear_in_hand",
         "minecraft:copper_spear" => "minecraft:copper_spear_in_hand",

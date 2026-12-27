@@ -3223,8 +3223,8 @@ impl EntitiesV774Client {
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
             Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
                 let offhand = flags & 2 != 0;
-                let held =
-                    hands[usize::from(offhand)].is_some_and(|name| name.ends_with("spyglass"));
+                let held = hands[usize::from(offhand)]
+                    .is_some_and(|name| name == hand_model("minecraft:spyglass"));
                 let left = offhand != left_main;
                 [held && !left, held && left]
             }
