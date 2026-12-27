@@ -88,7 +88,8 @@ const MAX_GLIDE_TICKS: i32 = 600;
 
 /// The dust colour of every other block in its default state, for a `falling_dust` particle a
 /// server sends: read off the real client's particles, one of each block
-/// (`1.21.11-particles-dust`, run 52126191935). Blocks with a biome colour are left out.
+/// (`1.21.11-particles-dust`, run 52126191935). Grass, leaves and vines
+/// have one fixed colour here, not that of the biome.
 pub fn sent_dust_colour(block: &str) -> Option<[f32; 3]> {
     static COLOURS: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
     let colours = COLOURS.get_or_init(|| {
@@ -955,7 +956,10 @@ mod tests {
             Some(super::rgb(0x707070))
         );
         assert_eq!(super::sent_dust_colour("glass"), Some([0.0; 3]));
-        assert_eq!(super::sent_dust_colour("grass_block"), None);
+        assert_eq!(
+            super::sent_dust_colour("grass_block"),
+            Some(super::rgb(0x7CBD6B))
+        );
         assert_eq!(super::sent_dust_colour("some_mod_block"), None);
     }
 
