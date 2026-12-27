@@ -132,9 +132,10 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
     from + wrap_degrees(to - from) * t
 }
 
-/// The share of the way the cape's point closes a tick (fitted on real frames of mannequins moved
-/// at 0.1, 0.2 and 0.4 blocks a tick, `1.21.11-shots-cape`).
-const CAPE_FOLLOW: f64 = 0.16;
+/// The share of the way the cape's point closes a tick (fitted to the recorded cape values of the own
+/// player and of mannequins moved at 0.1 to 0.45 blocks a tick, `1.21.11-model-cape`, oracle runs
+/// 52156907421 and 52167150875).
+const CAPE_FOLLOW: f64 = 0.25;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
 

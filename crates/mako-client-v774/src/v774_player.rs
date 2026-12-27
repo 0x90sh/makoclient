@@ -2243,6 +2243,11 @@ impl LocalPlayer {
         self.air
     }
 
+    /// The swing of the cape in step with the walk, in degrees.
+    pub fn cape_step(&self) -> f32 {
+        self.view_bob.cape_swing(self.tick_fraction())
+    }
+
     /// The view bob for this frame, before the View Bobbing option applies.
     pub fn bobbing(&self) -> Bobbing {
         self.view_bob.sample(self.tick_fraction())

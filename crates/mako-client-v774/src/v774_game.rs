@@ -7791,6 +7791,7 @@ impl Game {
             using: local.use_hand(),
             stuck: local.stuck(),
             spinning: local.physics().spin_attack,
+            cape_step: local.cape_step(),
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),
