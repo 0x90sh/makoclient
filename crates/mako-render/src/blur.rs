@@ -1,12 +1,32 @@
+use bytemuck::{Pod, Zeroable};
+
 use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
+
+/// The smooth look is a Gaussian with this deviation in screen pixels per unit of radius. Fitted
+/// to the real menu blur: its frames at Menu Background Blurriness 5 and 10 are its frame at 0
+/// under sigma 5.5 and 11.
+const SIGMA_PER_RADIUS: f32 = 1.375;
+/// Entries of `Look::taps` in blur.wgsl, enough for [`BlurLook::MAX_RADIUS`].
+const TAPS: usize = 10;
+
+/// `Look` in blur.wgsl.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+struct LookUniform {
+    radius: f32,
+    saturation: f32,
+    brightness: f32,
+    pairs: u32,
+    taps: [[f32; 4]; TAPS],
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlurLook {
     pub radius: f32,
     pub saturation: f32,
     pub brightness: f32,
-    /// A Gaussian with a tap every two screen pixels instead of the five tap kernel of the
+    /// A Gaussian over every pixel at half size instead of the five tap kernel of the
     /// older looks, which streaks sharp detail (the HUD under the 1.21.11 menus).
     pub smooth: bool,
 }
@@ -66,13 +86,48 @@ impl BlurLook {
         }
     }
 
-    fn uniform(self) -> [f32; 4] {
-        [
-            self.radius,
-            self.saturation,
-            self.brightness,
-            if self.smooth { 1.0 } else { 0.0 },
-        ]
+    fn is_smooth(self) -> bool {
+        self.smooth && self.radius > 0.0
+    }
+
+    /// Half of the smooth look's kernel: the middle pixel, then pairs of neighbours, each read with
+    /// one filtered sample placed between them by their weights. Returns the number of pairs too.
+    fn taps(self) -> (u32, [[f32; 4]; TAPS]) {
+        let mut taps = [[0.0; 4]; TAPS];
+        // Both passes run at half size.
+        let sigma = 0.5 * SIGMA_PER_RADIUS * self.radius;
+        if !self.is_smooth() {
+            return (0, taps);
+        }
+        let reach = ((3.0 * sigma).ceil() as usize).min(2 * (TAPS - 1));
+        let weight = |at: usize| {
+            if at > reach {
+                return 0.0;
+            }
+            let t = at as f32 / sigma;
+            (-0.5 * t * t).exp()
+        };
+        let total = 1.0 + 2.0 * (1..=reach).map(weight).sum::<f32>();
+        taps[0][1] = 1.0 / total;
+        let pairs = reach.div_ceil(2);
+        for (pair, tap) in taps.iter_mut().enumerate().skip(1).take(pairs) {
+            let far = weight(2 * pair);
+            let both = weight(2 * pair - 1) + far;
+            tap[0] = (2 * pair - 1) as f32 + far / both;
+            tap[1] = both / total;
+        }
+        (pairs as u32, taps)
+    }
+
+    fn uniform(self) -> LookUniform {
+        let (pairs, taps) = self.taps();
+        LookUniform {
+            radius: self.radius,
+            saturation: self.saturation,
+            brightness: self.brightness,
+            pairs,
+            taps,
+        }
     }
 }
 
@@ -162,13 +217,15 @@ impl BlurPipelines {
     }
 }
 
+/// Blurs at half size in both directions and lets the last pass stretch the result: a full-size
+/// vertical pass would only read between the same half-size rows.
 pub(crate) struct BackgroundBlur {
     pub scene: wgpu::TextureView,
     size: (u32, u32),
-    horizontal_view: wgpu::TextureView,
+    half: wgpu::TextureView,
     blurred: wgpu::TextureView,
     scene_input: wgpu::BindGroup,
-    vertical_input: wgpu::BindGroup,
+    half_input: wgpu::BindGroup,
     blurred_input: wgpu::BindGroup,
     pipelines: Deferred<BlurPipelines>,
     look_buffer: wgpu::Buffer,
@@ -201,18 +258,16 @@ impl BackgroundBlur {
                 })
                 .create_view(&Default::default())
         };
+        let half_size = (size.0.div_ceil(2), size.1.div_ceil(2));
         let scene = texture("menu background", size);
-        let blurred = texture("menu blur result", size);
-        let horizontal_view = texture(
-            "menu blur intermediate",
-            (size.0.div_ceil(2), size.1.div_ceil(2)),
-        );
+        let half = texture("menu blur intermediate", half_size);
+        let blurred = texture("menu blur result", half_size);
         let look = BlurLook::default();
         let look_buffer = wgpu::util::DeviceExt::create_buffer_init(
             device,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("menu blur look"),
-                contents: bytemuck::cast_slice(&look.uniform()),
+                contents: bytemuck::bytes_of(&look.uniform()),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
@@ -238,11 +293,11 @@ impl BackgroundBlur {
         };
         Self {
             scene_input: input(&scene),
-            vertical_input: input(&horizontal_view),
+            half_input: input(&half),
             blurred_input: input(&blurred),
             scene,
             size,
-            horizontal_view,
+            half,
             blurred,
             pipelines,
             look_buffer,
@@ -258,10 +313,11 @@ impl BackgroundBlur {
         let look = look.clamped();
         if look != self.look {
             self.look = look;
-            queue.write_buffer(&self.look_buffer, 0, bytemuck::cast_slice(&look.uniform()));
+            queue.write_buffer(&self.look_buffer, 0, bytemuck::bytes_of(&look.uniform()));
         }
     }
 
+    /// Half the size of the window.
     pub fn blurred(&self) -> &wgpu::TextureView {
         &self.blurred
     }
@@ -271,47 +327,64 @@ impl BackgroundBlur {
         encoder: &mut wgpu::CommandEncoder,
         output: &wgpu::TextureView,
         full: bool,
-        keep_backdrop: bool,
+        // The callers' switch for a second full-size picture that is no longer needed.
+        _keep_backdrop: bool,
     ) {
+        self.blur(encoder);
+        self.show(&mut begin_pass(encoder, output), full);
+    }
+
+    /// Fills [`Self::blurred`] from the scene.
+    pub fn blur(&self, encoder: &mut wgpu::CommandEncoder) {
         let mut run_pass = |view, pipeline, input| {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("menu blur"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, input, &[]);
-            pass.draw(0..3, 0..1);
+            fill(&mut begin_pass(encoder, view), pipeline, input);
         };
-        run_pass(
-            &self.horizontal_view,
-            &self.pipelines.horizontal,
-            &self.scene_input,
-        );
-        if full && !keep_backdrop {
-            run_pass(output, &self.pipelines.vertical, &self.vertical_input);
-            return;
-        }
-        run_pass(
-            &self.blurred,
-            &self.pipelines.vertical,
-            &self.vertical_input,
-        );
+        let source = if self.look.is_smooth() {
+            run_pass(&self.blurred, &self.pipelines.copy, &self.scene_input);
+            &self.blurred_input
+        } else {
+            &self.scene_input
+        };
+        run_pass(&self.half, &self.pipelines.horizontal, source);
+        run_pass(&self.blurred, &self.pipelines.vertical, &self.half_input);
+    }
+
+    /// Covers the target with the blurred scene, or with the plain one when only regions of the
+    /// screen are blurred. The pass needs one colour target and no depth, so it can be the one
+    /// that draws the HUD on top.
+    pub fn show(&self, pass: &mut wgpu::RenderPass<'_>, full: bool) {
         let shown = if full {
             &self.blurred_input
         } else {
             &self.scene_input
         };
-        run_pass(output, &self.pipelines.copy, shown);
+        fill(pass, &self.pipelines.copy, shown);
     }
+}
+
+fn begin_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("menu blur"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    })
+}
+
+fn fill(pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, input: &wgpu::BindGroup) {
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, input, &[]);
+    pass.draw(0..3, 0..1);
 }
 
 #[cfg(test)]
@@ -329,8 +402,43 @@ mod tests {
     #[test]
     fn the_default_look_is_the_existing_menu_blur() {
         let look = BlurLook::default();
-        assert_eq!(look.uniform(), [1.0, 0.45, 0.72, 0.0]);
+        let uniform = look.uniform();
+        assert_eq!(
+            [uniform.radius, uniform.saturation, uniform.brightness],
+            [1.0, 0.45, 0.72]
+        );
+        assert_eq!(uniform.pairs, 0);
         assert_eq!(look.clamped(), look);
+    }
+
+    #[test]
+    fn the_smooth_taps_are_the_gaussian_read_two_pixels_at_a_time() {
+        for blurriness in 1..=10 {
+            let look = BlurLook::menu(blurriness).map(BlurLook::clamped);
+            let look = look.expect("a blur from blurriness 1 on");
+            let (pairs, taps) = look.taps();
+            let pairs = pairs as usize;
+            assert!(pairs > 0 && pairs < TAPS);
+            assert!(taps[pairs + 1..].iter().all(|tap| *tap == [0.0; 4]));
+            let sum = taps[0][1] + 2.0 * taps[1..].iter().map(|tap| tap[1]).sum::<f32>();
+            assert!((sum - 1.0).abs() < 1e-5, "{sum}");
+            // What a filtered read gives each of its two pixels is that pixel's own weight.
+            let sigma = 0.5 * SIGMA_PER_RADIUS * look.radius;
+            for (pair, tap) in taps.iter().enumerate().take(pairs).skip(1) {
+                let first = (2 * pair - 1) as f32;
+                let share = tap[0] - first;
+                for (at, weight) in [(first, 1.0 - share), (first + 1.0, share)] {
+                    let expected = taps[0][1] * (-0.5 * (at / sigma) * (at / sigma)).exp();
+                    assert!((weight * tap[1] - expected).abs() < 1e-5);
+                }
+            }
+        }
+        assert_eq!(BlurLook::default().taps().0, 0);
+        let none = BlurLook {
+            radius: 0.0,
+            ..BlurLook::MENU
+        };
+        assert_eq!(none.taps().0, 0);
     }
 
     #[test]
@@ -356,6 +464,8 @@ mod tests {
             ]
         );
         assert!(source.contains("mix(vec3<f32>(gray), color, look.saturation) * look.brightness"));
+        assert!(source.contains(&format!("taps: array<vec4<f32>, {TAPS}>")));
+        assert_eq!(std::mem::size_of::<LookUniform>(), 16 + 16 * TAPS);
         Ok(())
     }
 
