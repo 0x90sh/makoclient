@@ -475,13 +475,26 @@ fn start_in(dir: &Path, consent: Consent) {
         let outbox = dir.join(OUTBOX);
         let _ = std::thread::Builder::new()
             .name("mako-telemetry".into())
-            .spawn(move || send_outbox(&outbox, ENDPOINT));
+            .spawn(move || {
+                mako_sysmem::background::lower_current_thread();
+                // A game that crashes in every start never gets to its first frame: its reports go at once.
+                if !holds_crash(&outbox) {
+                    crate::startup::wait_for_first_frame();
+                }
+                send_outbox(&outbox, ENDPOINT);
+            });
     }
     if consent.daily_count {
         let _ = std::thread::Builder::new()
             .name("mako-online".into())
             .spawn(|| online_loop(ENDPOINT));
     }
+}
+
+fn holds_crash(outbox: &Path) -> bool {
+    entries(outbox)
+        .iter()
+        .any(|path| kind_of(path) == Some("crash"))
 }
 
 /// The "playing now" count: while the game is open it says so every 5 minutes, under the same setting as
@@ -491,17 +504,12 @@ fn online_loop(endpoint: &str) {
     let Some(session) = random_hex() else {
         return;
     };
-    let Some(client) = http_client() else {
-        return;
-    };
+    mako_sysmem::background::lower_current_thread();
     let url = format!("{endpoint}/v1/online");
     std::thread::sleep(ONLINE_FIRST);
     loop {
-        let _ = client
-            .post(&url)
-            .header(CONTENT_TYPE, "application/json")
-            .body(online_body(&session, activity()))
-            .send();
+        // A client of its own each time: one kept for the session holds the system's certificates and a thread.
+        let _ = post_json(&url, online_body(&session, activity()));
         std::thread::sleep(ONLINE_EVERY);
     }
 }
@@ -1501,6 +1509,7 @@ mod tests {
         prepare(dir.path(), consent);
         let queued = entries(&dir.path().join(OUTBOX));
         assert_eq!(queued.len(), 1);
+        assert!(holds_crash(&dir.path().join(OUTBOX)));
         let body: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&queued[0]).unwrap()).unwrap();
         assert_eq!(body["kind"], "unexpected_exit");
