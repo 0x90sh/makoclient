@@ -4578,7 +4578,7 @@ impl ModMenu {
             if open > 0.0 {
                 let shadow = rgba(0, 0.3 * open);
                 ui.rect(side.x + 2.0, side.y, side.w, side.h, shadow, PANEL_RADIUS);
-                let fill = alpha(rgba(0x101216, 0.97), (open * 4.0).min(1.0));
+                let fill = rgba(0x101216, (open * 4.0).min(1.0));
                 ui.rect(side.x, side.y, side.w, side.h, fill, PANEL_RADIUS);
             }
         }
