@@ -21,16 +21,12 @@
   {"from": [4, 4, 6], "to": [4, 5, 7], "state": "minecraft:waxed_copper_grate"},
   {"from": [0, 4, 6], "to": [0, 5, 7], "state": "minecraft:glass"},
   {"from": [1, 4, 6], "to": [1, 5, 7], "state": "minecraft:white_stained_glass"},
-  {"from": [-3, 4, 6], "to": [-3, 5, 7], "state": "minecraft:glass"},
-  {"from": [-2, 4, 6], "to": [-2, 5, 7], "state": "minecraft:glass_pane"},
-  {"from": [-6, 4, 6], "to": [-6, 5, 7], "state": "minecraft:red_stained_glass"},
-  {"from": [-5, 4, 6], "to": [-5, 5, 7], "state": "minecraft:blue_stained_glass"},
-  {"from": [-9, 4, 6], "to": [-9, 5, 7], "state": "minecraft:ice"},
-  {"from": [-8, 4, 6], "to": [-8, 5, 7], "state": "minecraft:water"},
-  {"from": [-12, 4, 6], "to": [-12, 5, 7], "state": "minecraft:oak_leaves[persistent=true]"},
-  {"from": [-11, 4, 6], "to": [-11, 5, 7], "state": "minecraft:oak_leaves[persistent=true,waterlogged=true]"},
-  {"from": [-15, 4, 6], "to": [-15, 5, 7], "state": "minecraft:mangrove_roots"},
-  {"from": [-14, 4, 6], "to": [-14, 5, 7], "state": "minecraft:mangrove_roots[waterlogged=true]"}
+  {"from": [-3, 4, 6], "to": [-3, 5, 7], "state": "minecraft:red_stained_glass"},
+  {"from": [-2, 4, 6], "to": [-2, 5, 7], "state": "minecraft:blue_stained_glass"},
+  {"from": [-6, 4, 6], "to": [-6, 5, 7], "state": "minecraft:ice"},
+  {"from": [-5, 4, 6], "to": [-5, 5, 7], "state": "minecraft:glass"},
+  {"from": [-9, 4, 6], "to": [-9, 5, 7], "state": "minecraft:slime_block"},
+  {"from": [-8, 4, 6], "to": [-8, 5, 7], "state": "minecraft:honey_block"}
  ],
  "events": [
   {"tick": 0, "commands": ["time set 6000", "fillbiome -32 0 -32 31 15 -1 minecraft:plains", "fillbiome -32 0 0 31 15 31 minecraft:plains"]},
