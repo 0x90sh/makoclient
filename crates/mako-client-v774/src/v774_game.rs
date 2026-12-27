@@ -1481,6 +1481,10 @@ fn cloud_settings(options: &GameOptions) -> CloudSettings {
     }
 }
 
+fn connection_ended(reason: &str) -> anyhow::Error {
+    crate::connect_error::ConnectionEnded(format!("the 1.21.11 connection ended: {reason}")).into()
+}
+
 /// Joins with the saved options; used off the main thread by the title screen.
 pub fn connect_saved(target: &Target) -> Result<Net> {
     connect(
@@ -2324,6 +2328,7 @@ impl Game {
                 .create_window(
                     Window::default_attributes()
                         .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
+                        .with_window_icon(mako_client_base::window_icon::mako_icon())
                         .with_inner_size(PhysicalSize::new(width, height)),
                 )
                 .context("cannot create window")?,
@@ -3163,7 +3168,7 @@ impl Game {
                     if self.shell {
                         self.exit = Some(Exit::Menu(Some(reason.to_string())));
                     } else {
-                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        self.failure = Some(connection_ended(&reason.to_string()));
                         event_loop.exit();
                     }
                     return;
@@ -7465,7 +7470,7 @@ impl Game {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
             } else {
-                self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                self.failure = Some(connection_ended(&reason));
                 event_loop.exit();
             }
         }

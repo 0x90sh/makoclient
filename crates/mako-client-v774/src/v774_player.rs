@@ -2490,7 +2490,9 @@ impl LocalPlayer {
                     .map(|m| (m.id.clone(), (m.amount, m.operation)))
                     .collect(),
             };
-            let exact = instance.value();
+            let Some(exact) = mako_physics_v774::attribute_in_range(name, instance.value()) else {
+                continue;
+            };
             let value = exact as f32;
             let attributes = &mut self.player.attributes;
             match name {
