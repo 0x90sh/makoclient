@@ -68,6 +68,7 @@ use crate::v774_ambient;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
+use crate::v774_chat_events::HoverItem;
 use crate::v774_configuration::{Answer, Ready, Requests, Waiting};
 use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
@@ -3833,6 +3834,10 @@ impl Game {
                     .containers
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
+                    // A window takes the place of whatever screen was there, a dialog that waits
+                    // for the server too (`1.21.11-screens-dialogs4`).
+                    self.server_screens.close();
+                    self.pause.close();
                     self.close_advancements();
                     self.close_mod_menu();
                     self.inventory_open = true;
@@ -6661,17 +6666,12 @@ impl Game {
             }
             {
                 let (lookups, items) = (&self.world.registries, &self.assets.items);
-                self.server_screens.draw_items_with(&mut |item| {
-                    crate::v774_tooltip::hover_stack(
-                        &item.id,
-                        item.count,
-                        item.components.as_ref(),
-                        lookups,
-                        items,
-                    )
-                    .map_or(SlotIcon::EMPTY, |stack| {
-                        slot_icon(&stack, lookups, items, &mut resolve)
-                    })
+                let stack = |item: &HoverItem| {
+                    let parts = item.components.as_ref();
+                    crate::v774_tooltip::hover_stack(&item.id, item.count, parts, lookups, items)
+                };
+                self.server_screens.draw_items_with(&stack, &mut |stack| {
+                    slot_icon(stack, lookups, items, &mut resolve)
                 });
             }
             let player = PlayerView {
@@ -9707,6 +9707,12 @@ impl Game {
     }
 
     fn screen_opened(&mut self) {
+        // Only a dialog leads back to the menu it covers.
+        self.pause.close();
+        self.make_room();
+    }
+
+    fn make_room(&mut self) {
         self.close_advancements();
         self.close_mod_menu();
         self.close_inventory();
@@ -10304,7 +10310,7 @@ impl Game {
     fn dialog_opened(&mut self) {
         self.server_screens
             .set_covers(self.pause.stepped_aside() || self.chat.is_open());
-        self.screen_opened();
+        self.make_room();
     }
 
     /// The registry's dialogs or its tags changed.
