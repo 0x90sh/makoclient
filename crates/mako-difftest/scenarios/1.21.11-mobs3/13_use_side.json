@@ -1,0 +1,103 @@
+{
+ "name": "13_use_side",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:trident\",count:1}}}",
+    "summon minecraft:mannequin -7 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:trident\",count:1}}}",
+    "summon minecraft:mannequin -5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:mannequin -5 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:mannequin -3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:mannequin -3 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:mannequin -1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:shield\",count:1}}}",
+    "summon minecraft:mannequin -1 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:shield\",count:1}}}",
+    "summon minecraft:mannequin 1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:spyglass\",count:1}}}",
+    "summon minecraft:mannequin 1 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:spyglass\",count:1}}}",
+    "summon minecraft:mannequin 3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:goat_horn\",count:1}}}",
+    "summon minecraft:mannequin 3 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:goat_horn\",count:1}}}",
+    "summon minecraft:mannequin 5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"u1\"],hide_description:1b,equipment:{mainhand:{id:\"minecraft:brush\",count:1}}}",
+    "summon minecraft:mannequin 5 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"o1\"],hide_description:1b,equipment:{offhand:{id:\"minecraft:brush\",count:1}}}",
+    "summon minecraft:mannequin 7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],hide_description:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\",count:1}]}}}}",
+    "summon minecraft:mannequin 7 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],hide_description:1b,equipment:{offhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\",count:1}]}}}}"
+   ]
+  },
+  {
+   "tick": 14,
+   "entity_data": [
+    {
+     "tag": "u1",
+     "index": 8,
+     "value": "1"
+    },
+    {
+     "tag": "o1",
+     "index": 8,
+     "value": "3"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

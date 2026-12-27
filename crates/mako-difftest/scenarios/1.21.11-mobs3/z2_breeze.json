@@ -1,0 +1,147 @@
+{
+ "name": "z2_breeze",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:breeze -6 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"shoot\"]}",
+    "summon minecraft:breeze -3 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"slide\"]}",
+    "summon minecraft:breeze 0 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"inhale\"]}",
+    "summon minecraft:breeze 3 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"jump\"]}",
+    "summon minecraft:breeze 6 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"stand\"]}"
+   ]
+  },
+  {
+   "tick": 16,
+   "entity_data": [
+    {
+     "tag": "shoot",
+     "index": 6,
+     "value": "SHOOTING"
+    },
+    {
+     "tag": "slide",
+     "index": 6,
+     "value": "SLIDING"
+    },
+    {
+     "tag": "inhale",
+     "index": 6,
+     "value": "INHALING"
+    },
+    {
+     "tag": "jump",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    }
+   ]
+  },
+  {
+   "tick": 50,
+   "entity_data": [
+    {
+     "tag": "shoot",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "slide",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "inhale",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "jump",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

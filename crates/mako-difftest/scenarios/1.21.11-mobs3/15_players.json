@@ -1,0 +1,127 @@
+{
+ "name": "15_players",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1},offhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:mannequin -2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:torch\",count:1},offhand:{id:\"minecraft:torch\",count:1}}}",
+    "summon minecraft:mannequin 0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:stone\",count:1},offhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:mannequin 2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:trident\",count:1},offhand:{id:\"minecraft:trident\",count:1}}}",
+    "summon minecraft:mannequin 4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:shield\",count:1},offhand:{id:\"minecraft:shield\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Ann",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Cid",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "Dee",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 7,
+   "server_fake_player": {
+    "name": "Eve",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Ann -4 4 5 200 0",
+    "item replace entity Ann weapon.mainhand with minecraft:iron_sword",
+    "item replace entity Ann weapon.offhand with minecraft:iron_sword",
+    "tp Bob -2 4 5 200 0",
+    "item replace entity Bob weapon.mainhand with minecraft:torch",
+    "item replace entity Bob weapon.offhand with minecraft:torch",
+    "tp Cid 0 4 5 200 0",
+    "item replace entity Cid weapon.mainhand with minecraft:stone",
+    "item replace entity Cid weapon.offhand with minecraft:stone",
+    "tp Dee 2 4 5 200 0",
+    "item replace entity Dee weapon.mainhand with minecraft:trident",
+    "item replace entity Dee weapon.offhand with minecraft:trident",
+    "tp Eve 4 4 5 200 0",
+    "item replace entity Eve weapon.mainhand with minecraft:shield",
+    "item replace entity Eve weapon.offhand with minecraft:shield"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,135 @@
+{
+ "name": "z1_frog",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:frog -3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[150f,0f],Tags:[\"croak\"]}",
+    "summon minecraft:frog -1 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[150f,0f],Tags:[\"jump\"]}",
+    "summon minecraft:frog 1 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[150f,0f],Tags:[\"tongue\"]}"
+   ]
+  },
+  {
+   "tick": 16,
+   "entity_data": [
+    {
+     "tag": "croak",
+     "index": 6,
+     "value": "CROAKING"
+    },
+    {
+     "tag": "jump",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    },
+    {
+     "tag": "tongue",
+     "index": 6,
+     "value": "USING_TONGUE"
+    }
+   ]
+  },
+  {
+   "tick": 50,
+   "entity_data": [
+    {
+     "tag": "croak",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "jump",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "tongue",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
