@@ -11,6 +11,15 @@ use winit::event::{
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowAttributes};
 
+#[cfg(not(windows))]
+mod other;
+#[cfg(not(windows))]
+pub use other::GameLoop;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::GameLoop;
+
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(not(target_os = "macos"))]

@@ -4,6 +4,8 @@ pub mod cores;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod power;
+#[cfg(any(windows, test))]
+pub mod raw_mouse;
 pub mod threads;
 mod trim;
 
