@@ -102,6 +102,10 @@ pub fn decode(key: &str) -> Option<Picture> {
     decoder.read_image(&mut data).ok()?;
     let mut rgba = if alpha {
         data
+    } else if width > MAX_WIDTH && height >= 2 {
+        let (half, w, h) = halve_pixels::<3>(&data, width, height);
+        (width, height) = (w, h);
+        half
     } else {
         data.as_chunks::<3>()
             .0
@@ -119,19 +123,28 @@ pub fn decode(key: &str) -> Option<Picture> {
 }
 
 fn halve(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32, u32) {
+    halve_pixels::<4>(rgba, width, height)
+}
+
+/// Half the size as RGBA, each pixel the mean of four. Pixels of three channels come out opaque.
+fn halve_pixels<const CHANNELS: usize>(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+) -> (Vec<u8>, u32, u32) {
     let (w, h) = (width / 2, height / 2);
-    let stride = width as usize * 4;
-    let mut out = vec![0u8; w as usize * h as usize * 4];
+    let stride = width as usize * CHANNELS;
+    let mut out = vec![255u8; w as usize * h as usize * 4];
     for y in 0..h as usize {
-        let top = &rgba[2 * y * stride..][..stride];
-        let bottom = &rgba[(2 * y + 1) * stride..][..stride];
+        let top = &pixels[2 * y * stride..][..stride];
+        let bottom = &pixels[(2 * y + 1) * stride..][..stride];
         for x in 0..w as usize {
-            for c in 0..4 {
-                let at = 8 * x + c;
+            for c in 0..CHANNELS {
+                let at = 2 * CHANNELS * x + c;
                 let sum = u32::from(top[at])
-                    + u32::from(top[at + 4])
+                    + u32::from(top[at + CHANNELS])
                     + u32::from(bottom[at])
-                    + u32::from(bottom[at + 4]);
+                    + u32::from(bottom[at + CHANNELS]);
                 out[(y * w as usize + x) * 4 + c] = ((sum + 2) / 4) as u8;
             }
         }
@@ -325,6 +338,18 @@ mod tests {
         assert!(rgba[(2 * 5 + 3) * 4] > 10);
         assert_eq!(rgba[3], 255);
         assert_eq!(rgba[0], 10);
+    }
+
+    #[test]
+    fn halving_without_alpha_matches_halving_the_opaque_picture() {
+        let rgb: Vec<u8> = (0..5 * 3 * 3).map(|i| (i * 37 % 256) as u8).collect();
+        let rgba: Vec<u8> = rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
+            .collect();
+        assert_eq!(halve_pixels::<3>(&rgb, 5, 3), halve(&rgba, 5, 3));
     }
 
     #[test]
