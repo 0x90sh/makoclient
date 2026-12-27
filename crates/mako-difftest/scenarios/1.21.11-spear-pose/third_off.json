@@ -1,0 +1,156 @@
+{
+ "name": "third_off",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "hotbar": [],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "W"
+  },
+  {
+   "ticks": 8,
+   "keys": "S"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": -60,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": -20,
+   "yaw": 30
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 30
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 40,
+   "yaw": -40
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 80,
+   "yaw": -40
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": -85,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 20,
+   "yaw": 60
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 14,
+   "keys": "U",
+   "pitch": 0,
+   "yaw": 0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:netherite_spear"
+   ]
+  }
+ ]
+}

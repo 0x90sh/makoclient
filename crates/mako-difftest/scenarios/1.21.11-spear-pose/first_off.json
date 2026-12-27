@@ -1,0 +1,50 @@
+{
+ "name": "first_off",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 200,
+   "keys": "U"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ],
+ "record_hand": true,
+ "record_model": false,
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:netherite_spear"
+   ]
+  }
+ ]
+}

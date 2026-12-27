@@ -70,8 +70,9 @@ pub(super) fn used_arm(
     let [pitch, yaw] = match uses[side] {
         ArmUse::None => return None,
         ArmUse::Spear(using) => {
-            let [down, inwards, roll] = spear_arm(using).map(f32::to_radians);
-            return Some([down + pitch, out * inwards + yaw, -out * roll]);
+            let arm = spear_arm(using, pitch.to_degrees());
+            let [pitch, inwards, roll] = arm.map(f32::to_radians);
+            return Some([pitch, out * inwards + yaw, -out * roll]);
         }
         ArmUse::Block => [
             walk * 0.5 - 0.3 * PI + pitch.min(SHIELD_DOWN),

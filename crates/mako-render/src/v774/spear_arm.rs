@@ -61,11 +61,19 @@ fn lift(ticks: f32) -> f32 {
         + (3.0 * b - a - 3.0 * c + d) * t * t * t)
 }
 
-/// Pitch, turn inwards and roll of the right arm in degrees, before the look is added.
-pub(super) fn spear_arm(using: Option<SpearUse>) -> [f32; 3] {
-    let Some(using) = using else {
-        return [REST, INWARDS, 0.0];
-    };
+/// The resting arm follows the look up and down only this far.
+const HIGHEST: f32 = -120.0;
+const LOWEST: f32 = 30.0;
+
+/// Pitch, turn inwards and roll of the right arm in degrees; `look` is the pitch of the head. The turn of
+/// the head is not in it.
+pub(super) fn spear_arm(using: Option<SpearUse>, look: f32) -> [f32; 3] {
+    let [pitch, inwards, roll] = using.map_or([REST, INWARDS, 0.0], levelled);
+    let rest = (REST + look).clamp(HIGHEST, LOWEST);
+    [rest + pitch - REST, inwards, roll]
+}
+
+fn levelled(using: SpearUse) -> [f32; 3] {
     let t = using.ticks;
     let share = |from: f32, over: f32| ((t - from) / over.max(1.0)).clamp(0.0, 1.0);
     let lowered = share(using.damage - LOWER, LOWER);
@@ -133,12 +141,32 @@ mod tests {
             (181.78, [-47.18, 7.10, 0.48]),
             (189.80, [-44.17, 5.73, -0.00]),
         ] {
-            let ours = spear_arm(Some(SpearUse { ticks, ..NETHERITE }));
+            let ours = levelled(SpearUse { ticks, ..NETHERITE });
             for (ours, real) in ours.into_iter().zip(real) {
                 assert!((ours - real).abs() < 0.1, "{ticks}: {ours}, {real}");
             }
         }
-        assert_eq!(spear_arm(None), [REST, INWARDS, 0.0]);
+    }
+
+    /// The recorded pitch for the pitch of the head, at rest and at 176 ticks of use
+    /// (`third_z_left` and `third_look`, oracle run 52187290865).
+    #[test]
+    fn the_arm_follows_the_look_within_limits() {
+        for (look, real) in [
+            (-85.0, -120.0),
+            (-60.0, -104.16),
+            (0.0, -44.16),
+            (40.0, -4.16),
+            (80.0, 30.0),
+        ] {
+            assert!((spear_arm(None, look)[0] - real).abs() < 0.01, "{look}");
+        }
+        let using = SpearUse {
+            ticks: 20.0,
+            ..NETHERITE
+        };
+        assert!((spear_arm(Some(using), 80.0)[0] - 0.0).abs() < 0.01);
+        assert!((spear_arm(Some(using), 0.0)[0] - LEVELLED).abs() < 0.01);
     }
 
     /// How far the recorded arm was turned at a share of the stab.
