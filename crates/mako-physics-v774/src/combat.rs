@@ -299,7 +299,16 @@ impl PickTarget {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
         let varies = matches!(
             short,
-            "interaction" | "slime" | "magma_cube" | "phantom" | "player" | "mannequin"
+            "interaction"
+                | "slime"
+                | "magma_cube"
+                | "phantom"
+                | "player"
+                | "mannequin"
+                | "item_frame"
+                | "glow_item_frame"
+                | "painting"
+                | "leash_knot"
         ) || scale_attribute.is_some_and(|id| entity.attributes.contains_key(&id));
         if varies {
             return f64::INFINITY;
@@ -322,6 +331,9 @@ impl PickTarget {
                 Some(EntityDataValue::Float(value)) => *value,
                 _ => 1.0,
             };
+            if !side(8).is_finite() || !side(9).is_finite() {
+                return None;
+            }
             let [x, y, z] = position;
             return Some(Self {
                 id: entity.id,
@@ -347,6 +359,7 @@ impl PickTarget {
         let scale = scale_attribute
             .and_then(|id| entity.attributes.get(&id))
             .map(|attribute| attribute.value() as f32)
+            .filter(|scale| !scale.is_nan())
             .unwrap_or(1.0);
         let hanging_direction = match entity.metadata.get(&8) {
             Some(EntityDataValue::Direction(direction)) => Some(*direction),
