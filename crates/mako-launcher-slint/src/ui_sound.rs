@@ -2,7 +2,7 @@
 //! with sounds is shown and the launcher is not in light mode, and closed again when that stops. A device that
 //! is missing or broken only logs once: the launcher stays silent.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -71,9 +71,29 @@ impl State {
 pub struct UiSounds {
     state: Mutex<State>,
     warned: AtomicBool,
+    /// The window is hidden for the game: the device stays closed, so no audio thread runs beside it.
+    hidden: AtomicBool,
+    /// Counts hides and shows, so a late close does nothing after the window came back.
+    hides: AtomicU64,
 }
 
 static CURRENT: OnceLock<Arc<UiSounds>> = OnceLock::new();
+
+/// Closes the audio device while the window is hidden, after the launch sound has played.
+pub fn window_hidden(hidden: bool) {
+    if let Some(sounds) = CURRENT.get() {
+        sounds.set_hidden(hidden);
+    }
+}
+
+/// How long the device stays open after a hide: the launch sound and a little more.
+fn close_delay(launch: Option<&Sample>) -> Duration {
+    let seconds = launch.map_or(0.0, |sample| {
+        let per_second = f64::from(sample.rate) * f64::from(sample.channels);
+        sample.data.len() as f64 / per_second.max(1.0)
+    });
+    Duration::from_secs_f64(seconds.min(10.0) + 0.5)
+}
 
 /// The launch sound, for the code that starts the game.
 pub fn launch() {
@@ -95,6 +115,8 @@ impl UiSounds {
                 hover: HoverGate::default(),
             }),
             warned: AtomicBool::new(false),
+            hidden: AtomicBool::new(false),
+            hides: AtomicU64::new(0),
         });
         let _ = CURRENT.set(sounds.clone());
         sounds
@@ -112,12 +134,32 @@ impl UiSounds {
         self.update(|state| state.volume = volume);
     }
 
+    fn set_hidden(self: &Arc<Self>, hidden: bool) {
+        let turn = self.hides.fetch_add(1, Ordering::SeqCst) + 1;
+        if !hidden {
+            self.hidden.store(false, Ordering::SeqCst);
+            self.update(|_| {});
+            return;
+        }
+        let delay = self.state.lock().map_or(Duration::ZERO, |state| {
+            close_delay(state.sounds.as_ref().and_then(|s| s.launch.as_deref()))
+        });
+        let this = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(delay);
+            if this.hides.load(Ordering::SeqCst) == turn {
+                this.hidden.store(true, Ordering::SeqCst);
+                this.update(|_| {});
+            }
+        });
+    }
+
     fn update(self: &Arc<Self>, change: impl FnOnce(&mut State)) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
         change(&mut state);
-        if !state.wanted() {
+        if !state.wanted() || self.hidden.load(Ordering::SeqCst) {
             state.player = None;
             state.failed = false;
             return;
@@ -138,7 +180,7 @@ impl UiSounds {
         };
         state.opening = false;
         match opened {
-            Ok(player) if state.wanted() => {
+            Ok(player) if state.wanted() && !self.hidden.load(Ordering::SeqCst) => {
                 player.set_volume(gain(state.volume));
                 state.player = Some(Arc::new(player));
             }
@@ -238,6 +280,8 @@ mod tests {
         let silent = Arc::new(UiSounds {
             state: Mutex::new(state(false, 60, true)),
             warned: AtomicBool::new(false),
+            hidden: AtomicBool::new(false),
+            hides: AtomicU64::new(0),
         });
         silent.play(Cue::Click);
         silent.play(Cue::Hover);

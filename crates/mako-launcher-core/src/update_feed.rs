@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use minisign_verify::{PublicKey, Signature};
 use reqwest::blocking::Client;
-use reqwest::header::{ACCEPT, CONTENT_LENGTH};
+use reqwest::header::{ACCEPT, CONTENT_LENGTH, CONTENT_RANGE, RANGE};
 use reqwest::redirect::Policy;
 use semver::Version;
 use serde::Deserialize;
@@ -28,6 +28,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const IO_CHUNK: usize = 64 * 1024;
+/// How often one update download continues after the connection drops.
+const MAX_RESUMES: u32 = 3;
 const ELF_MAGIC: &[u8] = b"\x7fELF";
 const EXE_MAGIC: &[u8] = b"MZ";
 const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b, 0x08];
@@ -447,13 +449,13 @@ impl Feed {
         release: &Release,
         progress: &mut dyn FnMut(usize, Option<u64>),
     ) -> Result<Vec<u8>, FeedError> {
-        let mut response = self
-            .http
-            .get(release.download_url.clone())
-            .header(ACCEPT, "application/octet-stream")
-            .timeout(DOWNLOAD_TIMEOUT)
-            .send()
-            .map_err(|_| FeedError::Network)?;
+        let request = || {
+            self.http
+                .get(release.download_url.clone())
+                .header(ACCEPT, "application/octet-stream")
+                .timeout(DOWNLOAD_TIMEOUT)
+        };
+        let mut response = request().send().map_err(|_| FeedError::Network)?;
         if !response.status().is_success() {
             return Err(FeedError::Network);
         }
@@ -465,10 +467,38 @@ impl Feed {
         if total.is_some_and(|total| total > self.max_download) {
             return Err(FeedError::TooLarge(self.max_download));
         }
+        // Sized once: growing a buffer of this size would hold the old and the new copy at the same time.
         let mut bytes = Vec::new();
+        if let Some(size) = total.and_then(|total| usize::try_from(total).ok()) {
+            bytes
+                .try_reserve_exact(size)
+                .map_err(|_| FeedError::TooLarge(self.max_download))?;
+        }
         let mut buf = vec![0u8; IO_CHUNK];
+        let mut resumes = 0;
         loop {
-            let read = response.read(&mut buf).map_err(|_| FeedError::Network)?;
+            let Ok(read) = response.read(&mut buf) else {
+                // A dropped connection: ask for the rest only. The signature still covers every byte.
+                if resumes == MAX_RESUMES || bytes.is_empty() {
+                    return Err(FeedError::Network);
+                }
+                resumes += 1;
+                let from = format!("bytes {}-", bytes.len());
+                response = request()
+                    .header(RANGE, format!("bytes={}-", bytes.len()))
+                    .send()
+                    .map_err(|_| FeedError::Network)?;
+                let continued = response.status().as_u16() == 206
+                    && response
+                        .headers()
+                        .get(CONTENT_RANGE)
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|value| value.starts_with(&from));
+                if !continued {
+                    return Err(FeedError::Network);
+                }
+                continue;
+            };
             if read == 0 {
                 break;
             }

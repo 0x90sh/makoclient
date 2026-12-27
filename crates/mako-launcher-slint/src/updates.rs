@@ -29,6 +29,7 @@ use crate::launcher::{self, Handle};
 use crate::ui::{AppWindow, CrashState, Page, PillKind, UpdateState};
 
 const TICK: Duration = Duration::from_secs(1);
+const HIDDEN_TICK: Duration = Duration::from_secs(15);
 const UP_TO_DATE_TIME: Duration = Duration::from_secs(5);
 const NOTICE_TIME: Duration = Duration::from_secs(8);
 
@@ -710,7 +711,8 @@ impl Updater {
                 );
             }
             self.show_crash(crashed);
-            std::thread::sleep(TICK);
+            // Downloads go on while the game runs, so the schedule only slows down.
+            crate::pages::awake::wait_at_most(TICK, HIDDEN_TICK);
         }
     }
 
