@@ -88,6 +88,7 @@ pub mod v774_shot_trails;
 pub mod v774_shots;
 #[cfg(feature = "dev")]
 mod v774_shots_snbt;
+pub mod v774_sight;
 pub mod v774_sign_text;
 pub mod v774_sounds;
 pub mod v774_spectator_menu;

@@ -441,7 +441,10 @@ impl CloudRenderer {
         weather: Weather,
     ) {
         let Some(mask) = self.mask.as_ref().filter(|_| {
-            settings.enabled && env.dimension == Dimension::Overworld && shown_at(env.far)
+            settings.enabled
+                && env.dimension == Dimension::Overworld
+                && shown_at(env.far)
+                && env.clouds
         }) else {
             self.active = false;
             return;

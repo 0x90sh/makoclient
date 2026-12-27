@@ -8,6 +8,7 @@ pub mod end_crystal;
 pub mod entities;
 pub mod fishing;
 pub mod flames;
+pub mod fog;
 mod ghast_nautilus;
 pub mod glide;
 pub mod glint_sprites;
