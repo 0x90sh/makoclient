@@ -1,0 +1,635 @@
+{
+ "name": "s1_ropes",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 8,
+  "z": -3.5,
+  "yaw": 0,
+  "pitch": 10
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    100
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    12
+   ],
+   "to": [
+    14,
+    14,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    -2,
+    5,
+    8
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    25
+   ],
+   "to": [
+    14,
+    14,
+    25
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    21
+   ],
+   "to": [
+    -2,
+    5,
+    21
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    38
+   ],
+   "to": [
+    14,
+    14,
+    38
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    34
+   ],
+   "to": [
+    -5,
+    5,
+    34
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    51
+   ],
+   "to": [
+    14,
+    14,
+    51
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    47
+   ],
+   "to": [
+    -5,
+    5,
+    47
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    64
+   ],
+   "to": [
+    14,
+    14,
+    64
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    60
+   ],
+   "to": [
+    -2,
+    7,
+    60
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    77
+   ],
+   "to": [
+    14,
+    14,
+    77
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    73
+   ],
+   "to": [
+    -2,
+    5,
+    73
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    1,
+    7,
+    73
+   ],
+   "to": [
+    1,
+    7,
+    73
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    90
+   ],
+   "to": [
+    14,
+    14,
+    90
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    86
+   ],
+   "to": [
+    -2,
+    5,
+    86
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:chicken 1.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-2,5,8]}",
+    "summon minecraft:chicken 0.0 4.0 21.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-2,5,21]}",
+    "summon minecraft:chicken 1.5 4.0 34.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-5,5,34]}",
+    "summon minecraft:chicken 4.9 4.0 47.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-5,5,47]}",
+    "summon minecraft:chicken -0.9 4.0 60.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-2,7,60]}",
+    "summon minecraft:chicken 1.5 8.0 73.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-2,5,73]}",
+    "summon minecraft:chicken -1.5 4.0 82.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-2,5,86]}"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @p 0.0 3.38 6.8 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tp @p 0.0 3.38 4.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp @p 0.0 6.38 8.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp @p 2.5 4.88 6.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p -1.0 3.88 7.4 25.0 10.0"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp @p -0.75 3.38 19.8 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p -0.75 3.38 17.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "tp @p -0.75 6.38 21.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p 1.75 4.88 19.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "tp @p -1.0 3.88 20.4 25.0 10.0"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "tp @p -1.5 3.38 32.8 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "tp @p -1.5 3.38 30.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -1.5 6.38 34.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p 1.0 4.88 32.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -4.0 3.88 33.4 25.0 10.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p 0.2 3.38 45.8 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p 0.2 3.38 43.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p 0.2 6.38 47.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 2.7 4.88 45.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p -4.0 3.88 46.4 25.0 10.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -1.2 4.38 58.8 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p -1.2 4.38 56.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p -1.2 7.38 60.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 1.3 5.88 58.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p -1.0 5.88 59.4 25.0 10.0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "tp @p 0.0 5.38 71.8 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @p 0.0 5.38 69.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "tp @p 0.0 8.38 73.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p 2.5 6.88 71.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "tp @p -1.0 3.88 72.4 25.0 10.0"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "tp @p -1.5 3.38 84.5 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 195,
+   "commands": [
+    "tp @p -1.5 3.38 79.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @p -1.5 6.38 84.5 0.0 90.0"
+   ]
+  },
+  {
+   "tick": 205,
+   "commands": [
+    "tp @p 1.0 4.88 84.0 45.0 25.0"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "tp @p -1.0 3.88 85.4 25.0 10.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "a_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "a_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "a_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "a_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "a_knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b_knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "c_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "c_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "c_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "c_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "c_knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "d_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "d_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "d_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "d_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "d_knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "e_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "e_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "e_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "e_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "e_knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "f_knot"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "g_near"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "g_far"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "g_top"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "g_diag"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "g_knot"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
