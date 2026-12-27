@@ -730,6 +730,47 @@ impl FogUniform {
 mod tests {
     use super::*;
 
+    /// Every shader that reads [`FogUniform`] has all four of its vectors, one after the other. A
+    /// shader without the last would read whatever follows 16 bytes too early, and one that knows
+    /// only the first fog would take a start below zero for 1.8.9's exponential fog.
+    #[test]
+    fn every_shader_knows_both_fogs() {
+        fn shaders(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    shaders(&path, found);
+                } else if path.extension().is_some_and(|kind| kind == "wgsl") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    found.push((path.display().to_string(), text));
+                }
+            }
+        }
+        let mut found = Vec::new();
+        let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        shaders(&sources, &mut found);
+        let mut readers = 0;
+        for (path, text) in &found {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            let field = |at: usize, name: &str| {
+                let of = |prefix: &str| format!("{prefix}{name}: vec4<f32>,");
+                lines
+                    .get(at)
+                    .is_some_and(|line| *line == of("") || *line == of("fog_"))
+            };
+            for at in (0..lines.len()).filter(|&at| field(at, "color_end")) {
+                readers += 1;
+                for (after, name) in ["eye_start", "hit", "edge"].into_iter().enumerate() {
+                    assert!(field(at + 1 + after, name), "{path}: no {name}");
+                }
+            }
+            if text.contains("eye_start.w < 0.0") {
+                assert!(text.contains("edge.z < 0.5"), "{path}: one fog only");
+            }
+        }
+        assert!(readers >= 8, "{readers} shaders read the fog");
+    }
+
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
     }
