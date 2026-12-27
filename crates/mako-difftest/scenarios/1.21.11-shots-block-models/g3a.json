@@ -467,6 +467,19 @@
    "from": [
     5,
     3,
+    3
+   ],
+   "to": [
+    5,
+    3,
+    3
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    5,
+    3,
     4
    ],
    "to": [
@@ -812,7 +825,7 @@
     3,
     8
    ],
-   "state": "minecraft:cactus"
+   "state": "minecraft:sand"
   },
   {
    "from": [
@@ -823,6 +836,19 @@
    "to": [
     1,
     4,
+    8
+   ],
+   "state": "minecraft:cactus"
+  },
+  {
+   "from": [
+    1,
+    5,
+    8
+   ],
+   "to": [
+    1,
+    5,
     8
    ],
    "state": "minecraft:cactus_flower"
