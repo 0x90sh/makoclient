@@ -8,6 +8,7 @@ mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
 mod hanging;
+pub mod head_icons;
 mod leash;
 mod outline;
 mod passive;
@@ -2305,10 +2306,19 @@ impl EntitiesV774Client {
         let Some(profile) = profile else {
             return steve_slot();
         };
-        let props = match &profile.profile {
-            ProfileKind::Partial { properties, .. } | ProfileKind::Complete { properties, .. } => {
-                properties.as_slice()
-            }
+        // The texture a profile names comes before the skin it carries, and the default skin of its
+        // id stands in for one (oracle run 52172422578, `heads_both`).
+        let named = profile.skin_patch.body.as_deref();
+        if let Some(index) = named.and_then(default_skin_index_of) {
+            return default_skin_slot(index);
+        }
+        let (id, props) = match &profile.profile {
+            ProfileKind::Partial {
+                uuid, properties, ..
+            } => (*uuid, properties.as_slice()),
+            ProfileKind::Complete {
+                uuid, properties, ..
+            } => (Some(*uuid), properties.as_slice()),
         };
         // Cached under an id of its own: the wearer's own skin has the id `wearer`.
         let parsed = self.skins.get(wearer ^ HEAD_PROFILE_KEY, props);
@@ -2318,12 +2328,7 @@ impl EntitiesV774Client {
         {
             return slot;
         }
-        profile
-            .skin_patch
-            .body
-            .as_deref()
-            .and_then(default_skin_index_of)
-            .map_or_else(steve_slot, default_skin_slot)
+        id.map_or_else(steve_slot, |id| default_skin_slot(default_skin_index(id)))
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
@@ -4263,6 +4268,37 @@ mod tests {
             mesh.quad_count(),
             mob_model("minecraft:zombie").unwrap().quad_count(),
         )
+    }
+
+    /// `heads_both` and `kinds_wall`, oracle runs 52172422578 and 52170127559, for worn, dropped,
+    /// framed and displayed heads.
+    #[test]
+    fn a_worn_head_without_a_skin_wears_the_default_one_of_its_id() {
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ResolvableProfile};
+        let mut client = EntitiesV774Client::default();
+        let mut worn = |body: Option<&str>, uuid| {
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: Vec::new(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let stack = Slot {
+                count: 1,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                ..Slot::default()
+            };
+            client.profile_skin_slot(1, &stack)
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(worn(alex, Some(5)), default_skin_slot(0));
+        assert_eq!(worn(None, Some(5)), default_skin_slot(5));
+        assert_eq!(worn(None, None), steve_slot());
     }
 
     #[test]

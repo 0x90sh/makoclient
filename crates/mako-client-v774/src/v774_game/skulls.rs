@@ -17,7 +17,8 @@ use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
 use super::entities::{
-    EntitiesV774Client, default_skin_index_of, default_skin_slot, dragon_slot, steve_slot,
+    EntitiesV774Client, default_skin_index, default_skin_index_of, default_skin_slot, dragon_slot,
+    steve_slot,
 };
 
 const RANGE: f64 = 64.0;
@@ -44,6 +45,23 @@ pub fn profile_textures(data: &Nbt) -> Option<&str> {
         .find(|p| p.get("name").and_then(Nbt::as_str) == Some("textures"))?
         .get("value")?
         .as_str()
+}
+
+/// The default skin a profile names by its texture.
+fn named_skin(data: &Nbt) -> Option<usize> {
+    default_skin_index_of(data.get("profile")?.get("texture")?.as_str()?)
+}
+
+/// The default skin of a profile's id, which a head wears that has no other.
+fn skin_of_id(data: &Nbt) -> Option<usize> {
+    let Nbt::IntArray(words) = data.get("profile")?.get("id")? else {
+        return None;
+    };
+    let words = <[i32; 4]>::try_from(words.as_slice()).ok()?;
+    let id = words
+        .iter()
+        .fold(0, |id, word| id << 32 | u128::from(*word as u32));
+    Some(default_skin_index(id))
 }
 
 impl Skulls {
@@ -98,17 +116,16 @@ impl Skulls {
             let slot = if dragon {
                 dragon_slot()
             } else {
-                entry
-                    .data
-                    .as_ref()
-                    .and_then(profile_textures)
-                    .and_then(|value| self.url(value))
-                    .and_then(|url| entities.head_skin_slot(url))
-                    // A profile can also name a default skin by its texture patch.
+                let data = entry.data.as_ref();
+                // The texture a profile names comes before the skin it carries (oracle run
+                // 52172422578, `heads_both`).
+                data.and_then(named_skin)
+                    .map(default_skin_slot)
                     .or_else(|| {
-                        let named = entry.data.as_ref()?.get("profile")?.get("texture")?;
-                        default_skin_index_of(named.as_str()?).map(default_skin_slot)
+                        let url = self.url(profile_textures(data?)?)?;
+                        entities.head_skin_slot(url)
                     })
+                    .or_else(|| data.and_then(skin_of_id).map(default_skin_slot))
                     .unwrap_or_else(steve_slot)
             };
             let corner = Vec3::new(
@@ -226,6 +243,26 @@ mod tests {
     fn textures(url: &str) -> String {
         let json = format!(r#"{{"textures":{{"SKIN":{{"url":"{url}"}}}}}}"#);
         base64::engine::general_purpose::STANDARD.encode(json)
+    }
+
+    /// Oracle run 52170127559, `kinds_ground` and `kinds_wall`.
+    #[test]
+    fn a_head_without_a_skin_wears_the_default_one_of_its_id() {
+        let head = |fields: Vec<(String, Nbt)>| {
+            let data = Nbt::Compound(vec![("profile".into(), Nbt::Compound(fields))]);
+            (named_skin(&data), skin_of_id(&data))
+        };
+        let id = |last| ("id".to_string(), Nbt::IntArray(vec![0, 0, 0, last]));
+        assert_eq!(head(vec![id(1)]), (None, Some(1)));
+        assert_eq!(head(vec![id(5)]), (None, Some(5)));
+        let alex = Nbt::String("minecraft:entity/player/slim/alex".into());
+        assert_eq!(
+            head(vec![id(5), ("texture".into(), alex)]),
+            (Some(0), Some(5))
+        );
+        let short = ("id".into(), Nbt::IntArray(vec![1, 2]));
+        assert_eq!(head(vec![short]), (None, None));
+        assert_eq!(head(vec![]), (None, None));
     }
 
     #[test]

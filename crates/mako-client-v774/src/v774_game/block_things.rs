@@ -136,13 +136,14 @@ pub fn book_readers(world: &World, local: &LocalPlayer) -> Vec<[f32; 3]> {
     own.into_iter().chain(others).collect()
 }
 
-/// The blocks a real client makes a block entity for without being told, which this module or
-/// its beam needs to find.
+/// The blocks a real client makes a block entity for without being told, which this module, its
+/// beam, the heads or the banners need to find.
 pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
             registry.short_name(state).is_some_and(|name| {
                 statue_age(name).is_some()
+                    || name.ends_with("_banner")
                     || matches!(
                         name,
                         "decorated_pot"
@@ -153,6 +154,10 @@ pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
                             | "beacon"
                             | "end_portal"
                             | "end_gateway"
+                            | "player_head"
+                            | "player_wall_head"
+                            | "dragon_head"
+                            | "dragon_wall_head"
                     )
             })
         })
@@ -952,6 +957,33 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Our own server lists no block entities, and a real one tells them a packet later.
+    #[test]
+    fn heads_and_banners_are_known_when_they_are_placed() {
+        let names = [
+            "air",
+            "player_head",
+            "player_wall_head",
+            "dragon_head",
+            "dragon_wall_head",
+            "red_banner",
+            "white_wall_banner",
+            "zombie_head",
+        ];
+        let blocks: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                format!(r#""minecraft:{name}":{{"states":[{{"id":{id},"default":true}}]}}"#)
+            })
+            .collect();
+        let report = format!("{{{}}}", blocks.join(","));
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let mut tracked: Vec<_> = tracked_states(&registry).into_iter().collect();
+        tracked.sort_unstable();
+        assert_eq!(tracked, [1, 2, 3, 4, 5, 6]);
+    }
 
     #[test]
     fn waxed_statues_look_like_the_others() {

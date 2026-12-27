@@ -26,6 +26,10 @@ const DRAGON_JAW: f32 = 0.2;
 /// part: the real client's dragon head box is 15 px lower than ours without it (rows 115 to 243
 /// against 100 to 228 in `worn_close-c`, 7.8 px to a unit), 1.9 units.
 const DRAGON_DROP: f32 = 1.9;
+/// The same in the pixels of the block model, for a dragon head as an item: in a hand the front of
+/// a horn, 2 pixels wide, is 45 px wide on screen and ours stood 36 px too high without it
+/// (`special_main-dragon`, oracle run 52185731957).
+const DRAGON_SINK: f32 = DRAGON_DROP / SKULL_SCALE;
 
 /// The middle of a skull in its block model.
 const CENTRE: [f32; 3] = [8.0, 4.0, 8.0];
@@ -193,7 +197,7 @@ impl WornHeads {
             let p = if turn {
                 [16.0 - p[0], 16.0 - p[1], p[2]]
             } else {
-                p
+                sunk(kind, p)
             };
             matrix.transform_point3(Vec3::from(p) / 16.0)
         };
@@ -211,7 +215,7 @@ impl WornHeads {
         tex: [u32; 2],
         out: &mut Vec<MobQuad>,
     ) {
-        let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(p) / 16.0);
+        let to_item = |p| matrix.transform_point3(Vec3::from(sunk(kind, p)) / 16.0);
         let model = &self.models[kind as usize];
         let start = out.len();
         faces(model, &to_item, to_item(CENTRE), tex, out);
@@ -243,6 +247,14 @@ impl WornHeads {
             &mut self.quads,
         );
         mesh.push(&self.quads, false, slot, tex, brightness, hurt);
+    }
+}
+
+/// A point of the block model where the item has it.
+fn sunk(kind: HeadKind, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    match kind {
+        HeadKind::Dragon => [x, y - DRAGON_SINK, z],
+        _ => [x, y, z],
     }
 }
 
