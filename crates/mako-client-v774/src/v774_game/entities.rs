@@ -19,7 +19,7 @@ pub mod visibility;
 mod worn_head;
 
 use crate::v774_displays::Placement;
-use crate::v774_hand::{hand_model, is_spear};
+use crate::v774_hand::{coloured, hand_model, is_spear};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -1503,6 +1503,12 @@ impl Default for PartMats {
     }
 }
 
+/// The name an item's model is kept under: the item's, with the colour of this stack.
+fn item_look<'a>(world: &'a World, stack: &Slot) -> Option<std::borrow::Cow<'a, str>> {
+    let name = world.item_name(stack.item_id)?;
+    Some(coloured(name, stack, &world.registries))
+}
+
 pub struct EntityScene<'a> {
     pub world: &'a World,
     pub camera: &'a Camera,
@@ -1809,9 +1815,9 @@ impl EntitiesV774Client {
         // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
         for stack in world.inventory.player_slots.iter().skip(36).take(10) {
             if !stack.is_empty()
-                && let Some(name) = world.item_name(stack.item_id)
+                && let Some(name) = item_look(world, stack)
             {
-                self.dropped.ensure(hand_model(name), bake);
+                self.dropped.ensure(hand_model(&name), bake);
             }
         }
         // The own model's held items (third person) need cells too.
@@ -1823,9 +1829,9 @@ impl EntitiesV774Client {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| world.item_name(stack.item_id))
+                    .and_then(|stack| item_look(world, stack))
                 {
-                    self.dropped.ensure(hand_model(name), bake);
+                    self.dropped.ensure(hand_model(&name), bake);
                 }
             }
         }
@@ -1939,7 +1945,7 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| {
                     let glints = crate::v774_hud::glints(stack, &world.registries);
-                    Some((hand_model(world.item_name(stack.item_id)?), glints))
+                    Some((item_look(world, stack)?, glints))
                 })
         };
         // The right arm's item, then the left's.
@@ -1960,8 +1966,11 @@ impl EntitiesV774Client {
             body_yaw: look.body_yaw,
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
-            holding: items.map(|item| item.is_some()),
-            spear: items.map(|item| item.is_some_and(|(name, _)| is_spear(name))),
+            holding: items.each_ref().map(Option::is_some),
+            spear: items.each_ref().map(|item| {
+                item.as_ref()
+                    .is_some_and(|(name, _)| is_spear(hand_model(name)))
+            }),
             accessories: match (wings, cape) {
                 (true, _) => 2,
                 (false, Some(_)) => 1,
@@ -2071,7 +2080,8 @@ impl EntitiesV774Client {
         {
             if let (Some((item, glint)), Some(part)) = (item, model.part_index(part)) {
                 let arm = matrix * self.part_mats.0[part];
-                self.dropped.draw_held(item, arm, left, 1.0, glint, mesh);
+                self.dropped
+                    .draw_held(hand_model(&item), arm, left, 1.0, glint, mesh);
             }
         }
     }
@@ -2476,9 +2486,8 @@ impl EntitiesV774Client {
                                 id,
                                 brightness,
                             });
-                        } else if let Some(item) =
-                            stack.and_then(|stack| world.item_name(stack.item_id))
-                        {
+                        } else if let Some(item) = stack.and_then(|stack| item_look(world, stack)) {
+                            let item = item.as_ref();
                             if let Some((skull, _)) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {
                                     self.draw_skull_item(
@@ -2696,13 +2705,13 @@ impl EntitiesV774Client {
             }
             display::Kind::Item => {
                 if let Some((stack, context)) = display::item(entity)
-                    && let Some(name) = world.item_name(stack.item_id)
+                    && let Some(name) = item_look(world, stack)
                 {
                     // In the four hand contexts, the model the hand shows.
                     let name = if (1..=4).contains(&context) {
-                        hand_model(name)
+                        hand_model(&name)
                     } else {
-                        name
+                        &name
                     };
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
@@ -2819,8 +2828,9 @@ impl EntitiesV774Client {
         }
         if is_item {
             if let Some(stack) = stack_of(entity)
-                && let Some(item) = world.item_name(stack.item_id)
+                && let Some(item) = item_look(world, stack)
             {
+                let item = item.as_ref();
                 let look = ItemLook {
                     count: stack.count,
                     uuid: entity.uuid,
@@ -2945,10 +2955,11 @@ impl EntitiesV774Client {
                 .equipment
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
-                .and_then(|stack| world.item_name(stack.item_id))
-                .map(hand_model)
+                .and_then(|stack| item_look(world, stack))
         };
-        let hands = self.rod_models(entity.id, [held(MAIN_HAND), held(OFF_HAND)]);
+        let held = [held(MAIN_HAND), held(OFF_HAND)];
+        let hands = held.each_ref().map(|name| name.as_deref().map(hand_model));
+        let hands = self.rod_models(entity.id, hands);
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let model = match mob_model("minecraft:player_slim") {
             Some(slim_model) if slim && humanoid => slim_model,
