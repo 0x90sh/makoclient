@@ -38,6 +38,8 @@ const HEADER: f32 = 33.0;
 const FOOTER: f32 = 33.0;
 const ROW: f32 = 25.0;
 const LANGUAGE_ROW: f32 = 18.0;
+/// The frame round the name of a group of key binds.
+const HEADING_H: f32 = 17.0;
 const LIST_PAD: f32 = 4.0;
 /// The Language page's header holds a search box below the title and its footer a note over the
 /// buttons (measured on the real frame: separators at GUI rows 34 and 187).
@@ -71,7 +73,8 @@ const LANGUAGE_NOTE: u32 = 0xb8b8b8;
 const TEXT: u32 = 0xe0e0e0;
 const HOVER: u32 = 0xffffa0;
 const DISABLED: u32 = 0xa0a0a0;
-const CONFLICT: u32 = 0xff5555;
+/// The bar before a key that something else uses too.
+const CONFLICT: u32 = 0xffff00;
 const CAPTURE: u32 = 0xffff55;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1287,26 +1290,15 @@ fn bind_rows(lang: &Lang) -> Vec<BindRow> {
     rows
 }
 
-fn bind_conflicts(which: BindRef, options: &GameOptions) -> bool {
+/// Whether two binds have the same key. Two that share it from the start do not count, like Quick
+/// Actions and Show Chunk Boundaries (`1.21.11-screens-keys2/binds`, run 52151668630).
+fn clash(which: BindRef, other: BindRef, options: &GameOptions) -> bool {
     let bind = which.get(options);
-    if bind == Bind::None || which.category() == BindCategory::Debug {
-        return false;
-    }
-    // Spectator binds work only while spectating: the real client does not mark the middle button
-    // shared by Pick Block and Select On Hotbar (real frames `keybinds_rows`).
-    let spectator = which.category() == BindCategory::Spectator;
-    let clashes = |other: BindCategory| {
-        other != BindCategory::Debug && (other == BindCategory::Spectator) == spectator
-    };
-    let shared = Action::ALL.iter().any(|a| {
-        BindRef::Shared(*a) != which
-            && v774_settings::shared_category(*a).is_some_and(clashes)
-            && options.keys.get(*a) == bind
-    });
-    shared
-        || ModernBind::ALL.iter().any(|b| {
-            BindRef::Modern(*b) != which && clashes(b.category()) && options.modern.bind(*b) == bind
-        })
+    let changed = |which: BindRef| which.get(options) != which.default_bind();
+    which != other
+        && bind != Bind::None
+        && other.get(options) == bind
+        && (changed(which) || changed(other))
 }
 
 fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
@@ -1363,7 +1355,12 @@ enum Hit {
     Item(Item, Rect),
     BindKey(BindRef),
     BindReset(BindRef),
+    /// The name of a group of key binds, which only the keyboard stops at.
+    Heading(usize),
     Language(usize),
+    /// The search box and the list of the languages, as the keyboard sees them.
+    Search,
+    Languages,
     Done,
     ResetKeys,
     FontSettings,
@@ -1375,6 +1372,9 @@ enum Spot {
     Item(Item),
     BindKey(BindRef),
     BindReset(BindRef),
+    Heading(usize),
+    Search,
+    Languages,
     Below(Below),
 }
 
@@ -1393,7 +1393,10 @@ impl Hit {
             Self::Item(item, _) => Spot::Item(item),
             Self::BindKey(which) => Spot::BindKey(which),
             Self::BindReset(which) => Spot::BindReset(which),
+            Self::Heading(index) => Spot::Heading(index),
             Self::Language(_) => return None,
+            Self::Search => Spot::Search,
+            Self::Languages => Spot::Languages,
             Self::Guide => Spot::Below(Below::Guide),
             Self::Done => Spot::Below(Below::Done),
             Self::ResetKeys => Spot::Below(Below::ResetKeys),
@@ -1599,6 +1602,7 @@ impl OptionsScreen {
                     .find(|code| code.eq_ignore_ascii_case(&current))
                     .cloned();
                 self.center_language = true;
+                self.focus = Some(Spot::Search);
             }
             Page::Roll => self.roll = Some(crate::v774_credits::CreditsRoll::open()),
             _ => self.roll = None,
@@ -1750,11 +1754,14 @@ impl OptionsScreen {
                 return Some(hit);
             }
         }
+        let x = (size.0 / 2.0).floor();
+        if self.page == Page::Language && search_rect(x).contains(cursor) {
+            return Some(Hit::Search);
+        }
         let (top, bottom) = list_bounds(self.page, size.1);
         if cursor.1 < top || cursor.1 >= bottom {
             return None;
         }
-        let x = (size.0 / 2.0).floor();
         for index in 0..self.row_count() {
             let y = self.row_y(index);
             match self.page {
@@ -1841,6 +1848,7 @@ impl OptionsScreen {
         match hit {
             Hit::Done => self.back(options),
             Hit::Guide => Outcome::OpenUrl(ACCESSIBILITY_URL),
+            Hit::Heading(_) | Hit::Search | Hit::Languages => Outcome::None,
             // The real button is greyed out while every bind is at its default (measured frame
             // `screen_keybinds-keybinds`).
             Hit::ResetKeys if options.keys.all_default() && options.modern.binds_default() => {
@@ -1992,6 +2000,9 @@ impl OptionsScreen {
             self.sliding = !self.sliding;
             return Outcome::None;
         }
+        if matches!(hit, Hit::Heading(_) | Hit::Search | Hit::Languages) {
+            return Outcome::None;
+        }
         self.clicked = true;
         let page = self.page;
         let outcome = self.activate(*hit, options);
@@ -2018,11 +2029,21 @@ impl OptionsScreen {
     fn spots(&self, size: (f32, f32), options: &GameOptions) -> Vec<(Hit, Rect)> {
         let mut out = Vec::new();
         let x = (size.0 / 2.0).floor();
+        if self.page == Page::Language {
+            let (top, bottom) = list_bounds(self.page, size.1);
+            out.push((Hit::Search, search_rect(x)));
+            let list = Rect::new(x - 135.0, top, 270.0, bottom - top);
+            if !self.languages.is_empty() {
+                out.push((Hit::Languages, list));
+            }
+        }
         for index in 0..self.row_count() {
             let y = self.row_y(index);
             match self.page {
                 Page::KeyBinds => {
                     let BindRow::Bind { which, .. } = &self.binds[index] else {
+                        let middle = Rect::new(x - 10.0, y + 1.0, 20.0, HEADING_H);
+                        out.push((Hit::Heading(index), middle));
                         continue;
                     };
                     let (key, reset) = bind_rects(x, y);
@@ -2048,7 +2069,45 @@ impl OptionsScreen {
         out
     }
 
+    /// The arrow keys pick another language while the list has the keyboard; false at its ends.
+    fn next_language(&mut self, way: Way) -> bool {
+        if self.focus != Some(Spot::Languages) {
+            return false;
+        }
+        let chosen = self.selected_language.as_ref();
+        let at = self
+            .languages
+            .iter()
+            .position(|(code, _)| Some(code) == chosen);
+        let next = match (way, at) {
+            (Way::Down, Some(at)) => at + 1,
+            (Way::Up, Some(at)) if at > 0 => at - 1,
+            (Way::Down, None) => 0,
+            _ => return false,
+        };
+        let Some((code, _)) = self.languages.get(next) else {
+            return false;
+        };
+        self.selected_language = Some(code.clone());
+        self.reveal_language();
+        true
+    }
+
+    fn reveal_language(&mut self) {
+        let chosen = self.selected_language.as_ref();
+        if let Some(index) = self
+            .languages
+            .iter()
+            .position(|(code, _)| Some(code) == chosen)
+        {
+            self.reveal(language_rect(0.0, self.row_y(index)));
+        }
+    }
+
     fn walk(&mut self, way: Way, options: &GameOptions) {
+        if self.next_language(way) {
+            return;
+        }
         let hits = self.spots(self.size, options);
         let spots: Vec<(Spot, Rect)> = hits
             .iter()
@@ -2069,7 +2128,11 @@ impl OptionsScreen {
         };
         self.focus = Some(next);
         self.sliding = way.is_tab();
-        if in_list(next)
+        if self.page == Page::Language {
+            if next == Spot::Languages {
+                self.reveal_language();
+            }
+        } else if in_list(next)
             && let Some((_, rect)) = spots.iter().find(|(spot, _)| *spot == next)
         {
             self.reveal(*rect);
@@ -2091,7 +2154,17 @@ impl OptionsScreen {
     /// Typing on the Language page goes into its search box: the list keeps the languages whose
     /// shown name has the text in it (`1.21.11-screens-tips/language`). True when it took the key.
     pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
-        if self.page != Page::Language || code == KeyCode::Escape {
+        let elsewhere = !matches!(self.focus, None | Some(Spot::Search));
+        let walks = matches!(
+            code,
+            KeyCode::Escape
+                | KeyCode::Tab
+                | KeyCode::ArrowUp
+                | KeyCode::ArrowDown
+                | KeyCode::Enter
+                | KeyCode::NumpadEnter
+        );
+        if self.page != Page::Language || elsewhere || walks {
             return false;
         }
         if self.search.key(code, text, mods) {
@@ -2114,20 +2187,56 @@ impl OptionsScreen {
         size: (f32, f32),
         options: &GameOptions,
     ) -> Option<(String, Rect)> {
-        let Some(Hit::Item(item, rect)) = self.hit(cursor, size) else {
-            return None;
-        };
-        Some((self.explanation(item, options)?, rect))
+        match self.hit(cursor, size)? {
+            Hit::Item(item, rect) => Some((self.explanation(item, options)?, rect)),
+            Hit::BindKey(which) => {
+                let text = self.shared_key(which, options)?;
+                let spots = self.spots(size, options);
+                let (_, rect) = spots.iter().find(|(hit, _)| *hit == Hit::BindKey(which))?;
+                Some((text, *rect))
+            }
+            _ => None,
+        }
     }
 
     /// The same for the widget the keyboard went to.
     fn focused_tooltip(&self, size: (f32, f32), options: &GameOptions) -> Option<(String, Rect)> {
-        let Some(Spot::Item(item)) = self.focus.filter(|_| self.keyboard) else {
-            return None;
+        let text = match self.focus.filter(|_| self.keyboard)? {
+            Spot::Item(item) => self.explanation(item, options)?,
+            Spot::BindKey(which) => self.shared_key(which, options)?,
+            _ => return None,
         };
         let spots = self.spots(size, options);
         let (_, rect) = spots.iter().find(|(hit, _)| hit.spot() == self.focus)?;
-        Some((self.explanation(item, options)?, *rect))
+        Some((text, *rect))
+    }
+
+    /// "This key is also used for:" and the names of the others, in the order of the list.
+    fn shared_key(&self, which: BindRef, options: &GameOptions) -> Option<String> {
+        if self.capture == Some(which) {
+            return None;
+        }
+        let names: Vec<&str> = self
+            .binds
+            .iter()
+            .filter_map(|row| match row {
+                BindRow::Bind {
+                    which: other,
+                    key,
+                    fallback,
+                } if clash(which, *other, options) => Some(tr(&self.lang, key, fallback)),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        let line = tr(
+            &self.lang,
+            "controls.keybinds.duplicateKeybinds",
+            "This key is also used for:\n%s",
+        );
+        Some(line.replacen("%s", &names.join(", "), 1))
     }
 
     fn explanation(&self, item: Item, options: &GameOptions) -> Option<String> {
@@ -2214,11 +2323,21 @@ impl OptionsScreen {
         };
         centred(ui, w, title_y, title, WHITE);
         if self.page == Page::Language {
-            // The search box: a 1 px white frame round black, 200 by 15, below the title.
-            ui.rect(x - 100.0, 17.0, 200.0, 15.0, rgb(WHITE), 0.0);
-            ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
-            self.search
-                .draw(ui, (x - 96.0, 21.0, 192.0, 11.0), TEXT, 0, true);
+            // The search box: a 1 px frame round black, 200 by 15, below the title. It is white
+            // while the box has the keyboard, and the hint shows while it has not.
+            let typing = matches!(self.focus, None | Some(Spot::Search));
+            let frame = if typing { WHITE } else { 0xa0a0a0 };
+            let Rect { x: left, y, w, h } = search_rect(x);
+            ui.rect(left, y, w, h, rgb(frame), 0.0);
+            ui.rect(left + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 1.0), 0.0);
+            if !typing && self.search.text().is_empty() {
+                let hint = tr(&self.lang, "gui.language.search", "Search...");
+                // The hint stands 6 below the top of its box, the text here only 4.
+                crate::v774_worlds::draw_hint(ui, Rect::new(left, y - 2.0, w, h), hint);
+            } else {
+                self.search
+                    .draw(ui, (x - 96.0, 21.0, 192.0, 11.0), TEXT, 0, typing);
+            }
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
         if !matches!(self.page, Page::Options | Page::Credits) {
@@ -2448,6 +2567,14 @@ impl OptionsScreen {
             BindRow::Header(category) => {
                 let (key, fallback) = category.translation();
                 let text = tr(&self.lang, key, fallback);
+                if self.focus == Some(Spot::Heading(index)) {
+                    // 4 around the text (`1.21.11-screens-keys2/binds`).
+                    let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+                    let left = ((ui.size().0 - width) / 2.0).floor() - 4.0;
+                    ui.rect(left, y + 1.0, width + 8.0, HEADING_H, rgb(WHITE), 0.0);
+                    let (w, h) = (width + 6.0, HEADING_H - 2.0);
+                    ui.rect(left + 1.0, y + 2.0, w, h, rgba(0, 1.0), 0.0);
+                }
                 centred(ui, ui.size().0, y + 5.0, text, WHITE);
             }
             BindRow::Bind {
@@ -2470,16 +2597,28 @@ impl OptionsScreen {
                 if capturing {
                     out.push_str(" <");
                 }
-                let color = if capturing {
-                    CAPTURE
-                } else if bind_conflicts(which, options) {
-                    CONFLICT
-                } else {
-                    TEXT
-                };
+                let shared = !capturing
+                    && self.binds.iter().any(|row| match row {
+                        BindRow::Bind { which: other, .. } => clash(which, *other, options),
+                        BindRow::Header(_) => false,
+                    });
+                if shared {
+                    ui.rect(key_rect.x - 6.0, y + 1.0, 3.0, 17.0, rgb(CONFLICT), 0.0);
+                    a.clone_from(out);
+                    out.clear();
+                    let _ = write!(out, "[ {a} ]");
+                }
+                let color = if capturing || shared { CAPTURE } else { TEXT };
                 let focused = |spot| self.focus == Some(spot);
                 let hover = in_list && key_rect.contains(cursor) || focused(Spot::BindKey(which));
                 draw_button(ui, key_rect, out, true, hover, color);
+                let width = ui.text_width(out, TEXT_SIZE, Weight::Regular);
+                if shared && width <= key_rect.w - 2.0 * LABEL_MARGIN {
+                    // Only the brackets are yellow.
+                    let inner = ui.text_width("[ ", TEXT_SIZE, Weight::Regular);
+                    let left = key_rect.x + (key_rect.w / 2.0).floor() - (width / 2.0).floor();
+                    shadowed(ui, left + inner, text_y, a, WHITE);
+                }
                 let changed = which.get(options) != which.default_bind();
                 let reset = tr(&self.lang, "controls.reset", "Reset");
                 let hover =
@@ -2500,7 +2639,12 @@ impl OptionsScreen {
     ) {
         let rect = language_rect(x, y);
         if self.selected_language.as_ref() == Some(&self.languages[index].0) {
-            ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x808080), 0.0);
+            let frame = if self.focus == Some(Spot::Languages) {
+                WHITE
+            } else {
+                0x808080
+            };
+            ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(frame), 0.0);
             ui.rect(
                 rect.x + 1.0,
                 rect.y + 1.0,
@@ -2522,6 +2666,11 @@ fn bind_rects(x: f32, y: f32) -> (Rect, Rect) {
         Rect::new(x + 38.0, y, 75.0, BUTTON_H),
         Rect::new(x + 118.0, y, 50.0, BUTTON_H),
     )
+}
+
+/// The search box of the Language page.
+fn search_rect(x: f32) -> Rect {
+    Rect::new(x - 100.0, 17.0, 200.0, 15.0)
 }
 
 fn language_rect(x: f32, y: f32) -> Rect {
@@ -3231,13 +3380,78 @@ mod tests {
     }
 
     #[test]
-    fn the_default_binds_conflict_nowhere() {
-        let options = GameOptions::default();
-        for row in bind_rows(&Lang::new()) {
+    fn a_key_used_twice_names_the_others() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::KeyBinds);
+        screen.binds = bind_rows(&Lang::new());
+        for row in &screen.binds {
             if let BindRow::Bind { which, key, .. } = row {
-                assert!(!bind_conflicts(which, &options), "{key}");
+                assert_eq!(screen.shared_key(*which, &options), None, "{key}");
             }
         }
+        let forward = BindRef::Shared(Action::Forward);
+        forward.set(&mut options, Bind::Key(KeyCode::KeyG));
+        assert_eq!(
+            screen.shared_key(forward, &options).as_deref(),
+            Some("This key is also used for:\nQuick Actions, Show Chunk Boundaries")
+        );
+        assert_eq!(
+            screen
+                .shared_key(BindRef::Modern(ModernBind::QuickActions), &options)
+                .as_deref(),
+            Some("This key is also used for:\nWalk Forward")
+        );
+    }
+
+    /// The way of `1.21.11-screens-keys2/binds` and `-keys3/language`.
+    #[test]
+    fn the_keyboard_walks_the_binds_and_the_languages() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::KeyBinds);
+        screen.size = SIZE;
+        screen.binds = bind_rows(&Lang::new());
+        let press = |screen: &mut OptionsScreen, options: &mut GameOptions, code| {
+            screen.key(code, Mods::default(), options);
+            screen.focus
+        };
+        let tab = KeyCode::Tab;
+        assert_eq!(
+            press(&mut screen, &mut options, tab),
+            Some(Spot::Heading(0))
+        );
+        for action in [Action::Jump, Action::Sneak, Action::Sprint] {
+            let which = BindRef::Shared(action);
+            assert_eq!(
+                press(&mut screen, &mut options, tab),
+                Some(Spot::BindKey(which))
+            );
+        }
+
+        screen.open(Page::Language, &options);
+        screen.languages = ["a", "b", "c"].map(|n| (n.into(), n.into())).to_vec();
+        screen.selected_language = Some("a".into());
+        assert_eq!(screen.focus, Some(Spot::Search));
+        assert!(!screen.typed(tab, None, Mods::default()));
+        assert_eq!(press(&mut screen, &mut options, tab), Some(Spot::Languages));
+        for (code, language) in [
+            (KeyCode::ArrowDown, "b"),
+            (KeyCode::ArrowDown, "c"),
+            (KeyCode::ArrowUp, "b"),
+        ] {
+            press(&mut screen, &mut options, code);
+            assert_eq!(screen.selected_language.as_deref(), Some(language));
+        }
+        assert!(
+            !screen.typed(KeyCode::KeyA, Some("a"), Mods::default()),
+            "the box has not the keyboard"
+        );
+        for below in [Below::FontSettings, Below::Done] {
+            assert_eq!(
+                press(&mut screen, &mut options, tab),
+                Some(Spot::Below(below))
+            );
+        }
+        assert_eq!(press(&mut screen, &mut options, tab), Some(Spot::Search));
     }
 
     #[test]
@@ -3280,8 +3494,6 @@ mod tests {
                 ..
             }
         )));
-        let options = GameOptions::default();
-        assert!(!bind_conflicts(BindRef::Shared(Action::Forward), &options));
     }
 
     #[test]
