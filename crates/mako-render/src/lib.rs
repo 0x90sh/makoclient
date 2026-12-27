@@ -54,6 +54,7 @@ pub mod skin_mesh;
 pub mod sky;
 mod stars;
 pub mod tile_mesh;
+pub mod tile_worker;
 pub mod tiles;
 pub mod ui;
 mod upload_ring;
@@ -112,6 +113,7 @@ pub use player_model::{
 };
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
+pub use tile_worker::TileMesher;
 pub use ui::{Color, Kept, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
