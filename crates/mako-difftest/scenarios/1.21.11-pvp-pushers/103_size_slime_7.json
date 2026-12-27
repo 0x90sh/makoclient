@@ -1,0 +1,43 @@
+{
+ "name": "size_slime_7",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 25.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:slime 0.5 4 3.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Size:7,Tags:[\"t\"],attributes:[{id:\"minecraft:max_health\",base:1000}]}"]},
+  {"tick": 10, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 12, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 14, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 16, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 18, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 20, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 22, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 24, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 26, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 28, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 30, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 32, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 34, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 36, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 38, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 40, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 42, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 44, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 46, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]},
+  {"tick": 48, "commands": ["execute as @e[tag=t] at @s run tp @s ~0.12 ~ ~"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 8, "keys": ""},
+  {"ticks": 42, "keys": "C"}
+ ],
+ "swim_amounts": true
+}
