@@ -2849,8 +2849,20 @@ impl Game {
                 self.grabbed = true;
             }
         } else {
+            // The mouse starts in the middle of the window, as in the real client. Wayland moves
+            // it only while it is held, Windows only once it is free. A window in the background
+            // leaves it alone.
+            let middle = self.window_middle();
+            let was_held = self.grabbed && gfx.window.has_focus();
+            if was_held {
+                let _ = gfx.window.set_cursor_position(middle);
+            }
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
             gfx.window.set_cursor_visible(true);
+            if was_held {
+                let _ = gfx.window.set_cursor_position(middle);
+                self.cursor = (middle.x as f32, middle.y as f32);
+            }
             self.grabbed = false;
             self.server_hud.tab_held = false;
             self.highlights_players = false;
