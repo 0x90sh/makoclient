@@ -1,0 +1,150 @@
+{
+ "name": "02_own_swim",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "swim": true,
+ "fall": true,
+ "camera_pos": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    5,
+    14,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    12,
+    39
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    13,
+    -4
+   ],
+   "to": [
+    4,
+    14,
+    39
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "cleanup": [
+  "fill -5 3 -5 5 14 40 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level1"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level2"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level3"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level4"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level5"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level6"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level7"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "screenshot": "level8"
+  },
+  {
+   "ticks": 4,
+   "keys": "WR",
+   "pitch": -40.0,
+   "screenshot": "up1"
+  },
+  {
+   "ticks": 10,
+   "keys": "WR",
+   "pitch": -40.0,
+   "screenshot": "up2"
+  },
+  {
+   "ticks": 4,
+   "keys": "WR",
+   "pitch": 40.0,
+   "screenshot": "down1"
+  },
+  {
+   "ticks": 14,
+   "keys": "WR",
+   "pitch": 40.0,
+   "screenshot": "down2"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "pitch": 0.0,
+   "screenshot": "end1"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 0.0,
+   "screenshot": "end2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0,
+   "screenshot": "end3"
+  }
+ ]
+}
