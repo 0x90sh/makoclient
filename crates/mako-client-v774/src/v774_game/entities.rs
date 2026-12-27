@@ -1360,6 +1360,8 @@ pub struct FrameMap {
 pub struct OwnView<'a> {
     pub id: i32,
     pub uuid: u128,
+    /// The model is drawn: the camera is outside the head.
+    pub shown: bool,
     /// The feet this frame (interpolated between ticks).
     pub feet: [f64; 3],
     pub yaw: f32,
@@ -1394,6 +1396,7 @@ struct OwnPlayer {
     motions: Motions,
     id: i32,
     active: bool,
+    shown: bool,
     /// The yaw of the boat the player sits in: the body turns with it, the head with the look.
     ride_yaw: Option<f32>,
 }
@@ -1627,19 +1630,18 @@ impl EntitiesV774Client {
         self.own.motions.event(id, event);
     }
 
-    /// Puts the local player's model in the scene for this frame, or takes it out (`None`:
-    /// first person).
     /// The boat yaw the own model's body follows while it rows (`None` otherwise).
     pub fn set_own_ride_yaw(&mut self, yaw: Option<f32>) {
         self.own.ride_yaw = yaw;
     }
 
-    pub fn set_own(&mut self, view: Option<OwnView<'_>>) {
-        let Some(view) = view else {
-            self.own.active = false;
-            return;
-        };
-        self.own_profile.set(view.uuid, fetch_own_profile);
+    /// The local player this frame. Its model moves on while it is not drawn, so a camera that
+    /// leaves the head finds a swimmer level and a walker in the middle of a step.
+    pub fn set_own(&mut self, view: OwnView<'_>) {
+        self.own.shown = view.shown;
+        if view.shown {
+            self.own_profile.set(view.uuid, fetch_own_profile);
+        }
         if !self.own.active || self.own.id != view.id {
             self.own.store.clear();
             self.own.motions.clear();
@@ -1740,7 +1742,7 @@ impl EntitiesV774Client {
             }
         }
         // The own model's held items (third person) need cells too.
-        if self.own.active
+        if self.own.shown
             && let Some(entity) = self.own.store.iter().next()
         {
             for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
@@ -2624,7 +2626,9 @@ impl EntitiesV774Client {
             scene.dt
         };
         own.motions.advance(own_dt, &own.store);
-        if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
+        if own.shown
+            && let (Some(entity), Some(mut pose)) =
+                (own.store.get(own.id), own.motions.sample(own.id))
         {
             if let Some(yaw) = own.ride_yaw {
                 // The head keeps looking where the player looks, the body turns with the boat.
@@ -3392,9 +3396,10 @@ mod tests {
     fn the_own_body_carries_its_pose_and_displayed_skin_parts() {
         let empty = Slot::default();
         let mut client = EntitiesV774Client::default();
-        client.set_own(Some(OwnView {
+        client.set_own(OwnView {
             id: 7,
             uuid: 0,
+            shown: true,
             feet: [0.0; 3],
             yaw: 0.0,
             pitch: 0.0,
@@ -3405,13 +3410,56 @@ mod tests {
             using: None,
             skin_parts: 0x7e,
             equipment: [&empty; 6],
-        }));
+        });
         let entity = client.own.store.get(7).unwrap();
         assert_eq!(
             mako_physics_v774::pose::remote_pose(entity),
             mako_physics_v774::Pose::FallFlying
         );
         assert!(!model_shows_cape("minecraft:player", entity));
+    }
+
+    #[test]
+    fn the_own_swimmer_is_level_when_the_camera_leaves_the_head() {
+        let empty = Slot::default();
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let mut client = EntitiesV774Client::default();
+        let mut mesh = EntityMeshV774::default();
+        for shown in [false, true] {
+            for _ in 0..15 {
+                client.set_own(OwnView {
+                    id: 7,
+                    uuid: 0,
+                    shown,
+                    feet: [0.0, 0.0, 3.0],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    pose: mako_physics_v774::Pose::Swimming,
+                    burning: false,
+                    invisible: false,
+                    left_handed: false,
+                    using: None,
+                    skin_parts: 0x7e,
+                    equipment: [&empty; 6],
+                });
+                let scene = EntityScene {
+                    world: &world,
+                    camera: &camera,
+                    aspect: 16.0 / 9.0,
+                    dt: 0.05,
+                    local_id: 7,
+                    render_distance: 8,
+                    water: None,
+                };
+                client.fill(&scene, &mut mesh);
+                assert_eq!(mesh.is_empty(), !shown);
+                if shown {
+                    break;
+                }
+            }
+        }
+        assert_eq!(client.own.motions.sample(7).unwrap().swim, 1.0);
     }
 
     /// Two blocks on the same cells overwrite each other's texture: an item frame in view once
