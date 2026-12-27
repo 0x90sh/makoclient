@@ -157,6 +157,12 @@ final class Scenario {
 	@SerializedName("free_start")
 	boolean freeStart;
 	boolean combat;
+	/** Records every handled packet that changes the own player or its blocks (`recv_...`, wire bytes). */
+	@SerializedName("play_packets")
+	boolean playPackets;
+	/** Packets for the client arrive this much later than the integrated server sent them. */
+	@SerializedName("latency_ms")
+	int latencyMs;
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
 	boolean allPackets;
@@ -622,6 +628,11 @@ final class Scenario {
 	static final class Step {
 		int ticks;
 		String keys = "";
+		/** Extra clicks of the attack and use keys on the first tick of this step, besides `C` and `V`. */
+		int attack_clicks;
+		/** The keys `L` and `U` are still down from the step before: no click on the first tick. */
+		boolean still_held;
+		int use_clicks;
 		Float yaw;
 		Float pitch;
 		double[] velocity;

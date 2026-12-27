@@ -27,7 +27,9 @@ use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
+use mako_protocol::v774::play::clientbound::{
+    SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
+};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
     PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
@@ -4070,6 +4072,18 @@ impl LocalPlayer {
     /// for its acknowledgement; the update is applied when the acknowledgement arrives.
     pub fn hold_block_update(&mut self, at: [i32; 3], state: mako_world_v774::BlockState) -> bool {
         self.block_predictions.hold(at, state)
+    }
+
+    /// Several blocks of a section at once; those with a prediction are held back like the ones of
+    /// a single update. Returns how many blocks the packet names.
+    pub fn apply_section_update(
+        &mut self,
+        world: &mut World,
+        update: &SectionBlocksUpdate,
+    ) -> usize {
+        world.apply_section_blocks_update_unless(update, |at, state| {
+            self.block_predictions.hold(at, state)
+        })
     }
 
     /// The server acknowledged block changes up to `sequence`: predicted cells take the
