@@ -176,7 +176,7 @@ fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Op
     let suffix = if look.darker { "_darker" } else { "" };
     let palette = load(format!("{PALETTES}/{}{suffix}.png", look.palette))?;
     recolour(&mut image, &key, &palette);
-    Some(image)
+    fitted(&image)
 }
 
 /// Every texel whose colour is one of the key palette's takes the material palette's colour at

@@ -1037,6 +1037,8 @@ pub struct Game {
     hurt_view: HurtView,
     cursor: (f32, f32),
     entities: EntitiesV774Client,
+    /// The jar and the packs that trims and the armour of packs are read from, kept open.
+    worn_files: Option<VersionJar>,
     /// The key that marks the players for a spectator is held.
     highlights_players: bool,
     inventory_open: bool,
@@ -1389,6 +1391,7 @@ impl Game {
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
+            worn_files: None,
             highlights_players: false,
             inventory_open: false,
             creative: None,
@@ -6040,18 +6043,17 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
-            // Opened once, and only when a trim has to be baked.
-            let mut trim_jar = None;
+            let worn_files = &mut self.worn_files;
             self.entities.prepare_trims(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| {
-                    if trim_jar.is_none() {
+                    if worn_files.is_none() {
                         let jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok()?;
-                        trim_jar = Some(jar.with_packs(v774_packs::current_stack()));
+                        *worn_files = Some(jar.with_packs(v774_packs::current_stack()));
                     }
-                    trim_jar.as_mut()?.read(path).ok()
+                    worn_files.as_mut()?.read(path).ok()
                 },
             );
             self.entities.prepare_passive(
@@ -7948,6 +7950,8 @@ impl Game {
     /// Puts newly built assets in place, with their sounds and language. The renderer is not
     /// touched.
     fn adopt_assets(&mut self, mut assets: Assets, stack: Vec<mako_assets::ResourcePack>) {
+        self.entities.forget_worn_textures();
+        self.worn_files = None;
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         self.assets = assets;
@@ -8034,7 +8038,6 @@ impl Game {
         let ok = match result {
             Ok(assets) => {
                 self.adopt_assets(assets, job.stack);
-                self.entities.forget_worn_textures();
                 let mut gfx = self.gfx.take();
                 if let Some(gfx) = &mut gfx {
                     match gfx.renderer.set_block_atlas(&self.assets.atlas) {
