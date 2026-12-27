@@ -415,6 +415,19 @@ pub fn eye_fraction(name: &str) -> f32 {
     }
 }
 
+/// The same for a baby, or a small armour stand. Its look arrow at F3+B starts at its eyes: a young
+/// zombie, piglin or cow has them higher, a small stand at the top of its box, all others measured at
+/// the grown-up's share (oracle run 52183482172, `1.21.11-shots-hitbox-moving/eyes_*`).
+pub fn baby_eye_fraction(name: &str) -> f32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "armor_stand" => 1.0,
+        "zombie" | "husk" | "drowned" => 0.93 / 0.975,
+        "piglin" => 0.97 / 0.975,
+        "cow" => 0.665 / 0.7,
+        _ => eye_fraction(name),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

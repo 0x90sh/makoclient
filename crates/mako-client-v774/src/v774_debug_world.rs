@@ -2,14 +2,15 @@
 //! 1.21.11 frame.
 
 use glam::{DVec3, IVec3, Vec3};
-use mako_physics_v774::combat::entity_box;
+use mako_physics_v774::combat::{baby_metadata, entity_box};
+use mako_physics_v774::pose::{is_posed_player, remote_dimensions};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::{
     boxes::{Boxes, LineView},
     rgba,
 };
 use mako_world_v774::Entity;
-use mako_world_v774::sizes::{eye_fraction, is_living};
+use mako_world_v774::sizes::{baby_eye_fraction, eye_fraction, is_living};
 
 use crate::v774_game::entities::Stance;
 
@@ -175,7 +176,7 @@ pub fn hitboxes<'a>(
         let feet = DVec3::from_array(pose.feet) - origin;
         let extent = extent(kind, entity, boxed.painting, scale);
         let height = extent.map_or(0.0, |(low, high)| high.y - low.y);
-        let eye = (feet + DVec3::Y * eyes(kind, height)).as_vec3();
+        let eye = (feet + DVec3::Y * eyes(kind, entity, height)).as_vec3();
         if let Some((low, high)) = extent {
             let (min, max) = ((feet + low).as_vec3(), (feet + high).as_vec3());
             for level in [min.y, max.y] {
@@ -204,15 +205,18 @@ pub fn hitboxes<'a>(
     }
 }
 
-/// How high over the feet the eyes are. A player's depend on the pose its height shows
-/// (standing 1.62, sneaking 1.27, lying flat 0.4).
-fn eyes(kind: &str, height: f64) -> f64 {
-    let player = kind.trim_start_matches("minecraft:") == "player";
-    match height {
-        h if player && (h - 1.5).abs() < 0.01 => 1.27,
-        h if player && (h - 0.6).abs() < 0.01 => 0.4,
-        _ => height * f64::from(eye_fraction(kind)),
+/// How high over the feet the eyes are in a box of this height.
+fn eyes(kind: &str, entity: &Entity, height: f64) -> f64 {
+    if is_posed_player(kind) {
+        let plain = remote_dimensions(entity, 1.0);
+        return height * f64::from(plain.eye_height / plain.height);
     }
+    let share = if baby_metadata(kind, entity) {
+        baby_eye_fraction(kind)
+    } else {
+        eye_fraction(kind)
+    };
+    height * f64::from(share)
 }
 
 fn square(boxes: &mut Boxes, view: &LineView, min: Vec3, max: Vec3, y: f32, color: u32) {
@@ -334,6 +338,24 @@ mod tests {
         );
         assert!((height("minecraft:player", &large) - 2.7).abs() < 1e-4);
         assert!((height("minecraft:husk", &large) - 2.925).abs() < 1e-4);
+    }
+
+    /// `sneak`, `sizes_scale` and `eyes_*`, oracle runs 52181329928 and 52183482172.
+    #[test]
+    fn the_eyes_follow_pose_age_and_scale() {
+        let near = |ours: f64, real: f64| assert!((ours - real).abs() < 0.003, "{ours} {real}");
+        let standing = entity(vec![]);
+        near(eyes("minecraft:player", &standing, 1.8), 1.62);
+        near(eyes("minecraft:player", &standing, 2.7), 2.43);
+        let sneaking = entity(vec![(6, EntityDataValue::Pose(5))]);
+        near(eyes("minecraft:player", &sneaking, 1.5), 1.27);
+        near(eyes("minecraft:husk", &standing, 1.95), 1.74);
+        let baby = entity(vec![(16, EntityDataValue::Boolean(true))]);
+        near(eyes("minecraft:husk", &baby, 0.975), 0.93);
+        near(eyes("minecraft:cow", &baby, 0.7), 0.665);
+        near(eyes("minecraft:villager", &baby, 0.975), 0.81);
+        let small = entity(vec![(15, EntityDataValue::Byte(1))]);
+        near(eyes("minecraft:armor_stand", &small, 0.9875), 0.9875);
     }
 
     #[test]

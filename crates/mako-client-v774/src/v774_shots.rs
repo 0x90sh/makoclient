@@ -4767,7 +4767,7 @@ impl Shots {
                         .next()
                         .unwrap_or("")
                         .split(',')
-                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                        .filter_map(|a| a.trim().trim_end_matches('d').parse::<f64>().ok());
                     [
                         v.next().unwrap_or(0.0),
                         v.next().unwrap_or(0.0),
@@ -5528,23 +5528,27 @@ impl Shots {
                     }));
                 }
             }
-            // `tp @e[tag=w,limit=1] x y z`: moves a summoned entity that has its own UUID.
-            ("tp", target) if !self.with_uuid.is_empty() && target.starts_with("@e[tag=") => {
+            // `tp @e[tag=w,limit=1] x y z [yaw pitch]`: moves a summoned entity.
+            ("tp", target)
+                if target.starts_with("@e[tag=")
+                    && (target.contains("limit=1]") || !self.with_uuid.is_empty()) =>
+            {
                 let tag = target["@e[tag=".len()..]
                     .split([',', ']'])
                     .next()
                     .unwrap_or("");
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
-                let moved = self.summoned.iter().find(|(id, _, _, tags)| {
-                    self.with_uuid.contains(id) && tags.iter().any(|t| t == tag)
-                });
+                let moved = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tags.iter().any(|t| t == tag));
                 if let Some(&(entity_id, ..)) = moved {
                     out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
                         entity_id,
                         position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
                         motion: [0.0; 3],
-                        yaw: 0.0,
-                        pitch: 0.0,
+                        yaw: number(5) as f32,
+                        pitch: number(6) as f32,
                         relative: 0,
                         on_ground: false,
                     }));
