@@ -3036,9 +3036,11 @@ impl EntitiesV774Client {
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
         let mut wing_cell: Option<(u16, [u32; 2])> = None;
+        let only_head = visibility::only_head(world, entity, name, scene.viewer, own);
         let elytra = entity
             .equipment
             .get(&4)
+            .filter(|_| !only_head)
             .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:elytra"));
         if humanoid {
             let shows_cape = model_shows_cape(model.name, entity);
@@ -3130,10 +3132,13 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             }
             Body::SeeThrough => {
-                if visibility::only_head(world, entity, name, scene.viewer, own) {
+                if only_head {
                     self.quads.retain(|quad| quad.part == "head");
                 }
                 mesh.push_see_through(&self.quads, slot, tex_size, brightness);
+                if only_head {
+                    return;
+                }
             }
             Body::Hidden => {}
         }

@@ -1,6 +1,7 @@
-//! What an invisible entity still shows (`1.21.11-shots-invisible`, oracle runs 52115321240 and
-//! 52115855322): everything it wears and holds, its glowing eyes and its flames, but no body, no
-//! cape, no marking of its coat and no shadow. The own team and spectators see the body through.
+//! What an invisible entity still shows (`1.21.11-shots-invisible`, oracle runs 52115321240,
+//! 52115855322 and 52117016972): everything it wears and holds, its glowing eyes and its flames,
+//! but no body, no cape, no marking of its coat and no shadow. The own team and spectators see
+//! the body through.
 
 use mako_world_v774::{Entity, World};
 
@@ -43,7 +44,8 @@ pub fn body_of(world: &World, entity: &Entity, kind: &str, viewer: Viewer<'_>, o
     if seen { Body::SeeThrough } else { Body::Hidden }
 }
 
-/// Whether `entity` is a player in spectator mode, of whom only the head is drawn.
+/// Whether `entity` is a player in spectator mode: only the head is drawn, and nothing it wears or
+/// holds.
 pub fn only_head(
     world: &World,
     entity: &Entity,
