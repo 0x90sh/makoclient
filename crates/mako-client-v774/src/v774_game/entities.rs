@@ -3253,7 +3253,7 @@ impl EntitiesV774Client {
         }
         // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
         mesh.toggle_worn();
-        if let Some(eyes) = mob_eyes_slot(index).filter(|_| shown || model.name != CREAKING) {
+        if let Some(eyes) = mob_eyes_slot(index) {
             // A creaking's eyes only shine while it is awake (entity data 17, Minecraft Wiki), a breeze's take the
             // shade of their side but not the dark (`1.21.11-model-moves/b_wind_*`, oracle run
             // 52124889723).
@@ -3385,7 +3385,7 @@ impl EntitiesV774Client {
         if let Some(part) = model.part_index("head") {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
-        if !entity.is_invisible() {
+        if true {
             let shadow = Shadow {
                 feet: absolute,
                 radius: shadow_radius(name, baby, slime_size) * self.attribute_scale(entity),

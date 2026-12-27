@@ -990,7 +990,7 @@ impl EntitiesV774Client {
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
-        if !entity.is_invisible() && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
+        if true && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
             let short = name.strip_prefix("minecraft:").unwrap_or(name);
             let radius = match super::shadow_size::recorded(short, baby) {
                 Some(radius) => radius,
