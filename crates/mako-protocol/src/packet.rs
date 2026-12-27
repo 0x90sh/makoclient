@@ -313,6 +313,7 @@ mod tests {
     fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(p: P) {
         let bytes = p.encode().unwrap();
         assert_eq!(P::decode(&bytes).unwrap(), p);
+        crate::mutation::packet::<P>(&bytes);
     }
 
     #[test]

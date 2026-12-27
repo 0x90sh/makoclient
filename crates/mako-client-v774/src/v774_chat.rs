@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -215,8 +216,39 @@ fn same_style(a: &Style, b: &Style) -> bool {
         && same_events(&a.events, &b.events)
 }
 
+/// The most text one component may turn into. A resource pack can hold a translation that repeats
+/// its argument, and such translations nested in each other double the text at every level.
+const MAX_COMPONENT_BYTES: usize = 1024 * 1024;
+
+thread_local! {
+    /// What the component being flattened may still add; `None` outside of one.
+    static TEXT_LEFT: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Runs `flatten` for a whole component. One inside another (the name of a hovered item) shares
+/// the budget of the outer one.
+fn with_text_budget<T>(flatten: impl FnOnce() -> T) -> T {
+    if TEXT_LEFT.get().is_some() {
+        return flatten();
+    }
+    TEXT_LEFT.set(Some(MAX_COMPONENT_BYTES));
+    let result = flatten();
+    TEXT_LEFT.set(None);
+    result
+}
+
+/// Takes `bytes` from the budget of the component being flattened; false when it is used up.
+pub(crate) fn spend_text(bytes: usize) -> bool {
+    let Some(left) = TEXT_LEFT.get() else {
+        return true;
+    };
+    let after = left.checked_sub(bytes);
+    TEXT_LEFT.set(Some(after.unwrap_or(0)));
+    after.is_some()
+}
+
 fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
-    if text.is_empty() || out.len() >= MAX_SPANS {
+    if text.is_empty() || out.len() >= MAX_SPANS || !spend_text(text.len()) {
         return;
     }
     match out.last_mut() {
@@ -290,7 +322,7 @@ fn style_of(tag: &Nbt, inherited: &Style) -> Style {
 
 fn format_translation(
     pattern: &str,
-    args: &[Vec<FlatSpan>],
+    args: &[impl AsRef<[FlatSpan]>],
     style: &Style,
     out: &mut Vec<FlatSpan>,
 ) {
@@ -323,7 +355,7 @@ fn format_translation(
                 if let Some(arg) = args.get(index) {
                     push_legacy(&text, style, out);
                     text.clear();
-                    for span in arg {
+                    for span in arg.as_ref() {
                         push_piece(&span.text, &style_of_span(span), out);
                     }
                 }
@@ -395,6 +427,7 @@ fn walk(
                     _ => Vec::new(),
                 };
                 match lang.get(key) {
+                    Some(pattern) if !spend_text(pattern.len()) => {}
                     // Too few arguments: the real client shows the pattern as it is.
                     Some(pattern) if arguments_needed(pattern) > args.len() => {
                         push_legacy(pattern, style, out);
@@ -457,7 +490,7 @@ pub fn flatten_marked(
         marks,
         events: None,
     };
-    walk(tag, &base, lang, 0, &mut out);
+    with_text_budget(|| walk(tag, &base, lang, 0, &mut out));
     out.retain(|span| !span.text.is_empty());
     out
 }
@@ -594,17 +627,19 @@ fn decorate(
             }
         }
     };
-    let positional = |index: i32| -> Vec<FlatSpan> {
+    let positional = |index: i32| -> &[FlatSpan] {
         match index {
-            0 => sender.clone(),
-            1 => target.clone().unwrap_or_default(),
-            _ => content.clone(),
+            0 => &sender,
+            1 => target.as_deref().unwrap_or_default(),
+            _ => &content,
         }
     };
-    let args: Vec<Vec<FlatSpan>> = parameters.iter().map(|&p| positional(p)).collect();
+    let args: Vec<&[FlatSpan]> = parameters.iter().map(|&p| positional(p)).collect();
     let mut out = Vec::new();
     match lang.get(key) {
-        Some(pattern) => format_translation(pattern, &args, &base, &mut out),
+        Some(pattern) => {
+            with_text_budget(|| format_translation(pattern, &args, &base, &mut out));
+        }
         None => {
             push_piece("<", &base, &mut out);
             for span in &sender {
@@ -2673,6 +2708,23 @@ mod tests {
             Nbt::List((0..600).map(|_| text("x")).collect()),
         )]);
         assert!(flatten(&wide, &lang()).len() <= MAX_SPANS);
+    }
+
+    /// A resource pack's `"%1$s%1$s"`, nested in itself: 2^32 letters without a limit.
+    #[test]
+    fn a_translation_that_doubles_its_argument_stays_small() {
+        let mut lang = lang();
+        lang.insert("twice".into(), "%1$s%1$s".into());
+        let mut nested = text("letters");
+        for _ in 0..MAX_DEPTH {
+            nested = compound(vec![
+                ("translate", text("twice")),
+                ("with", Nbt::List(vec![nested])),
+            ]);
+        }
+        let shown: usize = flatten(&nested, &lang).iter().map(|s| s.text.len()).sum();
+        assert!(shown <= MAX_COMPONENT_BYTES, "{shown} bytes");
+        assert_eq!(spans_plain(&flatten(&text("after"), &lang)), "after");
     }
 
     #[test]

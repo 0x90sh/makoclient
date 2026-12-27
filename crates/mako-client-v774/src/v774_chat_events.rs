@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use mako_protocol::v774::nbt::Nbt;
 
-use crate::v774_chat::{FlatSpan, flatten, walk_hover};
+use crate::v774_chat::{FlatSpan, flatten, spend_text, walk_hover};
 
 const GRAY: u32 = 0xaaaaaa;
 const DARK_PURPLE: u32 = 0xaa00aa;
@@ -34,6 +34,15 @@ pub struct HoverEvent {
     /// An item: its tooltip is built from this when drawn, `lines` standing in for an
     /// item the client does not know.
     pub item: Option<HoverItem>,
+}
+
+impl HoverEvent {
+    fn text_bytes(&self) -> usize {
+        let line = |line: &Vec<FlatSpan>| {
+            size_of_val(line) + line.iter().map(|s| s.text.len()).sum::<usize>()
+        };
+        self.lines.iter().map(line).sum()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -274,7 +283,11 @@ pub fn parse_events(
     let base = inherited.as_deref();
     Some(Arc::new(SpanEvents {
         click: click.or_else(|| base.and_then(|events| events.click.clone())),
-        hover: hover.or_else(|| base.and_then(|events| events.hover.clone())),
+        hover: hover.or_else(|| {
+            base.and_then(|events| events.hover.as_ref())
+                .filter(|hover| spend_text(hover.text_bytes()))
+                .cloned()
+        }),
         insertion: insertion.or_else(|| base.and_then(|events| events.insertion.clone())),
     }))
 }

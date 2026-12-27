@@ -5,6 +5,7 @@ use crate::codec::{
     write_f32, write_f64, write_i8, write_i16, write_i32, write_i64, write_u8, write_u16,
 };
 use crate::error::{Error, Result};
+use crate::v774::nbt::decode_modified_utf8;
 
 pub const MAX_DEPTH: usize = 512;
 pub const MAX_NODES: usize = 32768;
@@ -97,7 +98,7 @@ impl Budget {
 fn read_name<R: Read>(r: &mut R, budget: &mut Budget) -> Result<String> {
     let len = usize::from(read_u16(r)?);
     budget.take(len)?;
-    String::from_utf8(read_exact_vec(r, len)?).map_err(|_| Error::InvalidUtf8)
+    Ok(decode_modified_utf8(&read_exact_vec(r, len)?))
 }
 
 fn read_len<R: Read>(r: &mut R) -> Result<usize> {
@@ -282,6 +283,20 @@ mod tests {
         let mut none = Vec::new();
         write_root(&mut none, None);
         assert_eq!(read_root(&mut &none[..]).unwrap(), None);
+    }
+
+    /// Any player may put an emoji in a skull's owner; the block entity must still decode.
+    #[test]
+    fn text_in_javas_modified_utf8_is_read() {
+        let emoji = [0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80];
+        let mut bytes = vec![10, 0, 0, 8, 0, 1, b'a', 0, 9, b'x'];
+        bytes.extend_from_slice(&emoji);
+        bytes.extend_from_slice(&[0xc0, 0x80, 0]);
+        let root = read_root(&mut &bytes[..]).unwrap().unwrap();
+        assert_eq!(root.str("a"), Some("x\u{1f600}\0"));
+        let broken = [10, 0, 0, 8, 0, 1, b'a', 0, 1, 0xff, 0];
+        let root = read_root(&mut &broken[..]).unwrap().unwrap();
+        assert_eq!(root.str("a"), Some("\u{fffd}"));
     }
 
     #[test]
