@@ -54,6 +54,7 @@ mod importer;
 mod input;
 mod lan;
 mod language;
+mod late_input;
 #[cfg(feature = "frame-log")]
 mod latency;
 mod launcher_link;

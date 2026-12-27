@@ -19,6 +19,7 @@ const REBUILD_INTERVAL: Duration = Duration::from_millis(250);
 const MOVE_REBUILD: f32 = 32.0;
 const BEACON_INTERVAL: Duration = Duration::from_secs(4);
 const MODEL_RANGE: f32 = 64.0;
+const MODEL_CULL: f32 = 2.5;
 
 pub struct TileView {
     started: Instant,
@@ -199,15 +200,37 @@ impl TileView {
         skin: impl Fn(&SkullOwner) -> Option<u16>,
         lamp: impl Fn(Vec3) -> [f32; 3],
     ) {
+        self.push_models_in_view(mesh, world, eye, mobs, |_, _, _| true, skin, lamp);
+    }
+
+    /// `push_models` without the books and heads that `visible` (block, and the corners of its
+    /// model around it) rules out.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_models_in_view(
+        &self,
+        mesh: &mut EntityMesh,
+        world: &World,
+        eye: [f32; 3],
+        mobs: bool,
+        visible: impl Fn([i32; 3], Vec3, Vec3) -> bool,
+        skin: impl Fn(&SkullOwner) -> Option<u16>,
+        lamp: impl Fn(Vec3) -> [f32; 3],
+    ) {
         if self.builder.is_none() {
             return;
         }
         let shown = |at: &[i32; 3]| mobs && near(*at, eye);
+        let in_view = |at: [i32; 3]| visible(at, Vec3::splat(-MODEL_CULL), Vec3::splat(MODEL_CULL));
         // Model positions are relative to the entity mesh's origin; the lamp
         // still looks up absolute positions.
         let origin = mesh.origin();
         let placed = |at: [i32; 3]| (IVec3::from_array(at) - origin).as_vec3();
-        for &at in self.mesh.books.iter().filter(|at| shown(at)) {
+        for &at in self
+            .mesh
+            .books
+            .iter()
+            .filter(|&&at| shown(&at) && in_view(at))
+        {
             let Some((yaw, pose)) = self.books.pose(at) else {
                 continue;
             };
@@ -235,6 +258,10 @@ impl TileView {
                 }) => skin(owner),
                 _ => None,
             };
+            // Only now: the skin keeps its texture while the head is near.
+            if !in_view(*at) {
+                continue;
+            }
             let centre = Vec3::new(at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5);
             mesh.set_lamp(lamp(centre));
             // Head matrices are relative to the static mesh's origin.

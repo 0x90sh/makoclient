@@ -37,9 +37,9 @@ use mako_render::shadows::{
 use mako_render::{
     ARMOUR_SLOTS, Boxes, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, DayClock,
     Dimension, EarlyGpu, EntityMesh, FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE,
-    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance,
-    MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState,
-    StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with,
+    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, Mesher, MobBeam, MobCrowd, MobDraw,
+    MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows,
+    SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mob_kind,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -280,6 +280,8 @@ fn window_size_override() -> Option<(u32, u32)> {
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
 const DRAW_IN_ABOUT_TO_WAIT: bool = cfg!(windows);
 const LIMITER_SPIN: Duration = Duration::from_micros(1500);
+const LOCAL_LOGIC_HZ: u32 = 60;
+const PAUSED_LOGIC_HZ: u32 = 10;
 const PLAYER_LIGHT_HEIGHT: f32 = 1.62;
 const PLAYER_EYE_HEIGHT: f32 = 1.62;
 const SLEEPING_EYE_HEIGHT: f32 = 0.2;
@@ -294,6 +296,11 @@ const MOB_CULL_MIN: f32 = 3.0;
 const MOB_CULL_SCALE: f32 = 2.0;
 const MOB_CULL_BELOW: f32 = 2.0;
 const OBJECT_CULL: f32 = 2.5;
+const SHADOW_CULL_MARGIN: f32 = 1.0;
+const MAX_SHARED_WAYPOINTS: usize = 256;
+/// The sections a single block can touch, always meshed in the frame of the change.
+const MESH_NOW_MIN: usize = 8;
+const MESH_NOW_BUDGET: Duration = Duration::from_micros(1500);
 const PAINTING_CULL: f32 = 3.5;
 
 pub struct App {
@@ -344,6 +351,7 @@ pub struct App {
     credits: bool,
     tile_view: TileView,
     broken: Vec<SectionPos>,
+    mesher: Option<Mesher>,
     mesh_queue: MeshQueue,
     #[cfg(feature = "frame-log")]
     frame_log: Option<crate::framelog::FrameLog>,
@@ -439,6 +447,7 @@ pub struct App {
     block_info: crate::block_info::BlockInfo,
     f3_held: bool,
     last_frame: Instant,
+    late_input: crate::late_input::LateInput,
     last_logic: Instant,
     fps_since: Instant,
     frames: u32,
@@ -1076,6 +1085,21 @@ fn dimension_id(dimension: Dimension) -> i32 {
     }
 }
 
+/// How often the game steps while the window is not drawn. A server gets the packet timing of a
+/// focused game; a world of our own only has to keep up with its 20 ticks a second.
+fn background_rate(logic: u32, local: bool, paused: bool) -> u32 {
+    match (local, paused) {
+        (false, _) => logic,
+        (true, false) => logic.min(LOCAL_LOGIC_HZ),
+        (true, true) => logic.min(PAUSED_LOGIC_HZ),
+    }
+}
+
+fn section_distance(center: [i32; 3], at: SectionPos) -> i64 {
+    let [dx, dy, dz] = [at.x - center[0], at.y - center[1], at.z - center[2]].map(i64::from);
+    dx * dx + dy * dy + dz * dz
+}
+
 fn pack_names(local: &[ResourcePack]) -> Vec<String> {
     local.iter().rev().map(|pack| pack.name.clone()).collect()
 }
@@ -1642,6 +1666,7 @@ impl App {
             credits: false,
             tile_view: TileView::default(),
             broken: Vec::new(),
+            mesher: None,
             mesh_queue: MeshQueue::default(),
             #[cfg(feature = "frame-log")]
             frame_log: crate::framelog::FrameLog::from_env(),
@@ -1744,6 +1769,7 @@ impl App {
             fps_frames: 0,
             fps_presented: 0,
             last_frame: now,
+            late_input: crate::late_input::LateInput::from_env(),
             last_logic: now,
             fps_since: now,
             frames: 0,
@@ -3067,6 +3093,9 @@ impl App {
         };
         net.set_pose(&self.sim.player);
         let mut changes = net.poll(&mut self.world)?;
+        // Without a packet the entities are the ones tracked last time.
+        let track =
+            net.packets_mut().take_arrived() || !self.animator.in_step(&self.world.entities);
         let now = Instant::now();
         for entries in std::mem::take(&mut changes.statistics) {
             self.hud.stats.apply(entries, now);
@@ -3091,7 +3120,9 @@ impl App {
         if let Some(reason) = changes.disconnected {
             return Err(anyhow::anyhow!(reason));
         }
-        animate_batch(&mut self.animator, &self.world.entities, &changes);
+        if track {
+            animate_batch(&mut self.animator, &self.world.entities, &changes);
+        }
         for event in &mut changes.particles {
             if let ParticleEvent::Firework { entity, at, .. } = event
                 && let Some(flown) = self.projectiles.position(*entity)
@@ -3099,7 +3130,9 @@ impl App {
                 *at = flown;
             }
         }
-        self.projectiles.sync(&self.world.entities);
+        if track {
+            self.projectiles.sync(&self.world.entities);
+        }
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
             if is_own_swing(id, event, own) {
@@ -4388,24 +4421,47 @@ impl App {
                 self.sounds
                     .named(sound.event, sound.at, sound.volume, sound.pitch);
             }
-            self.animator.track(&self.world.entities);
-            self.projectiles.sync(&self.world.entities);
+            if peakstone_ticks > 0 || !self.animator.in_step(&self.world.entities) {
+                self.animator.track(&self.world.entities);
+                self.projectiles.sync(&self.world.entities);
+            }
             self.sync_local_vitals();
         }
-        if !self.broken.is_empty() {
-            self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
-            self.broken.dedup();
-            self.mesh_queue.supersede(&self.broken);
-            if let Some(gfx) = &mut self.gfx {
-                let settings = gfx.renderer.world().terrain_settings();
-                for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
-                    gfx.renderer.world_mut().update_section(pos, mesh);
-                }
-            }
-            self.broken.clear();
-        }
+        self.remesh_broken();
         self.sim.sync_camera(&mut self.camera);
         Ok(())
+    }
+
+    /// Shows the player's own block changes in this frame: the nearest sections are meshed here,
+    /// what does not fit in the budget (an explosion, a long light change) by the mesh threads.
+    fn remesh_broken(&mut self) {
+        if self.broken.is_empty() {
+            return;
+        }
+        let p = &self.sim.player;
+        let section = |at: f64| (at.floor() as i32) >> 4;
+        let center = [section(p.x), section(p.y), section(p.z)];
+        self.broken
+            .sort_unstable_by_key(|at| (section_distance(center, *at), at.x, at.z, at.y));
+        self.broken.dedup();
+        if let Some(gfx) = &mut self.gfx {
+            let mesher = self.mesher.get_or_insert_with(Mesher::new);
+            mesher.set_settings(gfx.renderer.world().terrain_settings());
+            let started = Instant::now();
+            let mut done = 0;
+            for &pos in &self.broken {
+                if done >= MESH_NOW_MIN && started.elapsed() >= MESH_NOW_BUDGET {
+                    break;
+                }
+                let mesh = mesher.mesh_section(&self.world, pos);
+                gfx.renderer.world_mut().update_section(pos, mesh);
+                done += 1;
+            }
+            let (now, later) = self.broken.split_at(done);
+            self.mesh_queue.supersede(now);
+            self.mesh_queue.push(later);
+        }
+        self.broken.clear();
     }
 
     fn view_chunks(&self) -> u8 {
@@ -5730,33 +5786,41 @@ impl App {
                 self.world.biome_at(x, z),
             )
         });
-        shared.world_info = peakstone_host::WorldInfo {
-            dimension: dimension_id(self.dimension),
-            time_of_day: self.gameplay_day_time().rem_euclid(24_000) as u32,
-            under_roof,
-            biome,
-            biome_name: feet
-                .map(|_| crate::debug_screen::biome_name(biome).to_owned())
-                .unwrap_or_default(),
-        };
-        shared.waypoints = self
-            .waypoint_scope()
-            .map(|(server, world)| {
-                self.waypoints
-                    .list(&server, world)
-                    .iter()
-                    .take(256)
-                    .map(|w| peakstone_host::WaypointInfo {
-                        name: w.name.clone(),
-                        x: w.x,
-                        y: w.y,
-                        z: w.z,
-                        color: (w.color << 8) | 0xff,
-                        enabled: w.visible,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let biome_name = feet.map_or("", |_| crate::debug_screen::biome_name(biome));
+        let info = &mut shared.world_info;
+        info.dimension = dimension_id(self.dimension);
+        info.time_of_day = self.gameplay_day_time().rem_euclid(24_000) as u32;
+        info.under_roof = under_roof;
+        info.biome = biome;
+        if info.biome_name != biome_name {
+            info.biome_name = biome_name.to_owned();
+        }
+        let scope = self.waypoint_scope();
+        let saved = scope.as_ref().map_or(&[][..], |(server, world)| {
+            self.waypoints.list(server, world)
+        });
+        let saved = &saved[..saved.len().min(MAX_SHARED_WAYPOINTS)];
+        let color = |w: &mako_mods::Waypoint| (w.color << 8) | 0xff;
+        let same = shared.waypoints.len() == saved.len()
+            && shared.waypoints.iter().zip(saved).all(|(shown, w)| {
+                (shown.x, shown.y, shown.z) == (w.x, w.y, w.z)
+                    && shown.color == color(w)
+                    && shown.enabled == w.visible
+                    && shown.name == w.name
+            });
+        if !same {
+            shared.waypoints = saved
+                .iter()
+                .map(|w| peakstone_host::WaypointInfo {
+                    name: w.name.clone(),
+                    x: w.x,
+                    y: w.y,
+                    z: w.z,
+                    color: color(w),
+                    enabled: w.visible,
+                })
+                .collect();
+        }
     }
 
     fn peakstone_camera(&self) -> Option<peakstone_host::CameraOverride> {
@@ -5776,10 +5840,13 @@ impl App {
         if self.peakstone_camera().is_some() {
             return Perspective::Back;
         }
+        if !self.mods.freelook.is_active() {
+            return self.perspective;
+        }
         let snap = self.mods.config.choice(mako_mods::FREELOOK, "mode") == FREELOOK_SNAP;
         let third = snap || self.mods.config.flag(mako_mods::FREELOOK, "third_person");
         let first = snap || self.perspective == Perspective::First;
-        if first && third && self.mods.freelook.is_active() {
+        if first && third {
             Perspective::Back
         } else {
             self.perspective
@@ -6763,9 +6830,10 @@ impl App {
                 }
             }
             if self.mobs_loaded
-                && ((matches!(entity.kind, EntityKind::Mob { .. })
-                    && MobLook::from_entity(entity).is_some())
-                    || object_drawn(entity.kind))
+                && match entity.kind {
+                    EntityKind::Mob { kind } => mob_kind(kind).is_some(),
+                    other => object_drawn(other),
+                }
             {
                 continue;
             }
@@ -6899,7 +6967,7 @@ impl App {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
             };
-            let Some((kind, look)) = MobLook::from_entity(entity) else {
+            let EntityKind::Mob { kind: mob } = entity.kind else {
                 continue;
             };
             if Some(id) == self.camera_entity {
@@ -6908,39 +6976,34 @@ impl App {
             let Some(motion) = self.animator.get(id) else {
                 continue;
             };
-            let sample = motion.sample(t);
-            if cap.is_some_and(|cap| sample.position.distance_squared(camera.position) >= cap) {
-                continue;
-            }
-            if let Some(range) = entity.render_range()
-                && sample.position.distance_squared(camera.position) >= range * range
+            let exact = motion.exact(t);
+            let distance = exact.as_vec3().distance_squared(camera.position);
+            if cap.is_some_and(|cap| distance >= cap)
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
             {
                 continue;
             }
-            let size = mob_size(match entity.kind {
-                EntityKind::Mob { kind } => kind,
-                _ => 0,
-            });
+            let size = mob_size(mob);
             let height = size.map_or(1.0, |size| size.height);
             let reach = size.map_or(0.0, |size| size.width.max(size.height) * MOB_CULL_SCALE);
             let margin =
                 Vec3::new(MOB_CULL_MIN, 0.0, MOB_CULL_MIN).max(Vec3::new(reach, 0.0, reach));
             let above = Vec3::Y * MOB_CULL_MIN.max(reach);
-            let always_drawn = matches!(
-                entity.kind,
-                EntityKind::Mob {
-                    kind: MOB_ENDER_DRAGON
-                }
-            );
-            if !always_drawn
+            if mob != MOB_ENDER_DRAGON
                 && !view.frustum.intersects_around(
-                    sample.exact,
+                    exact,
                     -margin - Vec3::Y * MOB_CULL_BELOW,
                     margin + above,
                 )
             {
                 continue;
             }
+            let Some((kind, look)) = MobLook::from_entity(entity) else {
+                continue;
+            };
+            let sample = motion.sample(t);
             let light = lighting.at(&self.world, sample.position + Vec3::Y * (height * 0.66));
             let at = view.rel(sample.exact);
             let mut instance = MobInstance::new(kind, look, at);
@@ -7132,7 +7195,7 @@ impl App {
     fn beam_target(&self, guardian: &Entity, t: f32) -> Option<(DVec3, f32)> {
         let id = guardian.meta_int(GUARDIAN_TARGET_INDEX);
         let target = self.world.entities.get(id)?;
-        let at = self.animator.get(id)?.sample(t).exact;
+        let at = self.animator.get(id)?.exact(t);
         let height = match target.kind {
             EntityKind::Mob { kind } => mob_size(kind).map_or(1.0, |size| size.height),
             _ => PLAYER_HEIGHT,
@@ -7174,13 +7237,6 @@ impl App {
             if self.projectiles.hidden(id) {
                 continue;
             }
-            let sample = motion.sample(t);
-            let (bx, by, bz) = entity.pos.to_blocks();
-            let block_exact = DVec3::new(bx, by, bz).floor();
-            // World positions (`block`, `pos`) for culling and light; the
-            // mesh gets them relative to the render origin (`block_at`, `at`).
-            let block = block_exact.as_vec3();
-            let block_at = view.rel(block_exact);
             let riding = entity
                 .vehicle
                 .is_some_and(|vehicle| self.world.entities.get(vehicle).is_some());
@@ -7189,14 +7245,14 @@ impl App {
             } else {
                 self.projectiles.sample(id)
             };
-            let exact = simulated.map_or(sample.exact, |s| DVec3::from_array(s.position));
+            let exact =
+                simulated.map_or_else(|| motion.exact(t), |s| DVec3::from_array(s.position));
             let pos = exact.as_vec3();
-            let at = view.rel(exact);
-            if cap.is_some_and(|cap| pos.distance_squared(camera.position) >= cap) {
-                continue;
-            }
-            if let Some(range) = entity.render_range()
-                && pos.distance_squared(camera.position) >= range * range
+            let distance = pos.distance_squared(camera.position);
+            if cap.is_some_and(|cap| distance >= cap)
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
             {
                 continue;
             }
@@ -7213,6 +7269,14 @@ impl App {
             {
                 continue;
             }
+            let sample = motion.sample(t);
+            let (bx, by, bz) = entity.pos.to_blocks();
+            let block_exact = DVec3::new(bx, by, bz).floor();
+            // World positions (`block`, `pos`) for culling and light; the
+            // mesh gets them relative to the render origin (`block_at`, `at`).
+            let block = block_exact.as_vec3();
+            let block_at = view.rel(block_exact);
+            let at = view.rel(exact);
             let lamp_at = |at: Vec3| lighting.at(&self.world, at);
             let held = entity.equipment[SLOT_HELD]
                 .as_ref()
@@ -7422,7 +7486,7 @@ impl App {
             if own_id == Some(id) {
                 return Some([player.x, player.y, player.z]);
             }
-            Some(self.animator.get(id)?.sample(t).exact.to_array())
+            Some(self.animator.get(id)?.exact(t).to_array())
         };
         for frame in self
             .flights
@@ -7512,14 +7576,9 @@ impl App {
             EntityKind::Mob { kind } => {
                 let motion = self.animator.get(id)?;
                 let height = mob_size(kind).map_or(1.0, |s| s.height);
-                motion.sample(partial).exact + DVec3::Y * f64::from(height * 0.5)
+                motion.exact(partial) + DVec3::Y * f64::from(height * 0.5)
             }
-            _ => {
-                self.animator
-                    .get(id)
-                    .map_or(at, |m| m.sample(partial).exact)
-                    + DVec3::Y
-            }
+            _ => self.animator.get(id).map_or(at, |m| m.exact(partial)) + DVec3::Y,
         })
     }
 
@@ -7540,13 +7599,17 @@ impl App {
         });
     }
 
-    fn push_tile_models(&self, mesh: &mut EntityMesh, lighting: Lighting, camera: &Camera) {
+    fn push_tile_models(&self, mesh: &mut EntityMesh, lighting: Lighting, view: EntityView<'_>) {
         let skins = &self.skins;
-        self.tile_view.push_models(
+        self.tile_view.push_models_in_view(
             mesh,
             &self.world,
-            camera.position.to_array(),
+            view.camera.position.to_array(),
             self.mobs_loaded,
+            |at, min, max| {
+                view.frustum
+                    .intersects_around(IVec3::from_array(at).as_dvec3(), min, max)
+            },
             |owner| skins.skull(owner),
             |at| lighting.at(&self.world, at),
         );
@@ -7605,9 +7668,8 @@ impl App {
                 }
                 _ => continue,
             };
-            let sample = motion.sample(t);
             mesh.fire(
-                view.rel(sample.exact),
+                view.rel(motion.exact(t)),
                 width,
                 height,
                 view.right,
@@ -7642,12 +7704,12 @@ impl App {
         let board = &self.world.scoreboard;
         let local = self.hud.server_ui.local_name();
         let tags = &self.hud.server_ui.tags;
-        let health_on = self.mods.active(mako_mods::HEALTH_INDICATOR)
+        let health_style = (self.mods.active(mako_mods::HEALTH_INDICATOR)
             && self
                 .mods
                 .config
-                .flag(mako_mods::HEALTH_INDICATOR, "players");
-        let health_style = health_tag::Style::read(&self.mods.config);
+                .flag(mako_mods::HEALTH_INDICATOR, "players"))
+        .then(|| health_tag::Style::read(&self.mods.config));
         let style = self.name_tag_style();
         for &id in &buckets.players {
             let Some(entity) = self.world.entities.get(id) else {
@@ -7659,23 +7721,24 @@ impl App {
             if Some(id) == self.camera_entity {
                 continue;
             }
+            let Some(motion) = self.animator.get(id) else {
+                continue;
+            };
+            let exact = motion.exact(t);
+            let from_camera = exact.as_vec3().distance_squared(camera.position);
+            if entity
+                .render_range()
+                .is_some_and(|range| from_camera >= range * range)
+                || !player_in_view(frustum, exact)
+            {
+                continue;
+            }
+            let sample = motion.sample(t);
             let info = self.world.players.get(uuid);
             let hidden_model = match info {
                 Some(info) => invisible_to_viewer(board, local, &info.name, entity.is_invisible()),
                 None => entity.is_invisible(),
             };
-            let Some(motion) = self.animator.get(id) else {
-                continue;
-            };
-            let sample = motion.sample(t);
-            if entity.render_range().is_some_and(|range| {
-                sample.position.distance_squared(camera.position) >= range * range
-            }) {
-                continue;
-            }
-            if !player_in_view(frustum, sample.exact) {
-                continue;
-            }
             let sneaking = entity.is_sneaking();
             if !hidden_model {
                 let hide_skin =
@@ -7784,15 +7847,17 @@ impl App {
                 .zip(tag.below_layout.as_ref())
                 .filter(|_| !sneaking && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE);
             let mut line = anchor;
-            if health_on
+            if let Some(style) = health_style
                 && !entity.is_invisible()
                 && let Some(vitals) = health_tag::Vitals::reported(entity)
             {
-                let rise = health_tag::HealthTag {
-                    vitals,
-                    style: health_style,
-                }
-                .draw_world(mesh, &self.font, line, (right, up), sneaking);
+                let rise = health_tag::HealthTag { vitals, style }.draw_world(
+                    mesh,
+                    &self.font,
+                    line,
+                    (right, up),
+                    sneaking,
+                );
                 line += up * (BELOW_NAME_LIFT + rise);
             }
             if let Some((below, layout)) = below {
@@ -7971,13 +8036,14 @@ impl App {
         }
     }
 
-    fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
+    fn push_shadows(&self, shadows: &mut Shadows, view: EntityView<'_>) {
         shadows.clear();
         let options = &self.game_options;
         if !self.in_game || !options.entity_shadows {
             return;
         }
         let light = self.shadow_light();
+        let viewer = view.camera.position;
         let t = self.animator.partial();
         let own_id = self.net.as_ref().map(NetSession::entity_id);
         let board = &self.world.scoreboard;
@@ -7993,6 +8059,23 @@ impl App {
                 continue;
             };
             if Some(id) == own_id {
+                continue;
+            }
+            let exact = self
+                .animator
+                .get(id)
+                .map(|motion| motion.exact(t))
+                .unwrap_or_else(|| {
+                    let (x, y, z) = entity.pos.to_blocks();
+                    DVec3::new(x, y, z)
+                });
+            let distance = exact.as_vec3().distance_squared(viewer);
+            let fade = distance_strength(distance);
+            if fade <= 0.0
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
+            {
                 continue;
             }
             let (hidden, radius, strength) = match entity.kind {
@@ -8018,25 +8101,16 @@ impl App {
                 EntityKind::XpOrb { .. } => (false, XP_ORB_SHADOW.0, XP_ORB_SHADOW.1),
                 EntityKind::Painting { .. } => continue,
             };
-            if hidden {
-                continue;
-            }
-            let exact = self
-                .animator
-                .get(id)
-                .map(|motion| motion.sample(t).exact)
-                .unwrap_or_else(|| {
-                    let (x, y, z) = entity.pos.to_blocks();
-                    DVec3::new(x, y, z)
-                });
-            let position = exact.as_vec3();
-            if entity
-                .render_range()
-                .is_some_and(|range| position.distance_squared(viewer) >= range * range)
+            let reach = Vec3::new(radius, 0.0, radius) + Vec3::splat(SHADOW_CULL_MARGIN);
+            if hidden
+                || !view.frustum.intersects_around(
+                    exact,
+                    -reach - Vec3::Y * mako_render::shadows::SHADOW_MAX_HEIGHT,
+                    reach,
+                )
             {
                 continue;
             }
-            let fade = distance_strength(position.distance_squared(viewer));
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
@@ -8490,7 +8564,10 @@ impl App {
                 .ride
                 .filter(|mount| mount.horse)
                 .map(|_| player.horse_jump.power()),
-            server: self.net.as_ref().and(self.server.clone()),
+            // Only the debug screen shows it.
+            server: (self.hud.debug && self.net.is_some())
+                .then(|| self.server.clone())
+                .flatten(),
             flying: player.abilities.flying,
             score: self.score,
             saturation: self.saturation,
@@ -9015,6 +9092,8 @@ impl App {
                 Some(now + Duration::from_secs(1))
             }
         };
+        let local = self.in_game && self.net.is_none();
+        let logic = background_rate(logic, local, self.world_paused());
         let logic_wait = self.logic_limiter.wait_until(now, Some(logic));
         if frame_wait.is_none() {
             self.skip_logic = logic_wait.is_some();
@@ -9036,6 +9115,7 @@ impl App {
         profiling::finish_frame!();
         profiling::scope!("frame");
         let now = Instant::now();
+        self.late_input.begin(now);
         self.peakstone_page();
         self.map_slots.begin_frame();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32();
@@ -9363,7 +9443,7 @@ impl App {
             &mut label_scratch,
         );
         self.push_leashes(&mut figures, lighting, -view.forward, &buckets.leashed);
-        self.push_tile_models(&mut figures, lighting, &render_camera);
+        self.push_tile_models(&mut figures, lighting, view);
         self.push_fire(&mut figures, view, &buckets.burning);
         self.push_border(&mut figures, &render_camera);
         self.entity_buckets = buckets;
@@ -9371,7 +9451,7 @@ impl App {
         self.label_scratch = label_scratch;
         self.mob_crowd = mob_crowd;
         self.push_hand(&mut hand, lighting);
-        self.push_shadows(&mut shadows, render_camera.position);
+        self.push_shadows(&mut shadows, view);
         let bobbing = self.view_bob_sample();
         let roll = self.view_roll_sample();
         let warp = self.view_warp_sample();
@@ -9899,6 +9979,10 @@ impl App {
             return;
         }
         let timings = gfx.renderer.last_timings();
+        self.late_input.drawn(match gfx.renderer.vsync() {
+            true => timings.acquire,
+            false => Duration::ZERO,
+        });
         self.session_stats.parts(crate::telemetry::FrameParts {
             acquire: timings.acquire,
             gpu_wait: timings.wait,
@@ -10203,7 +10287,7 @@ impl ApplicationHandler for App {
             return;
         }
         self.window_activity.event(&event);
-        if self.quick_setup() {
+        if self.options.benchmark.is_some() {
             match crate::benchmark::gate(&event) {
                 crate::benchmark::Gate::Cancel => {
                     crate::telemetry::deliberate_exit();
@@ -10591,6 +10675,7 @@ impl ApplicationHandler for App {
         if let DeviceEvent::MouseMotion { delta } = event
             && self.grabbed
             && self.in_game
+            && self.options.benchmark.is_none()
         {
             self.mark_input_now();
             self.mouse_motion(delta);
@@ -10652,6 +10737,12 @@ impl ApplicationHandler for App {
         if std::mem::take(&mut self.background) {
             self.limiter.reset();
             self.logic_limiter.reset();
+        }
+        if self.background_pacing_allowed()
+            && let Some(start) = self.late_input.wait_until(now)
+        {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(start));
+            return;
         }
         match self.limiter.wait_until(now, limit) {
             Some(wake) => match wake.checked_sub(LIMITER_SPIN).filter(|&at| at > now) {
@@ -11544,6 +11635,17 @@ mod tests {
         assert!(mako_import::list_backups(dir.path()).unwrap().is_empty());
         app.poll_launcher();
         assert_eq!(app.options.session, Some(session));
+    }
+
+    #[test]
+    fn only_a_local_world_steps_less_often_in_the_background() {
+        for paused in [false, true] {
+            assert_eq!(background_rate(1000, false, paused), 1000);
+            assert_eq!(background_rate(30, false, paused), 30);
+        }
+        assert_eq!(background_rate(1000, true, false), LOCAL_LOGIC_HZ);
+        assert_eq!(background_rate(30, true, false), 30);
+        assert_eq!(background_rate(120, true, true), PAUSED_LOGIC_HZ);
     }
 
     #[test]
