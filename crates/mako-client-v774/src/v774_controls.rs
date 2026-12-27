@@ -5,8 +5,6 @@
 // between versions. Movement keys are held state; everything else is reported
 // back to the game loop as the actions a press or release triggered.
 
-use std::time::Instant;
-
 use mako_physics_v774::Input;
 use mako_render::MoveInput;
 
@@ -32,8 +30,6 @@ pub struct Controls {
     jump: bool,
     sneak: bool,
     sprint_key: bool,
-    sprint_latch: bool,
-    last_forward: Option<Instant>,
     toolbar_binds: [Bind; 2],
     toolbar_held: [bool; 2],
 }
@@ -61,8 +57,6 @@ impl Controls {
             jump: false,
             sneak: false,
             sprint_key: false,
-            sprint_latch: false,
-            last_forward: None,
             toolbar_binds: [Bind::None; 2],
             toolbar_held: [false; 2],
         };
@@ -90,7 +84,6 @@ impl Controls {
         self.jump = false;
         self.sneak = false;
         self.sprint_key = false;
-        self.sprint_latch = false;
         self.toolbar_held = [false; 2];
     }
 

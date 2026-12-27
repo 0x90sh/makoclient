@@ -2462,7 +2462,6 @@ impl EntitiesV774Client {
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
         let view = origin + eye.as_dvec3();
-        let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
@@ -3843,6 +3842,7 @@ mod tests {
                     pitch: if shown { 30.0 } else { 0.0 },
                     pose: mako_physics_v774::Pose::Swimming,
                     burning: false,
+                    stuck: [0; 2],
                     invisible: false,
                     glowing: false,
                     left_handed: false,
