@@ -2,7 +2,7 @@
 """Offline-mode 1.21.11 (protocol 774) server for unusual but legal connections: transfers, cookies, codes of
 conduct, dialogs in configuration, limbo servers, reconfiguration, odd status answers. The real client
 (oracle-1211 in pack-server mode, PackSession and NetSession) or our client connects; every packet in both
-directions is logged in order.
+directions is logged in order ("frames" are the bytes sent, "hex" the body of a packet received).
 
     python3 tools/net-fixture-server.py --scenarios S.json --out OUT.json [--port 25599]
 
@@ -81,7 +81,10 @@ class Connection:
         return int((time.monotonic() - self.started) * 1000)
 
     def send(self, data, note):
-        self.log["events"].append({"ms": self.ms(), "state": self.state, "dir": "out", **note})
+        entry = {"ms": self.ms(), "state": self.state, "dir": "out", **note}
+        if len(data) <= LONGEST_LOGGED:
+            entry["frames"] = data.hex()
+        self.log["events"].append(entry)
         try:
             self.sock.sendall(data)
         except OSError as error:
