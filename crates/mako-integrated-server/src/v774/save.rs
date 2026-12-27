@@ -684,7 +684,14 @@ impl SaveTarget {
 
     /// A damaged player file is moved aside as `<uuid>.json.damaged` before the
     /// player starts fresh, so the next save does not overwrite what is left.
+    ///
+    /// Players without an account were saved under the id 0 before they sent the id of their
+    /// name (a version 3 UUID); they find their old file until the next save writes a new one.
     pub fn load_player(&self, uuid: u128) -> Option<PlayerDataV774> {
+        let named = uuid >> 76 & 0xf == 3;
+        if named && !player_path(&self.dir, uuid).exists() {
+            return self.load_player(0);
+        }
         match read_player(&self.dir, uuid) {
             Ok(data) => data,
             Err(error) => {
@@ -1634,6 +1641,15 @@ mod tests {
             )
             .expect("open");
         assert!(target.load_player(9).is_none());
+        let named = 0xe6fe_4328_f877_35aa_9a44_1529_4b77_b1e6;
+        assert!(target.load_player(named).is_none());
+        let data = PlayerDataV774::new();
+        write_player(target.dir(), 0, &data).expect("write");
+        assert_eq!(target.load_player(named), Some(data.clone()));
+        let mut newer = data;
+        newer.selected = 3;
+        write_player(target.dir(), named, &newer).expect("write");
+        assert_eq!(target.load_player(named), Some(newer));
         assert!(!file.exists());
         assert_eq!(
             std::fs::read(file.with_extension("json.damaged")).expect("kept"),
