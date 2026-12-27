@@ -152,8 +152,17 @@ final class NetSession {
 		entry.put("on_ground", mc.player.onGround());
 		entry.put("flying", mc.player.getAbilities().flying);
 		entry.put("camera", mc.getCameraEntity() == null ? null : mc.getCameraEntity().getId());
+		if (mc.getCameraEntity() != null && mc.getCameraEntity() != mc.player) {
+			Entity watched = mc.getCameraEntity();
+			entry.put("watched", List.of(bits(watched.getX()), bits(watched.getY()), bits(watched.getZ()),
+					bits(watched.xo), bits(watched.yo), bits(watched.zo)));
+		}
 		Entity vehicle = mc.player.getVehicle();
 		entry.put("vehicle", vehicle == null ? null : vehicle.getId());
+		if (vehicle != null) {
+			entry.put("vehicle_place", List.of(bits(vehicle.getX()), bits(vehicle.getY()), bits(vehicle.getZ()),
+					vehicle.getYRot()));
+		}
 		entry.put("screen", mc.screen == null ? null : mc.screen.getClass().getSimpleName());
 		TRACK.add(entry);
 	}
