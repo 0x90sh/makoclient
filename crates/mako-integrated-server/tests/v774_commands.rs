@@ -249,6 +249,9 @@ fn commands_answer_like_the_real_server() {
         ("setblock_keep", 4),
         ("setblock_turned", 5),
         ("setblock_strict", 2),
+        ("setblock_turn_destroy", 2),
+        ("setblock_same_destroy", 4),
+        ("setblock_air_destroy", 2),
     ];
     for (scene, count) in scenes {
         assert_eq!(replay(scene), count, "{scene}");
@@ -451,6 +454,10 @@ fn a_replaced_chest_leaves_nothing_for_the_next_one() {
         ("air destroy", 0, 2),
         ("stone keep", 1, 0),
         ("chest[facing=east]", 1, 0),
+        // Run 52183053259 (`1.21.11-chest-gone`): it breaks even when only a turned one or the same
+        // one comes.
+        ("chest[facing=east] destroy", 0, 2),
+        ("chest destroy", 0, 2),
     ] {
         let (chests, came) = chest_after(&format!("setblock 3 -60 3 {typed}"));
         assert_eq!((chests, spawns(&came)), (left, dropped), "{typed}");

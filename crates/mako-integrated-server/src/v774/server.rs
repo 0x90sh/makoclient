@@ -867,6 +867,9 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
+                if let Some(broken) = out.broken.take() {
+                    self.close_windows(broken);
+                }
                 if let Some(clicked) = out.bed.take() {
                     self.use_bed(id, clicked, &mut out);
                 }
@@ -926,20 +929,38 @@ impl State {
         if kind(before) == kind(Some(state)) {
             return Vec::new();
         }
-        let key = (pos.x, pos.y, pos.z);
-        for peer in self.peers.values_mut() {
-            let mut out = Output::default();
-            if peer.session.chest_gone(key, &mut out).is_ok() {
-                for payload in out.own {
-                    let _ = peer.tx.send(payload);
-                }
-            }
-        }
+        self.empty(pos)
+    }
+
+    /// Closes the windows of a block that goes away and hands back what it held.
+    fn empty(&mut self, pos: BlockPos) -> Vec<Slot> {
+        self.close_windows(pos);
         self.config
             .chests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take(key)
+            .take((pos.x, pos.y, pos.z))
+    }
+
+    /// Closes the window of everyone who looks into the block. A stack on the cursor goes into the
+    /// inventory, or to the ground when that is full (`1.21.11-chest-gone`).
+    fn close_windows(&mut self, pos: BlockPos) {
+        let (mut broadcast, mut drops) = (Vec::new(), Vec::new());
+        for peer in self.peers.values_mut() {
+            let mut out = Output::default();
+            if let Err(error) = peer.session.chest_gone((pos.x, pos.y, pos.z), &mut out) {
+                log::warn!("cannot close the window of a chest: {error}");
+            }
+            for payload in out.own {
+                let _ = peer.tx.send(payload);
+            }
+            broadcast.extend(out.broadcast);
+            drops.extend(out.drops);
+        }
+        if !broadcast.is_empty() {
+            self.broadcast(&broadcast);
+        }
+        self.spawn_drops(drops);
     }
 
     fn record_save_result(&mut self, result: Result<(), SaveError>) {
