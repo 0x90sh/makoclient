@@ -23,18 +23,15 @@ struct Tile {
 @group(0) @binding(4) var atlas: texture_2d<f32>;
 @group(0) @binding(5) var atlas_sampler: sampler;
 
-const NO_MATERIAL: u32 = 65535u;
+const NO_MATERIAL: u32 = 4095u;
 const HOLE_SHADE: f32 = 0.3;
 const FLAG_WATER: u32 = 1u;
 const FLAG_CUTOUT: u32 = 2u;
 const CROSS_INSET: f32 = 0.0625;
 
+// Bits as pack_quad in lod.rs writes them.
 struct QuadInput {
-    @location(0) cell: vec4<u32>,
-    @location(1) y: vec2<u32>,
-    @location(2) color: vec4<f32>,
-    @location(3) material: vec2<u32>,
-    @location(4) light: vec4<u32>,
+    @location(0) words: vec4<u32>,
 };
 
 struct VertexOutput {
@@ -94,16 +91,21 @@ fn faces_away(face: u32, rel: vec3<f32>) -> bool {
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32, quad: QuadInput) -> VertexOutput {
     let corner = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u));
-    let tile = tiles[quad.material.y];
-    let face = quad.cell.w;
-    let run = (f32(quad.cell.x) + corner.x * f32(quad.cell.z)) * tile.cell;
-    let line = f32(quad.cell.y) * tile.cell;
-    let wall = mix(height(quad.y.x), height(quad.y.y), corner.y);
+    let w = quad.words;
+    let cell = vec2<f32>(f32(w.x & 31u), f32((w.x >> 5u) & 31u));
+    let tile = tiles[(w.x >> 18u) & 8191u];
+    let face = (w.x >> 15u) & 7u;
+    let water = w.x >> 31u;
+    let low = height(w.y & 8191u);
+    let high = height((w.y >> 13u) & 8191u);
+    let run = (cell.x + corner.x * f32((w.x >> 10u) & 31u)) * tile.cell;
+    let line = cell.y * tile.cell;
+    let wall = mix(low, high, corner.y);
     var local: vec3<f32>;
     var uv: vec2<f32>;
     switch face {
         case 0u, 1u: {
-            local = vec3<f32>(run, height(quad.y.y), line + corner.y * tile.cell);
+            local = vec3<f32>(run, high, line + corner.y * tile.cell);
             uv = local.xz;
         }
         case 2u, 3u: {
@@ -114,9 +116,9 @@ fn vs_main(@builtin(vertex_index) index: u32, quad: QuadInput) -> VertexOutput {
             let along = mix(CROSS_INSET, 1.0 - CROSS_INSET, corner.x);
             let across = select(along, 1.0 - along, face == 7u);
             local = vec3<f32>(
-                (f32(quad.cell.x) + across) * tile.cell,
+                (cell.x + across) * tile.cell,
                 wall,
-                (f32(quad.cell.y) + along) * tile.cell,
+                (cell.y + along) * tile.cell,
             );
             uv = vec2<f32>(corner.x * 0.999, -wall);
         }
@@ -127,23 +129,21 @@ fn vs_main(@builtin(vertex_index) index: u32, quad: QuadInput) -> VertexOutput {
     }
     let base = vec2<f32>(tile.origin - frame.camera_block.xz) - frame.camera_frac.xz;
     let rel = vec3<f32>(base.x + local.x, local.y - frame.camera_frac.y, base.y + local.z);
-    let packed = quad.light[u32(corner.x) + 2u * u32(corner.y)];
+    let packed = (w.w >> (8u * (index & 3u))) & 255u;
     let sky = f32(packed >> 2u) * 0.25;
     let occlusion = 1.0 - 0.2 * f32(packed & 3u);
     var out: VertexOutput;
     out.clip = frame.view_proj * vec4<f32>(rel, 1.0);
-    if frame.camera_block.y != 0 && faces_away(face, rel) {
-        let water = (u32(round(quad.color.a * 255.0)) & FLAG_WATER) != 0u;
-        if !water {
-            out.clip = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-        }
+    if frame.camera_block.y != 0 && water == 0u && faces_away(face, rel) {
+        out.clip = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
-    out.color = quad.color.rgb;
+    out.color = unpack4x8unorm(w.z).rgb;
     out.light = sky_lightmap(sky) * (occlusion * face_shade(face));
     out.rel = rel;
     out.uv = uv;
-    out.material = quad.material.x;
-    out.flags = u32(round(quad.color.a * 255.0));
+    out.material = ((w.y >> 28u) << 8u) | (w.z >> 24u);
+    let cutout = select(0u, FLAG_CUTOUT, face >= 6u);
+    out.flags = (water * FLAG_WATER) | cutout | (((w.y >> 26u) & 3u) << 2u);
     return out;
 }
 

@@ -27,7 +27,8 @@ const PALETTE_STATES: usize = 256 << 4;
 const HOLE_SHADE: f32 = 0.3;
 
 pub const NO_MATERIAL: u16 = u16::MAX;
-pub const QUAD_SIZE: u64 = std::mem::size_of::<LodQuad>() as u64;
+/// The GPU quad has 12 bits for the material; the last value means none.
+pub(crate) const MATERIAL_LIMIT: u16 = 0xfff;
 pub const FULL_LIGHT: u8 = 60 << 2;
 
 pub mod flag {
@@ -216,7 +217,7 @@ fn material_for(
         base_tinted,
     );
     match base_rect {
-        Some(rect) if materials.len() < usize::from(NO_MATERIAL) => {
+        Some(rect) if materials.len() < usize::from(MATERIAL_LIMIT) => {
             *ids.entry(key).or_insert_with(|| {
                 materials.push([
                     rect_array(rect),
