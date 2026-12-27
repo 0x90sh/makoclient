@@ -771,9 +771,7 @@ impl MesherV774 {
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
-                    let shift = models
-                        .offset(registry, state, at)
-                        .map(|blocks| (blocks * MODEL_UNITS as f32).round() as i32);
+                    let shift = models.shift(primary, at);
                     let mut known = 0u16;
                     let mut own = None;
                     // Whether the block is a light source, and whether it renders at full
@@ -783,11 +781,9 @@ impl MesherV774 {
                     // A waterlogged block or a water plant is drawn with the water that fills its cell.
                     let placed = models.placed_models(state, at);
                     let single = placed.is_none().then_some(primary);
-                    let water = modelled
-                        .and(models.water_model(state))
-                        .map(|model| (model, true));
+                    let water = modelled.and(models.water_model(state));
                     let block = single.into_iter().chain(placed.into_iter().flatten());
-                    for (model, water_overlay) in block.map(|model| (model, false)).chain(water) {
+                    for model in block.chain(water) {
                         let pass = if !fancy && model.is_leaves {
                             PASS_OPAQUE
                         } else {
@@ -814,21 +810,11 @@ impl MesherV774 {
                                 (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
                             if let Some(n) = neighbour {
                                 let n_state = cells.padded[n];
-                                if water_overlay && models.holds_water(n_state) {
-                                    continue;
-                                }
                                 if let Some(n_model) = models.model(n_state) {
                                     if n_model.occludes || (!fancy && n_model.is_leaves) {
                                         continue;
                                     }
-                                    if model.is_liquid
-                                        && n_model.is_liquid
-                                        && same_block(registry, state, n_state)
-                                    {
-                                        continue;
-                                    }
-                                    if model.is_translucent && !model.is_liquid && n_state == state
-                                    {
+                                    if model.is_translucent && n_state == state {
                                         continue;
                                     }
                                 }
@@ -880,12 +866,8 @@ impl MesherV774 {
                                 let light = smooth_lights
                                     .map_or(flat, |slot| blend(&lit[slot], face, corner));
                                 let place = |axis: usize| {
-                                    let corner = base[axis] + u32::from(corner[axis]);
-                                    if water_overlay {
-                                        corner
-                                    } else {
-                                        corner.saturating_add_signed(shift[axis])
-                                    }
+                                    (base[axis] + u32::from(corner[axis]))
+                                        .saturating_add_signed(shift[axis])
                                 };
                                 list.push(PackedVertex::pack_model(ModelVertexFields {
                                     x: place(0),
@@ -1255,13 +1237,6 @@ fn emit_fluid(
                 light,
             );
         }
-    }
-}
-
-fn same_block(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
-    match (registry.block(a), registry.block(b)) {
-        (Some(ba), Some(bb)) => ba.short_name == bb.short_name,
-        _ => a == b,
     }
 }
 

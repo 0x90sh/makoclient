@@ -5,7 +5,7 @@ use mako_assets::{
     BlockAtlas, Blockstate, Dir, ModelJsonCache, Variant, bake_variants_cached, blockstate_path,
 };
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
-use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
+use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState};
 
 use super::block_entities;
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
@@ -18,6 +18,7 @@ const UNITS_PER_STEP: f32 = 8.0;
 const UV_STEPS: f32 = 4.0;
 const MAX_UV: f32 = 16.0;
 const BLOCK_UNITS: f32 = 16.0;
+const BLOCK_MODEL_UNITS: f32 = (POS_SCALE << MODEL_FRACTION_BITS) as f32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TintKind {
@@ -61,35 +62,41 @@ pub struct V774Model {
     pub is_liquid: bool,
     pub is_translucent: bool,
     pub tint_kind: TintKind,
+    /// Which of the set's position shifts the block takes, or `NO_SHIFT`.
+    shift: u8,
     pub particle: u16,
 }
 
-/// The fluid in a cell: its kind, its amount (1 to 8, a source and falling fluid are 8) and
-/// whether it falls.
+impl V774Model {
+    /// The bits of [`cell`] a state with this model has.
+    fn cell_bits(&self) -> u8 {
+        [
+            (self.occludes, cell::OCCLUDES),
+            (self.is_leaves, cell::LEAVES),
+            (self.shades, cell::SHADES),
+            (self.enclosed || self.is_liquid, cell::ENCLOSED),
+        ]
+        .into_iter()
+        .filter(|(set, _)| *set)
+        .fold(cell::DRAWN, |bits, (_, bit)| bits | bit)
+    }
+}
+
+/// The fluid in a cell: its kind and its amount (1 to 8, a source and falling fluid are 8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fluid {
     pub lava: bool,
     pub amount: u8,
-    pub falling: bool,
 }
 
 impl Fluid {
-    const WATER_SOURCE: Fluid = Fluid {
-        lava: false,
-        amount: 8,
-        falling: false,
-    };
+    const FULL: u8 = 8;
 
-    fn from_level(lava: bool, level: u8) -> Self {
-        let amount = if level == 0 || level >= 8 {
-            8
+    fn amount_of_level(level: u8) -> u8 {
+        if level == 0 || level >= Self::FULL {
+            Self::FULL
         } else {
-            8 - level
-        };
-        Self {
-            lava,
-            amount,
-            falling: level >= 8,
+            Self::FULL - level
         }
     }
 
@@ -99,15 +106,132 @@ impl Fluid {
     }
 }
 
+/// What a block state is to the cells around it, in one byte: the mesher keeps it for every cell
+/// of a section. Zero is air.
+pub(super) mod cell {
+    /// Hides the faces of the blocks next to it.
+    pub const OCCLUDES: u8 = 1;
+    pub const LEAVES: u8 = 1 << 1;
+    /// Darkens the corners next to it.
+    pub const SHADES: u8 = 1 << 2;
+    /// Has a model, or water to draw.
+    pub const DRAWN: u8 = 1 << 3;
+    /// Draws nothing once its neighbours hide all six sides (cubes and plain fluids).
+    pub const ENCLOSED: u8 = 1 << 4;
+    /// Holds water: water itself, waterlogged blocks and water plants.
+    pub const WATER: u8 = 1 << 5;
+    pub const LAVA: u8 = 1 << 6;
+    pub const NOT_AIR: u8 = 1 << 7;
+}
+
+/// Gives off light.
+pub(super) const EMITS: u8 = 1;
+/// Is drawn at full brightness.
+pub(super) const EMISSIVE: u8 = 1 << 1;
+/// Water is drawn in the cell as well as the block.
+const WATERLOGGED: u8 = 1 << 2;
+/// The fluid's amount less one.
+const AMOUNT_SHIFT: u32 = 3;
+const AMOUNT_MASK: u8 = 7;
+
+/// Everything the renderer asks about a block state, in eight bytes: a section has a few dozen
+/// states, and their entries stay in the first cache level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct StateLook {
+    /// Index of the state's model, or `NO_MODEL`.
+    model: u32,
+    /// Index of the models its position picks between, or `NOT_PLACED`.
+    placed: u16,
+    /// The bits of [`cell`].
+    pub cell: u8,
+    /// `EMITS`, `EMISSIVE`, `WATERLOGGED` and the amount of its fluid.
+    pub more: u8,
+}
+
+impl StateLook {
+    const AIR: Self = Self {
+        model: NO_MODEL,
+        placed: NOT_PLACED,
+        cell: 0,
+        more: 0,
+    };
+    /// A state the block report does not have.
+    const UNKNOWN: Self = Self {
+        cell: cell::NOT_AIR,
+        ..Self::AIR
+    };
+
+    pub fn fluid(self) -> Option<Fluid> {
+        (self.cell & (cell::WATER | cell::LAVA) != 0).then_some(Fluid {
+            lava: self.cell & cell::LAVA != 0,
+            amount: (self.more >> AMOUNT_SHIFT & AMOUNT_MASK) + 1,
+        })
+    }
+
+    fn set_fluid(&mut self, lava: bool, amount: u8) {
+        self.cell |= if lava { cell::LAVA } else { cell::WATER };
+        self.more |= ((amount - 1) & AMOUNT_MASK) << AMOUNT_SHIFT;
+    }
+}
+
+const NO_SHIFT: u8 = u8::MAX;
+
+/// How far a kind of plant strays from the middle of its cell, in model units. The position
+/// decides through three four-bit numbers of its hash, one per axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Shift {
+    x: [i16; 16],
+    y: [i16; 16],
+    z: [i16; 16],
+}
+
+impl Shift {
+    /// Where the four bits of each axis are in the hash.
+    const BITS: [u32; 3] = [0, 4, 8];
+    /// Positions along one row of blocks give every number of every axis within the first 59.
+    const PROBES: i32 = 256;
+
+    /// `None` for a block that stays in the middle.
+    fn of(short_name: &str) -> Option<Self> {
+        if block_offset(short_name, 0, 0) == [0.0; 3] {
+            return None;
+        }
+        let mut shift = Self {
+            x: [0; 16],
+            y: [0; 16],
+            z: [0; 16],
+        };
+        for x in 0..Self::PROBES {
+            let [ix, iy, iz] = Self::numbers(x, 0);
+            let [dx, dy, dz] = block_offset(short_name, x, 0)
+                .map(|blocks| (blocks as f32 * BLOCK_MODEL_UNITS).round() as i16);
+            shift.x[ix] = dx;
+            shift.y[iy] = dy;
+            shift.z[iz] = dz;
+        }
+        Some(shift)
+    }
+
+    fn numbers(x: i32, z: i32) -> [usize; 3] {
+        let seed = position_seed(x, 0, z);
+        Self::BITS.map(|bits| (seed >> bits & 15) as usize)
+    }
+
+    fn at(&self, x: i32, z: i32) -> [i32; 3] {
+        let [ix, iy, iz] = Self::numbers(x, z);
+        [self.x[ix], self.y[iy], self.z[iz]].map(i32::from)
+    }
+}
+
 /// One part of a model that differs with the block's position: the models it picks between,
 /// each with the sum of the weights up to it.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Choice {
     upto: Box<[(i32, u32)]>,
 }
 
 /// A state whose blocks don't all look alike.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Placed {
     /// Multipart states seed every part with one number drawn from the position's.
     reseed: bool,
@@ -118,29 +242,21 @@ struct Placed {
 /// builds its world lower than the real client's and sets the difference.
 pub static PICK_Y_OFFSET: AtomicI32 = AtomicI32::new(0);
 
-const NOT_PLACED: u32 = u32::MAX;
+const NOT_PLACED: u16 = u16::MAX;
 
 #[derive(Debug)]
 pub struct ModelSetV774 {
+    states: Vec<StateLook>,
     placed: Vec<Placed>,
-    /// Each state's entry in `placed`, or `NOT_PLACED`.
-    state_to_placed: Vec<u32>,
-    /// States whose model and outline shift inside the cell with the position.
-    shifted: Vec<bool>,
+    shifts: Vec<Shift>,
     quads: Vec<V774Quad>,
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
-    state_to_model: Vec<u32>,
-    /// For a state that holds water without being water (waterlogged blocks, kelp, seagrass), the
-    /// water model drawn in its cell as well.
-    state_to_water: Vec<u32>,
+    /// The water model drawn in the cell of a waterlogged block or a water plant, or `NO_MODEL`.
+    water: u32,
     /// A chest state's model without the lid, drawn while the lid swings as its own entity.
     lidless: HashMap<u32, u32>,
     textures: Vec<String>,
-    /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
-    fluids: Vec<u8>,
-    /// Per state: `EMITS` and `EMISSIVE`.
-    lights: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
 }
@@ -154,37 +270,23 @@ impl Default for ModelSetV774 {
 impl ModelSetV774 {
     pub fn empty() -> Self {
         Self {
+            states: Vec::new(),
             placed: Vec::new(),
-            state_to_placed: Vec::new(),
-            shifted: Vec::new(),
+            shifts: Vec::new(),
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
-            state_to_model: Vec::new(),
-            state_to_water: Vec::new(),
+            water: NO_MODEL,
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
-            fluids: Vec::new(),
-            lights: Vec::new(),
             fluid_tiles: [[0; 2]; 2],
         }
     }
 
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
         let mut set = Self {
-            placed: Vec::new(),
-            state_to_placed: vec![NOT_PLACED; registry.state_count()],
-            shifted: vec![false; registry.state_count()],
-            quads: Vec::new(),
-            boxes: Vec::new(),
-            models: Vec::new(),
-            state_to_model: vec![NO_MODEL; registry.state_count()],
-            state_to_water: vec![NO_MODEL; registry.state_count()],
-            lidless: Default::default(),
-            textures: vec!["stone".to_string()],
-            fluids: vec![0; registry.state_count()],
-            lights: vec![0; registry.state_count()],
-            fluid_tiles: [[0; 2]; 2],
+            states: vec![StateLook::UNKNOWN; registry.state_count()],
+            ..Self::empty()
         };
         let mut builder = Builder {
             states: HashMap::new(),
@@ -192,11 +294,13 @@ impl ModelSetV774 {
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
             clear_pixels: HashMap::new(),
+            placed: HashMap::new(),
             json: ModelJsonCache::default(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
             if registry.is_air(state_id) {
+                set.states[state_id as usize] = StateLook::AIR;
                 continue;
             }
             let Some(info) = registry.state(state_id) else {
@@ -205,7 +309,10 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
-            set.lights[state_id as usize] = light_flags(&entry.short_name, &info.properties);
+            let mut look = StateLook {
+                more: light_flags(&entry.short_name, &info.properties),
+                ..StateLook::UNKNOWN
+            };
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -213,8 +320,7 @@ impl ModelSetV774 {
                     .find(|(k, _)| k.as_ref() == "level")
                     .map_or("0", |(_, v)| v.as_ref());
                 let lava = entry.short_name == "lava";
-                set.fluids[state_id as usize] =
-                    1 + level.parse::<u8>().unwrap_or(0).min(15) + if lava { 32 } else { 0 };
+                look.set_fluid(lava, Fluid::amount_of_level(level.parse().unwrap_or(0)));
                 builder.liquid(&mut set, &entry.short_name, level)
             } else if let Some(shape) =
                 block_entities::shape_of(&entry.short_name, &info.properties)
@@ -230,9 +336,9 @@ impl ModelSetV774 {
                 )
             };
             if let Some(idx) = model_idx {
-                set.state_to_model[state_id as usize] = idx;
+                look.model = idx;
+                look.cell |= set.models[idx as usize].cell_bits();
             }
-            set.shifted[state_id as usize] = block_offset(&entry.short_name, 0, 0) != [0.0; 3];
             if let Some(placed) = builder.placed_model(
                 &mut set,
                 read,
@@ -240,8 +346,7 @@ impl ModelSetV774 {
                 entry.render_class,
                 &info.properties,
             ) {
-                set.state_to_placed[state_id as usize] = set.placed.len() as u32;
-                set.placed.push(placed);
+                look.placed = builder.placed_index(&mut set, placed);
             }
             // Waterlogged blocks and the plants that always grow in water hold a water source.
             let holds_water = entry.render_class != BlockRenderClass::Liquid
@@ -253,8 +358,12 @@ impl ModelSetV774 {
                     .iter()
                     .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true"));
             if holds_water && let Some(water) = builder.liquid(&mut set, "water", "0") {
-                set.state_to_water[state_id as usize] = water;
+                set.water = water;
+                look.set_fluid(false, Fluid::FULL);
+                look.more |= WATERLOGGED;
+                look.cell = (look.cell | cell::DRAWN) & !cell::ENCLOSED;
             }
+            set.states[state_id as usize] = look;
             if let Some(shape) =
                 block_entities::lidless_shape_of(&entry.short_name, &info.properties)
             {
@@ -270,20 +379,41 @@ impl ModelSetV774 {
         {
             set.fluid_tiles[slot / 2][slot % 2] = builder.tile(&mut set, name).unwrap_or(0);
         }
+        set.placed.shrink_to_fit();
+        set.quads.shrink_to_fit();
+        set.boxes.shrink_to_fit();
+        set.models.shrink_to_fit();
+        set.textures.shrink_to_fit();
         set
+    }
+
+    /// Which entry of `shifts` a block of this name takes.
+    fn shift_index(&mut self, short_name: &str) -> u8 {
+        let Some(shift) = Shift::of(short_name) else {
+            return NO_SHIFT;
+        };
+        let index = self
+            .shifts
+            .iter()
+            .position(|known| *known == shift)
+            .unwrap_or_else(|| {
+                self.shifts.push(shift);
+                self.shifts.len() - 1
+            });
+        u8::try_from(index).unwrap_or(NO_SHIFT)
+    }
+
+    pub(super) fn look(&self, state: BlockState) -> StateLook {
+        match self.states.get(state as usize) {
+            Some(&look) => look,
+            None if state == AIR => StateLook::AIR,
+            None => StateLook::UNKNOWN,
+        }
     }
 
     /// The fluid in a cell of this state: water for waterlogged blocks and water plants.
     pub fn fluid(&self, state: BlockState) -> Option<Fluid> {
-        if self
-            .state_to_water
-            .get(state as usize)
-            .is_some_and(|&slot| slot != NO_MODEL)
-        {
-            return Some(Fluid::WATER_SOURCE);
-        }
-        let code = *self.fluids.get(state as usize)?;
-        (code != 0).then(|| Fluid::from_level(code & 32 != 0, (code - 1) & 15))
+        self.look(state).fluid()
     }
 
     /// The still and the flowing tile of water or lava.
@@ -293,35 +423,24 @@ impl ModelSetV774 {
 
     /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
     pub fn water_model(&self, state: BlockState) -> Option<&V774Model> {
-        let slot = *self.state_to_water.get(state as usize)?;
-        self.models.get(slot as usize)
-    }
-
-    /// Whether the cell is full of water: a water block or a state that holds water.
-    pub fn holds_water(&self, state: BlockState) -> bool {
-        self.water_model(state).is_some()
-            || self
-                .model(state)
-                .is_some_and(|m| m.is_liquid && m.is_translucent)
+        if self.look(state).more & WATERLOGGED == 0 {
+            return None;
+        }
+        self.models.get(self.water as usize)
     }
 
     /// Whether the block gives off light: such blocks are lit flat, without corner shading.
     pub fn emits(&self, state: BlockState) -> bool {
-        self.light_flags(state) & EMITS != 0
+        self.look(state).more & EMITS != 0
     }
 
     /// Whether the block is drawn at full brightness whatever the light around it.
     pub fn emissive(&self, state: BlockState) -> bool {
-        self.light_flags(state) & EMISSIVE != 0
-    }
-
-    fn light_flags(&self, state: BlockState) -> u8 {
-        self.lights.get(state as usize).copied().unwrap_or(0)
+        self.look(state).more & EMISSIVE != 0
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
-        let slot = *self.state_to_model.get(state as usize)?;
-        self.models.get(slot as usize)
+        self.models.get(self.look(state).model as usize)
     }
 
     /// The models a block of this state at `at` is made of, when they depend on where it is;
@@ -331,8 +450,7 @@ impl ModelSetV774 {
         state: BlockState,
         at: [i32; 3],
     ) -> Option<impl Iterator<Item = &V774Model>> {
-        let index = *self.state_to_placed.get(state as usize)?;
-        let placed = self.placed.get(index as usize)?;
+        let placed = self.placed.get(usize::from(self.look(state).placed))?;
         let y = at[1].wrapping_add(PICK_Y_OFFSET.load(Ordering::Relaxed));
         let mut seed = position_seed(at[0], y, at[2]);
         if placed.reseed {
@@ -346,9 +464,19 @@ impl ModelSetV774 {
         }))
     }
 
+    /// How far a block with this model at `at` sits from the middle of its cell, in model units.
+    pub(super) fn shift(&self, model: &V774Model, at: [i32; 3]) -> [i32; 3] {
+        self.shifts
+            .get(usize::from(model.shift))
+            .map_or([0; 3], |shift| shift.at(at[0], at[2]))
+    }
+
     /// How far a block of this state at `at` sits from the middle of its cell, in blocks.
     pub fn offset(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) -> [f32; 3] {
-        if !self.shifted.get(state as usize).copied().unwrap_or(false) {
+        if self
+            .model(state)
+            .is_none_or(|model| model.shift == NO_SHIFT)
+        {
             return [0.0; 3];
         }
         registry.block(state).map_or([0.0; 3], |entry| {
@@ -374,10 +502,9 @@ impl ModelSetV774 {
 
     /// The model's faces as four corners in block units.
     pub fn faces(&self, model: &V774Model) -> impl Iterator<Item = [[f32; 3]; 4]> + '_ {
-        let scale = (POS_SCALE << MODEL_FRACTION_BITS) as f32;
-        self.quads(model).iter().map(move |quad| {
+        self.quads(model).iter().map(|quad| {
             quad.corners
-                .map(|c| c.map(|v| (f32::from(v) - MODEL_BIAS as f32) / scale))
+                .map(|c| c.map(|v| (f32::from(v) - MODEL_BIAS as f32) / BLOCK_MODEL_UNITS))
         })
     }
 
@@ -418,9 +545,6 @@ impl ModelSetV774 {
             .collect()
     }
 }
-
-const EMITS: u8 = 1;
-const EMISSIVE: u8 = 2;
 
 /// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
 fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
@@ -514,6 +638,7 @@ struct Builder {
     entity_models: HashMap<String, u32>,
     /// Whether a block texture (animation strips included) has fully clear pixels.
     clear_pixels: HashMap<String, bool>,
+    placed: HashMap<Placed, u16>,
     /// The model files read so far. Most models share their parents, and every state of a block
     /// is baked from the same few files.
     json: ModelJsonCache,
@@ -592,6 +717,7 @@ impl Builder {
             is_liquid: false,
             is_translucent: false,
             tint_kind: TintKind::None,
+            shift: NO_SHIFT,
             particle: tile,
         });
         self.entity_models.insert(key, index);
@@ -726,6 +852,7 @@ impl Builder {
             } else {
                 TintKind::None
             },
+            shift: NO_SHIFT,
             particle: tile,
         });
         self.baked.insert(key, Some(index));
@@ -768,6 +895,23 @@ impl Builder {
                 parsed
             })
             .as_ref()
+    }
+
+    /// Which entry of the set's `placed` this is. States that differ only in properties their
+    /// model does not read (the age of fire) share one.
+    fn placed_index(&mut self, set: &mut ModelSetV774, placed: Placed) -> u16 {
+        if let Some(&known) = self.placed.get(&placed) {
+            return known;
+        }
+        let Some(index) = u16::try_from(set.placed.len())
+            .ok()
+            .filter(|&index| index != NOT_PLACED)
+        else {
+            return NOT_PLACED;
+        };
+        set.placed.push(placed.clone());
+        self.placed.insert(placed, index);
+        index
     }
 
     /// The choices of a state whose blockstate lists more than one model for a part.
@@ -889,6 +1033,7 @@ impl Builder {
             let occludes =
                 render_class == BlockRenderClass::Opaque && covers_all_faces(&baked_model.quads);
             let enclosed = occludes && baked_model.quads.iter().all(|quad| quad.cull.is_some());
+            let shift = set.shift_index(short_name);
             let index = set.models.len() as u32;
             set.models.push(V774Model {
                 enclosed,
@@ -906,6 +1051,7 @@ impl Builder {
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
                 tint_kind: classify_tint(short_name),
+                shift,
                 particle,
             });
             index
@@ -1114,6 +1260,74 @@ mod tests {
         assert_eq!(classify_tint("vine"), TintKind::Foliage);
         assert_eq!(classify_tint("leaf_litter"), TintKind::DryFoliage);
         assert_eq!(classify_tint("snow"), TintKind::None);
+    }
+
+    #[test]
+    fn a_state_keeps_its_size() {
+        assert_eq!(std::mem::size_of::<StateLook>(), 8);
+    }
+
+    #[test]
+    fn the_shift_of_a_model_is_the_offset_of_its_block() {
+        for name in [
+            "short_grass",
+            "small_dripleaf",
+            "pointed_dripstone",
+            "poppy",
+        ] {
+            let shift = Shift::of(name).unwrap();
+            for x in (-3000..3000).step_by(97) {
+                for z in (-3000..3000).step_by(89) {
+                    let expected = block_offset(name, x, z)
+                        .map(|blocks| (blocks as f32 * BLOCK_MODEL_UNITS).round() as i32);
+                    assert_eq!(shift.at(x, z), expected, "{name} at {x} {z}");
+                }
+            }
+        }
+        assert_eq!(Shift::of("stone"), None);
+    }
+
+    #[test]
+    fn a_state_tells_what_it_is_to_its_neighbours() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:cave_air": {"states": [{"id": 1, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 2, "default": true}]},
+            "minecraft:oak_leaves": {"states": [
+                {"id": 3, "default": true, "properties": {"waterlogged": "false"}},
+                {"id": 4, "properties": {"waterlogged": "true"}}]},
+            "minecraft:lava": {"states": [
+                {"id": 5, "default": true, "properties": {"level": "0"}},
+                {"id": 6, "properties": {"level": "3"}},
+                {"id": 7, "properties": {"level": "9"}}]},
+            "minecraft:barrier": {"states": [{"id": 8, "default": true}]}
+        }"#,
+        )
+        .unwrap();
+        let assets = sample_assets();
+        let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let bits = |state| set.look(state).cell;
+        assert_eq!((bits(0), bits(1)), (0, 0));
+        let cube = cell::OCCLUDES | cell::SHADES | cell::DRAWN | cell::ENCLOSED | cell::NOT_AIR;
+        assert_eq!(bits(2), cube);
+        let leaves = cell::LEAVES | cell::SHADES | cell::DRAWN | cell::NOT_AIR;
+        assert_eq!(bits(3), leaves);
+        assert_eq!(bits(4), leaves | cell::WATER);
+        assert_eq!(
+            bits(5),
+            cell::LAVA | cell::DRAWN | cell::ENCLOSED | cell::NOT_AIR
+        );
+        assert_eq!((bits(8), bits(9)), (cell::NOT_AIR, cell::NOT_AIR));
+        let amount = |state| set.fluid(state).map(|fluid| (fluid.lava, fluid.amount));
+        assert_eq!(amount(3), None);
+        assert_eq!(amount(4), Some((false, 8)));
+        assert_eq!(amount(5), Some((true, 8)));
+        assert_eq!(amount(6), Some((true, 5)));
+        assert_eq!(amount(7), Some((true, 8)));
+        assert!(set.water_model(4).is_some_and(|water| water.is_liquid));
+        assert!(set.water_model(3).is_none() && set.water_model(5).is_none());
+        assert!(set.emits(5) && !set.emits(2));
     }
 
     #[test]
