@@ -2399,14 +2399,18 @@ impl EntitiesV774Client {
         Some((entity, self.own.pose()?.into()))
     }
 
-    /// Where `entity` was drawn by the last [`Self::fill`] and where it looked.
-    pub fn stance(&self, entity: &mako_world_v774::Entity) -> Stance {
+    /// Where `entity` was drawn by the last [`Self::fill`] and where it looked. An interaction has no
+    /// body and stands at once where the server puts it (`others`, oracle run 52182350751).
+    pub fn stance(&self, kind: &str, entity: &mako_world_v774::Entity) -> Stance {
         let id = entity.id;
         let still = Stance {
             feet: entity.position,
             yaw: entity.head_yaw,
             pitch: entity.pitch,
         };
+        if kind == "minecraft:interaction" {
+            return still;
+        }
         if let Some((_, pose)) = self.projectiles.sample(id) {
             return Stance {
                 feet: pose.position,
@@ -4334,11 +4338,18 @@ mod tests {
         }
         client.motions.advance(0.0125, &store);
         let entity = store.get(1).unwrap();
-        let (server, shown) = (entity.position[0], client.stance(entity).feet[0]);
+        let (server, shown) = (
+            entity.position[0],
+            client.stance("minecraft:player", entity).feet[0],
+        );
         assert_eq!(shown, client.motions.sample(1).unwrap().position[0]);
         assert!(server - shown > 0.2, "{server} {shown}");
         client.motions.advance(0.0125, &store);
-        assert!(client.stance(entity).feet[0] > shown);
+        assert!(client.stance("minecraft:player", entity).feet[0] > shown);
+        assert_eq!(
+            client.stance("minecraft:interaction", entity).feet[0],
+            server
+        );
     }
 
     #[test]

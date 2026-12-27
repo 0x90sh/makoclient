@@ -6091,7 +6091,7 @@ impl Game {
                         || v774_debug_world::Boxed {
                             kind,
                             entity,
-                            pose: self.entities.stance(entity),
+                            pose: self.entities.stance(kind, entity),
                             painting: self.entities.painting_size(&self.world, entity),
                         },
                     )
