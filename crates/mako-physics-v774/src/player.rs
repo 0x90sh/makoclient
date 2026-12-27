@@ -668,7 +668,9 @@ impl Player {
     ) -> TickOutput {
         if self.spectator {
             self.abilities.flying = true;
-            self.tick_in(input, &Void(world), pushers, spin_targets)
+            let tick = self.tick_in(input, &Void(world), pushers, spin_targets);
+            self.fall_distance = 0.0;
+            tick
         } else {
             self.tick_in(input, world, pushers, spin_targets)
         }

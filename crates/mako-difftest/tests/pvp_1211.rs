@@ -16,9 +16,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos, MoveEntityPosRot,
-    MoveEntityRot, OpenScreen, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion,
-    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes,
-    UpdateMobEffect,
+    MoveEntityRot, OpenScreen, PlayerInfoRemove, PlayerInfoUpdate, RemoveEntities, RemoveMobEffect,
+    RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
+    UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -53,11 +53,13 @@ const SETS: &[&str] = &[
     "1.21.11-spear-range",
     "1.21.11-pvp-heights",
     "1.21.11-pvp-interaction",
+    "1.21.11-targets",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
 ];
 const TICK: f32 = 0.05;
 const FIRST_FREE_STATE: usize = 4000;
+const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
 const ENTITY_INTERACTION_RANGE: i32 = 10;
@@ -485,6 +487,12 @@ impl Game {
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
             ("recv_set_health", _) => PlayEvent::Health(body::<SetHealth>(packet)?),
             ("recv_cooldown", _) => PlayEvent::Cooldown(body::<Cooldown>(packet)?),
+            ("recv_player_info_update", _) => {
+                PlayEvent::PlayerInfoUpdate(body::<PlayerInfoUpdate>(packet)?)
+            }
+            ("recv_player_info_remove", _) => {
+                PlayEvent::PlayerInfoRemove(body::<PlayerInfoRemove>(packet)?)
+            }
             ("recv_open_screen", _) => PlayEvent::OpenScreen(body::<OpenScreen>(packet)?),
             ("recv_game_event", _) => PlayEvent::GameEvent(body::<GameEvent>(packet)?),
             ("recv_explode", _) => PlayEvent::Explosion(Box::new(body::<Explosion>(packet)?)),
@@ -566,6 +574,14 @@ impl Game {
                 self.local
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
+            PlayEvent::Passengers(p) => {
+                self.local.passengers_changed(p.entity_id, &p.passengers);
+                entities.set_passengers(&p);
+            }
+            PlayEvent::PlayerInfoUpdate(p) => self.world.players.apply_update(&p),
+            PlayEvent::PlayerInfoRemove(p) => {
+                self.world.players.apply_remove(&p);
+            }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p);
@@ -623,15 +639,22 @@ impl Game {
         Ok(())
     }
 
-    fn compare(&self, want: &Value) -> Result<Vec<String>> {
+    fn compare(&self, want: &Value, clicks_only: bool) -> Result<Vec<String>> {
         let mut diffs = Vec::new();
         let mut check = |what: &str, ours: String, theirs: String| {
             if ours != theirs {
                 diffs.push(format!("{what}: ours {ours} vs vanilla {theirs}"));
             }
         };
-        let ours = sent(&self.out)?;
-        let theirs = recorded(want)?;
+        let mut ours = sent(&self.out)?;
+        let mut theirs = recorded(want)?;
+        if clicks_only {
+            for list in [&mut ours, &mut theirs] {
+                list.retain(|packet| CLICKS.iter().any(|kind| packet.starts_with(kind)));
+            }
+            check("clicks", format!("{ours:?}"), format!("{theirs:?}"));
+            return Ok(diffs);
+        }
         check("packets", format!("{ours:?}"), format!("{theirs:?}"));
         let player = self.local.physics();
         for (axis, name) in ["x", "y", "z"].iter().enumerate() {
@@ -876,6 +899,12 @@ fn play(
     let mut game = Game::new(scenario, ticks)?;
     let mut yaw = num(&scenario["start"]["yaw"])? as f32;
     let mut pitch = num(&scenario["start"]["pitch"])? as f32;
+    // A ride is compared by `riding_client_1211`, and a spectator who attacks looks through the
+    // entity from then on, which this harness does not play.
+    let name = scenario["name"].as_str().ok_or("name")?;
+    let clicks_only = ["mount_", "boat_passenger_", "spec_"]
+        .iter()
+        .any(|kind| name.starts_with(kind));
     let steps = scenario["steps"].as_array().ok_or("steps")?;
     let mut script = steps.iter().flat_map(|step| {
         let count = step["ticks"].as_u64().unwrap_or(0);
@@ -893,6 +922,10 @@ fn play(
         }
         yaw = step["yaw"].as_f64().map_or(yaw, |yaw| yaw as f32);
         pitch = step["pitch"].as_f64().map_or(pitch, |pitch| pitch as f32);
+        if clicks_only {
+            // A boat turns the rider's look back into its own range.
+            yaw = f32::from_bits(hex32(&want["yaw"])?);
+        }
         game.local.apply_rotation(&PlayerRotation {
             yaw,
             relative_yaw: false,
@@ -907,8 +940,9 @@ fn play(
         let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
         game.local.set_screen(!screen.is_empty(), by_key);
         game.tick(input_of(step));
-        if let Some(problem) = check(&game, want)? {
-            return Ok(Some(format!("tick {tick}: {problem}")));
+        let diffs = game.compare(want, clicks_only)?;
+        if !diffs.is_empty() {
+            return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));
         }
     }
     if script.next().is_some() {
