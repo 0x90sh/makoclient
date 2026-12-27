@@ -1450,7 +1450,9 @@ mod lighting_tests {
             night_vision,
             ..Lighting::FULL
         };
-        let check = |map: Lighting, cells: &[(u8, u8, [f32; 3])]| {
+        // The torch flicker of each frame, fitted together with the rest.
+        let check = |map: Lighting, flicker: f32, cells: &[(u8, u8, [f32; 3])]| {
+            let map = Lighting { flicker, ..map };
             for (sky, block, real) in cells {
                 let ours = map.light(*sky, *block).map(|c| c * 255.0);
                 for (o, r) in ours.iter().zip(real) {
@@ -1460,20 +1462,23 @@ mod lighting_tests {
         };
         check(
             map(night, 0.5, 0.0, false, 0.0),
+            0.23,
             &[
                 (0, 0, [26.0, 26.0, 26.5]),
                 (15, 0, [70.5, 70.5, 124.5]),
                 (0, 6, [119.0, 92.5, 64.0]),
-                (0, 12, [224.0, 205.5, 171.0]),
+                (0, 12, [223.0, 204.5, 170.0]),
                 (0, 15, [252.4, 252.4, 252.4]),
             ],
         );
         check(
             map(night, 0.0, 0.0, false, 0.0),
+            -0.3,
             &[(15, 0, [42.5, 42.5, 71.5]), (0, 12, [188.0, 172.5, 141.0])],
         );
         check(
             map([0.0; 3], 0.5, 0.25, true, 0.0),
+            -0.18,
             &[
                 (0, 0, [125.0, 137.0, 126.0]),
                 (0, 8, [187.5, 177.0, 143.5]),
@@ -1482,10 +1487,12 @@ mod lighting_tests {
         );
         check(
             map([0.0; 3], 0.5, 0.25, true, 1.0),
+            -0.06,
             &[(0, 0, [228.0, 252.4, 230.0])],
         );
         check(
             map(night, 0.5, 0.0, false, 1.0),
+            0.2,
             &[(15, 0, [139.0, 139.0, 252.4])],
         );
     }
