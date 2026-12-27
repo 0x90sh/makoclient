@@ -64,11 +64,21 @@ const fn skin_box(
     }
 }
 
+static CLASSIC_BOXES: [SkinBox; 12] = boxes_with_arms(4.0);
+static SLIM_BOXES: [SkinBox; 12] = boxes_with_arms(3.0);
+
 pub fn skin_boxes(model: SkinModel) -> [SkinBox; 12] {
-    let arm = match model {
-        SkinModel::Classic => 4.0,
-        SkinModel::Slim => 3.0,
-    };
+    *skin_box_table(model)
+}
+
+pub(crate) fn skin_box_table(model: SkinModel) -> &'static [SkinBox; 12] {
+    match model {
+        SkinModel::Classic => &CLASSIC_BOXES,
+        SkinModel::Slim => &SLIM_BOXES,
+    }
+}
+
+const fn boxes_with_arms(arm: f32) -> [SkinBox; 12] {
     let right_arm_x = -arm + 1.0;
     use PartKind::*;
     [
@@ -405,6 +415,11 @@ pub struct Skeleton {
 impl Skeleton {
     pub fn joint(&self, part: PartKind) -> &Joint {
         &self.joints[part as usize]
+    }
+
+    /// The matrix of every part, in the order of `PARTS`.
+    pub(crate) fn matrices(&self, root: Mat4) -> [Mat4; 6] {
+        self.joints.map(|joint| root * joint.matrix())
     }
 
     fn joint_mut(&mut self, part: PartKind) -> &mut Joint {

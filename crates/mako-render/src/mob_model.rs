@@ -1232,10 +1232,10 @@ impl EntityMesh {
             root *= body;
         }
         let before = std::mem::replace(&mut self.lamp, p.light);
+        let parts = std::array::from_fn(|part| root * rig.joints[part].matrix());
         self.armour_set(
             armour,
-            |part| rig.joints[part as usize].matrix(),
-            root,
+            &parts,
             Mat3::IDENTITY,
             if p.hurt { ARMOUR_HURT_TINT } else { 0.0 },
         );

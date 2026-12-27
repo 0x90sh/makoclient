@@ -10,7 +10,7 @@ use crate::entities::{
 use crate::mob_model::{cube_box, texture_origin};
 use crate::mob_parts::{ARMOR_STAND, BOAT, MINECART, Part};
 use crate::player_model::{
-    ARMOUR_SLOTS, Joint, PartKind, PlayerPose, display_matrix, hand_matrix, root_matrix,
+    ARMOUR_SLOTS, Joint, PartKind, PlayerPose, display_matrix, hand_from_arm, root_matrix,
 };
 use mako_physics::{copy_offsets, orb_color, stack_copies};
 use mako_world::SkinModel;
@@ -919,15 +919,10 @@ impl EntityMesh {
             joint.angles = angles[order[slot]];
         }
         self.set_lamp(lamp);
-        self.armour_set(
-            &stand.armour,
-            |part| skeleton.joint(part).matrix(),
-            root,
-            Mat3::IDENTITY,
-            extra[1],
-        );
+        let parts = skeleton.matrices(root);
+        self.armour_set(&stand.armour, &parts, Mat3::IDENTITY, extra[1]);
         if let Some(held) = held {
-            let hand = hand_matrix(root, &skeleton);
+            let hand = hand_from_arm(parts[PartKind::RightArm as usize]);
             self.held_item(
                 hand * display_matrix(&held.model.third_person),
                 held,
@@ -936,7 +931,7 @@ impl EntityMesh {
             );
         }
         if let Some(crown) = crown {
-            let head = root * skeleton.joint(PartKind::Head).matrix();
+            let head = parts[PartKind::Head as usize];
             self.held_item(
                 head * head_item_matrix(crown),
                 &crown.held,

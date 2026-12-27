@@ -24,10 +24,10 @@ use crate::hearts::{self, HeartBar};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
     INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
-    Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
-    corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_matrix, inventory_light,
-    inventory_matrix, lit, old_held_matrix, render_feet, root_matrix, skin_boxes,
-    sleep_root_matrix,
+    SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
+    corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_from_arm,
+    inventory_light, inventory_matrix, lit, old_held_matrix, render_feet, root_matrix,
+    skin_box_table, sleep_root_matrix,
 };
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -978,8 +978,7 @@ impl EntityMesh {
     fn worn_models(
         &mut self,
         player: &PlayerInstance,
-        skeleton: &Skeleton,
-        root: Mat4,
+        parts: &[Mat4; 6],
         light: Mat3,
         crowned: bool,
         hurt: f32,
@@ -994,8 +993,7 @@ impl EntityMesh {
                 let mut matrices = [Mat4::IDENTITY; 6];
                 for part in PARTS {
                     if item.model.follows(part) {
-                        matrices[part as usize] = root
-                            * skeleton.joint(part).matrix()
+                        matrices[part as usize] = parts[part as usize]
                             * Mat4::from_translation(-rest.joint(part).pivot * PIXEL);
                     }
                 }
@@ -1195,8 +1193,8 @@ impl EntityMesh {
             render_feet(player.position, sneaking)
         };
         let root = corpse_root_matrix(feet, player.body_yaw, sneaking, player.death);
-        let skeleton = player.pose.skeleton(player.model);
-        let boxes = skin_boxes(player.model);
+        let parts = player.pose.skeleton(player.model).matrices(root);
+        let boxes = skin_box_table(player.model);
         let mut state = u64::from(seed as u32) ^ STUCK_ARROW_SEED;
         let mut next = move || {
             state ^= state << 13;
@@ -1213,7 +1211,7 @@ impl EntityMesh {
             let Some(b) = inner else { continue };
             let point = b.origin + b.size * Vec3::new(next(), next(), next());
             let dir = Vec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
-            let m = root * skeleton.joint(b.part).matrix();
+            let m = parts[b.part as usize];
             let center = m.transform_point3(point * PIXEL);
             self.arrow(center, m.transform_vector3(dir), lamp);
         }
@@ -1344,7 +1342,7 @@ impl EntityMesh {
         held: Option<&HeldItem<'_>>,
         crown: Option<&HeadItem<'_>>,
     ) {
-        let skeleton = player.pose.skeleton(player.model);
+        let parts = player.pose.skeleton(player.model).matrices(root);
         let origin = match (player.skin, player.model) {
             (Some(slot), _) => slot_origin(slot),
             (None, SkinModel::Classic) => STEVE_ORIGIN,
@@ -1362,7 +1360,7 @@ impl EntityMesh {
             .filter(|_| textured && self.mesh_here)
             .and_then(|slot| self.skin_meshes.get(&slot))
             .and_then(|m| m[usize::from(player.model == SkinModel::Slim)].clone());
-        for b in skin_boxes(player.model) {
+        for b in skin_box_table(player.model) {
             if b.outer
                 && (!textured
                     || player.layers & layer_bit(b.part) == 0
@@ -1370,20 +1368,10 @@ impl EntityMesh {
             {
                 continue;
             }
-            let m: Mat4 = root * skeleton.joint(b.part).matrix();
-            self.skin_box(&b, m, light, origin, base, extra);
+            self.skin_box(b, parts[b.part as usize], light, origin, base, extra);
         }
         if let Some(mesh) = &mesh {
-            self.skin_mesh(
-                mesh,
-                player.layers,
-                &skeleton,
-                root,
-                light,
-                origin,
-                base,
-                extra,
-            );
+            self.skin_mesh(mesh, player.layers, &parts, light, origin, base, extra);
         }
         if let Some(cape) = player.cape {
             let rows = cape_rows(cape_root, &cape.shape, player.pose.sneaking);
@@ -1406,18 +1394,12 @@ impl EntityMesh {
         {
             armour[helmet] = None;
         }
-        self.armour_set(
-            &armour,
-            |part| skeleton.joint(part).matrix(),
-            root,
-            light,
-            armour_hurt,
-        );
+        self.armour_set(&armour, &parts, light, armour_hurt);
         if !self.worn.is_empty() {
-            self.worn_models(player, &skeleton, root, light, crown.is_some(), hurt);
+            self.worn_models(player, &parts, light, crown.is_some(), hurt);
         }
         if let Some(held) = held {
-            let hand = hand_matrix(root, &skeleton);
+            let hand = hand_from_arm(parts[PartKind::RightArm as usize]);
             let adjust = if self.old_held {
                 old_held_matrix()
             } else {
@@ -1435,7 +1417,7 @@ impl EntityMesh {
             self.held_item(matrix, held, light, hurt);
         }
         if let Some(crown) = crown {
-            let head = root * skeleton.joint(PartKind::Head).matrix();
+            let head = parts[PartKind::Head as usize];
             self.held_item(head * head_item_matrix(crown), &crown.held, light, hurt);
         }
     }
@@ -1443,8 +1425,7 @@ impl EntityMesh {
     pub(crate) fn armour_set(
         &mut self,
         armour: &[Option<Armour>; ARMOUR_SLOTS],
-        joint: impl Fn(PartKind) -> Mat4,
-        root: Mat4,
+        parts: &[Mat4; 6],
         light: Mat3,
         hurt: f32,
     ) {
@@ -1465,7 +1446,7 @@ impl EntityMesh {
                 [1.0; 4]
             };
             for b in armour_boxes(slot) {
-                let m: Mat4 = root * joint(b.part);
+                let m = parts[b.part as usize];
                 self.skin_box(b, m, light, main, color, worn);
                 if leather {
                     let overlay = SkinBox {
@@ -1504,11 +1485,11 @@ impl EntityMesh {
         }
         .skeleton(arm.model);
         let m = matrix * skeleton.joint(part).matrix();
-        for b in skin_boxes(arm.model) {
+        for b in skin_box_table(arm.model) {
             if b.part != part || (b.outer && !(textured && arm.sleeve)) {
                 continue;
             }
-            self.skin_box(&b, m, arm.light, origin, base, extra);
+            self.skin_box(b, m, arm.light, origin, base, extra);
         }
     }
 
@@ -1582,23 +1563,17 @@ impl EntityMesh {
         &mut self,
         mesh: &crate::skin_mesh::SkinMesh,
         layers: u8,
-        skeleton: &Skeleton,
-        root: Mat4,
+        parts: &[Mat4; 6],
         light: Mat3,
         origin: (u32, u32),
         base: Color,
         extra: [f32; 2],
     ) {
-        let mut part = None;
-        let mut m = Mat4::IDENTITY;
         for face in mesh.faces() {
             if layers & layer_bit(face.part) == 0 {
                 continue;
             }
-            if part != Some(face.part) {
-                part = Some(face.part);
-                m = root * skeleton.joint(face.part).matrix();
-            }
+            let m = &parts[face.part as usize];
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
             let (light, _) = entity_lights(light * normal);
             let color = lit(base, light, self.lamp);
