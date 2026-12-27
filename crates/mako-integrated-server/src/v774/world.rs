@@ -5,6 +5,7 @@ use std::sync::Arc;
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
+use rustc_hash::FxHashMap;
 
 const DIRECT_BITS: u8 = 15;
 const MAX_INDIRECT_PALETTE: usize = 256;
@@ -56,7 +57,7 @@ impl FlatBlocks {
 pub struct FlatWorld {
     dimension: Dimension,
     layers: Vec<(BlockState, u32)>,
-    chunks: HashMap<(i32, i32), Vec<Section>>,
+    chunks: FxHashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
 }
@@ -66,7 +67,7 @@ impl FlatWorld {
         Self {
             dimension,
             layers,
-            chunks: HashMap::new(),
+            chunks: FxHashMap::default(),
             opacity: None,
             lit: LitChunks::default(),
         }
@@ -132,7 +133,11 @@ impl FlatWorld {
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let index = self.section_index(y)?;
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        let column = self.column_mut(x >> 4, z >> 4);
+        let key = (x >> 4, z >> 4);
+        let column = match self.chunks.get(&key) {
+            Some(column) => column,
+            None => self.column_mut(key.0, key.1),
+        };
         Some(
             column
                 .get(index)?

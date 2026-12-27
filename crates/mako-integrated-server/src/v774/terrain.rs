@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
+use rustc_hash::FxHashMap;
 
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
@@ -219,7 +220,7 @@ pub struct TerrainWorld {
     dimension: Dimension,
     seed: i64,
     blocks: TerrainBlocks,
-    chunks: HashMap<(i32, i32), Vec<Section>>,
+    chunks: FxHashMap<(i32, i32), Vec<Section>>,
     dirty: HashSet<(i32, i32)>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
@@ -253,7 +254,7 @@ impl TerrainWorld {
             dimension,
             seed,
             blocks,
-            chunks: HashMap::new(),
+            chunks: FxHashMap::default(),
             dirty: HashSet::new(),
             opacity: None,
             lit: LitChunks::default(),
@@ -731,7 +732,11 @@ impl TerrainWorld {
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let index = self.section_index(y)?;
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        let column = self.column_mut(x >> 4, z >> 4);
+        let key = (x >> 4, z >> 4);
+        let column = match self.chunks.get(&key) {
+            Some(column) => column,
+            None => self.column_mut(key.0, key.1),
+        };
         Some(
             column
                 .get(index)?
