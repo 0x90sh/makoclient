@@ -56,6 +56,30 @@ pub(super) fn whole_body<R: Read, T>(
     Ok(value)
 }
 
+/// [`Packet::decode`] for a body that is read in place: nothing of the payload is copied first.
+pub(super) fn whole_payload<T>(
+    payload: &[u8],
+    id: i32,
+    f: impl FnOnce(&mut &[u8]) -> Result<T>,
+) -> Result<T> {
+    let mut slice = payload;
+    let got = read_var_int(&mut slice)?;
+    if got != id {
+        return Err(Error::UnexpectedPacket { expected: id, got });
+    }
+    if slice.len() > MAX_DECOMPRESSED_LEN {
+        return Err(Error::ArrayTooLong {
+            len: slice.len(),
+            max: MAX_DECOMPRESSED_LEN,
+        });
+    }
+    let value = f(&mut slice)?;
+    if !slice.is_empty() {
+        return Err(Error::TrailingBytes(slice.len()));
+    }
+    Ok(value)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownPack {
     pub namespace: String,
@@ -188,13 +212,11 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    reason: read_network_nbt(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                reason: read_network_nbt(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,25 +276,23 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let id = read_string(s, MAX_STRING_CHARS)?;
-                let count = len(s, MAX_REGISTRY_ENTRIES)?;
-                let mut entries = Vec::with_capacity(count.min(1024));
-                for _ in 0..count {
-                    let entry_id = read_string(s, MAX_STRING_CHARS)?;
-                    let data = if read_bool(s)? {
-                        Some(read_network_nbt(s)?)
-                    } else {
-                        None
-                    };
-                    entries.push(RegistryEntry { id: entry_id, data });
-                }
-                Ok(Self {
-                    registry: Registry { id, entries },
-                })
+        slice_body!(|s| {
+            let id = read_string(s, MAX_STRING_CHARS)?;
+            let count = len(s, MAX_REGISTRY_ENTRIES)?;
+            let mut entries = Vec::with_capacity(count.min(1024));
+            for _ in 0..count {
+                let entry_id = read_string(s, MAX_STRING_CHARS)?;
+                let data = if read_bool(s)? {
+                    Some(read_network_nbt(s)?)
+                } else {
+                    None
+                };
+                entries.push(RegistryEntry { id: entry_id, data });
+            }
+            Ok(Self {
+                registry: Registry { id, entries },
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -325,26 +345,24 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let uuid = read_uuid(s)?;
-                let url = read_string(s, MAX_STRING_CHARS)?;
-                let hash = read_string(s, MAX_RESOURCE_HASH)?;
-                let forced = read_bool(s)?;
-                let prompt = if read_bool(s)? {
-                    Some(read_network_nbt(s)?)
-                } else {
-                    None
-                };
-                Ok(Self {
-                    uuid,
-                    url,
-                    hash,
-                    forced,
-                    prompt,
-                })
+        slice_body!(|s| {
+            let uuid = read_uuid(s)?;
+            let url = read_string(s, MAX_STRING_CHARS)?;
+            let hash = read_string(s, MAX_RESOURCE_HASH)?;
+            let forced = read_bool(s)?;
+            let prompt = if read_bool(s)? {
+                Some(read_network_nbt(s)?)
+            } else {
+                None
+            };
+            Ok(Self {
+                uuid,
+                url,
+                hash,
+                forced,
+                prompt,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,16 +426,14 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let count = read_count(s, 1)?;
-                let mut features = Vec::with_capacity(count.min(64));
-                for _ in 0..count {
-                    features.push(read_string(s, MAX_STRING_CHARS)?);
-                }
-                Ok(Self { features })
-            })
-        }
+        slice_body!(|s| {
+            let count = read_count(s, 1)?;
+            let mut features = Vec::with_capacity(count.min(64));
+            for _ in 0..count {
+                features.push(read_string(s, MAX_STRING_CHARS)?);
+            }
+            Ok(Self { features })
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -444,31 +460,29 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let count = len(s, MAX_REGISTRIES)?;
-                let mut registries = Vec::with_capacity(count.min(64));
-                for _ in 0..count {
-                    let registry = read_string(s, MAX_STRING_CHARS)?;
-                    let tag_count = len(s, MAX_REGISTRY_ENTRIES)?;
-                    let mut tags = Vec::with_capacity(tag_count.min(1024));
-                    for _ in 0..tag_count {
-                        let name = read_string(s, MAX_STRING_CHARS)?;
-                        let entry_count = len(s, MAX_TAG_ENTRIES)?;
-                        if entry_count > s.len() {
-                            return Err(Error::UnexpectedEof);
-                        }
-                        let mut entries = Vec::with_capacity(entry_count);
-                        for _ in 0..entry_count {
-                            entries.push(read_var_int(s)?);
-                        }
-                        tags.push(TagSet { name, entries });
+        slice_body!(|s| {
+            let count = len(s, MAX_REGISTRIES)?;
+            let mut registries = Vec::with_capacity(count.min(64));
+            for _ in 0..count {
+                let registry = read_string(s, MAX_STRING_CHARS)?;
+                let tag_count = len(s, MAX_REGISTRY_ENTRIES)?;
+                let mut tags = Vec::with_capacity(tag_count.min(1024));
+                for _ in 0..tag_count {
+                    let name = read_string(s, MAX_STRING_CHARS)?;
+                    let entry_count = len(s, MAX_TAG_ENTRIES)?;
+                    if entry_count > s.len() {
+                        return Err(Error::UnexpectedEof);
                     }
-                    registries.push(RegistryTags { registry, tags });
+                    let mut entries = Vec::with_capacity(entry_count);
+                    for _ in 0..entry_count {
+                        entries.push(read_var_int(s)?);
+                    }
+                    tags.push(TagSet { name, entries });
                 }
-                Ok(Self { registries })
-            })
-        }
+                registries.push(RegistryTags { registry, tags });
+            }
+            Ok(Self { registries })
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -483,13 +497,11 @@ pub mod clientbound {
             write_known_packs(out, &self.packs, i32::MAX as usize)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    packs: read_known_packs(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                packs: read_known_packs(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -505,13 +517,11 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    dialog: read_network_nbt(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                dialog: read_network_nbt(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -820,13 +830,11 @@ pub mod serverbound {
             write_known_packs(out, &self.packs, MAX_KNOWN_PACKS)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    packs: read_known_packs(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                packs: read_known_packs(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]

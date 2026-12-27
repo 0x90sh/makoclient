@@ -1,6 +1,3 @@
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::hud::{
     SoundHolder, bounded_count, check_len, read_opt_nbt, write_opt_nbt, write_plus_one,
 };
@@ -2128,16 +2125,14 @@ pub mod clientbound {
             self.carried_item.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    state_id: read_var_int(s)?,
-                    items: read_vec(s, MAX_CONTAINER_SLOTS, Slot::read)?,
-                    carried_item: Slot::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                state_id: read_var_int(s)?,
+                items: read_vec(s, MAX_CONTAINER_SLOTS, Slot::read)?,
+                carried_item: Slot::read(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2157,15 +2152,13 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    property: read_i16(s)?,
-                    value: read_i16(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                property: read_i16(s)?,
+                value: read_i16(s)?,
             })
-        }
+        });
     }
 
     /// What a trade asks for: an item, how many, and the component values it must carry.
@@ -2270,18 +2263,16 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    offers: read_vec(s, MAX_TRADES, TradeOffer::read)?,
-                    villager_level: read_var_int(s)?,
-                    villager_xp: read_var_int(s)?,
-                    show_progress: read_bool(s)?,
-                    can_restock: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                offers: read_vec(s, MAX_TRADES, TradeOffer::read)?,
+                villager_level: read_var_int(s)?,
+                villager_xp: read_var_int(s)?,
+                show_progress: read_bool(s)?,
+                can_restock: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -2302,16 +2293,14 @@ pub mod clientbound {
             self.item.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    state_id: read_var_int(s)?,
-                    slot: read_i16(s)?,
-                    item: Slot::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                state_id: read_var_int(s)?,
+                slot: read_i16(s)?,
+                item: Slot::read(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2329,14 +2318,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    cooldown_group: read_string(s, MAX_STRING_CHARS)?,
-                    cooldown_ticks: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                cooldown_group: read_string(s, MAX_STRING_CHARS)?,
+                cooldown_ticks: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -2351,13 +2338,11 @@ pub mod clientbound {
             self.item.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    item: Slot::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                item: Slot::read(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -2396,27 +2381,25 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let entity_id = read_var_int(s)?;
-                let mut slots = Vec::new();
-                loop {
-                    if slots.len() >= MAX_EQUIPMENT_SLOTS {
-                        return Err(Error::TooManyEntries {
-                            len: slots.len() + 1,
-                            max: MAX_EQUIPMENT_SLOTS,
-                        });
-                    }
-                    let raw = read_u8(s)?;
-                    let item = Slot::read(s)?;
-                    slots.push((raw & 0x7f, item));
-                    if raw & 0x80 == 0 {
-                        break;
-                    }
+        slice_body!(|s| {
+            let entity_id = read_var_int(s)?;
+            let mut slots = Vec::new();
+            loop {
+                if slots.len() >= MAX_EQUIPMENT_SLOTS {
+                    return Err(Error::TooManyEntries {
+                        len: slots.len() + 1,
+                        max: MAX_EQUIPMENT_SLOTS,
+                    });
                 }
-                Ok(Self { entity_id, slots })
-            })
-        }
+                let raw = read_u8(s)?;
+                let item = Slot::read(s)?;
+                slots.push((raw & 0x7f, item));
+                if raw & 0x80 == 0 {
+                    break;
+                }
+            }
+            Ok(Self { entity_id, slots })
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -2433,14 +2416,12 @@ pub mod clientbound {
             self.item.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    slot: read_var_int(s)?,
-                    item: Slot::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                slot: read_var_int(s)?,
+                item: Slot::read(s)?,
             })
-        }
+        });
     }
 }
 
@@ -2462,14 +2443,12 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    slot_id: read_var_int(s)?,
-                    selected_item_index: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                slot_id: read_var_int(s)?,
+                selected_item_index: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -2486,14 +2465,12 @@ pub mod serverbound {
             self.item.write_untrusted(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    slot: read_i16(s)?,
-                    item: Slot::read_untrusted(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                slot: read_i16(s)?,
+                item: Slot::read_untrusted(s)?,
             })
-        }
+        });
     }
 }
 

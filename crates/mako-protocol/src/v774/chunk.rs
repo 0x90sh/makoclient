@@ -1,6 +1,3 @@
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::nbt::{Nbt, read_optional_network_nbt, write_network_nbt};
 use super::{read_count, write_count};
 use crate::codec::{
@@ -285,44 +282,42 @@ impl Packet for ChunkData {
         Ok(())
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        whole_body(r, |s| {
-            let x = read_i32(s)?;
-            let z = read_i32(s)?;
-            let n = count(s, MAX_HEIGHTMAPS)?;
-            let heightmaps = (0..n)
-                .map(|_| Ok((read_var_int(s)?, read_longs(s, MAX_HEIGHTMAP_LONGS)?)))
-                .collect::<Result<_>>()?;
-            let len = count(s, MAX_CHUNK_BYTES)?;
-            if s.len() < len {
-                return Err(Error::UnexpectedEof);
-            }
-            let (data, rest) = s.split_at(len);
-            *s = rest;
-            let data = data.to_vec();
-            // A block entity is at least its packed xz, y, type and an empty tag.
-            let n = read_count(s, 5)?;
-            let mut block_entities = Vec::with_capacity(n.min(64));
-            for _ in 0..n {
-                let packed = read_u8(s)?;
-                block_entities.push(BlockEntity {
-                    x: packed >> 4,
-                    z: packed & 15,
-                    y: read_i16(s)?,
-                    kind: read_var_int(s)?,
-                    data: read_optional_network_nbt(s)?,
-                });
-            }
-            Ok(Self {
-                x,
-                z,
-                heightmaps,
-                data,
-                block_entities,
-                light: LightData::read(s)?,
-            })
+    slice_body!(|s| {
+        let x = read_i32(s)?;
+        let z = read_i32(s)?;
+        let n = count(s, MAX_HEIGHTMAPS)?;
+        let heightmaps = (0..n)
+            .map(|_| Ok((read_var_int(s)?, read_longs(s, MAX_HEIGHTMAP_LONGS)?)))
+            .collect::<Result<_>>()?;
+        let len = count(s, MAX_CHUNK_BYTES)?;
+        if s.len() < len {
+            return Err(Error::UnexpectedEof);
+        }
+        let (data, rest) = s.split_at(len);
+        *s = rest;
+        let data = data.to_vec();
+        // A block entity is at least its packed xz, y, type and an empty tag.
+        let n = read_count(s, 5)?;
+        let mut block_entities = Vec::with_capacity(n.min(64));
+        for _ in 0..n {
+            let packed = read_u8(s)?;
+            block_entities.push(BlockEntity {
+                x: packed >> 4,
+                z: packed & 15,
+                y: read_i16(s)?,
+                kind: read_var_int(s)?,
+                data: read_optional_network_nbt(s)?,
+            });
+        }
+        Ok(Self {
+            x,
+            z,
+            heightmaps,
+            data,
+            block_entities,
+            light: LightData::read(s)?,
         })
-    }
+    });
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,12 +335,10 @@ impl Packet for UnloadChunk {
         Ok(())
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        whole_body(r, |s| {
-            let z = read_i32(s)?;
-            Ok(Self { x: read_i32(s)?, z })
-        })
-    }
+    slice_body!(|s| {
+        let z = read_i32(s)?;
+        Ok(Self { x: read_i32(s)?, z })
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,35 +377,33 @@ impl Packet for ChunkBiomes {
         Ok(())
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        whole_body(r, |s| {
-            // A chunk is at least its two coordinates and a data length.
-            let n = read_count(s, 9)?;
-            let mut chunks = Vec::with_capacity(n.min(256));
-            for _ in 0..n {
-                let z = read_i32(s)?;
-                let x = read_i32(s)?;
-                let len = count(s, MAX_BIOME_DATA_BYTES)?;
-                if s.len() < len {
-                    return Err(Error::UnexpectedEof);
-                }
-                let (mut data, rest) = s.split_at(len);
-                *s = rest;
-                let mut biomes = Vec::new();
-                while !data.is_empty() {
-                    if biomes.len() >= MAX_SECTIONS {
-                        return Err(Error::TooManyEntries {
-                            len: biomes.len() + 1,
-                            max: MAX_SECTIONS,
-                        });
-                    }
-                    biomes.push(PalettedContainer::read(&mut data, SECTION_BIOMES, 4)?);
-                }
-                chunks.push(ChunkBiomeData { x, z, biomes });
+    slice_body!(|s| {
+        // A chunk is at least its two coordinates and a data length.
+        let n = read_count(s, 9)?;
+        let mut chunks = Vec::with_capacity(n.min(256));
+        for _ in 0..n {
+            let z = read_i32(s)?;
+            let x = read_i32(s)?;
+            let len = count(s, MAX_BIOME_DATA_BYTES)?;
+            if s.len() < len {
+                return Err(Error::UnexpectedEof);
             }
-            Ok(Self { chunks })
-        })
-    }
+            let (mut data, rest) = s.split_at(len);
+            *s = rest;
+            let mut biomes = Vec::new();
+            while !data.is_empty() {
+                if biomes.len() >= MAX_SECTIONS {
+                    return Err(Error::TooManyEntries {
+                        len: biomes.len() + 1,
+                        max: MAX_SECTIONS,
+                    });
+                }
+                biomes.push(PalettedContainer::read(&mut data, SECTION_BIOMES, 4)?);
+            }
+            chunks.push(ChunkBiomeData { x, z, biomes });
+        }
+        Ok(Self { chunks })
+    });
 }
 
 #[cfg(test)]

@@ -1,9 +1,6 @@
 //! The recipe book packets. Ids and layouts follow minecraft-data
 //! `pc/1.21.11`.
 
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::containers::SlotDisplay;
 use super::hud::{read_opt_plus_one, write_opt_plus_one};
 use super::slot::HolderSet;
@@ -301,20 +298,18 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                // An entry is far longer than a byte, but a byte bounds the count.
-                let count = read_count(s, 1)?;
-                let mut entries = Vec::with_capacity(count.min(256));
-                for _ in 0..count {
-                    entries.push(RecipeBookEntry::read(s)?);
-                }
-                Ok(Self {
-                    entries,
-                    replace: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            // An entry is far longer than a byte, but a byte bounds the count.
+            let count = read_count(s, 1)?;
+            let mut entries = Vec::with_capacity(count.min(256));
+            for _ in 0..count {
+                entries.push(RecipeBookEntry::read(s)?);
+            }
+            Ok(Self {
+                entries,
+                replace: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,16 +328,14 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let count = read_count(s, 1)?;
-                let mut display_ids = Vec::with_capacity(count.min(256));
-                for _ in 0..count {
-                    display_ids.push(read_var_int(s)?);
-                }
-                Ok(Self { display_ids })
-            })
-        }
+        slice_body!(|s| {
+            let count = read_count(s, 1)?;
+            let mut display_ids = Vec::with_capacity(count.min(256));
+            for _ in 0..count {
+                display_ids.push(read_var_int(s)?);
+            }
+            Ok(Self { display_ids })
+        });
     }
 
     /// Recipe Book Settings: crafting, furnace, blast furnace and smoker.
@@ -362,16 +355,14 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let mut books = [BookSetting::default(); 4];
-                for book in &mut books {
-                    book.open = read_bool(s)?;
-                    book.filtering = read_bool(s)?;
-                }
-                Ok(Self { books })
-            })
-        }
+        slice_body!(|s| {
+            let mut books = [BookSetting::default(); 4];
+            for book in &mut books {
+                book.open = read_bool(s)?;
+                book.filtering = read_bool(s)?;
+            }
+            Ok(Self { books })
+        });
     }
 
     /// Place Ghost Recipe: the server could not fill the grid, so the client
@@ -390,14 +381,12 @@ pub mod clientbound {
             self.display.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    display: RecipeDisplay::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                display: RecipeDisplay::read(s)?,
             })
-        }
+        });
     }
 }
 
@@ -422,15 +411,13 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    book: read_var_int(s)?,
-                    open: read_bool(s)?,
-                    filtering: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                book: read_var_int(s)?,
+                open: read_bool(s)?,
+                filtering: read_bool(s)?,
             })
-        }
+        });
     }
 
     /// Set Seen Recipe: the player has looked at a recipe.
@@ -447,13 +434,11 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    display_id: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                display_id: read_var_int(s)?,
             })
-        }
+        });
     }
 }
 

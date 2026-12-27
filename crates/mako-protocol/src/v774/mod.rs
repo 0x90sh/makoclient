@@ -1,5 +1,19 @@
 pub const PROTOCOL: i32 = 774;
 
+/// The reading half of a `Packet` impl, from one function over the body's bytes. `decode` runs it
+/// on the payload itself; only `decode_body` has to gather the bytes of its reader first.
+macro_rules! slice_body {
+    ($read:expr) => {
+        fn decode_body<R: std::io::Read>(r: &mut R) -> crate::error::Result<Self> {
+            crate::v774::configuration::whole_body(r, $read)
+        }
+
+        fn decode(payload: &[u8]) -> crate::error::Result<Self> {
+            crate::v774::configuration::whole_payload(payload, Self::ID, $read)
+        }
+    };
+}
+
 pub mod chat_sign;
 pub mod chunk;
 pub mod command_sign;

@@ -1,6 +1,3 @@
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::hud::{check_len, read_opt_nbt, read_opt_plus_one, write_opt_nbt, write_opt_plus_one};
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::{BlockPos, GlobalPos};
@@ -519,29 +516,27 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let entity_id = read_var_int(s)?;
-                let mut entries = Vec::new();
-                loop {
-                    let index = read_u8(s)?;
-                    if index == METADATA_END {
-                        break;
-                    }
-                    if entries.len() >= MAX_METADATA_ENTRIES {
-                        return Err(Error::TooManyEntries {
-                            len: entries.len() + 1,
-                            max: MAX_METADATA_ENTRIES,
-                        });
-                    }
-                    entries.push(EntityDataEntry {
-                        index,
-                        value: EntityDataValue::read(s)?,
+        slice_body!(|s| {
+            let entity_id = read_var_int(s)?;
+            let mut entries = Vec::new();
+            loop {
+                let index = read_u8(s)?;
+                if index == METADATA_END {
+                    break;
+                }
+                if entries.len() >= MAX_METADATA_ENTRIES {
+                    return Err(Error::TooManyEntries {
+                        len: entries.len() + 1,
+                        max: MAX_METADATA_ENTRIES,
                     });
                 }
-                Ok(Self { entity_id, entries })
-            })
-        }
+                entries.push(EntityDataEntry {
+                    index,
+                    value: EntityDataValue::read(s)?,
+                });
+            }
+            Ok(Self { entity_id, entries })
+        });
     }
 }
 
