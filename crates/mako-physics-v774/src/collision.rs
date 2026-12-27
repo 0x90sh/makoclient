@@ -998,6 +998,9 @@ pub struct CollisionResult {
 
 fn collect_boxes(query: &Aabb, world: &impl CollisionWorld, out: &mut Vec<Aabb>) {
     out.clear();
+    if !query.is_searchable() {
+        return;
+    }
     let min_x = floor_double(query.min_x - COLLISION_EPSILON) - 1;
     let max_x = floor_double(query.max_x + COLLISION_EPSILON) + 1;
     let min_y = floor_double(query.min_y - COLLISION_EPSILON) - 1;
@@ -1063,7 +1066,11 @@ pub(crate) fn collide_with(
     scratch: &mut Vec<Aabb>,
 ) -> [f64; 3] {
     let [dx, dy, dz] = step;
-    collect_boxes(&aabb.expand_towards(dx, dy, dz), world, scratch);
+    let swept = aabb.expand_towards(dx, dy, dz);
+    if !swept.is_searchable() || (dx + dy + dz).is_nan() {
+        return [0.0; 3];
+    }
+    collect_boxes(&swept, world, scratch);
     collide_axes(aabb, dx, dy, dz, scratch).into()
 }
 
@@ -1077,6 +1084,17 @@ pub fn collide_swept(
     world: &impl CollisionWorld,
 ) -> CollisionResult {
     let expanded = aabb.expand_towards(dx, dy, dz);
+    if !expanded.is_searchable() || (dx + dy + dz).is_nan() {
+        return CollisionResult {
+            dx: 0.0,
+            dy: 0.0,
+            dz: 0.0,
+            collided_x: true,
+            collided_y: true,
+            collided_z: true,
+            horizontal_collision: true,
+        };
+    }
     let mut boxes = Vec::new();
     collect_boxes(&expanded, world, &mut boxes);
     // A block the move does not reach must not swallow a step below the epsilon
