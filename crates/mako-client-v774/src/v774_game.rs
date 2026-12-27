@@ -7056,6 +7056,7 @@ impl Game {
             left_handed,
             skin_parts,
             using: local.use_hand(),
+            stuck: local.stuck(),
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),

@@ -1374,6 +1374,8 @@ pub struct OwnView<'a> {
     pub skin_parts: u8,
     /// The hand an item is in use in (`true`: the off hand).
     pub using: Option<bool>,
+    /// The arrows and the bee stings in the body.
+    pub stuck: [i32; 2],
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1687,6 +1689,9 @@ impl EntitiesV774Client {
         entity
             .metadata
             .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
+        for (index, count) in [META_ARROWS, META_STINGS].into_iter().zip(view.stuck) {
+            entity.metadata.insert(index, EntityDataValue::Int(count));
+        }
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -2660,14 +2665,11 @@ impl EntitiesV774Client {
     /// The arrows and stings in a player's or mannequin's body, by the numbers the server counts.
     fn draw_stuck(
         &mut self,
-        world: &World,
         entity: &mako_world_v774::Entity,
         model: &MobModel,
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        // The own body carries what the server says of the local player.
-        let told = world.entities.get(entity.id).unwrap_or(entity);
         for (kind, index, cell, size) in [
             (Stuck::Arrow, META_ARROWS, 0, PROJECTILE_TEX_SIZE),
             (
@@ -2677,7 +2679,7 @@ impl EntitiesV774Client {
                 STING_TEX_SIZE,
             ),
         ] {
-            let Some(EntityDataValue::Int(count)) = told.metadata.get(&index) else {
+            let Some(EntityDataValue::Int(count)) = entity.metadata.get(&index) else {
                 continue;
             };
             let slot = projectile_start() + cell;
@@ -3283,7 +3285,7 @@ impl EntitiesV774Client {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         if humanoid {
-            self.draw_stuck(world, entity, model, brightness, mesh);
+            self.draw_stuck(entity, model, brightness, mesh);
         }
         let shadow = Shadow {
             feet: absolute,
@@ -3442,6 +3444,7 @@ mod tests {
             invisible: false,
             left_handed: false,
             using: None,
+            stuck: [0; 2],
             skin_parts: 0x7e,
             equipment: [&empty; 6],
         }));
