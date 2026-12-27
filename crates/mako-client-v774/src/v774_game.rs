@@ -1136,7 +1136,7 @@ impl Game {
         let shots = match crate::v774_shots::Shots::from_env() {
             Ok(Some(mut shots)) => {
                 options.gui_scale = crate::v774_shots::GUI_SCALE;
-                options.fov = crate::v774_shots::FOV;
+                options.fov = shots.fov();
                 options.apply_lines(shots.options_text());
                 match MinecraftDir::locate()
                     .ok()

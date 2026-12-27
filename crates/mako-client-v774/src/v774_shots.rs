@@ -51,9 +51,9 @@ use crate::v774_edit::Mods;
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
 
-/// Vanilla GUI scale 2 and FOV 70 on both sides.
+/// Vanilla GUI scale 2 and, when the scenario has no `fov`, FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
-pub const FOV: f32 = 70.0;
+const FOV: f32 = 70.0;
 
 /// The components of a scenario stack's `damage`, `ench`, `unbreakable` and
 /// `bundle`; enchantment ids are in the oracle's registry order.
@@ -640,6 +640,7 @@ pub struct Shots {
     /// The scenario's off hand item.
     offhand: Option<String>,
     offhand_count: i32,
+    fov: f32,
     /// The scenario's window, [`WINDOW`] without one.
     pub window: (u32, u32),
     /// Hotbar slots whose item a `custom_name` renames.
@@ -1511,6 +1512,7 @@ impl Shots {
                 }
             }),
             offhand_count: json["offhand"]["count"].as_i64().unwrap_or(1) as i32,
+            fov: json["fov"].as_f64().map_or(FOV, |fov| fov as f32),
             window: match (json["window"][0].as_u64(), json["window"][1].as_u64()) {
                 (Some(width), Some(height)) => (width as u32, height as u32),
                 _ => WINDOW,
@@ -1734,6 +1736,11 @@ impl Shots {
     /// `options.txt` lines the scenario sets before the game starts.
     pub fn options_text(&self) -> &str {
         &self.options_text
+    }
+
+    /// The field of view the scenario sets.
+    pub fn fov(&self) -> f32 {
+        self.fov
     }
 
     /// The track title of the toast a scenario holds on screen.
@@ -3643,7 +3650,10 @@ impl Shots {
                 }));
             }
             // `tp @p x y z [yaw pitch]`: moves the camera player.
-            ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
+            ("tp", target)
+                if (target == "@p" || target.starts_with("@p[name=!"))
+                    && word(2).parse::<f64>().is_ok() =>
+            {
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
                 out.push(PlayEvent::Position(play_cb::SyncPosition {
                     teleport_id: TELEPORT_ID + 200,
@@ -3923,6 +3933,15 @@ impl Shots {
                 }));
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
+            ("item", "replace") if self.fakes.iter().any(|f| f.name == word(3)) => {
+                let stack = Self::item_slot(items, word(6), 1).context("unknown item")?;
+                let hand = u8::from(word(4) == "weapon.offhand");
+                let entity = self.fakes.iter().find(|f| f.name == word(3));
+                out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                    entity_id: entity.and_then(|f| f.entity).context("no such player")?,
+                    slots: vec![(hand, stack)],
+                }));
+            }
             ("item", "replace") => {
                 let slot = match word(4) {
                     "weapon.offhand" => OFFHAND_MENU,
