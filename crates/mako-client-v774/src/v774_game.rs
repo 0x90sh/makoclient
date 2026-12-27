@@ -5011,6 +5011,7 @@ impl Game {
         let zoom_playing = self.playing();
         let toast_now = self.toast_clock(now);
         let bundle_hover = self.bundle_hovered();
+        let in_harness = self.in_harness();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -5693,7 +5694,7 @@ impl Game {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
             }
             if input.attack_indicator == AttackIndicator::Crosshair
-                && input.grabbed
+                && (input.grabbed || in_harness)
                 && input.attack_strength >= 1.0
             {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
