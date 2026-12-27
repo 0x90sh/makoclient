@@ -1466,6 +1466,10 @@ fn cloud_settings(options: &GameOptions) -> CloudSettings {
     }
 }
 
+fn connection_ended(reason: &str) -> anyhow::Error {
+    crate::connect_error::ConnectionEnded(format!("the 1.21.11 connection ended: {reason}")).into()
+}
+
 /// Joins with the saved options; used off the main thread by the title screen.
 pub fn connect_saved(target: &Target) -> Result<Net> {
     connect(
@@ -3182,9 +3186,11 @@ impl Game {
                     self.outgoing.clear();
                     self.local.leave_world();
                     // The packs stay, like the answer to the question about them (`packs_transfer`
-                    // in `scenarios/1.21.11-network`); the lines of the chat go.
+                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
+                    // pause menu go.
                     self.leave_for(Label::Transferring);
                     self.chat.clear_messages();
+                    self.server_screens.clear_links();
                 }
                 Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
@@ -3204,7 +3210,7 @@ impl Game {
                     if self.shell {
                         self.exit = Some(Exit::Menu(Some(reason.to_string())));
                     } else {
-                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        self.failure = Some(connection_ended(&reason.to_string()));
                         event_loop.exit();
                     }
                     return;
@@ -7227,6 +7233,9 @@ impl Game {
         self.sounds.stop_all_records();
         self.titles = Default::default();
         self.elder = Default::default();
+        // The recipes and advancements go, the server's links in the pause menu stay
+        // (`leftovers_reconfigure` in `scenarios/1.21.11-network`).
+        self.recipe_book = RecipeBookUi::new();
         self.advancements = Default::default();
         self.op_level = 0;
         self.spawn = None;
@@ -7532,7 +7541,7 @@ impl Game {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
             } else {
-                self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                self.failure = Some(connection_ended(&reason));
                 event_loop.exit();
             }
         }
