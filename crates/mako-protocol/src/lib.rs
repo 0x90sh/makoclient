@@ -5,6 +5,8 @@ pub mod crypto;
 pub mod error;
 pub mod frame;
 pub mod lan;
+#[cfg(test)]
+mod mutation;
 pub mod nbt;
 pub mod packet;
 pub mod play;
