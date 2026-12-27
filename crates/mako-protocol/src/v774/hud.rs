@@ -2096,7 +2096,6 @@ pub mod serverbound {
     /// The number of the server tick times in [`DebugSubscriptionRequest`] (recorded from the real
     /// client, oracle run 52142511949).
     pub const DEBUG_TICK_TIMES: i32 = 0;
-    const MAX_DEBUG_SUBSCRIPTIONS: usize = 64;
 
     /// The debug samples the client wants from now on; an empty list ends them.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2108,7 +2107,7 @@ pub mod serverbound {
         const ID: i32 = 0x16;
 
         fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
-            write_var_int(out, self.samples.len() as i32);
+            write_count(out, self.samples.len())?;
             for sample in &self.samples {
                 write_var_int(out, *sample);
             }
@@ -2117,13 +2116,7 @@ pub mod serverbound {
 
         fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
             whole_body(r, |s| {
-                let count = usize::try_from(read_var_int(s)?).unwrap_or(usize::MAX);
-                if count > MAX_DEBUG_SUBSCRIPTIONS {
-                    return Err(Error::LengthOutOfRange {
-                        len: count as i64,
-                        max: MAX_DEBUG_SUBSCRIPTIONS,
-                    });
-                }
+                let count = read_count(s, 1)?;
                 let samples = (0..count)
                     .map(|_| read_var_int(s))
                     .collect::<Result<_>>()?;
