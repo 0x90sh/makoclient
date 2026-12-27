@@ -1200,15 +1200,6 @@ impl BindRef {
             Self::Modern(which) => which.default_bind(),
         }
     }
-
-    fn category(self) -> BindCategory {
-        match self {
-            Self::Shared(action) => {
-                v774_settings::shared_category(action).unwrap_or(BindCategory::Misc)
-            }
-            Self::Modern(which) => which.category(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
