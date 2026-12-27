@@ -1,0 +1,10 @@
+version:4671
+guiScale:2
+renderDistance:8
+maxFps:60
+enableVsync:false
+pauseOnLostFocus:false
+tutorialStep:none
+joinedFirstServer:true
+onboardAccessibility:false
+skipMultiplayerWarning:true
