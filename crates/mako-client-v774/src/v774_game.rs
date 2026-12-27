@@ -580,6 +580,75 @@ struct PreviewInput {
 
 const OFF_HAND_MENU: usize = 45;
 
+type Place = Option<(String, [i32; 3])>;
+
+/// A player head in the default skin of this index.
+fn default_head_icon(
+    read: &mut crate::v774_icons::Reader,
+    index: &str,
+) -> Option<mako_assets::Image> {
+    let skin = read(&entities::default_skin_path(index.parse().unwrap_or(15)))?;
+    let skin = mako_assets::decode_png(&skin).ok()?;
+    crate::v774_icons::build_head_icon(read, &skin)
+}
+
+fn death_place(spawn: &mako_protocol::v774::play::SpawnInfo) -> Place {
+    spawn.death.as_ref().map(|place| {
+        let at = place.block_pos();
+        (place.dimension.clone(), [at.x, at.y, at.z])
+    })
+}
+
+/// What the clock and the compasses follow; `places` are the world spawn and the last death.
+fn dial_view<'a>(
+    dimension: &'a str,
+    local: &LocalPlayer,
+    day_time: f64,
+    places: [&'a Place; 2],
+) -> crate::v774_dynamic_icons::DialView<'a> {
+    let [x, _, z] = local.position();
+    let [spawn, death] = places.map(|place| {
+        place
+            .as_ref()
+            .map(|(dimension, at)| (dimension.as_str(), at[0], at[2]))
+    });
+    crate::v774_dynamic_icons::DialView {
+        dimension,
+        player: (x, z),
+        yaw: local.yaw(),
+        day_time,
+        spawn,
+        death,
+    }
+}
+
+/// The model of a clock or compass in the hand, with its needle where the slot's icon has it.
+fn dial_model(
+    slot: &Slot,
+    world: &World,
+    dials: &mut crate::v774_dynamic_icons::Dials,
+    view: &crate::v774_dynamic_icons::DialView<'_>,
+) -> Option<&'static str> {
+    let name = Some(slot)
+        .filter(|slot| !slot.is_empty())
+        .and_then(|slot| world.item_name(slot.item_id))?;
+    let tracker = slot.added.iter().find_map(|c| match c {
+        mako_protocol::v774::slot::DataComponent::LodestoneTracker(tracker) => Some(tracker),
+        _ => None,
+    });
+    let dial = match tracker.filter(|_| name == "minecraft:compass") {
+        Some(tracker) => match &tracker.target {
+            Some(target) => {
+                let at = target.block_pos();
+                dials.lodestone(view, &target.dimension, (at.x, at.z))
+            }
+            None => dials.lodestone(view, "", (0, 0)),
+        },
+        None => dials.dial(name)?,
+    };
+    Some(dial.model())
+}
+
 /// Keeps the GUI player model current (inventory preview, paper doll). It is a GPU model drawn
 /// with the GUI projection (the world's own player mesh); its quads are rebuilt only when the
 /// skin, the armour, the look or the scale change, and nothing is drawn otherwise.
@@ -1106,6 +1175,7 @@ pub struct Game {
     displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    head_icons: entities::head_icons::HeadIcons,
     icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
@@ -1116,9 +1186,10 @@ pub struct Game {
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i64,
     /// The world spawn the compass points at: its dimension and block.
-    spawn: Option<(String, [i32; 3])>,
-    clock_needle: crate::v774_dynamic_icons::Needle,
-    compass_needle: crate::v774_dynamic_icons::Needle,
+    spawn: Place,
+    dials: crate::v774_dynamic_icons::Dials,
+    /// Where the player last died, as the server tells on joining and respawning.
+    last_death: Place,
     /// What the inventory's player model was last built from (0: nothing).
     preview_shown: u64,
     /// The permission level the server sent for the player.
@@ -1441,6 +1512,7 @@ impl Game {
             sign_text: SignTexts::default(),
             displays: Displays::default(),
             banners: banners::Banners::default(),
+            head_icons: Default::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
@@ -1448,8 +1520,8 @@ impl Game {
             loom_flags: u64::MAX,
             stand_shown: -2,
             spawn: None,
-            clock_needle: Default::default(),
-            compass_needle: Default::default(),
+            dials: Default::default(),
+            last_death: None,
             preview_shown: 0,
             op_level: 0,
             creative_memory: (Some(0), false),
@@ -3630,6 +3702,7 @@ impl Game {
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 self.chat.set_levels(login.world_names.clone());
                 self.server_reduces_debug = login.reduced_debug_info;
+                self.last_death = death_place(&login.spawn);
                 #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
                 let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
                 #[cfg(feature = "dev")]
@@ -3765,6 +3838,7 @@ impl Game {
                 self.hud.locator.respawned();
                 let left =
                     std::mem::replace(&mut self.dimension_name, respawn.spawn.dimension.clone());
+                self.last_death = death_place(&respawn.spawn);
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
                     respawn.spawn.dimension,
@@ -5804,9 +5878,19 @@ impl Game {
                         .light_at(&self.world, self.local.eye().as_vec3(), 0.0);
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
-                let name = |slot: &Slot| {
+                let view = dial_view(
+                    &self.dimension_name,
+                    &self.local,
+                    self.day.time(),
+                    [&self.spawn, &self.last_death],
+                );
+                let dials = &mut self.dials;
+                let mut name = |slot: &Slot| {
                     if slot.is_empty() {
                         return None;
+                    }
+                    if let Some(dial) = dial_model(slot, &self.world, dials, &view) {
+                        return Some(dial.into());
                     }
                     let name = self.world.item_name(slot.item_id)?;
                     let loaded = v774_item_use::loaded_crossbow_model(name, slot, |id| {
@@ -5857,10 +5941,12 @@ impl Game {
                     .flatten();
                 let bake = |name: &str| {
                     let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID)
-                        .ok()?
-                        .with_packs(v774_packs::current_stack())
-                        .held_item_v774(name)
+                    let version = dir.version(VERSION_ID).ok()?;
+                    let mut version = version.with_packs(v774_packs::current_stack());
+                    match crate::v774_dynamic_icons::frame_model(name) {
+                        Some(model) => version.held_model_v774(&model),
+                        None => version.held_item_v774(name),
+                    }
                 };
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
@@ -6439,71 +6525,24 @@ impl Game {
             }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
-            // The clock and compass frames of this moment (overworld only: elsewhere both spin
-            // at random, which is not measured, so they keep frame 0).
-            let in_overworld = self.dimension_name == "minecraft:overworld";
+            let head_icons = &mut self.head_icons;
             use crate::v774_dynamic_icons as dynamic;
-            let needle_ticks = f64::from(dt) * 20.0;
-            let clock_frame = if in_overworld {
-                let target = dynamic::clock_angle(self.day.time().rem_euclid(24000.0));
-                let angle = self
-                    .clock_needle
-                    .advance(needle_ticks, target, dynamic::CLOCK_SPRING);
-                Some(dynamic::clock_frame(angle))
-            } else {
-                // Measured (run 50613421111, 80 ticks in the Nether and the End): frame 0.
-                self.clock_needle.reset();
-                Some(0)
-            };
-            let [player_x, _, player_z] = self.local.position();
-            let compass_target = self
-                .spawn
-                .as_ref()
-                .filter(|(dimension, _)| *dimension == self.dimension_name)
-                .map(|(_, at)| {
-                    dynamic::compass_angle((player_x, player_z), self.local.yaw(), (at[0], at[2]))
-                });
-            let compass_frame = match compass_target {
-                Some(target) => {
-                    let angle =
-                        self.compass_needle
-                            .advance(needle_ticks, target, dynamic::COMPASS_SPRING);
-                    Some(dynamic::compass_frame(angle))
-                }
-                None => {
-                    // No spawn in this dimension: measured at frame 8 for 80 ticks (same run).
-                    self.compass_needle.reset();
-                    Some(8)
-                }
-            };
-            let dimension_now = self.dimension_name.as_str();
-            let player_yaw = self.local.yaw();
+            let dial_view = dial_view(
+                &self.dimension_name,
+                &self.local,
+                self.day.time(),
+                [&self.spawn, &self.last_death],
+            );
+            let dials = &mut self.dials;
+            dials.advance_to(self.local.screen_time(), &dial_view);
             let mut icon_slot = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
-                let frame = match name {
-                    "minecraft:clock" => clock_frame,
-                    "minecraft:compass" => compass_frame,
-                    _ => None,
+                let dial = match dynamic::parse_lodestone_key(name) {
+                    Some((dimension, x, z)) => Some(dials.lodestone(&dial_view, dimension, (x, z))),
+                    None => dials.dial(name),
                 };
-                let lodestone = crate::v774_dynamic_icons::parse_lodestone_key(name)
-                    .filter(|(dimension, ..)| *dimension == dimension_now)
-                    .map(|(_, x, z)| {
-                        dynamic::compass_frame(dynamic::compass_angle(
-                            (player_x, player_z),
-                            player_yaw,
-                            (x, z),
-                        ))
-                    });
-                let item = if lodestone.is_some() {
-                    "minecraft:compass"
-                } else {
-                    name
-                };
-                if let Some(texture) = lodestone
-                    .or(frame)
-                    .and_then(|frame| crate::v774_dynamic_icons::frame_texture(item, frame))
-                {
+                if let Some(texture) = dial.map(dynamic::Dial::texture) {
                     return icon_cache.slot_with(&texture.clone(), &mut upload, |read| {
                         crate::v774_icons::build_frame_icon(read, &texture)
                     });
@@ -6518,6 +6557,38 @@ impl Game {
                     }),
                     Some((_, state)) if state.starts_with("state:") => {
                         icon_cache.slot(name, &mut upload)
+                    }
+                    // The default skin stands in while the head's own loads.
+                    Some((item, layers)) if layers.starts_with("head:") => {
+                        let (index, textures) = layers["head:".len()..].split_once(':')?;
+                        match head_icons.skin(textures) {
+                            Some((hash, skin)) => {
+                                let key = format!("{item}|skin:{hash}");
+                                icon_cache.slot_with(&key, &mut upload, |read| {
+                                    crate::v774_icons::build_head_icon(read, skin)
+                                })
+                            }
+                            None => {
+                                let key = format!("{item}|default:{index}");
+                                icon_cache.slot_with(&key, &mut upload, |read| {
+                                    default_head_icon(read, index)
+                                })
+                            }
+                        }
+                    }
+                    Some((item, layers)) if layers.starts_with("skin:") => {
+                        let index = &layers["skin:".len()..];
+                        let key = format!("{item}|default:{index}");
+                        icon_cache
+                            .slot_with(&key, &mut upload, |read| default_head_icon(read, index))
+                    }
+                    Some((_, layers)) if layers.starts_with("texture:") => {
+                        icon_cache.slot_with(name, &mut upload, |read| {
+                            crate::v774_icons::build_textured_head_icon(
+                                read,
+                                &layers["texture:".len()..],
+                            )
+                        })
                     }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
@@ -6733,7 +6804,11 @@ impl Game {
                     let open = lookups
                         .item_name(stack.item_id)
                         .zip(lookups.item_name(picked.item_id))
-                        .and_then(|(bag, item)| resolve.icon(&format!("open|{bag}|{item}")));
+                        .and_then(|(bag, item)| {
+                            let tint = crate::v774_hand::stack_colour(item, picked, lookups)
+                                .map_or_else(String::new, |tint| format!("|tint:{tint:06x}"));
+                            resolve.icon(&format!("open|{bag}|{item}{tint}"))
+                        });
                     if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {
                         if container {
                             self.containers.set_icon(menu, open);
