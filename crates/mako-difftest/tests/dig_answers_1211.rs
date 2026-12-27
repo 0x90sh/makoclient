@@ -80,7 +80,7 @@ fn build_world(scenario: &Value, blocks: &BlockRegistry) -> Result<World> {
                 // The upper half is the number before the lower one.
                 lower - BlockState::from(half.starts_with("upper"))
             }),
-            None => blocks.default_state(name.split('[').next().unwrap()),
+            None => blocks.default_state(name.split_once('[').map_or(name, |(name, _)| name)),
         }
         .ok_or("no such test block")?;
         for x in from[0]..=to[0] {
