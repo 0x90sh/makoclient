@@ -216,12 +216,7 @@ impl DroppedItems {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
-                    let name = if hand == super::worn_head::HEAD {
-                        &name
-                    } else {
-                        hand_model(&name)
-                    };
-                    self.ensure(name, bake);
+                    self.ensure(hand_model(&name), bake);
                 }
             }
             let Some(kind) = world.entity_name(entity.id) else {

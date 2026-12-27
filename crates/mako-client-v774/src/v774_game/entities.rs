@@ -2229,7 +2229,8 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item) {
-                self.dropped.draw_worn(item, matrix, 0.0, brightness, mesh);
+                self.dropped
+                    .draw_worn(hand_model(item), matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -2880,11 +2881,12 @@ impl EntitiesV774Client {
                 if let Some((stack, context)) = display::item(entity)
                     && let Some(name) = item_look(world, stack)
                 {
-                    // In the four hand contexts, the model the hand shows.
-                    let name = if (1..=4).contains(&context) {
-                        hand_model(&name)
-                    } else {
+                    // The flat model is for the ground, frames and menus only, says the item's
+                    // own file.
+                    let name = if (6..=8).contains(&context) {
                         &name
+                    } else {
+                        hand_model(&name)
                     };
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
