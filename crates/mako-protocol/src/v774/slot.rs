@@ -6,10 +6,11 @@ use super::nbt::{
     Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt, write_optional_network_nbt,
 };
 use super::play::GlobalPos;
+use super::wire::{read_string, read_var_int};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i16, read_i32, read_string, read_u8,
-    read_uuid, read_var_int, write_bool, write_f32, write_f64, write_i16, write_i32, write_string,
-    write_u8, write_uuid, write_var_int,
+    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i16, read_i32, read_u8, read_uuid,
+    write_bool, write_f32, write_f64, write_i16, write_i32, write_string, write_u8, write_uuid,
+    write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -250,7 +251,7 @@ impl PlayerSkinPatch {
             body: read_opt(r, |s| read_string(s, MAX_STRING_CHARS))?,
             cape: read_opt(r, |s| read_string(s, MAX_STRING_CHARS))?,
             elytra: read_opt(r, |s| read_string(s, MAX_STRING_CHARS))?,
-            model: read_opt(r, |s| read_var_int(s))?,
+            model: read_opt(r, read_var_int)?,
         })
     }
 
@@ -1229,9 +1230,7 @@ impl DataComponent {
             })),
             6 => Ok(Self::CustomName(read_network_nbt(r)?)),
             7 => Ok(Self::MinimumAttackCharge(read_f32(r)?)),
-            8 => Ok(Self::DamageType(EitherHolder::read_with(r, |s| {
-                read_var_int(s)
-            })?)),
+            8 => Ok(Self::DamageType(EitherHolder::read_with(r, read_var_int)?)),
             9 => Ok(Self::ItemName(read_network_nbt(r)?)),
             10 => Ok(Self::ItemModel(read_string(r, MAX_STRING_CHARS)?)),
             11 => Ok(Self::Lore(read_list(r, read_network_nbt)?)),
@@ -1255,7 +1254,7 @@ impl DataComponent {
             }))),
             18 => Ok(Self::TooltipDisplay(TooltipDisplay {
                 hide_tooltip: read_bool(r)?,
-                hidden_components: read_vec(r, MAX_COMPONENTS, |s| read_var_int(s))?,
+                hidden_components: read_vec(r, MAX_COMPONENTS, read_var_int)?,
             })),
             19 => Ok(Self::RepairCost(read_var_int(r)?)),
             20 => Ok(Self::CreativeSlotLock),
@@ -1333,7 +1332,7 @@ impl DataComponent {
                 Slot::read_depth(s, depth)
             })?)),
             49 => Ok(Self::PotionContents(Box::new(PotionContents {
-                potion_id: read_opt(r, |s| read_var_int(s))?,
+                potion_id: read_opt(r, read_var_int)?,
                 custom_color: read_opt(r, |s| read_i32(s))?,
                 custom_effects: read_list(r, PotionEffect::read)?,
                 custom_name: read_opt(r, |s| read_string(s, MAX_STRING_CHARS))?,
@@ -1418,7 +1417,7 @@ impl DataComponent {
                 })
             })?)),
             71 => Ok(Self::BaseColor(read_var_int(r)?)),
-            72 => Ok(Self::PotDecorations(read_list(r, |s| read_var_int(s))?)),
+            72 => Ok(Self::PotDecorations(read_list(r, read_var_int)?)),
             73 => Ok(Self::Container(read_vec(r, MAX_CONTAINER_SLOTS, |s| {
                 Slot::read_depth(s, depth)
             })?)),
@@ -1452,12 +1451,13 @@ impl DataComponent {
             90 => Ok(Self::RabbitVariant(read_var_int(r)?)),
             91 => Ok(Self::PigVariant(read_var_int(r)?)),
             92 => Ok(Self::CowVariant(read_var_int(r)?)),
-            93 => Ok(Self::ChickenVariant(EitherHolder::read_with(r, |s| {
-                read_var_int(s)
-            })?)),
+            93 => Ok(Self::ChickenVariant(EitherHolder::read_with(
+                r,
+                read_var_int,
+            )?)),
             94 => Ok(Self::ZombieNautilusVariant(EitherHolder::read_with(
                 r,
-                |s| read_var_int(s),
+                read_var_int,
             )?)),
             95 => Ok(Self::FrogVariant(read_var_int(r)?)),
             96 => Ok(Self::HorseVariant(read_var_int(r)?)),

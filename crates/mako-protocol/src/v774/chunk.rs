@@ -1,8 +1,8 @@
 use super::nbt::{Nbt, read_optional_network_nbt, write_network_nbt};
+use super::wire::read_var_int;
 use super::{read_count, write_count};
 use crate::codec::{
-    read_i16, read_i32, read_i64, read_u8, read_var_int, write_i16, write_i32, write_i64, write_u8,
-    write_var_int,
+    read_i16, read_i32, read_i64, read_u8, write_i16, write_i32, write_i64, write_u8, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;

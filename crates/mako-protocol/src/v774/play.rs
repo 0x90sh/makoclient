@@ -5,12 +5,12 @@ use super::hud::{SoundHolder, read_opt_nbt, write_opt_nbt};
 use super::login;
 use super::metadata::Particle;
 use super::nbt::{Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt};
+use super::wire::{read_string, read_var_int, read_var_long};
 use super::{read_count, write_count};
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i16, read_i32, read_i64,
-    read_remaining, read_string, read_u8, read_uuid, read_var_int, read_var_long, write_bool,
-    write_f32, write_f64, write_i8, write_i16, write_i32, write_i64, write_string, write_u8,
-    write_uuid, write_var_int, write_var_long,
+    read_remaining, read_u8, read_uuid, write_bool, write_f32, write_f64, write_i8, write_i16,
+    write_i32, write_i64, write_string, write_u8, write_uuid, write_var_int, write_var_long,
 };
 use crate::error::{Error, Result};
 use crate::packet::{Packet, packet_id};
@@ -2308,11 +2308,11 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+        slice_body!(|s| {
             Ok(Self {
-                teleport_id: read_var_int(r)?,
+                teleport_id: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]

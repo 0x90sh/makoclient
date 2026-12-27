@@ -8,10 +8,11 @@
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::BlockPos;
 use super::slot::Slot;
+use super::wire::{read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_i32, read_i64, read_string, read_var_int, write_bool, write_f32,
-    write_i32, write_i64, write_string, write_var_int,
+    read_bool, read_f32, read_i32, read_i64, write_bool, write_f32, write_i32, write_i64,
+    write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;

@@ -3,8 +3,9 @@
 //! effect choice. Ids and layouts follow minecraft-data `pc/1.21.11`.
 
 use super::slot::{HolderSet, MAX_SLOT_DEPTH, RegistryHolder, Slot, TrimPatternData};
+use super::wire::{read_string, read_var_int};
 use super::{read_count, write_count};
-use crate::codec::{MAX_STRING_CHARS, read_string, read_var_int, write_string, write_var_int};
+use crate::codec::{MAX_STRING_CHARS, write_string, write_var_int};
 use crate::error::{Error, Result};
 use crate::packet::Packet;
 

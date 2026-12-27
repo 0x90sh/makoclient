@@ -31,6 +31,7 @@ pub mod record;
 pub mod screens;
 pub mod session;
 pub mod slot;
+mod wire;
 
 pub use chat_sign::ChatKeys;
 pub use session::{
@@ -38,8 +39,9 @@ pub use session::{
     PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect,
 };
 
-use crate::codec::{read_var_int, write_var_int};
+use crate::codec::write_var_int;
 use crate::error::{Error, Result};
+use wire::read_var_int;
 
 /// Reads the VarInt length of an array whose elements each take at least
 /// `min_bytes` bytes on the wire.

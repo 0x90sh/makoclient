@@ -8,10 +8,11 @@ use super::nbt::{
     Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt, write_optional_network_nbt,
 };
 use super::play::BlockPos;
+use super::wire::{read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_f64, read_i32, read_i64, read_string, read_var_int, write_bool,
-    write_f32, write_f64, write_i32, write_i64, write_string, write_var_int,
+    read_bool, read_f32, read_f64, read_i32, read_i64, write_bool, write_f32, write_f64, write_i32,
+    write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -281,7 +282,7 @@ impl DebugData {
                 potential_pois: read_list(r, 8, read_pos)?,
             })),
             3 => Self::Breeze {
-                attack_target: read_opt(r, |s| read_var_int(s))?,
+                attack_target: read_opt(r, read_var_int)?,
                 jump_target: read_opt(r, read_pos)?,
             },
             4 => Self::GoalSelectors(read_list(r, 3, |s| {

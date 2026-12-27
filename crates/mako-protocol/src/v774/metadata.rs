@@ -5,10 +5,11 @@ use super::slot::{
     PaintingVariantData, RegistryHolder, ResolvableProfile, Slot, read_list, read_opt, write_list,
     write_opt,
 };
+use super::wire::{read_string, read_var_int, read_var_long};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i32, read_i64, read_string,
-    read_u8, read_uuid, read_var_int, read_var_long, write_bool, write_f32, write_f64, write_i8,
-    write_i32, write_i64, write_string, write_u8, write_uuid, write_var_int, write_var_long,
+    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i32, read_i64, read_u8,
+    read_uuid, write_bool, write_f32, write_f64, write_i8, write_i32, write_i64, write_string,
+    write_u8, write_uuid, write_var_int, write_var_long,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;

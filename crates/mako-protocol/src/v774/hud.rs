@@ -2,12 +2,12 @@ use std::io::Read;
 
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::BlockPos;
+use super::wire::{read_byte_array, read_string, read_var_int, read_var_long};
 use super::{read_count, write_count};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_byte_array, read_f32, read_f64, read_i8, read_i32, read_i64,
-    read_string, read_u8, read_uuid, read_var_int, read_var_long, write_bool, write_byte_array,
-    write_f32, write_f64, write_i8, write_i32, write_i64, write_string, write_u8, write_uuid,
-    write_var_int, write_var_long,
+    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i32, read_i64, read_u8,
+    read_uuid, write_bool, write_byte_array, write_f32, write_f64, write_i8, write_i32, write_i64,
+    write_string, write_u8, write_uuid, write_var_int, write_var_long,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;

@@ -4,10 +4,9 @@
 use super::containers::SlotDisplay;
 use super::hud::{read_opt_plus_one, write_opt_plus_one};
 use super::slot::HolderSet;
+use super::wire::read_var_int;
 use super::{read_count, write_count};
-use crate::codec::{
-    read_bool, read_f32, read_u8, read_var_int, write_bool, write_f32, write_u8, write_var_int,
-};
+use crate::codec::{read_bool, read_f32, read_u8, write_bool, write_f32, write_u8, write_var_int};
 use crate::error::{Error, Result};
 use crate::packet::Packet;
 
