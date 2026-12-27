@@ -130,6 +130,6 @@ fn fs_charge(v: VertexOut) -> @location(0) vec4<f32> {
     if texel.a < 0.1 {
         discard;
     }
-    let f = fog_factor(length(v.rel));
+    let f = fog_at(v.rel);
     return vec4<f32>(texel.rgb * 0.5 * (1.0 - f), 0.0);
 }
