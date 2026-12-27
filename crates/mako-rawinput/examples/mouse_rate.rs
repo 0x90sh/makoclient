@@ -24,6 +24,7 @@ mod harness {
         INPUT, INPUT_MOUSE, MOUSEEVENTF_MOVE, SendInput,
     };
     use winit::application::ApplicationHandler;
+    use winit::dpi::PhysicalPosition;
     use winit::event::{DeviceEvent, DeviceId, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop};
     use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
@@ -66,7 +67,7 @@ mod harness {
             // SAFETY: all-zero bytes are a valid `INPUT`.
             let mut input: INPUT = unsafe { std::mem::zeroed() };
             input.r#type = INPUT_MOUSE;
-            let way = if (step / 64).is_multiple_of(2) { 1 } else { -1 };
+            let way = if (step / 64).is_multiple_of(2) { 6 } else { -6 };
             input.Anonymous.mi.dx = way;
             input.Anonymous.mi.dy = way;
             input.Anonymous.mi.dwFlags = MOUSEEVENTF_MOVE;
@@ -89,6 +90,11 @@ mod harness {
                     window.focus_window();
                     if let Err(error) = window.set_cursor_grab(CursorGrabMode::Confined) {
                         eprintln!("cannot grab the cursor: {error}");
+                    }
+                    let size = window.inner_size();
+                    let middle = PhysicalPosition::new(size.width / 2, size.height / 2);
+                    if let Err(error) = window.set_cursor_position(middle) {
+                        eprintln!("cannot place the cursor: {error}");
                     }
                     window.set_cursor_visible(false);
                     self.window = Some(window);
