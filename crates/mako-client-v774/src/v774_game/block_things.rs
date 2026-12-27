@@ -9,7 +9,7 @@ use mako_assets::{Image, decode_png};
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
-use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
+use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of};
 use mako_render::v774::block_things::{
     BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
     pot_wall_quad,
@@ -143,6 +143,7 @@ pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
         .filter(|&state| {
             registry.short_name(state).is_some_and(|name| {
                 statue_age(name).is_some()
+                    || banner_of(name).is_some()
                     || matches!(
                         name,
                         "decorated_pot"

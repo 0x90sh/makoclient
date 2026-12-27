@@ -7,6 +7,7 @@ use mako_physics_v774::outline as outline_shapes;
 use mako_render::crack::{Crack, FaceCrack};
 use mako_render::v774::block_entities::{ShapeQuad, banner_of, banner_quads};
 use mako_render::v774::block_things::{bell_quads, conduit_shell_quads};
+use mako_render::v774::golem_statue;
 use mako_render::v774::{ModelSetV774, V774Model};
 use mako_world_v774::position::outline_offset;
 use mako_world_v774::{BlockRegistry, BlockState};
@@ -46,7 +47,7 @@ fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32
         | "structure_void" => Vec::new(),
         "conduit" => conduit_shell_quads(),
         "bell" => bell_quads(),
-        _ if name.ends_with("copper_golem_statue") => Vec::new(),
+        _ if name.ends_with("copper_golem_statue") => return Some(statue_faces(registry, state)),
         _ => {
             let (_, wall) = banner_of(name)?;
             banner_quads(wall, &registry.state(state)?.properties)
@@ -54,6 +55,22 @@ fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32
     };
     let face = |quad: &ShapeQuad| quad.corners.map(|corner| corner.map(|v| v / 16.0));
     Some(quads.iter().map(face).collect())
+}
+
+fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4]> {
+    let property = |key| registry.property(state, key);
+    let mut quads = Vec::new();
+    golem_statue::quads(
+        property("copper_golem_pose").unwrap_or("standing"),
+        property("facing").unwrap_or("north"),
+        0,
+        Vec3::ZERO,
+        &mut quads,
+    );
+    quads
+        .iter()
+        .map(|quad| quad.corners.map(|corner| corner.to_array()))
+        .collect()
 }
 
 /// The boxes to outline for a block state at `at`, in block units: the real client's outline
