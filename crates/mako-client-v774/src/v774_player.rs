@@ -3938,7 +3938,7 @@ impl LocalPlayer {
             }
             return true;
         }
-        // A brush works on blocks only (`air`, `adventure`).
+        // A brush works on blocks only (`air`, `wall_far`).
         let context = self.use_context(world);
         if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
