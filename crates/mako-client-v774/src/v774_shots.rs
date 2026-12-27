@@ -3461,9 +3461,7 @@ impl Shots {
                     .unwrap_or("");
                 let dragon = target.contains("type=minecraft:ender_dragon");
                 for (id, _, kind, tags) in &self.summoned {
-                    if tags.iter().any(|t| t == tag)
-                        || dragon && kind == "minecraft:ender_dragon"
-                    {
+                    if tags.iter().any(|t| t == tag) || dragon && kind == "minecraft:ender_dragon" {
                         out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
                             entity_id: *id,
                             source_type_id: 0,

@@ -11,9 +11,9 @@ use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose, EntityMeshV774, Look,
-    MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS, drop_lower_lip, is_dragon, keep_dragon_eyes,
-    pose_dragon, state_model,
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose,
+    EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS, drop_lower_lip, is_dragon,
+    keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -165,7 +165,11 @@ impl Textures {
             return;
         };
         let mut left = skin.clone();
-        for (texel, order) in left.rgba.chunks_exact_mut(4).zip(order.rgba.chunks_exact(4)) {
+        for (texel, order) in left
+            .rgba
+            .chunks_exact_mut(4)
+            .zip(order.rgba.chunks_exact(4))
+        {
             if order[3] < gone {
                 texel[3] = 0;
             }
@@ -898,12 +902,9 @@ impl EntitiesV774Client {
             if dying && layer.emissive {
                 continue;
             }
-            let texture = if dying && layer.path == DRAGON_TEXTURE {
-                DISSOLVED
-            } else {
-                layer.path
-            };
-            let Some(placement) = self.passive.textures.get(texture) else {
+            let textures = &self.passive.textures;
+            let dissolved = if dying { textures.get(DISSOLVED) } else { None };
+            let Some(placement) = dissolved.or_else(|| textures.get(layer.path)) else {
                 continue;
             };
             model.emit(
