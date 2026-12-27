@@ -64,6 +64,31 @@ pub fn system_version() -> Option<crate::SystemVersion> {
     crate::parse_version(CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?)
 }
 
+/// macOS names a CPU only from version 11 on, and the number is for measuring only.
+pub fn current_cpu() -> Option<u32> {
+    None
+}
+
+unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(class: u32, relative_priority: c_int) -> c_int;
+}
+
+/// `QOS_CLASS_UTILITY`: work the player does not wait for. Apple silicon prefers its efficiency
+/// cores for it and uses the performance cores that are free.
 pub fn lower_current_thread() -> io::Result<()> {
-    Ok(())
+    set_quality_of_service(0x11)
+}
+
+/// `QOS_CLASS_USER_INTERACTIVE`: the class of the main thread of an app. A new thread starts one
+/// below it and may be put on an efficiency core.
+pub fn raise_frame_thread() -> io::Result<()> {
+    set_quality_of_service(0x21)
+}
+
+fn set_quality_of_service(class: u32) -> io::Result<()> {
+    // SAFETY: the call takes plain numbers and changes only the scheduling of the calling thread.
+    match unsafe { pthread_set_qos_class_self_np(class, 0) } {
+        0 => Ok(()),
+        error => Err(io::Error::from_raw_os_error(error)),
+    }
 }

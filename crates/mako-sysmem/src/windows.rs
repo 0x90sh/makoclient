@@ -33,9 +33,9 @@ pub fn process_memory() -> Option<u64> {
     (ok != 0).then_some(counters.WorkingSetSize as u64)
 }
 
-pub fn current_cpu() -> u32 {
+pub fn current_cpu() -> Option<u32> {
     // SAFETY: GetCurrentProcessorNumber takes no arguments and only reads the current CPU.
-    unsafe { GetCurrentProcessorNumber() }
+    Some(unsafe { GetCurrentProcessorNumber() })
 }
 
 pub fn total_memory() -> Option<u64> {

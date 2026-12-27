@@ -68,16 +68,20 @@ pub struct ThreadUse {
     pub cpus: Vec<(u32, u64)>,
 }
 
+/// Every frame thread calls this once per frame, on itself.
 pub fn sample(thread: FrameThread) {
     let trace = thread.trace();
-    if !trace
-        .ticks
-        .fetch_add(1, Ordering::Relaxed)
-        .is_multiple_of(SAMPLE_EVERY)
+    let tick = trace.ticks.fetch_add(1, Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    if tick == 0
+        && let Err(error) = crate::os::raise_frame_thread()
     {
+        log::warn!("cannot raise the {} thread: {error}", thread.name());
+    }
+    if !tick.is_multiple_of(SAMPLE_EVERY) {
         return;
     }
-    let Some(cpu) = current_cpu() else {
+    let Some(cpu) = crate::os::current_cpu() else {
         return;
     };
     if let Some(count) = trace.cpus.get(cpu as usize) {
@@ -118,16 +122,6 @@ pub fn usage(thread: FrameThread) -> ThreadUse {
     }
 }
 
-#[cfg(windows)]
-fn current_cpu() -> Option<u32> {
-    Some(crate::windows::current_cpu())
-}
-
-#[cfg(not(windows))]
-fn current_cpu() -> Option<u32> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,7 +134,7 @@ mod tests {
         slept(FrameThread::Render);
         slept(FrameThread::Render);
         assert_eq!(usage(FrameThread::Render).sleeps, 2);
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "linux")) {
             let encode = usage(FrameThread::Encode);
             assert!(encode.samples >= 1);
         }

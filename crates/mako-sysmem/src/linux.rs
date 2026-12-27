@@ -28,6 +28,11 @@ pub fn system_version() -> Option<crate::SystemVersion> {
     crate::parse_version(&fs::read_to_string("/proc/sys/kernel/osrelease").ok()?)
 }
 
+pub fn current_cpu() -> Option<u32> {
+    // SAFETY: sched_getcpu takes no arguments and only returns the current CPU, or -1.
+    u32::try_from(unsafe { libc::sched_getcpu() }).ok()
+}
+
 pub fn lower_current_thread() -> io::Result<()> {
     const NICE: libc::c_int = 5;
     // SAFETY: gettid takes no arguments and only returns the id of the calling thread.

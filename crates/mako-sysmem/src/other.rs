@@ -12,6 +12,10 @@ pub fn system_version() -> Option<crate::SystemVersion> {
     None
 }
 
+pub fn current_cpu() -> Option<u32> {
+    None
+}
+
 pub fn lower_current_thread() -> io::Result<()> {
     Ok(())
 }
