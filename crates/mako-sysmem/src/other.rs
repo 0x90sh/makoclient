@@ -27,3 +27,9 @@ pub fn on_battery() -> bool {
 pub fn cores() -> Option<crate::cores::Cores> {
     None
 }
+
+pub fn memory_is_short() -> bool {
+    false
+}
+
+pub fn release_system_heap() {}

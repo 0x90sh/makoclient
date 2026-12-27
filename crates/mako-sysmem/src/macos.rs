@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, c_int};
+use std::ffi::{CStr, c_int, c_void};
 use std::io;
 use std::mem::{MaybeUninit, size_of};
 use std::ptr::null_mut;
@@ -23,6 +23,22 @@ pub fn process_memory() -> Option<u64> {
 
 pub fn total_memory() -> Option<u64> {
     sysctl_number(c"hw.memsize")
+}
+
+/// The system rates the memory pressure itself: 1 is normal, 2 a warning and 4 critical.
+pub fn memory_is_short() -> bool {
+    sysctl_number(c"kern.memorystatus_vm_pressure_level").is_some_and(|level| level >= 2)
+}
+
+unsafe extern "C" {
+    fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
+}
+
+/// Metal and the other frameworks allocate from the system's zones, which keep freed memory.
+pub fn release_system_heap() {
+    // SAFETY: a null zone means every zone and goal 0 as much as possible; the call may be made at
+    // any time from any thread.
+    unsafe { malloc_zone_pressure_relief(null_mut(), 0) };
 }
 
 /// Integers in sysctl are 4 or 8 bytes long. Every Mac is little-endian, so both kinds read

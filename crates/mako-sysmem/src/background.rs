@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
 use crate::cores::cores;
+use crate::trim;
 
 const RESERVED_CORES: usize = 2;
 
@@ -54,13 +55,17 @@ pub fn budget() -> usize {
 }
 
 pub fn slot() -> Slot {
-    let slots = SLOTS.get_or_init(|| Slots {
-        state: Mutex::new(SlotState {
-            free: budget(),
-            waiting: 0,
-        }),
-        wake: Condvar::new(),
+    let slots = SLOTS.get_or_init(|| {
+        trim::start_returning_memory();
+        Slots {
+            state: Mutex::new(SlotState {
+                free: budget(),
+                waiting: 0,
+            }),
+            wake: Condvar::new(),
+        }
     });
+    trim::before_job();
     let mut state = slots.state.lock().unwrap_or_else(PoisonError::into_inner);
     while state.free == 0 {
         state.waiting += 1;

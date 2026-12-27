@@ -4,11 +4,15 @@ use std::mem::size_of;
 use std::ptr::null_mut;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+use windows_sys::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::SystemInformation::{
     GetProductInfo, GetSystemCpuSetInformation, GlobalMemoryStatusEx, MEMORYSTATUSEX,
     OSVERSIONINFOW, SYSTEM_CPU_SET_INFORMATION,
+};
+use windows_sys::Win32::System::SystemServices::{
+    HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessorNumber, GetCurrentThread, SetThreadPriority,
@@ -16,6 +20,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::cores::{Cores, HardwareThread, count};
+use crate::trim::is_short;
 
 pub fn process_memory() -> Option<u64> {
     let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
@@ -43,6 +48,32 @@ pub fn current_cpu() -> Option<u32> {
 }
 
 pub fn total_memory() -> Option<u64> {
+    memory_status().map(|status| status.ullTotalPhys)
+}
+
+pub fn memory_is_short() -> bool {
+    memory_status().is_some_and(|status| is_short(status.ullAvailPhys, status.ullTotalPhys))
+}
+
+/// The graphics driver allocates from the process heaps, which keep freed memory in their caches.
+pub fn release_system_heap() {
+    let wanted = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
+        Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+        Flags: 0,
+    };
+    // SAFETY: a null heap means every heap of the process, `wanted` is a live struct of the given
+    // size that the call only reads, and it may be made at any time from any thread.
+    unsafe {
+        HeapSetInformation(
+            null_mut(),
+            HeapOptimizeResources,
+            (&raw const wanted).cast(),
+            size_of::<HEAP_OPTIMIZE_RESOURCES_INFORMATION>(),
+        )
+    };
+}
+
+fn memory_status() -> Option<MEMORYSTATUSEX> {
     let mut status = MEMORYSTATUSEX {
         dwLength: size_of::<MEMORYSTATUSEX>() as u32,
         dwMemoryLoad: 0,
@@ -57,7 +88,7 @@ pub fn total_memory() -> Option<u64> {
     // SAFETY: `status` is a live struct whose `dwLength` field holds its exact size, and the
     // call only writes into it.
     let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
-    (ok != 0).then_some(status.ullTotalPhys)
+    (ok != 0).then_some(status)
 }
 
 pub fn version() -> Option<crate::WindowsVersion> {

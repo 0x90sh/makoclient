@@ -5,6 +5,7 @@ use std::io;
 use std::path::Path;
 
 use crate::cores::{Cores, HardwareThread, count};
+use crate::trim::is_short;
 
 pub fn process_memory() -> Option<u64> {
     let text = fs::read_to_string("/proc/self/statm").ok()?;
@@ -17,6 +18,24 @@ pub fn process_memory() -> Option<u64> {
 pub fn total_memory() -> Option<u64> {
     meminfo(&fs::read_to_string("/proc/meminfo").ok()?, "MemTotal")
 }
+
+pub fn memory_is_short() -> bool {
+    let text = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    match (meminfo(&text, "MemAvailable"), meminfo(&text, "MemTotal")) {
+        (Some(available), Some(total)) => is_short(available, total),
+        _ => false,
+    }
+}
+
+/// The graphics driver allocates from the C library, which keeps freed memory for itself.
+#[cfg(target_env = "gnu")]
+pub fn release_system_heap() {
+    // SAFETY: malloc_trim takes a plain number and may be called at any time from any thread.
+    unsafe { libc::malloc_trim(0) };
+}
+
+#[cfg(not(target_env = "gnu"))]
+pub fn release_system_heap() {}
 
 /// The bytes behind `name` in `/proc/meminfo`, whose values are in KiB.
 fn meminfo(text: &str, name: &str) -> Option<u64> {

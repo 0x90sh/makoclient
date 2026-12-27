@@ -4,6 +4,7 @@ pub mod cores;
 pub mod helpers;
 pub mod power;
 pub mod threads;
+mod trim;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -23,14 +24,7 @@ use self::other as os;
 #[cfg(windows)]
 use self::windows as os;
 
-/// Makes the allocator (mimalloc, the client's global one) return freed
-/// memory to the system now, including the heaps of threads that ended.
-/// Without it a closed world's pages stay in the process for a long while.
-#[allow(unsafe_code)]
-pub fn release_freed_memory() {
-    // SAFETY: `mi_collect` takes no pointers and may be called at any time from any thread.
-    unsafe { libmimalloc_sys::mi_collect(true) };
-}
+pub use trim::{memory_is_short, release_freed_memory, start_returning_memory};
 
 /// The memory this process holds in RAM now.
 pub fn process_memory() -> Option<u64> {
