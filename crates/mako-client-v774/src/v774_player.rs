@@ -1735,18 +1735,29 @@ impl LocalPlayer {
     }
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
+        self.leave_world();
+        self.entity_id = entity_id;
+        self.game_mode = game_mode;
+        self.in_world = true;
+        // Where the real client's player stands until the server places it
+        // (`join_late_position`); the last sent look stays 0.
+        self.player.yaw = START_YAW;
+        self.hardcore = hardcore;
+    }
+
+    /// The server took the player out of the world. Like a player that never joined one, it does
+    /// nothing until the next Join Game, and nothing of the old world is left on it.
+    pub fn leave_world(&mut self) {
         let dig_data = self.dig_data.clone();
         let entity_names = std::mem::take(&mut self.entity_names);
         *self = Self::new();
         self.dig_data = dig_data;
         self.entity_names = entity_names;
-        self.entity_id = entity_id;
-        self.game_mode = game_mode;
-        self.hardcore = hardcore;
-        self.in_world = true;
-        // Where the real client's player stands until the server places it
-        // (`join_late_position`); the last sent look stays 0.
-        self.player.yaw = START_YAW;
+    }
+
+    /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
+    pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
+        self.player.ultrawarm = ultrawarm;
     }
 
     /// Join Game has come and the player ticks, placed by the server or not.
@@ -1764,11 +1775,6 @@ impl LocalPlayer {
             }
         }
         self.previous = self.player.position;
-    }
-
-    /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
-    pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
-        self.player.ultrawarm = ultrawarm;
     }
 
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
@@ -5368,6 +5374,24 @@ mod tests {
         local.apply_abilities(ABILITY_FLYING, 0.05, 0.1);
         // The real client flies without the permission (`speeds` in `1.21.11-network`).
         assert!(local.player().abilities.flying);
+    }
+
+    /// No packet, not even a Client Tick End, before the first Join Game or between two worlds.
+    #[test]
+    fn a_player_outside_of_any_world_does_nothing() {
+        let (mut local, mut out) = joined();
+        let world = world();
+        local.advance(0.05, Input::default(), &world, &mut out);
+        out.clear();
+        local.leave_world();
+        for _ in 0..40 {
+            local.advance(0.05, Input::default(), &world, &mut out);
+        }
+        assert!(out.is_empty(), "{out:?}");
+        assert!(!local.in_world());
+        local.join(1, 0, false);
+        local.advance(0.05, Input::default(), &world, &mut out);
+        assert!(matches!(out.last(), Some(Outgoing::TickEnd(_))));
     }
 
     #[test]
