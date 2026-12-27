@@ -283,6 +283,7 @@ pub struct Assets {
     sprites: SpriteSheet,
     locator: LocatorSprites,
     icons: ItemIcons,
+    glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
     entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
@@ -1769,7 +1770,9 @@ pub fn load_assets_with(
         .fire_texture(0)
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
-    let icons = ItemIcons::new(move |path| jar.read(path).ok());
+    let glint_sprites = Arc::new(crate::v774_glint_sprites::load(&mut jar));
+    let icons =
+        ItemIcons::new(move |path| jar.read(path).ok()).with_glint(Arc::clone(&glint_sprites));
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
         registry,
@@ -1781,6 +1784,7 @@ pub fn load_assets_with(
         sprites,
         locator,
         icons,
+        glint_sprites,
         containers,
         language,
         entity_textures,
@@ -5161,12 +5165,12 @@ impl Game {
                 self.options.modern.get(Setting::GlintSpeed),
             );
             let glint_strength = self.options.modern.get(Setting::GlintStrength);
-            gfx.renderer
-                .entities_v774_mut()
-                .set_glint(glint, glint_strength);
-            gfx.renderer
-                .hand_v774_mut()
-                .set_glint(glint, glint_strength);
+            let world_mesh = gfx.renderer.entities_v774_mut();
+            world_mesh.set_glint(glint, glint_strength);
+            world_mesh.set_glint_sprites(&self.assets.glint_sprites);
+            let hand_mesh = gfx.renderer.hand_v774_mut();
+            hand_mesh.set_glint(glint, glint_strength);
+            hand_mesh.set_glint_sprites(&self.assets.glint_sprites);
             let eye_light = {
                 let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
@@ -6186,6 +6190,9 @@ impl Game {
             ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             ui.set_item_glint(glint, glint_strength);
+            for (slot, layers) in self.assets.icons.placed.drain(..) {
+                ui.set_icon_glint(slot, layers);
+            }
             if let Some(worlds) = &self.worlds {
                 let cursor = (
                     self.cursor.0 / scale.max(1.0),
@@ -10199,6 +10206,7 @@ fn held_shape(
         })
         .collect();
     Some(mako_assets::HeldSprite {
+        textures: Default::default(),
         model: mako_assets::HeldModel {
             quads,
             block: true,

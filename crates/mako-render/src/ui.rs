@@ -134,6 +134,8 @@ pub struct Ui {
     glint_tint: Color,
     /// The 1.21.11 item glint's clock and Glint Strength.
     item_glint: (crate::v774::GlintClock, f32),
+    /// Where the texture of each layer of the icon in an atlas slot lies in the game's atlas.
+    icon_glints: HashMap<u16, Vec<crate::v774::SpritePlace>>,
     cells: HashMap<u64, u32>,
     cells_full: bool,
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
@@ -176,6 +178,7 @@ impl Ui {
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
             item_glint: (crate::v774::GlintClock::new(0.0, 0.5), 0.75),
+            icon_glints: HashMap::new(),
             cells: HashMap::new(),
             cells_full: false,
             cell_uploads: Vec::new(),
@@ -198,6 +201,11 @@ impl Ui {
     /// The moment and the Glint Strength of the 1.21.11 item glint ([`Self::glint_icon`]).
     pub fn set_item_glint(&mut self, clock: crate::v774::GlintClock, strength: f32) {
         self.item_glint = (clock, strength);
+    }
+
+    /// Where the layers of the icon in `slot` lie in the game's atlas, for its glint.
+    pub fn set_icon_glint(&mut self, slot: u16, layers: Vec<crate::v774::SpritePlace>) {
+        self.icon_glints.insert(slot, layers);
     }
 
     pub fn set_glint_time(&mut self, seconds: f32) {
@@ -872,14 +880,16 @@ impl Ui {
         }
     }
 
-    /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
-    /// Glint Strength option scales the glint picture ([`Self::set_item_glint`]).
+    /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and the Glint Strength
+    /// option scales the glint picture ([`Self::set_item_glint`]). An icon of several layers shows
+    /// the glint of each of them on all its pixels (`1.21.11-shots-glint-atlas`, `layers`).
     pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
         let (clock, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
             return;
         }
         let s = self.scale;
+        let key = slot;
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
@@ -888,22 +898,28 @@ impl Ui {
         );
         let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         let tint = [strength, strength, strength, 1.0];
-        for (lx, ly, u, v) in [
-            (0.0, 0.0, u0, v0),
-            (w, 0.0, u1, v0),
-            (w, h, u1, v1),
-            (0.0, h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [(x + lx) * s, (y + ly) * s],
-                uv: [u, v],
-                color: tint,
-                // The icon is 16 texels of its item, whatever size it is drawn at.
-                local: clock.item_uv([lx / w * 16.0, ly / h * 16.0]),
-                half: [0.0, 0.0],
-                shape: [0.0, 6.3],
-                clip: self.clip,
-            });
+        let unknown = [crate::v774::SpritePlace::default()];
+        let known = self
+            .icon_glints
+            .get(&key)
+            .filter(|layers| !layers.is_empty());
+        for place in known.map_or(&unknown[..], Vec::as_slice) {
+            for (px, py, u, v) in [
+                (0.0, 0.0, u0, v0),
+                (1.0, 0.0, u1, v0),
+                (1.0, 1.0, u1, v1),
+                (0.0, 1.0, u0, v1),
+            ] {
+                self.vertices.push(UiVertex {
+                    pos: [(x + px * w) * s, (y + py * h) * s],
+                    uv: [u, v],
+                    color: tint,
+                    local: clock.item_uv(place, [px, py]),
+                    half: [0.0, 0.0],
+                    shape: [0.0, 6.3],
+                    clip: self.clip,
+                });
+            }
         }
     }
 
@@ -2371,13 +2387,23 @@ mod tests {
         ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
         assert_eq!(ui.vertices.len(), 4);
         let clock = crate::v774::GlintClock::new(0.0, 0.5);
-        assert_eq!(ui.vertices[2].local, clock.item_uv([16.0, 16.0]));
+        let place = crate::v774::SpritePlace::default();
+        assert_eq!(ui.vertices[2].local, clock.item_uv(&place, [1.0, 1.0]));
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
         assert!(
             ui.vertices
                 .iter()
                 .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
         );
+        ui.begin(100, 100, 2.0);
+        let second = crate::v774::SpritePlace {
+            at: [19.0, 1.0],
+            ..place
+        };
+        ui.set_icon_glint(5, vec![place, second]);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
+        assert_eq!(ui.vertices.len(), 8);
+        assert_eq!(ui.vertices[6].local, clock.item_uv(&second, [1.0, 1.0]));
         ui.begin(100, 100, 2.0);
         ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX);
         ui.set_item_glint(clock, 0.0);
