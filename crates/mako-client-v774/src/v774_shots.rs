@@ -1252,7 +1252,7 @@ impl Shots {
                 .map(|k| (k, None, mods))
                 .collect();
             let mut screens = Vec::new();
-            if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
+            if let Some(dialog) = event.get("harness_dialog").filter(|d| !d.is_null()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
             }
             if let Some(sign) = event["harness_sign"].as_object() {
@@ -1785,6 +1785,16 @@ impl Shots {
     }
 
     /// The entity type names of the client's own report, in id order.
+    /// The dialogs of the scenario folder's `worldpack/one`, if it has one.
+    pub fn dialogs(&self) -> Option<crate::v774_dialog::Dialogs> {
+        let scenario = std::env::var_os("MAKO_SHOT_SCENARIO")?;
+        let pack = std::path::Path::new(&scenario)
+            .parent()?
+            .join("worldpack/one");
+        pack.is_dir()
+            .then(|| crate::v774_dialog::Dialogs::from_pack(&pack, &json_nbt))
+    }
+
     pub fn entity_type_names(&self) -> Vec<String> {
         let mut names: Vec<(&i32, &String)> = self
             .names

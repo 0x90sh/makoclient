@@ -1801,8 +1801,7 @@ impl ChatOverlay {
             }
             Some(ClickEvent::RunCommand(command)) => {
                 let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                let tree = self.tree.as_ref();
-                match tree.and_then(|tree| tree.doubt(&self.known, &command)) {
+                match self.doubt(&command) {
                     Some(doubt) => outcome.ask_command = Some((doubt, command)),
                     None => outcome.send = Some(Send::Command(command)),
                 }
@@ -1829,6 +1828,11 @@ impl ChatOverlay {
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
+    }
+
+    /// What the real client asks before it runs this command for a click, if anything.
+    pub fn doubt(&self, command: &str) -> Option<Doubt> {
+        self.tree.as_ref()?.doubt(&self.known, command)
     }
 
     fn wrap(&mut self, ui: &mut Ui, now: Instant) {

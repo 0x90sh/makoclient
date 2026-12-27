@@ -89,6 +89,7 @@ pub mod v774_sounds;
 pub mod v774_spectator_menu;
 mod v774_suggest;
 mod v774_switcher;
+pub mod v774_text_area;
 pub mod v774_titles;
 pub mod v774_toasts;
 pub mod v774_tooltip;

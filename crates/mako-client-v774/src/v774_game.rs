@@ -42,6 +42,7 @@ use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
 };
 use mako_world::SectionPos;
+use mako_world_v774::registry::REGISTRY_DIALOG;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
     Motions, RegistryLookups, World,
@@ -77,6 +78,7 @@ use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_world;
+use crate::v774_dialog::Dialogs;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
@@ -3045,6 +3047,7 @@ impl Game {
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
+                    self.refresh_dialogs();
                     fill_entity_types(&mut self.world.registries);
                     fill_static_registries(&mut self.world.registries);
                     #[cfg(feature = "dev")]
@@ -3812,21 +3815,25 @@ impl Game {
             }
             PlayEvent::ShowDialog(packet) => match &packet.dialog {
                 DialogRef::Inline(tag) => self.show_dialog(tag),
-                DialogRef::Registry(id) => {
-                    let name = self.world.registries.name("minecraft:dialog", *id);
-                    if name != Some("minecraft:server_links") {
-                        log::warn!(
-                            "a server showed registry dialog {id}, which this client does not look up"
-                        );
-                    } else {
-                        self.show_dialog(&Nbt::String("minecraft:server_links".into()));
+                DialogRef::Registry(id) => match self.world.registries.name(REGISTRY_DIALOG, *id) {
+                    Some(name) => {
+                        let name = Nbt::String(name.to_owned());
+                        self.show_dialog(&name);
                     }
-                }
+                    None => log::warn!("a server showed dialog {id}, which it never named"),
+                },
             },
             PlayEvent::ClearDialog => {
-                if self.server_screens.close_dialog_only() {
+                if self.server_screens.close_dialog_only()
+                    && !self.pause.come_back()
+                    && !self.chat.is_open()
+                {
                     self.set_grab(true);
                 }
+            }
+            PlayEvent::UpdateTags(registries) => {
+                self.world.registries.update_tags(&registries);
+                self.refresh_dialogs();
             }
             PlayEvent::Statistics(packet) => {
                 let data = statistics_data(&packet);
@@ -6092,6 +6099,21 @@ impl Game {
                     &mut resolve,
                 );
             }
+            {
+                let (lookups, items) = (&self.world.registries, &self.assets.items);
+                self.server_screens.draw_items_with(&mut |item| {
+                    crate::v774_tooltip::hover_stack(
+                        &item.id,
+                        item.count,
+                        item.components.as_ref(),
+                        lookups,
+                        items,
+                    )
+                    .map_or(SlotIcon::EMPTY, |stack| {
+                        slot_icon(&stack, lookups, items, &mut resolve)
+                    })
+                });
+            }
             let player = PlayerView {
                 xp_level: self.local.xp_level(),
                 creative: self.local.game_mode() == GAME_MODE_CREATIVE,
@@ -6786,6 +6808,24 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
+            if let Some(item) = self.server_screens.hovered_item(cursor) {
+                let stack = crate::v774_tooltip::hover_stack(
+                    &item.id,
+                    item.count,
+                    item.components.as_ref(),
+                    &self.world.registries,
+                    &self.assets.items,
+                );
+                if let Some(stack) = stack {
+                    let lines = crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                        &stack,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    ));
+                    crate::v774_chat::draw_tooltip(ui, &lines, cursor);
+                }
+            }
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
             }
@@ -7163,15 +7203,6 @@ impl Game {
     fn pop_pack(&mut self, uuid: Option<u128>) {
         let effects = self.server_packs.pop(uuid);
         self.pack_effects(effects);
-    }
-
-    fn show_dialog(&mut self, tag: &Nbt) {
-        if self
-            .server_screens
-            .show_dialog(tag, self.chat.lang(), Instant::now())
-        {
-            self.screen_opened();
-        }
     }
 
     /// The server takes the player out of the world to configure the client again.
@@ -8990,7 +9021,9 @@ impl Game {
         self.close_advancements();
         self.close_mod_menu();
         self.close_inventory();
-        self.pause.close();
+        if self.pause.is_open() {
+            self.pause.close();
+        }
         self.set_grab(false);
     }
 
@@ -9014,8 +9047,13 @@ impl Game {
                 }
             }
         }
-        if let Some(text) = out.suggest {
+        if let Some(text) = out.chat {
             self.chat.open(&text, Instant::now());
+        }
+        if let Some(command) = out.command {
+            let doubt = self.chat.doubt(&command);
+            let answer = self.server_screens.run_command(command, doubt);
+            self.screens_outcome(answer);
         }
         if self.server_screens.take_reopen_pause() {
             if std::mem::take(&mut self.credits_link) {
@@ -9028,7 +9066,7 @@ impl Game {
             self.pause.open();
         }
         // A dialog the chat opened leads back to it (`1.21.11-chat-clicks`).
-        if out.closed && !self.chat.is_open() {
+        if out.closed && !self.chat.is_open() && !self.pause.come_back() {
             self.set_grab(true);
         }
     }
@@ -9326,7 +9364,13 @@ impl Game {
             PauseAction::ServerLinks => {
                 self.server_screens
                     .open_links(self.chat.lang(), Instant::now());
-                self.screen_opened();
+                self.dialog_opened();
+            }
+            PauseAction::Addition => {
+                let name = self.server_screens.dialogs().pause_addition();
+                if let Some(name) = name.map(|name| Nbt::String(name.to_owned())) {
+                    self.show_dialog(&name);
+                }
             }
             PauseAction::Statistics => {
                 self.outgoing.push(Outgoing::Command(
@@ -9534,19 +9578,39 @@ impl Game {
         (size, cursor)
     }
 
-    /// Opens a dialog the server sent, or the one of the server's links by its name.
+    /// Opens a dialog the server sent, or one of its registry by name. A menu it covers comes
+    /// back when it closes.
     fn show_dialog(&mut self, dialog: &Nbt) {
-        let now = Instant::now();
-        let shown = if dialog.as_str() == Some("minecraft:server_links") {
-            self.server_screens.open_links(self.chat.lang(), now);
-            true
-        } else {
-            self.server_screens
-                .show_dialog(dialog, self.chat.lang(), now)
-        };
+        let shown = self
+            .server_screens
+            .show_dialog(dialog, self.chat.lang(), Instant::now());
         if shown {
-            self.screen_opened();
+            if self.pause.is_open() {
+                self.pause.step_aside();
+            }
+            self.dialog_opened();
         }
+    }
+
+    fn dialog_opened(&mut self) {
+        self.server_screens
+            .set_covers(self.pause.stepped_aside() || self.chat.is_open());
+        self.screen_opened();
+    }
+
+    /// The registry's dialogs or its tags changed.
+    fn refresh_dialogs(&mut self) {
+        let dialogs = Dialogs::from_registries(&self.world.registries);
+        #[cfg(feature = "dev")]
+        let dialogs = match self.shots.as_ref().and_then(|shots| shots.dialogs()) {
+            Some(own) => own,
+            None => dialogs,
+        };
+        let label = dialogs
+            .pause_addition()
+            .and_then(|name| dialogs.label(name, self.chat.lang()));
+        self.pause.set_addition(label);
+        self.server_screens.set_dialogs(dialogs);
     }
 
     fn chat_clicked(&mut self, outcome: ClickOutcome) {
@@ -10186,6 +10250,17 @@ impl ApplicationHandler for Game {
                     && self.net.is_some()
                 {
                     self.open_advancements(false);
+                    return;
+                }
+                if pressed
+                    && !event.repeat
+                    && self.options.modern.bind(ModernBind::QuickActions) == Bind::Key(code)
+                    && self.grabbed
+                    && self.net.is_some()
+                    && let Some(name) = self.server_screens.dialogs().quick_actions()
+                {
+                    let name = Nbt::String(name.to_owned());
+                    self.show_dialog(&name);
                     return;
                 }
                 if pressed && !event.repeat && code == KeyCode::ShiftRight && self.playing() {

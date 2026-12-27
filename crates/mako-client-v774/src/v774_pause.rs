@@ -43,6 +43,8 @@ enum Page {
     Main,
     Options,
     Statistics,
+    /// Behind Feedback..., when something of the server has the place of Report Bugs.
+    Feedback,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +57,8 @@ enum Widget {
     Options,
     OpenToLan,
     ServerLinks,
+    /// The server's own dialog, or the list of them.
+    Addition,
     PlayerReporting,
     Quit,
 }
@@ -75,6 +79,8 @@ pub enum PauseAction {
     OpenCreditsUrl(&'static str),
     /// The Server Links button (only shown when the server sent links).
     ServerLinks,
+    /// The button of the server's own dialogs.
+    Addition,
     /// An option changed; apply it now. `save` is set when a page closed.
     Options {
         save: bool,
@@ -104,6 +110,10 @@ pub struct Pause {
     singleplayer: bool,
     /// The server sent links: the menu shows a Server Links button.
     has_links: bool,
+    /// What the button of the server's own dialogs says, when it has some for this menu.
+    addition: Option<String>,
+    /// The page that comes back when a server's dialog over the menu closes.
+    under: Option<Page>,
     options: OptionsScreen,
     /// The statistics of the last Award Statistics: `None` while they are still on the way.
     stats: Option<Vec<(String, String)>>,
@@ -278,6 +288,18 @@ pub fn stats_from_entries(entries: &[StatisticEntry], names: &StatNames) -> Stat
     }
 }
 
+/// Give Feedback, Report Bugs and Back on the page behind Feedback...
+/// (`1.21.11-screens-dialogs2/10_pause_one`).
+fn feedback_buttons((w, h): (f32, f32)) -> [Rect; 3] {
+    let centre = (w / 2.0).floor();
+    let left = centre - BUTTON_W / 2.0;
+    [
+        Rect::new(left, 67.0, HALF_W, BUTTON_H),
+        Rect::new(left + HALF_W + COLUMN_GAP, 67.0, HALF_W, BUTTON_H),
+        Rect::new(centre - 100.0, h - 26.0, 200.0, BUTTON_H),
+    ]
+}
+
 /// Where Give Feedback and Report Bugs lead (the real client's links).
 const FEEDBACK_URL: &str = "https://aka.ms/javafeedback?ref=game";
 const BUGS_URL: &str = "https://aka.ms/snapshotbugs?ref=game";
@@ -422,7 +444,36 @@ impl Pause {
         self.has_links = has_links;
     }
 
+    pub fn set_addition(&mut self, label: Option<String>) {
+        self.addition = label;
+    }
+
+    /// Closes the menu for a dialog that leads back to the page that was open.
+    pub fn step_aside(&mut self) {
+        let page = self.page;
+        self.close();
+        self.under = (page != Page::Closed).then_some(page);
+    }
+
+    pub fn stepped_aside(&self) -> bool {
+        self.under.is_some()
+    }
+
+    /// The page [`Self::step_aside`] left is back; false when there was none.
+    pub fn come_back(&mut self) -> bool {
+        let Some(page) = self.under.take() else {
+            return false;
+        };
+        self.page = page;
+        true
+    }
+
+    fn more_than_feedback(&self) -> bool {
+        self.has_links || self.addition.is_some()
+    }
+
     pub fn open(&mut self) {
+        self.under = None;
         self.page = Page::Main;
         self.options.release();
     }
@@ -469,6 +520,7 @@ impl Pause {
     }
 
     pub fn close(&mut self) {
+        self.under = None;
         self.page = Page::Closed;
         self.options.release();
     }
@@ -478,6 +530,12 @@ impl Pause {
     pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> PauseAction {
         match self.page {
             Page::Closed => PauseAction::None,
+            Page::Feedback => {
+                if code == KeyCode::Escape {
+                    self.page = Page::Main;
+                }
+                PauseAction::None
+            }
             Page::Main if code == KeyCode::Escape => {
                 self.close();
                 PauseAction::Resume
@@ -527,7 +585,8 @@ impl Pause {
             )
         };
         // Rows measured on the real frames (oracle pack server mode, scenarios `links_play` and
-        // `links_none`): with server links the second row is Feedback... and Server Links...;
+        // `links_none`, and `1.21.11-screens-dialogs`): with server links or a dialog of the
+        // server the second row is Feedback... and that;
         // a server menu always ends with Options and Player Reporting.
         let mut out = vec![
             (Widget::Resume, full(0.0)),
@@ -535,7 +594,9 @@ impl Pause {
             (Widget::Statistics, half(1.0, 1.0)),
             (Widget::Feedback, half(2.0, 0.0)),
             (
-                if self.has_links {
+                if self.addition.is_some() {
+                    Widget::Addition
+                } else if self.has_links {
                     Widget::ServerLinks
                 } else {
                     Widget::Bugs
@@ -579,6 +640,22 @@ impl Pause {
                 }
                 PauseAction::None
             }
+            Page::Feedback => {
+                let [give, report, back] = feedback_buttons(size);
+                if button != MouseButton::Left {
+                    return PauseAction::None;
+                }
+                if give.contains(cursor) {
+                    return PauseAction::OpenUrl(FEEDBACK_URL);
+                }
+                if report.contains(cursor) {
+                    return PauseAction::OpenUrl(BUGS_URL);
+                }
+                if back.contains(cursor) {
+                    self.page = Page::Main;
+                }
+                PauseAction::None
+            }
             Page::Main => {
                 if button != MouseButton::Left {
                     return PauseAction::None;
@@ -605,7 +682,7 @@ impl Pause {
                         PauseAction::Advancements
                     }
                     Widget::ServerLinks => {
-                        self.close();
+                        self.step_aside();
                         PauseAction::ServerLinks
                     }
                     Widget::Quit => PauseAction::Quit,
@@ -616,6 +693,14 @@ impl Pause {
                         self.stat_items.clear();
                         self.stat_mobs.clear();
                         PauseAction::Statistics
+                    }
+                    Widget::Addition => {
+                        self.step_aside();
+                        PauseAction::Addition
+                    }
+                    Widget::Feedback if self.more_than_feedback() => {
+                        self.page = Page::Feedback;
+                        PauseAction::None
                     }
                     Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
                     Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
@@ -686,6 +771,21 @@ impl Pause {
             self.draw_statistics(ui, cursor);
             return;
         }
+        if self.page == Page::Feedback {
+            let title = self.options.tr("menu.feedback.title", "Feedback");
+            let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
+            let title_x = (w / 2.0).floor() - (title_w / 2.0).floor();
+            crate::v774_options::shadowed(ui, title_x, 13.0, title, WHITE);
+            let labels = [
+                self.options.tr("menu.sendFeedback", "Give Feedback"),
+                self.options.tr("menu.reportBugs", "Report Bugs"),
+                self.options.tr("gui.back", "Back"),
+            ];
+            for (rect, label) in feedback_buttons((w, h)).into_iter().zip(labels) {
+                draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+            }
+            return;
+        }
         let title = self.options.tr("menu.game", "Game Menu");
         let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
         let title_x = (w / 2.0).floor() - (title_w / 2.0).floor();
@@ -696,7 +796,8 @@ impl Pause {
                 Widget::Resume => self.options.tr("menu.returnToGame", "Back to Game"),
                 Widget::Advancements => self.options.tr("gui.advancements", "Advancements"),
                 Widget::Statistics => self.options.tr("gui.stats", "Statistics"),
-                Widget::Feedback if self.has_links => {
+                Widget::Addition => self.addition.as_deref().unwrap_or_default(),
+                Widget::Feedback if self.more_than_feedback() => {
                     self.options.tr("menu.feedback", "Feedback...")
                 }
                 Widget::Feedback => self.options.tr("menu.sendFeedback", "Give Feedback"),
