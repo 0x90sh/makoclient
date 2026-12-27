@@ -6890,7 +6890,8 @@ impl Game {
             let blind = ["minecraft:blindness", "minecraft:darkness"]
                 .iter()
                 .any(|effect| self.local.has_effect(effect));
-            gfx.renderer.set_end_sky(self.dimension_name == "minecraft:the_end" && !blind);
+            gfx.renderer
+                .set_end_sky(self.dimension_name == "minecraft:the_end" && !blind);
             gfx.renderer
                 .set_starfield_ticks(self.shot_world_time.unwrap_or_else(|| {
                     self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
