@@ -8661,6 +8661,10 @@ impl Game {
             let hosted = crate::v774_host::open_world(
                 folder,
                 mako_integrated_server::v774::HostConfig::localhost(0),
+                self.player
+                    .session
+                    .is_none()
+                    .then_some(self.player.name.as_str()),
             )?;
             let address = format!("127.0.0.1:{}", hosted.address().port());
             let target = Target::parse(&address, &self.player.name)?
