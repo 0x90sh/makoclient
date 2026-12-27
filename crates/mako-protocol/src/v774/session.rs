@@ -472,6 +472,11 @@ fn height_range(data: &Nbt) -> Option<(i32, u32)> {
 }
 
 impl ConfiguredSession {
+    /// The certificates the chat is signed with now.
+    pub fn chat_keys(&self) -> Option<&ChatKeys> {
+        self.chat_keys.as_ref()
+    }
+
     pub fn registry(&self, id: &str) -> Option<&Registry> {
         self.registries.iter().find(|r| r.id == id)
     }
