@@ -1,0 +1,1 @@
+{"name": "h07_held_char_head", "shot_hud": true, "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0}, "hotbar": [{"slot": 0, "item": 397, "count": 1, "damage": 3}], "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 8], "id": 5, "meta": 0}], "steps": [{"ticks": 30, "keys": ""}, {"ticks": 2, "keys": "", "screenshot": "view"}]}

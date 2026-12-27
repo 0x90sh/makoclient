@@ -1874,6 +1874,7 @@ impl App {
                 .create_window(
                     Window::default_attributes()
                         .with_title(TITLE)
+                        .with_window_icon(mako_client_base::window_icon::mako_icon())
                         .with_visible(!self.options.smoke)
                         .with_inner_size({
                             let (w, h) = self
@@ -2087,6 +2088,7 @@ impl App {
             self.mobs_loaded,
             self.panorama_loaded,
         ) = assets.apply(renderer, self.skins.clone());
+        self.skins.redraw_faces(renderer);
         self.particles.set_items(self.item_icons.clone());
         self.hud.set_font(self.font.clone());
         self.hud.items = self.item_icons.clone();
