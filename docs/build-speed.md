@@ -137,7 +137,7 @@ roughly a third to a half, not yet a measurement to quote to the second.
 
 ## Step 5: `mako-client-cosmetics` (2026-12-17, #411)
 
-`store`, `cosmetics`, `cosmetics_sync`, `coins`, `coin_pill`, `cape_cloth` and `model_cosmetics`
+`store`, `cosmetics`, `cosmetics_sync`, `coins`, `coin_toast`, `cape_cloth` and `model_cosmetics`
 (3,400 lines, with the cape pictures in `crates/mako-client-cosmetics/assets/capes`) moved above the base
 crate. `cape_catalog` and `catalog_icons` stay in the shell because they need `menu` and `importer`.
 `mod_menu` and `theme_share` stay until the theme work settles. The same PR made

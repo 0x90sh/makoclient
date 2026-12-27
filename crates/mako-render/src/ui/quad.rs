@@ -3,6 +3,8 @@
 use bytemuck::{Pod, Zeroable};
 
 use super::Color;
+use crate::v774::SpritePlace;
+use crate::v774::entities::ITEM_GLINT_SCALE;
 
 /// A plain colour over whole pixels.
 pub(super) const FLAT: u32 = 0;
@@ -43,6 +45,8 @@ pub(super) const SHAPE_PAD: f32 = 1.0;
 /// Parts of a texel a glint's masks are stored in.
 const MASK_STEPS: f32 = 8.0;
 const COLOR_STEPS: f32 = 65535.0;
+/// Parts of a tile that an icon's place under the glint is stored in. Every texel of an atlas is a whole number of them.
+const GLINT_STEPS: f32 = 8192.0;
 
 pub(super) type PackedColor = [u16; 4];
 
@@ -152,6 +156,17 @@ impl Quad {
         let [first, second] = masks.map(pack_mask);
         self.words = [first[0], first[1], second[0], second[1]];
         self.extra = pack_mask(place);
+        self
+    }
+
+    /// Shows the glint of a texture that lies at `place` in the game's atlas.
+    pub(super) fn under_glint(mut self, place: &SpritePlace) -> Self {
+        let steps = |texels: [f32; 2]| {
+            let [x, y] =
+                [0, 1].map(|i| texels[i] * ITEM_GLINT_SCALE / place.atlas[i] * GLINT_STEPS);
+            u32::from(x as u16) | (u32::from(y as u16) << 16)
+        };
+        self.extra = [steps(place.at), steps(place.size)];
         self
     }
 
@@ -273,6 +288,13 @@ impl Quad {
         self.words
     }
 
+    /// Where an icon's glint is sampled at the point `at` of the icon, in tiles, as in `vs_main`.
+    pub(super) fn glint_tiles(&self, at: [f32; 2]) -> [f32; 2] {
+        let halves = |word: u32| [word & 0xffff, word >> 16].map(|half| half as f32 / GLINT_STEPS);
+        let [start, size] = self.extra.map(halves);
+        [0, 1].map(|i| start[i] + size[i] * at[i])
+    }
+
     pub(super) fn extra(&self) -> [u32; 2] {
         self.extra
     }
@@ -317,6 +339,7 @@ mod tests {
         }
         assert!(shader.contains(&format!("const SHAPE_PAD: f32 = {SHAPE_PAD:.1};")));
         assert!(shader.contains(&format!("const MASK_STEPS: f32 = {MASK_STEPS:.1};")));
+        assert!(shader.contains(&format!("const GLINT_STEPS: f32 = {GLINT_STEPS:.1};")));
     }
 
     #[test]

@@ -4031,6 +4031,7 @@ mod tests {
         world.entities.spawn(&spawn(7, 70, 1, 2.0, 64.0, 0.0));
         let mut sprite_for = |_: &str| {
             Some(HeldSprite {
+                textures: Default::default(),
                 model: HeldModel {
                     quads: vec![HeldQuad {
                         corners: [

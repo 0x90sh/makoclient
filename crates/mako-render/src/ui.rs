@@ -183,6 +183,8 @@ pub struct Ui {
     glint_tint: Color,
     /// The 1.21.11 item glint's clock and Glint Strength.
     item_glint: (crate::v774::GlintClock, f32),
+    /// Where the texture of each layer of the icon in an atlas slot lies in the game's atlas.
+    icon_glints: HashMap<u16, Vec<crate::v774::SpritePlace>>,
     cells: HashMap<u64, u32>,
     cells_full: bool,
     cell_uploads: Vec<GlyphCell>,
@@ -229,6 +231,7 @@ impl Ui {
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
             item_glint: (crate::v774::GlintClock::new(0.0, 0.5), 0.75),
+            icon_glints: HashMap::new(),
             cells: HashMap::new(),
             cells_full: false,
             cell_uploads: Vec::new(),
@@ -252,6 +255,11 @@ impl Ui {
     /// The moment and the Glint Strength of the 1.21.11 item glint ([`Self::glint_icon`]).
     pub fn set_item_glint(&mut self, clock: crate::v774::GlintClock, strength: f32) {
         self.item_glint = (clock, strength);
+    }
+
+    /// Where the layers of the icon in `slot` lie in the game's atlas, for its glint.
+    pub fn set_icon_glint(&mut self, slot: u16, layers: Vec<crate::v774::SpritePlace>) {
+        self.icon_glints.insert(slot, layers);
     }
 
     pub fn set_glint_time(&mut self, seconds: f32) {
@@ -832,8 +840,9 @@ impl Ui {
         self.quads.push(glint);
     }
 
-    /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
-    /// Glint Strength option scales the glint picture ([`Self::set_item_glint`]).
+    /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and the Glint Strength
+    /// option scales the glint picture ([`Self::set_item_glint`]). An icon of several layers shows
+    /// the glint of each of them on all its pixels (`1.21.11-shots-glint-atlas`, `layers`).
     pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
         let (_, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
@@ -841,10 +850,15 @@ impl Ui {
         }
         let s = self.scale;
         let rect = [x * s, y * s, (x + w) * s, (y + h) * s];
-        let glint = self
-            .quad_of(quad::ICON_GLINT, rect, [strength, strength, strength, 1.0])
-            .picture(Self::icon_part(slot, 0.0));
-        self.quads.push(glint);
+        let part = Self::icon_part(slot, 0.0);
+        let tint = [strength, strength, strength, 1.0];
+        let glint = self.quad_of(quad::ICON_GLINT, rect, tint).picture(part);
+        let unknown = [crate::v774::SpritePlace::default()];
+        let known = self.icon_glints.get(&slot);
+        let layers = known.filter(|layers| !layers.is_empty());
+        for place in layers.map_or(&unknown[..], Vec::as_slice) {
+            self.quads.push(glint.under_glint(place));
+        }
     }
 
     pub fn glint_quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4]) {
@@ -1313,9 +1327,8 @@ struct ScreenUniform {
 
 impl ScreenUniform {
     fn new(ui: &Ui) -> Self {
-        // The icon is 16 texels of its item, whatever size it is drawn at.
         let (clock, _) = ui.item_glint;
-        let start = clock.item_uv([0.0, 0.0]);
+        let start = clock.uv([0.0, 0.0]);
         let side = |[u, v]: [f32; 2]| [u - start[0], v - start[1]];
         Self {
             size: [ui.width, ui.height],
@@ -1323,10 +1336,7 @@ impl ScreenUniform {
             pad: 0.0,
             item_glint: start,
             pad_too: [0.0; 2],
-            item_glint_sides: [
-                side(clock.item_uv([16.0, 0.0])),
-                side(clock.item_uv([0.0, 16.0])),
-            ],
+            item_glint_sides: [side(clock.uv([1.0, 0.0])), side(clock.uv([0.0, 1.0]))],
         }
     }
 }
@@ -2207,15 +2217,30 @@ mod tests {
         assert_eq!(ui.quads.len(), 1);
         let clock = crate::v774::GlintClock::new(0.0, 0.5);
         let screen = ScreenUniform::new(&ui);
-        let [top, left] = screen.item_glint_sides;
-        let end = clock.item_uv([16.0, 16.0]);
-        for axis in 0..2 {
-            let at = screen.item_glint[axis] + top[axis] + left[axis];
-            assert!((at - end[axis]).abs() < 1e-5);
-        }
+        let place = crate::v774::SpritePlace::default();
+        let shown = |glint: &Quad, place: &crate::v774::SpritePlace| {
+            let tiles = glint.glint_tiles([1.0, 1.0]);
+            let [right, down] = screen.item_glint_sides;
+            let end = clock.item_uv(place, [1.0, 1.0]);
+            (0..2).all(|axis| {
+                let at = screen.item_glint[axis] + right[axis] * tiles[0] + down[axis] * tiles[1];
+                (at - end[axis]).abs() < 1e-5
+            })
+        };
+        assert!(shown(&ui.quads[0], &place));
         assert_eq!(ui.quads[0].corner(2), [38.0, 40.0]);
         let tint = quad::pack_color([0.75, 0.75, 0.75, 1.0]);
         assert_eq!(ui.quads[0].color(), quad::unpack_color(tint));
+        ui.begin(100, 100, 2.0);
+        let second = crate::v774::SpritePlace {
+            at: [19.0, 1.0],
+            ..place
+        };
+        ui.set_icon_glint(5, vec![place, second]);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
+        assert_eq!(ui.quads.len(), 2);
+        assert!(shown(&ui.quads[0], &place) && shown(&ui.quads[1], &second));
+        assert!(!shown(&ui.quads[1], &place));
         ui.begin(100, 100, 2.0);
         ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX);
         ui.set_item_glint(clock, 0.0);

@@ -1,4 +1,4 @@
-//! Meshes of many mobs, built on several threads when there are enough of them.
+//! Meshes of many mobs or players, built on several threads when there are enough of them.
 
 use std::sync::OnceLock;
 
@@ -6,15 +6,18 @@ use glam::Vec3;
 use rayon::prelude::*;
 
 use crate::ARMOUR_SLOTS;
-use crate::entities::{Armour, EntityMesh, HeadItem, HeldItem};
+use crate::entities::{Armour, EntityMesh, HeadItem, HeldItem, PlayerInstance, WornModel};
 use crate::mob_model::{MobInstance, Posed};
 
 /// Below this many mobs the calling thread builds them itself.
 const PARALLEL_FROM: usize = 64;
+/// The same for players, who have far more boxes and quads each than most mobs.
+const PLAYERS_PARALLEL_FROM: usize = 24;
 /// More chunks than threads, so a thread on a slow or busy core does not hold the frame back.
 const CHUNKS_PER_THREAD: usize = 4;
 /// Fewer mobs than this are not worth handing to a thread.
 const SMALLEST_CHUNK: usize = 32;
+const SMALLEST_PLAYER_CHUNK: usize = 8;
 const MAX_THREADS: usize = 6;
 
 #[derive(Debug, Clone, Copy)]
@@ -85,14 +88,62 @@ impl MobDraw<'_> {
     }
 }
 
+/// Everything of one other player that goes into the mesh, apart from the labels.
+#[derive(Debug, Clone)]
+pub struct PlayerDraw<'a> {
+    pub player: PlayerInstance,
+    pub held: Option<HeldItem<'a>>,
+    pub crown: Option<HeadItem<'a>>,
+    pub hat: Option<WornModel>,
+    /// Where the head of the bed is, while the player sleeps in one.
+    pub bed: Option<[f32; 2]>,
+    /// Stuck arrows and the seed that places them.
+    pub arrows: (u8, i32),
+    pub lamp: [f32; 3],
+    pub ghost: bool,
+}
+
+impl PlayerDraw<'_> {
+    pub fn new(player: PlayerInstance) -> Self {
+        Self {
+            player,
+            held: None,
+            crown: None,
+            hat: None,
+            bed: None,
+            arrows: (0, 0),
+            lamp: [1.0; 3],
+            ghost: false,
+        }
+    }
+
+    fn draw(&self, mesh: &mut EntityMesh) {
+        let (held, crown) = (self.held.as_ref(), self.crown.as_ref());
+        mesh.set_lamp(self.lamp);
+        mesh.set_ghost(self.ghost);
+        if let Some(hat) = &self.hat {
+            mesh.wear(hat.clone());
+        }
+        match self.bed {
+            Some(bed) => mesh.player_sleeping_dressed(&self.player, held, crown, bed),
+            None => mesh.player_dressed(&self.player, held, crown),
+        }
+        let (count, seed) = self.arrows;
+        mesh.stuck_arrows(&self.player, count, seed);
+        mesh.set_ghost(false);
+        mesh.set_lamp([1.0; 3]);
+    }
+}
+
 /// The threads that build large crowds, started on first use.
 #[derive(Debug, Default)]
 pub struct MobCrowd {
     /// `None` sizes the pool from the machine when it is started.
     threads: Option<usize>,
     pool: OnceLock<Option<rayon::ThreadPool>>,
-    /// Last frame's list, empty, kept for its memory.
+    /// Last frame's lists, empty, kept for their memory.
     spare: Vec<MobDraw<'static>>,
+    spare_players: Vec<PlayerDraw<'static>>,
 }
 
 impl MobCrowd {
@@ -116,41 +167,67 @@ impl MobCrowd {
         self.spare = list.into_iter().map_while(|_| None).collect();
     }
 
+    /// The same as `list`, for the players of a frame; hand it back with `recycle_players`.
+    pub fn player_list<'a>(&mut self) -> Vec<PlayerDraw<'a>> {
+        std::mem::take(&mut self.spare_players)
+    }
+
+    pub fn recycle_players(&mut self, mut list: Vec<PlayerDraw<'_>>) {
+        list.clear();
+        self.spare_players = list.into_iter().map_while(|_| None).collect();
+    }
+
     /// Adds the mobs to `mesh`, in every layer in the order of `mobs`.
     pub fn draw(&mut self, mesh: &mut EntityMesh, mobs: &[MobDraw<'_>]) {
+        self.spread(mesh, mobs, (PARALLEL_FROM, SMALLEST_CHUNK), MobDraw::draw);
+    }
+
+    /// Adds the players to `mesh`, in every layer in the order of `players`. The mesh must hold
+    /// no hat that still waits for its player.
+    pub fn draw_players(&mut self, mesh: &mut EntityMesh, players: &[PlayerDraw<'_>]) {
+        let sizes = (PLAYERS_PARALLEL_FROM, SMALLEST_PLAYER_CHUNK);
+        self.spread(mesh, players, sizes, PlayerDraw::draw);
+    }
+
+    fn spread<T: Sync>(
+        &mut self,
+        mesh: &mut EntityMesh,
+        items: &[T],
+        (parallel_from, smallest_chunk): (usize, usize),
+        draw: impl Fn(&T, &mut EntityMesh) + Sync,
+    ) {
         // Its own pool: the global one also runs long jobs such as pipeline compiles.
         let threads = self.threads;
-        let pool = (mobs.len() >= PARALLEL_FROM)
+        let pool = (items.len() >= parallel_from)
             .then(|| {
                 self.pool
                     .get_or_init(|| start(threads.unwrap_or_else(default_threads)))
                     .as_ref()
             })
             .flatten();
-        if let Some(pool) = pool {
-            let size = mobs
-                .len()
-                .div_ceil(pool.current_num_threads() * CHUNKS_PER_THREAD)
-                .max(SMALLEST_CHUNK);
-            if let Some(mut parts) = mesh.insert_parts(mobs.len().div_ceil(size)) {
-                pool.install(|| {
-                    parts
-                        .par_iter_mut()
-                        .zip(mobs.par_chunks(size))
-                        .for_each(|(part, chunk)| {
-                            for mob in chunk {
-                                mob.draw(part);
-                            }
-                        });
-                });
-                for part in parts {
-                    part.finish_part();
-                }
-                return;
+        let Some(pool) = pool else {
+            for item in items {
+                draw(item, mesh);
             }
-        }
-        for mob in mobs {
-            mob.draw(mesh);
+            return;
+        };
+        let size = items
+            .len()
+            .div_ceil(pool.current_num_threads() * CHUNKS_PER_THREAD)
+            .max(smallest_chunk);
+        let mut parts = mesh.insert_parts(items.len().div_ceil(size));
+        pool.install(|| {
+            parts
+                .par_iter_mut()
+                .zip(items.par_chunks(size))
+                .for_each(|(part, chunk)| {
+                    for item in chunk {
+                        draw(item, part);
+                    }
+                });
+        });
+        for part in parts {
+            part.finish_part();
         }
     }
 }
@@ -175,14 +252,18 @@ fn start(threads: usize) -> Option<rayon::ThreadPool> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use glam::{IVec3, Vec3};
     use mako_assets::{HeldModel, HeldQuad, TINT_NONE};
     use mako_world::{SKIN_PARTS_ALL, SkinModel};
 
     use super::*;
-    use crate::entities::PlayerInstance;
+    use crate::cosmetic_model::{Attach, CosmeticModel};
+    use crate::entities::{Cape, hd_cape_slot};
     use crate::mob_model::{MobKind, MobLook, mob_kind};
-    use crate::player_model::PlayerPose;
+    use crate::player_model::{PartKind, PlayerPose};
+    use crate::skin_mesh::{MeshBox, SkinMesh};
 
     fn model() -> HeldModel {
         let quad = |z: f32, tint: u8| HeldQuad {
@@ -454,6 +535,183 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn hat() -> WornModel {
+        const GEOMETRY: &str = r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":32,"texture_height":32},"bones":[{"name":"hat","cubes":[{"origin":[-4,32,-4],"size":[8,2,8],"uv":[0,0]}]}]}]}"#;
+        let model = CosmeticModel::parse(GEOMETRY.as_bytes(), Attach::Head, (32, 32)).unwrap();
+        WornModel {
+            model: Arc::new(model),
+            texture: 1,
+            over_armour: false,
+            replaces_helmet: true,
+            phase: 0.0,
+        }
+    }
+
+    fn armed<'a>(held: HeldItem<'a>, count: usize) -> Vec<PlayerDraw<'a>> {
+        (0..count)
+            .map(|i| {
+                let f = i as f32;
+                let player = PlayerInstance {
+                    position: Vec3::new(f, 64.0, f * -0.5),
+                    body_yaw: f * 23.0,
+                    pose: PlayerPose {
+                        head_yaw: f * 31.0,
+                        head_pitch: f % 40.0 - 20.0,
+                        limb_swing: f,
+                        limb_amount: 0.7,
+                        swing: (i % 3) as f32 * 0.3,
+                        sneaking: i % 4 == 1,
+                        ..PlayerPose::default()
+                    },
+                    model: if i % 2 == 0 {
+                        SkinModel::Classic
+                    } else {
+                        SkinModel::Slim
+                    },
+                    textured: i % 5 != 0,
+                    hurt: i % 3 == 0,
+                    death: if i % 17 == 7 { 0.5 } else { 0.0 },
+                    skin: (i % 3 == 1).then_some((i % 2) as u16),
+                    cape: (i % 6 == 4).then_some(Cape {
+                        slot: if i % 12 == 4 { hd_cape_slot(2) } else { 3 },
+                        shape: Default::default(),
+                    }),
+                    layers: SKIN_PARTS_ALL,
+                    local: false,
+                    armour: suit(i),
+                };
+                let enchanted = HeldItem {
+                    enchanted: true,
+                    ..held
+                };
+                PlayerDraw {
+                    held: (i % 7 != 6).then_some(if i % 4 == 2 { enchanted } else { held }),
+                    crown: (i % 11 == 3).then_some(HeadItem { held, skull: false }),
+                    hat: (i % 5 == 2).then(hat),
+                    bed: (i % 13 == 5).then_some([1.0, 0.0]),
+                    arrows: (if i % 9 == 4 { 3 } else { 0 }, i as i32),
+                    lamp: [0.4 + (i % 3) as f32 * 0.2, 0.7, 1.0],
+                    ghost: i % 10 == 8,
+                    ..PlayerDraw::new(player)
+                }
+            })
+            .collect()
+    }
+
+    fn skins() -> Arc<SkinMesh> {
+        Arc::new(SkinMesh::new(
+            SkinModel::Classic,
+            &[MeshBox {
+                part: PartKind::Head,
+                min: [-4, -9, -4],
+                size: [1, 1, 1],
+                texel: [40, 8],
+            }],
+        ))
+    }
+
+    #[test]
+    fn players_built_on_threads_match_the_plain_way_vertex_for_vertex() {
+        let model = model();
+        let held = HeldItem {
+            model: &model,
+            enchanted: false,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[0.5, 0.8, 0.3, 1.0]; 5],
+        };
+        let players = armed(held, 120);
+        let bare: Vec<PlayerDraw> = players.iter().map(|p| PlayerDraw::new(p.player)).collect();
+        let mobs = crowd(held);
+        assert!(players.len() >= PLAYERS_PARALLEL_FROM);
+        for (threads, boxes) in [(4, false), (1, true), (4, true)] {
+            let mut plain = EntityMesh::reference(boxes);
+            let mut fast = if boxes {
+                EntityMesh::with_box_instances()
+            } else {
+                EntityMesh::default()
+            };
+            let mut alone = EntityMesh::with_box_instances();
+            let mut builder = MobCrowd::with_threads(threads);
+            let mut single = MobCrowd::with_threads(1);
+            for frame in 0..2 {
+                for mesh in [&mut plain, &mut fast, &mut alone] {
+                    mesh.clear();
+                    mesh.set_origin(IVec3::new(16, 0, -16));
+                    mesh.set_glint_tint([0.2, 0.4, 0.6]);
+                    mesh.set_eye(Vec3::new(0.0, 65.0, 0.0));
+                    mesh.set_old_look(true, true);
+                    mesh.set_skin_mesh(1, [Some(skins()), None]);
+                }
+                for (i, player) in players.iter().enumerate() {
+                    player.draw(&mut plain);
+                    if i % 20 == 0 {
+                        label(&mut plain, player.player.position);
+                    }
+                }
+                for player in players.iter().step_by(20) {
+                    label(&mut fast, player.player.position);
+                    label(&mut alone, player.player.position);
+                }
+                builder.draw_players(&mut fast, &players);
+                // Mobs follow the players in parts of their own, then players once more.
+                for mob in &mobs {
+                    mob.draw(&mut plain);
+                }
+                builder.draw(&mut fast, &mobs);
+                for player in &bare {
+                    player.draw(&mut plain);
+                }
+                builder.draw_players(&mut fast, &bare);
+                single.draw_players(&mut alone, &players);
+                single.draw(&mut alone, &mobs);
+                single.draw_players(&mut alone, &bare);
+                if boxes && frame > 0 {
+                    // Skin layers and hats are records by now, drawn grouped.
+                    assert!(fast.held_records() > 0);
+                    assert_eq!(fast.held_records(), alone.held_records());
+                    for layer in 0..fast.batches.len() {
+                        let [want, got] = [&alone, &fast].map(|mesh| sorted_quads(mesh, layer));
+                        assert!(want == got, "layer {layer}");
+                    }
+                } else {
+                    assert_same(&plain, &fast);
+                }
+                assert_eq!(plain.quad_count(), fast.quad_count());
+                assert!(plain.uses_hd_cape(2) && fast.uses_hd_cape(2));
+                assert!(!fast.uses_hd_cape(1));
+            }
+        }
+    }
+
+    #[test]
+    fn a_few_players_start_no_threads() {
+        let mut builder = MobCrowd::with_threads(4);
+        let model = model();
+        let held = HeldItem {
+            model: &model,
+            enchanted: false,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[1.0; 4]; 5],
+        };
+        let mut mesh = EntityMesh::default();
+        builder.draw_players(&mut mesh, &armed(held, PLAYERS_PARALLEL_FROM - 1));
+        assert!(!mesh.is_empty());
+        assert!(builder.pool.get().is_none());
+    }
+
+    #[test]
+    fn the_player_list_of_a_frame_keeps_its_memory_for_the_next() {
+        let mut builder = MobCrowd::with_threads(1);
+        let mut list = builder.player_list();
+        list.reserve(100);
+        let (at, capacity) = (list.as_ptr().addr(), list.capacity());
+        builder.recycle_players(list);
+        let next = builder.player_list();
+        assert_eq!((next.as_ptr().addr(), next.capacity()), (at, capacity));
     }
 
     #[test]

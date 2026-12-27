@@ -3,8 +3,8 @@ struct Screen {
     // Seconds of the 1.8.9 glint's clock.
     glint_time: f32,
     pad: f32,
-    // Where the 1.21.11 glint samples at an icon's top left corner, in tiles, and how far that moves along the
-    // icon's top and along its left side.
+    // Where the 1.21.11 glint samples at the corner of the item atlas, in tiles, and how far that moves for a tile
+    // to the right and a tile down.
     item_glint: vec2<f32>,
     pad_too: vec2<f32>,
     item_glint_sides: vec4<f32>,
@@ -45,6 +45,7 @@ const CLIPPED: u32 = 2048u;
 const GRADIENT: u32 = 4096u;
 const SHAPE_PAD: f32 = 1.0;
 const MASK_STEPS: f32 = 8.0;
+const GLINT_STEPS: f32 = 8192.0;
 
 // The rows of the GUI sheet lie in three textures, see `GUI_PARTS` in `ui.rs`.
 const GUI_SIZE: vec2<f32> = vec2<f32>(1024.0, 2304.0);
@@ -139,7 +140,8 @@ fn vs_main(q: QuadIn) -> VertexOut {
         out.shape = vec4<f32>(grown, bitcast<f32>(q.extra.x), 0.0);
     }
     if (kind == ICON_GLINT) {
-        local = screen.item_glint + screen.item_glint_sides.xy * at.x + screen.item_glint_sides.zw * at.y;
+        let tiles = (vec2<f32>(halves(q.extra.x)) + vec2<f32>(halves(q.extra.y)) * at) / GLINT_STEPS;
+        local = screen.item_glint + screen.item_glint_sides.xy * tiles.x + screen.item_glint_sides.zw * tiles.y;
     }
     out.uv_local = vec4<f32>(uv, local);
     if (kind == GLINT) {

@@ -552,17 +552,31 @@ pub struct PlayerInstance {
     pub armour: [Option<Armour>; ARMOUR_SLOTS],
 }
 
-/// Meshes built on other threads. In every layer they are drawn after what the mesh that holds
-/// them had when they were added, up to `at`, and before the rest, so they are not copied into it.
+/// Meshes built on other threads and added together. In every layer they are drawn after what the
+/// mesh that holds them had then, up to `at`, and before the rest.
+#[derive(Debug, Clone, Copy)]
+struct Group {
+    /// The parts of this group end here and start where the group before it ends.
+    end: usize,
+    /// Vertices and cuts, as `Batch::end` counts them.
+    at: [(usize, usize); LAYERS],
+}
+
+/// Meshes built on other threads, drawn in place so they are not copied into the mesh that holds
+/// them.
 #[derive(Debug, Default)]
 struct Inserted {
     /// Shared with the queue while their vertices wait to be written.
     parts: Vec<Arc<EntityMesh>>,
     /// Parts of an earlier frame the queue still held when they were wanted again.
     held: Vec<Arc<EntityMesh>>,
-    used: usize,
-    /// Vertices and cuts, as `Batch::end` counts them.
-    at: [(usize, usize); LAYERS],
+    groups: Vec<Group>,
+}
+
+impl Inserted {
+    fn used(&self) -> usize {
+        self.groups.last().map_or(0, |group| group.end)
+    }
 }
 
 #[derive(Debug)]
@@ -585,7 +599,7 @@ pub struct EntityMesh {
     still_capes: bool,
     worn: Vec<WornModel>,
     /// 3D skin layers per skin slot, classic and slim (`skin_mesh`).
-    skin_meshes: std::collections::HashMap<u16, [Option<Arc<crate::skin_mesh::SkinMesh>>; 2]>,
+    skin_meshes: Arc<SkinMeshes>,
     /// The camera, for the distance at which skin meshes give way to the flat layer; `None` draws them at any range.
     eye: Option<Vec3>,
     /// Whether the player drawn now is close enough for its skin mesh.
@@ -597,6 +611,8 @@ pub struct EntityMesh {
     #[cfg(test)]
     pub(crate) reference: bool,
 }
+
+type SkinMeshes = std::collections::HashMap<u16, [Option<Arc<crate::skin_mesh::SkinMesh>>; 2]>;
 
 impl Default for EntityMesh {
     fn default() -> Self {
@@ -615,7 +631,7 @@ impl Default for EntityMesh {
             hd_capes: 0,
             still_capes: false,
             worn: Vec::new(),
-            skin_meshes: std::collections::HashMap::new(),
+            skin_meshes: Arc::default(),
             eye: None,
             mesh_here: true,
             origin: IVec3::ZERO,
@@ -672,15 +688,16 @@ impl EntityMesh {
         slot: u16,
         meshes: [Option<Arc<crate::skin_mesh::SkinMesh>>; 2],
     ) {
+        let skins = Arc::make_mut(&mut self.skin_meshes);
         if meshes.iter().all(Option::is_none) {
-            self.skin_meshes.remove(&slot);
+            skins.remove(&slot);
         } else {
-            self.skin_meshes.insert(slot, meshes);
+            skins.insert(slot, meshes);
         }
     }
 
     pub fn clear_skin_meshes(&mut self) {
-        self.skin_meshes.clear();
+        Arc::make_mut(&mut self.skin_meshes).clear();
     }
 
     /// Sets the integer block the positions pushed into this mesh are
@@ -785,10 +802,10 @@ impl EntityMesh {
         self.still_capes = false;
         self.worn.clear();
         self.labels.clear();
-        let parts = &self.inserted.parts[..self.inserted.used];
+        let parts = &self.inserted.parts[..self.inserted.used()];
         self.held_models
             .next_frame(parts.iter().map(|part| &part.held_models));
-        self.inserted.used = 0;
+        self.inserted.groups.clear();
         for batch in &mut self.batches {
             batch.clear();
         }
@@ -802,23 +819,22 @@ impl EntityMesh {
     }
 
     fn parts(&self) -> &[Arc<Self>] {
-        &self.inserted.parts[..self.inserted.used]
+        &self.inserted.parts[..self.inserted.used()]
     }
 
     /// The runs of a layer in drawing order, each with the inserted mesh it lies in, if any.
     fn pieces<'a>(&'a self, layer: usize, mut each: impl FnMut(Option<&'a Arc<Self>>, Piece<'a>)) {
         let own = &self.batches[layer];
-        let at = if self.inserted.used == 0 {
-            own.end()
-        } else {
-            self.inserted.at[layer]
-        };
-        own.pieces((0, 0), at, &mut |piece| each(None, piece));
-        for part in self.parts() {
-            let batch = &part.batches[layer];
-            batch.pieces((0, 0), batch.end(), &mut |piece| each(Some(part), piece));
+        let (mut from, mut first) = ((0, 0), 0);
+        for group in &self.inserted.groups {
+            own.pieces(from, group.at[layer], &mut |piece| each(None, piece));
+            for part in &self.inserted.parts[first..group.end] {
+                let batch = &part.batches[layer];
+                batch.pieces((0, 0), batch.end(), &mut |piece| each(Some(part), piece));
+            }
+            (from, first) = (group.at[layer], group.end);
         }
-        own.pieces(at, own.end(), &mut |piece| each(None, piece));
+        own.pieces(from, own.end(), &mut |piece| each(None, piece));
     }
 
     /// The vertices of a layer in drawing order, boxes turned into vertices as `vs_box` does.
@@ -847,6 +863,7 @@ impl EntityMesh {
     #[cfg(test)]
     pub(crate) fn holds_boxes(&self) -> bool {
         self.batches.iter().any(|batch| !batch.boxes.is_empty())
+            || self.parts().iter().any(|part| part.holds_boxes())
     }
 
     /// `box_instances`: compared with a mesh that sends boxes as records.
@@ -871,6 +888,7 @@ impl EntityMesh {
         self.held_models.share(&of.held_models);
         self.eye = of.eye;
         self.origin = of.origin;
+        self.skin_meshes = Arc::clone(&of.skin_meshes);
         #[cfg(test)]
         {
             self.reference = of.reference;
@@ -883,17 +901,16 @@ impl EntityMesh {
     }
 
     /// `count` empty meshes with this mesh's settings, drawn after what it holds now and before
-    /// whatever it is given later. `None` if it already holds such meshes.
-    pub(crate) fn insert_parts(&mut self, count: usize) -> Option<Vec<&mut Self>> {
-        if self.inserted.used != 0 {
-            return None;
-        }
+    /// whatever it is given later.
+    pub(crate) fn insert_parts(&mut self, count: usize) -> Vec<&mut Self> {
+        let used = self.inserted.used();
+        let end = used + count;
         let mut parts = std::mem::take(&mut self.inserted.parts);
         let mut held = std::mem::take(&mut self.inserted.held);
-        if parts.len() < count {
-            parts.resize_with(count, Arc::default);
+        if parts.len() < end {
+            parts.resize_with(end, Arc::default);
         }
-        for part in &mut parts[..count] {
+        for part in &mut parts[used..end] {
             if Arc::get_mut(part).is_none() {
                 let free = held.iter_mut().position(|h| Arc::get_mut(h).is_some());
                 let next = free.map_or_else(Arc::default, |i| held.swap_remove(i));
@@ -906,18 +923,16 @@ impl EntityMesh {
         for batch in &mut self.batches {
             batch.sealed = batch.cuts.len();
         }
-        self.inserted = Inserted {
-            parts,
-            held,
-            used: count,
+        self.inserted.parts = parts;
+        self.inserted.held = held;
+        self.inserted.groups.push(Group {
+            end,
             at: std::array::from_fn(|layer| self.batches[layer].end()),
-        };
-        Some(
-            self.inserted.parts[..count]
-                .iter_mut()
-                .filter_map(Arc::get_mut)
-                .collect(),
-        )
+        });
+        self.inserted.parts[used..end]
+            .iter_mut()
+            .filter_map(Arc::get_mut)
+            .collect()
     }
 
     /// Adds a model cosmetic to the next player drawn; the player draw uses it once and forgets it.
@@ -1080,7 +1095,7 @@ impl EntityMesh {
     }
 
     pub fn uses_hd_cape(&self, index: u16) -> bool {
-        self.hd_capes & (1 << index) != 0
+        self.hd_capes & (1 << index) != 0 || self.parts().iter().any(|p| p.uses_hd_cape(index))
     }
 
     pub fn holds_capes(&self) -> bool {
@@ -5689,6 +5704,35 @@ mod tests {
         assert!(mesh.is_empty());
         assert_eq!(geometry.upload(&device, &queue, &mut arena, &mesh), 0);
         assert!(geometry.is_empty());
+    }
+
+    #[test]
+    fn a_crowd_of_armed_players_reaches_the_buffers_in_draw_order() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut builder = crate::MobCrowd::with_threads(4);
+        let mut mesh = EntityMesh::with_box_instances();
+        let model = sword();
+        let held = HeldItem {
+            model: &model,
+            enchanted: true,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[1.0; 4]; 5],
+        };
+        let players: Vec<crate::PlayerDraw> = (0..100)
+            .map(|i| crate::PlayerDraw {
+                held: (i % 2 == 0).then_some(held),
+                ..crate::PlayerDraw::new(player(SkinModel::Classic, true))
+            })
+            .collect();
+        builder.draw_players(&mut mesh, &players);
+        builder.draw(&mut mesh, &mobs(200, 0.0));
+        geometry.upload(&device, &queue, &mut arena, &mesh);
+        arena.flush(&device, &queue);
+        assert!(uploaded(&device, &queue, &geometry) == expected(&mesh));
+        assert!(geometry.draws.len() < 200, "{} draws", geometry.draws.len());
     }
 
     #[test]

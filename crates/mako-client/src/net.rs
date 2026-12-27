@@ -175,6 +175,7 @@ pub enum WindowUpdate {
 
 #[derive(Debug, Default)]
 pub struct Changes {
+    pub events: usize,
     pub statistics: Vec<Vec<(String, i32)>>,
     pub windows: Vec<WindowUpdate>,
     pub dirty: Vec<SectionPos>,
@@ -421,6 +422,7 @@ impl NetSession {
                     break;
                 }
             };
+            changes.events += 1;
             self.packets.count(&event);
             self.handle(event, world, &mut changes)?;
             if changes.disconnected.is_some() {

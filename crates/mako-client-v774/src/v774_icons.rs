@@ -16,6 +16,7 @@ use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
     worn_skull_quads,
 };
+use mako_render::v774::{GlintSprites, SpritePlace};
 use serde_json::Value;
 
 const SIZE: usize = ICON_SIZE as usize;
@@ -1028,6 +1029,52 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     build_icon_tinted(read, item, None)
 }
 
+/// The textures (`minecraft:item/apple`) a flat icon is made of, bottom one first; none for the
+/// icon of a block model. `item` may be the key of an icon drawn in another way: a texture of its
+/// own (`item/clock_05`) or an item with something after a `|`.
+fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
+    if item.starts_with("item/") {
+        return vec![format!("minecraft:{item}")];
+    }
+    let item = item.split('|').next().unwrap_or(item);
+    let definition = read_json(read, &asset_path(item, "items", "json"));
+    let node = definition.as_ref().and_then(|json| json.get("model"));
+    if node.and_then(pick_special).is_some() {
+        return Vec::new();
+    }
+    let id = node.and_then(pick_model).map_or_else(
+        || {
+            format!(
+                "item/{}",
+                item.split_once(':').map_or(item, |(_, path)| path)
+            )
+        },
+        |(id, _)| id,
+    );
+    let Some(model) = resolve_model(read, &id, 0).filter(|model| model.generated) else {
+        return Vec::new();
+    };
+    (0..)
+        .map_while(|index| model.texture(model.textures.get(&format!("layer{index}"))?))
+        .map(|name| {
+            if name.contains(':') {
+                name.to_string()
+            } else {
+                format!("minecraft:{name}")
+            }
+        })
+        .collect()
+}
+
+fn with_layers(
+    read: &mut Reader,
+    item: &str,
+    make: impl FnOnce(&mut Reader) -> Option<Image>,
+) -> Option<Built> {
+    let image = make(read)?;
+    Some((image, flat_layers(read, item)))
+}
+
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
     let definition = read_json(read, &asset_path(item, "items", "json"));
@@ -1160,11 +1207,14 @@ const FRAME_BUDGET: Duration = Duration::from_millis(2);
 /// Built icons kept for their next request.
 const MAX_READY: usize = 256;
 
+/// An icon and the textures it is made of ([`flat_layers`]).
+type Built = (Image, Vec<String>);
+
 struct Spread {
     jobs: Sender<String>,
-    done: Receiver<(String, Option<Image>)>,
+    done: Receiver<(String, Option<Built>)>,
     pending: HashSet<String>,
-    ready: HashMap<String, Option<Image>>,
+    ready: HashMap<String, Option<Built>>,
     spent: Duration,
 }
 
@@ -1182,6 +1232,10 @@ pub struct ItemIcons {
     owners: Vec<Option<String>>,
     last_used: Vec<u64>,
     frame: u64,
+    glint: Arc<GlintSprites>,
+    /// Atlas slots filled since the last frame, with where each layer of the icon lies in the
+    /// game's atlas.
+    pub placed: Vec<(u16, Vec<SpritePlace>)>,
 }
 
 impl ItemIcons {
@@ -1201,7 +1255,14 @@ impl ItemIcons {
             owners: vec![None; usize::from(slots)],
             last_used: vec![0; usize::from(slots)],
             frame: 1,
+            glint: Arc::default(),
+            placed: Vec::new(),
         }
+    }
+
+    pub fn with_glint(mut self, glint: Arc<GlintSprites>) -> Self {
+        self.glint = glint;
+        self
     }
 
     /// The average colour of each quarter of the item's icon (top left, top right, bottom left,
@@ -1229,8 +1290,9 @@ impl ItemIcons {
             .name("item-icons".into())
             .spawn(move || {
                 for item in queue {
-                    let image = build_icon(&mut lock(&read), &item);
-                    if ready.send((item, image)).is_err() {
+                    let built =
+                        with_layers(&mut lock(&read), &item, |read| build_icon(read, &item));
+                    if ready.send((item, built)).is_err() {
                         break;
                     }
                 }
@@ -1258,9 +1320,9 @@ impl ItemIcons {
         }
         loop {
             match spread.done.try_recv() {
-                Ok((item, image)) => {
+                Ok((item, built)) => {
                     spread.pending.remove(&item);
-                    spread.ready.insert(item, image);
+                    spread.ready.insert(item, built);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -1277,8 +1339,8 @@ impl ItemIcons {
         if !self.entries.contains_key(item)
             && let Some(spread) = &mut self.spread
         {
-            if let Some(image) = spread.ready.remove(item) {
-                return self.slot_with(item, upload, |_| image);
+            if let Some(built) = spread.ready.remove(item) {
+                return self.place(item, upload, |_| built);
             }
             if spread.pending.contains(item) {
                 return None;
@@ -1301,6 +1363,15 @@ impl ItemIcons {
         upload: &mut dyn FnMut(u16, &Image) -> bool,
         make: impl FnOnce(&mut Reader) -> Option<Image>,
     ) -> Option<u16> {
+        self.place(item, upload, |read| with_layers(read, item, make))
+    }
+
+    fn place(
+        &mut self,
+        item: &str,
+        upload: &mut dyn FnMut(u16, &Image) -> bool,
+        make: impl FnOnce(&mut Reader) -> Option<Built>,
+    ) -> Option<u16> {
         match self.entries.get(item) {
             Some(Entry::Slot(slot)) => {
                 self.last_used[usize::from(*slot)] = self.frame;
@@ -1314,7 +1385,7 @@ impl ItemIcons {
         if let (Some(start), Some(spread)) = (start, &mut self.spread) {
             spread.spent += start.elapsed();
         }
-        let Some(image) = made else {
+        let Some((image, layers)) = made else {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         };
@@ -1323,6 +1394,8 @@ impl ItemIcons {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         }
+        let places = layers.iter().filter_map(|name| self.glint.place(name));
+        self.placed.push((slot, places.collect()));
         self.owners[usize::from(slot)] = Some(item.to_string());
         self.last_used[usize::from(slot)] = self.frame;
         self.entries.insert(item.to_string(), Entry::Slot(slot));

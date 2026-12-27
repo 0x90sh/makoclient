@@ -310,6 +310,7 @@ pub struct Assets {
     sprites: SpriteSheet,
     locator: LocatorSprites,
     icons: ItemIcons,
+    glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
     entity_textures: Vec<SheetCell>,
@@ -1684,7 +1685,10 @@ pub fn load_assets_with(
         && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
     std::thread::scope(|scope| {
         let blocks = Part::start(scope, split, || load_blocks(dir, &packs, &report, split))?;
-        load_pictures(dir, &packs, stamp, blocks)
+        let glint = Part::start(scope, split, || {
+            Ok(crate::v774_glint_sprites::load(&mut open_jar(dir, &packs)?))
+        })?;
+        load_pictures(dir, &packs, stamp, blocks, glint)
     })
 }
 
@@ -1885,6 +1889,7 @@ fn load_pictures(
     packs: &[mako_assets::ResourcePack],
     stamp: v774_packs::Stamp,
     blocks: Part<'_, Blocks>,
+    glint_sprites: Part<'_, mako_render::v774::GlintSprites>,
 ) -> Result<Assets> {
     let mut jar = match open_jar(dir, packs) {
         Ok(jar) => jar,
@@ -2000,7 +2005,9 @@ fn load_pictures(
     } = blocks.finish()?;
     let files = GameFiles::new(jar, packs.to_vec());
     let icon_files = files.clone();
-    let icons = ItemIcons::new(move |path| icon_files.packed(|jar| jar.read(path).ok()));
+    let glint_sprites = Arc::new(glint_sprites.finish()?);
+    let icons = ItemIcons::new(move |path| icon_files.packed(|jar| jar.read(path).ok()))
+        .with_glint(Arc::clone(&glint_sprites));
     Ok(Assets {
         registry: Arc::new(reports.registry),
         physics: reports.physics,
@@ -2014,6 +2021,7 @@ fn load_pictures(
         sprites,
         locator,
         icons,
+        glint_sprites,
         containers,
         language,
         entity_textures,
@@ -5336,6 +5344,17 @@ impl Game {
         let raw_dt = interval.as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
+        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
+        #[cfg(feature = "dev")]
+        let tick_dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            dt
+        };
+        #[cfg(not(feature = "dev"))]
+        let tick_dt = dt;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -5379,7 +5398,7 @@ impl Game {
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
-        self.hand.advance(dt);
+        self.hand.advance(tick_dt);
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
@@ -5596,12 +5615,12 @@ impl Game {
                 self.options.modern.get(Setting::GlintSpeed),
             );
             let glint_strength = self.options.modern.get(Setting::GlintStrength);
-            gfx.renderer
-                .entities_v774_mut()
-                .set_glint(glint, glint_strength);
-            gfx.renderer
-                .hand_v774_mut()
-                .set_glint(glint, glint_strength);
+            let world_mesh = gfx.renderer.entities_v774_mut();
+            world_mesh.set_glint(glint, glint_strength);
+            world_mesh.set_glint_sprites(&self.assets.glint_sprites);
+            let hand_mesh = gfx.renderer.hand_v774_mut();
+            hand_mesh.set_glint(glint, glint_strength);
+            hand_mesh.set_glint_sprites(&self.assets.glint_sprites);
             let eye_light = {
                 let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
@@ -6325,6 +6344,7 @@ impl Game {
                     ..SlotIcon::EMPTY
                 })
             });
+            let held_ticks = self.local.take_hud_ticks();
             let (cooldowns, partial) = self.local.item_cooldowns();
             let mut resolve = Cooling {
                 icon: icon_slot,
@@ -6543,7 +6563,7 @@ impl Game {
                 self.recipe_book.advance(dt * 20.0);
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
-            let held = held_stack(&self.world.inventory, &self.local);
+            let held = self.world.inventory.hotbar_item(self.local.named_slot());
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
             if self.net.is_some() {
@@ -6554,11 +6574,11 @@ impl Game {
                     self.previous_mode = Some(seen);
                 }
             }
-            self.hud.set_held(held, || {
+            self.hud.held.tick(held_ticks, held, || {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
-            self.hud.advance(dt, &input);
-            self.titles.advance(dt);
+            self.hud.advance(tick_dt, &input);
+            self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
@@ -6600,6 +6620,9 @@ impl Game {
             ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             ui.set_item_glint(glint, glint_strength);
+            for (slot, layers) in self.assets.icons.placed.drain(..) {
+                ui.set_icon_glint(slot, layers);
+            }
             if let Some(worlds) = &self.worlds {
                 let cursor = (
                     self.cursor.0 / scale.max(1.0),
@@ -10665,6 +10688,7 @@ fn held_shape(
         })
         .collect();
     Some(mako_assets::HeldSprite {
+        textures: Default::default(),
         model: mako_assets::HeldModel {
             quads,
             block: true,

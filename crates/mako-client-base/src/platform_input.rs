@@ -44,6 +44,7 @@ pub fn window_attributes(title: impl Into<String>, pixels: Option<(u32, u32)>) -
     mac::start();
     Window::default_attributes()
         .with_title(title)
+        .with_window_icon(crate::window_icon::mako_icon())
         .with_inner_size(window_size(pixels, MAC))
 }
 

@@ -8,6 +8,7 @@ pub mod entities;
 mod entity_boxes;
 pub mod flames;
 pub mod glide;
+pub mod glint_sprites;
 pub mod hand;
 pub mod hanging;
 pub mod mesher;
@@ -34,6 +35,7 @@ pub use entities::{
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
+pub use glint_sprites::{GlintSprites, SpritePlace};
 pub use mesher::{
     CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
 };

@@ -2,8 +2,10 @@
 //! block, bobbing and spinning slowly. Each distinct item is baked once with
 //! the held-item baker and kept in one cell of a small ring of texture cells.
 
+use std::sync::Arc;
+
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, Image, ItemDisplay};
+use mako_assets::{HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, ItemDisplay};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::Frustum;
@@ -375,6 +377,8 @@ pub struct DroppedItems {
     full: Option<u64>,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
+    /// Where the textures `quads` show lie in their atlas.
+    textures: Arc<[HeldTexture]>,
     viewer: Option<Viewer>,
 }
 
@@ -714,6 +718,7 @@ impl DroppedItems {
         let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
         push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
+        self.textures = Arc::clone(&sprite.textures);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         if glint {
             self.draw_glint(mesh);
@@ -824,13 +829,14 @@ impl DroppedItems {
             && let Some((sprite, slot)) = baked.drawable()
         {
             push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
+            self.textures = Arc::clone(&sprite.textures);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
 
     /// The enchantment glint over what was drawn last.
     pub fn draw_glint(&self, mesh: &mut EntityMeshV774) {
-        mesh.push_item_glint(&self.quads, [HELD_ATLAS; 2], glint_slot());
+        mesh.push_item_glint(&self.quads, &self.textures, glint_slot());
     }
 
     /// Draws one item entity at `position` (camera-relative feet). Items
@@ -853,6 +859,7 @@ impl DroppedItems {
         let phase = phase_of(uuid);
         let n = copies(count);
         let shifts = copy_offsets(n);
+        self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
             push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
@@ -966,6 +973,7 @@ mod tests {
 
     fn sprite(block: bool) -> HeldSprite {
         HeldSprite {
+            textures: Default::default(),
             model: HeldModel {
                 quads: vec![HeldQuad {
                     corners: [
