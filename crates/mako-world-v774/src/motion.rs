@@ -4,6 +4,7 @@
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use rustc_hash::FxHashMap;
+use std::f32::consts::PI;
 
 use crate::entities::{Entity, EntityStore};
 
@@ -36,8 +37,14 @@ const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
 /// The living flags entry: bit 1 says the entity uses its item.
 const LIVING_FLAGS: u8 = 8;
-/// The part of the way the elytra wings move toward their spread in a tick.
+const POSE_CROUCHING: i32 = 5;
+/// The part of the way the elytra wings turn toward their pose in a tick, from hanging straight
+/// down when the entity appears.
 const WING_EASE: f32 = 0.3;
+/// The x, y and z turns of the left wing: folded, crouching, and spread by a level glider.
+const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
+const WINGS_CROUCHING: [f32; 3] = [PI / 4.5, PI / 36.0, -PI / 4.0];
+const WINGS_GLIDING: [f32; 3] = [PI / 9.0, 0.0, -PI / 2.0];
 
 /// The spread of a glider's wings for the step of one tick: full in level and rising flight,
 /// folding as it dives (`1.21.11-model-pose/own_glide.json`).
@@ -48,6 +55,10 @@ fn wing_spread(step: [f64; 3]) -> f32 {
     }
     (1.0 - (-step[1] / length).powf(1.5)) as f32
 }
+fn blend(from: [f32; 3], to: [f32; 3], part: f32) -> [f32; 3] {
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part)
+}
+
 /// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
@@ -135,8 +146,8 @@ pub struct EntityPose {
     pub using: Option<f32>,
     /// The step of the last tick, blocks.
     pub velocity: [f32; 3],
-    /// How far the elytra wings are spread, 0 (folded) to 1.
-    pub wing_spread: f32,
+    /// The x, y and z turns of the left elytra wing, worn or not; the right one mirrors them.
+    pub wings: [f32; 3],
     /// How far the entity is ahead of the point its cape hangs toward, in blocks.
     pub cape_lag: [f32; 3],
 }
@@ -890,8 +901,8 @@ pub struct Motion {
     prev_swim: f32,
     gliding: Option<u32>,
     using: Option<u32>,
-    wing_spread: f32,
-    prev_wing_spread: f32,
+    wings: [f32; 3],
+    prev_wings: [f32; 3],
     /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
     cape_chase: [f64; 3],
     prev_cape_lag: [f64; 3],
@@ -963,8 +974,8 @@ impl Motion {
             prev_swim: 0.0,
             gliding: None,
             using: None,
-            wing_spread: 0.0,
-            prev_wing_spread: 0.0,
+            wings: [0.0; 3],
+            prev_wings: [0.0; 3],
             cape_chase: entity.position,
             prev_cape_lag: [0.0; 3],
             cape_lag: [0.0; 3],
@@ -1226,13 +1237,23 @@ impl Motion {
         self.prev_head_yaw = nearest_turn(self.prev_head_yaw, self.head_yaw);
         self.prev_body_yaw = nearest_turn(self.prev_body_yaw, self.body_yaw);
 
-        self.prev_wing_spread = self.wing_spread;
-        let spread = if self.gliding.is_some() {
-            wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]))
+        let wings = if self.gliding.is_some() {
+            let spread = wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]));
+            blend(WINGS_FOLDED, WINGS_GLIDING, spread)
+        } else if matches!(
+            entity.metadata.get(&POSE_INDEX),
+            Some(EntityDataValue::Pose(POSE_CROUCHING))
+        ) {
+            WINGS_CROUCHING
         } else {
-            0.0
+            WINGS_FOLDED
         };
-        self.wing_spread += (spread - self.wing_spread) * WING_EASE;
+        // The own model is made when the camera leaves the head: its wings are in place by then.
+        if self.exact && self.age == 0 {
+            self.wings = wings;
+        }
+        self.prev_wings = self.wings;
+        self.wings = blend(self.wings, wings, WING_EASE);
 
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
@@ -1392,7 +1413,7 @@ impl Motion {
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
             using: self.using.map(|ticks| ticks as f32 + t),
             velocity: std::array::from_fn(|i| (self.pos[i] - self.prev_pos[i]) as f32),
-            wing_spread: self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
+            wings: blend(self.prev_wings, self.wings, t),
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
@@ -1863,6 +1884,62 @@ mod tests {
                 "tick {tick}: {ours} against {real}"
             );
         }
+    }
+
+    /// Turns of the left wing as the real client drew them: a zombie from its first tick on (oracle
+    /// run 51215852669, `08_side`) and the own player going into a crouch (run 52103824979,
+    /// `15_own_crouch`).
+    #[test]
+    fn wings_ease_into_their_pose_like_the_recorded_ones() {
+        use mako_protocol::v774::metadata::{EntityDataEntry, clientbound::SetEntityData};
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        store.spawn(&spawn(5, 100, 0.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        let close = |motions: &Motions, partial: f32, real: [f32; 3]| {
+            let ours = motions.get(5).unwrap().sample(partial).wings;
+            for (ours, real) in ours.into_iter().zip(real) {
+                assert!(
+                    (ours - real).abs() < 1.0e-4,
+                    "{partial}: {ours} against {real}"
+                );
+            }
+        };
+        for (partial, real) in [
+            (0.38, 0.0298),
+            (0.18, 0.0884),
+            (0.32, 0.1458),
+            (0.12, 0.1752),
+            (0.22, 0.2031),
+            (0.44, 0.2236),
+        ] {
+            advance_ticks(&mut motions, &store, 1);
+            close(&motions, partial, [real, 0.0, -real]);
+        }
+        advance_ticks(&mut motions, &store, 60);
+        close(&motions, 0.5, [0.2618, 0.0, -0.2618]);
+        assert!(store.apply_metadata(&SetEntityData {
+            entity_id: 5,
+            entries: vec![EntityDataEntry {
+                index: POSE_INDEX,
+                value: EntityDataValue::Pose(POSE_CROUCHING),
+            }],
+        }));
+        for (partial, real) in [
+            (0.24, [0.2932, 0.0063, -0.2995]),
+            (0.56, [0.444, 0.0364, -0.4805]),
+            (0.24, [0.4997, 0.0476, -0.5473]),
+            (0.56, [0.5736, 0.0624, -0.636]),
+        ] {
+            advance_ticks(&mut motions, &store, 1);
+            close(&motions, partial, real);
+        }
+        advance_ticks(&mut motions, &store, 60);
+        close(
+            &motions,
+            0.5,
+            [0.6981, 0.0873, -std::f32::consts::FRAC_PI_4],
+        );
     }
 
     #[test]
