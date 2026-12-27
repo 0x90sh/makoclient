@@ -16,7 +16,8 @@ version], or null to send none. "registries", "tags", "features": false leaves t
 "then": the next connections. "stage": "list" answers server list pings instead: "status" is the JSON to send
 (text, or null to close at once), "pong": "ok"|"wrong"|"none", "legacy": the text to answer a 0xFE ping with.
 
-An event is one of the pack server's kinds or one of the kinds in `event_bytes`; "quiet" is how long (seconds) the
+"reconfigure" in a script leaves play for a new configuration, with the keys of a connection; "rejoin" sends the
+join once more. Any other event is one of the pack server's kinds or one of the kinds in `event_bytes`; "quiet" is how long (seconds) the
 server listens after a login or configuration event before the next one.
 """
 import argparse
@@ -330,6 +331,8 @@ def play(conn, spec, recorded, extra):
                 conn.state = "config"
                 conn.listen(event.get("quiet", 0.3))
                 configure(conn, event, recorded, extra)
+                join(conn, event, extra)
+            elif event["kind"] == "rejoin":
                 join(conn, event, extra)
             else:
                 scripted(conn, event, extra)

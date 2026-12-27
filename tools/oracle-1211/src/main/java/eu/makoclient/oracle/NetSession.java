@@ -39,7 +39,7 @@ final class NetSession {
 		return lastServer;
 	}
 
-	/** The scenario's "answers" in order: {"screen": part of the class name, "press": button text or number, "after": ticks}. */
+	/** The scenario's "answers" in order: {"screen": part of the class name, "press": button text or number (none only looks), "after": ticks}. */
 	@SuppressWarnings("unchecked")
 	static void answer(Minecraft mc, Map<String, Object> scenario) throws Exception {
 		List<Map<String, Object>> answers = (List<Map<String, Object>>) scenario.getOrDefault("answers", List.of());
