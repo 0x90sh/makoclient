@@ -8,6 +8,7 @@ mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
 mod hanging;
+mod holders;
 mod leash;
 mod outline;
 mod passive;
@@ -1533,6 +1534,12 @@ fn carried_block(name: &str, entity: &mako_world_v774::Entity) -> Option<i32> {
         Some(EntityDataValue::OptionalBlockState(state)) if name == "minecraft:enderman" => *state,
         _ => None,
     }
+}
+
+/// Whether a vex charges: red, with its sword up.
+fn charging(name: &str, entity: &mako_world_v774::Entity) -> bool {
+    name == "minecraft:vex"
+        && matches!(entity.metadata.get(&16), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
 }
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
@@ -3124,7 +3131,15 @@ impl EntitiesV774Client {
             }
             (slot.unwrap_or_else(alex_slot), [64, 64])
         } else {
-            (mob_base_slot(index), model.tex_size)
+            let angry = if charging(name, entity) {
+                mob_overlay_slot(index)
+            } else {
+                None
+            };
+            (
+                angry.unwrap_or_else(|| mob_base_slot(index)),
+                model.tex_size,
+            )
         };
         let held = |hand| {
             entity
@@ -3241,7 +3256,7 @@ impl EntitiesV774Client {
         };
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging(name, entity);
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
         } else if crossbow_piglin {
@@ -3356,6 +3371,7 @@ impl EntitiesV774Client {
             } else {
                 GuardianPose::default()
             },
+            nose_rate: entity.id.rem_euclid(10) as f32 * 0.01,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -3682,6 +3698,20 @@ impl EntitiesV774Client {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
             self.dropped.draw_state(state, matrix, brightness, mesh);
         }
+        if matches!(name, "minecraft:villager" | "minecraft:witch") {
+            let potion = name == "minecraft:witch" && hands[0] == Some("minecraft:potion");
+            let part = model.part_index(if potion { "nose" } else { "arms" });
+            if let Some(part) = part.map(|part| self.part_mats.0[part]) {
+                let place = if potion {
+                    holders::under_nose(part)
+                } else {
+                    holders::crossed_arms(part)
+                };
+                let hold = holders::Hold::Ground(place);
+                self.draw_hold(world, entity, MAIN_HAND, hold, false, brightness, mesh);
+            }
+            return;
+        }
         for (item, hand, left) in [
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
@@ -3704,6 +3734,9 @@ impl EntitiesV774Client {
                 if matches!(model.parts[part].anim, PartAnim::SkeletonArm { .. }) {
                     let inward = if left { -1.0 } else { 1.0 };
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
+                }
+                if name == "minecraft:vex" {
+                    matrix = holders::vex_fist(matrix, left);
                 }
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
