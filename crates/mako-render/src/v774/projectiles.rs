@@ -58,7 +58,13 @@ pub fn shake_tilt(shake: f32) -> f32 {
 /// One textured plane seen from both sides. `corners` run around the plane
 /// with `front` texels (u0, v0, u1, v1 on a 32 x 32 texture) on its front;
 /// the back side uses `back` mirrored so the texture reads the same way.
-fn plane(out: &mut Vec<MobQuad>, m: Mat4, corners: [Vec3; 4], front: [f32; 4], back: [f32; 4]) {
+pub(super) fn plane(
+    out: &mut Vec<MobQuad>,
+    m: Mat4,
+    corners: [Vec3; 4],
+    front: [f32; 4],
+    back: [f32; 4],
+) {
     let size = PROJECTILE_TEX_SIZE[0] as f32;
     let uv = |r: [f32; 4]| {
         let [u0, v0, u1, v1] = r.map(|t| t / size);
