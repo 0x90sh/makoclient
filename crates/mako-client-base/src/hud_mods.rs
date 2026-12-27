@@ -1419,9 +1419,7 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
     };
     let shown = sample.iter().filter(|_| frame.sample).flatten();
     let stacks = shown.chain(worn.into_iter().flatten()).chain(held);
-    if stacks.clone().next().is_none() {
-        return None;
-    }
+    stacks.clone().next()?;
     let durability = config.choice(mako_mods::ARMOR_STATUS, "durability");
     let colored_durability = config.flag(mako_mods::ARMOR_STATUS, "durability_color");
     for (row, stack) in stacks.enumerate() {

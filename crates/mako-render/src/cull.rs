@@ -1269,7 +1269,7 @@ mod tests {
     #[test]
     fn records_have_the_size_the_shader_reads() {
         assert_eq!(RECORD_BYTES, 64);
-        assert!(crate::world_renderer::MAX_QUADS_PER_SECTION <= 0xFFFF);
+        const { assert!(crate::world_renderer::MAX_QUADS_PER_SECTION <= 0xFFFF) };
     }
 
     #[test]

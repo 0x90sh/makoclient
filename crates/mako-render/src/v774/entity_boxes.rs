@@ -457,7 +457,7 @@ mod tests {
         );
         assert_eq!(list.quad_count(), list.flattened().len() / 4);
         let long = cube(SHORTEST_BOX_RUN);
-        for (quad, vertices) in long.iter().zip(list.flattened().chunks_exact(4)) {
+        for (quad, vertices) in long.iter().zip(list.flattened().as_chunks::<4>().0) {
             assert_eq!(vertices[0].pos, quad.corners[0].to_array());
         }
         list.clear();

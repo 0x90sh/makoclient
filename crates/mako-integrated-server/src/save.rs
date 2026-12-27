@@ -541,8 +541,9 @@ impl ChunkStore {
                 raw.push(*y);
                 let at = raw.len();
                 raw.resize(at + 2 * SECTION_BLOCKS, 0);
-                for (pair, state) in raw[at..].chunks_exact_mut(2).zip(blocks.iter()) {
-                    pair.copy_from_slice(&state.to_le_bytes());
+                let pairs = raw[at..].as_chunks_mut::<2>().0;
+                for (pair, state) in pairs.iter_mut().zip(blocks.iter()) {
+                    *pair = state.to_le_bytes();
                 }
             }
         }
@@ -610,8 +611,8 @@ impl ChunkStore {
                 previous = Some(y);
                 let data = cursor.take(SECTION_BLOCKS * 2)?;
                 let mut blocks = Box::new([0u16; SECTION_BLOCKS]);
-                for (slot, pair) in blocks.iter_mut().zip(data.chunks_exact(2)) {
-                    *slot = u16::from_le_bytes([pair[0], pair[1]]);
+                for (slot, pair) in blocks.iter_mut().zip(data.as_chunks::<2>().0) {
+                    *slot = u16::from_le_bytes(*pair);
                 }
                 sections.push((y, blocks));
             }

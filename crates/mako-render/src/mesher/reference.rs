@@ -467,9 +467,9 @@ pub(super) fn mixed_world(seed: u32) -> World {
                 let state = match clump % 8 {
                     0 | 1 => AIR,
                     2 | 3 => pick(clump),
-                    4 if single % 2 == 0 => pick(single),
-                    5 if single % 6 == 0 => pick(single),
-                    6 if single % 9 == 0 => AIR,
+                    4 if single.is_multiple_of(2) => pick(single),
+                    5 if single.is_multiple_of(6) => pick(single),
+                    6 if single.is_multiple_of(9) => AIR,
                     _ => STONE,
                 };
                 if state != AIR {
