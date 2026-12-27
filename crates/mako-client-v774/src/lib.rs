@@ -101,6 +101,7 @@ pub mod v774_spectator_menu;
 pub mod v774_spectator_view;
 mod v774_suggest;
 mod v774_switcher;
+pub mod v774_text_area;
 pub mod v774_titles;
 pub mod v774_toasts;
 pub mod v774_tooltip;
