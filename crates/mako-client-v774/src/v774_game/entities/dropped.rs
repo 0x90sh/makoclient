@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldSprite, HeldTexture, Image, ItemDisplay};
+use mako_assets::{HELD_ATLAS, HeldSprite, HeldTexture, Image, ItemDisplay, Place};
 use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
@@ -238,16 +238,19 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| super::item_look(world, stack))
+                    .and_then(|stack| {
+                        let place = if hand == super::worn_head::HEAD {
+                            Place::Head
+                        } else {
+                            super::arm_place(world, entity, hand)
+                        };
+                        super::item_look(world, stack, place)
+                    })
                     .filter(|name| {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
-                    let name = if hand == super::worn_head::HEAD {
-                        &name
-                    } else {
-                        hand_model(&name)
-                    };
+                    let name = hand_model(&name);
                     self.ensure(name, bake);
                 }
             }
@@ -275,14 +278,15 @@ impl DroppedItems {
                 None => {}
             }
             let item = if kind == ITEM_ENTITY {
-                stack_of(entity).and_then(|stack| super::item_look(world, stack))
+                stack_of(entity).and_then(|stack| super::item_look(world, stack, Place::Ground))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
                 thrown_item(world, entity, kind).map(Into::into)
             } else if matches!(
                 super::hanging::kind_of(kind),
                 Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
             ) {
-                super::hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
+                super::hanging::frame_stack(entity)
+                    .and_then(|stack| super::item_look(world, stack, Place::Fixed))
             } else {
                 super::shot_objects::item(world, entity, kind).map(Into::into)
             };
@@ -291,11 +295,11 @@ impl DroppedItems {
             }
             match display::kind_of(kind) {
                 Some(display::Kind::Item) => {
-                    if let Some((stack, _)) = display::item(entity)
-                        && let Some(name) = super::item_look(world, stack)
+                    if let Some((stack, context)) = display::item(entity)
+                        && let Some(name) =
+                            super::item_look(world, stack, super::display_place(context))
                     {
-                        self.ensure(&name, bake);
-                        self.ensure(hand_model(&name), bake);
+                        self.ensure(super::displayed_model(&name, context), bake);
                     }
                 }
                 Some(display::Kind::Block) => {
@@ -594,6 +598,11 @@ impl DroppedItems {
         Some(held_matrix(sprite, arm, left))
     }
 
+    /// An item in the head slot that only looks like a skull.
+    pub fn skull_worn(&self, name: &str, head: Mat4) -> Option<Mat4> {
+        Some(on_head(head, 0.0, self.skull(name)?.1))
+    }
+
     /// Where a skull is in an item display under `pose` for the display `context`.
     pub fn skull_displayed(&self, name: &str, context: u8, pose: Mat4) -> Option<Mat4> {
         let sprite = model(&self.items, name)?;
@@ -631,11 +640,7 @@ impl DroppedItems {
             return;
         };
         let (slot, sprite) = (item_ring_start(), &item.sprite);
-        let matrix = head
-            * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
-            * Mat4::from_rotation_y(std::f32::consts::PI)
-            * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
-            * display_matrix(&sprite.model.head);
+        let matrix = on_head(head, aside, sprite);
         self.quads.clear();
         held_quads(
             matrix,
@@ -743,6 +748,14 @@ fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
         * display_matrix(&display)
+}
+
+/// Where the head slot shows an item, from the matrix of the head.
+fn on_head(head: Mat4, aside: f32, sprite: &HeldSprite) -> Mat4 {
+    head * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
+        * Mat4::from_rotation_y(std::f32::consts::PI)
+        * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
+        * display_matrix(&sprite.model.head)
 }
 
 /// The model's transform in a display `context`, from the Minecraft Wiki's model page: the hand

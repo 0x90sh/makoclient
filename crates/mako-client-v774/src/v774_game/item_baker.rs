@@ -3,9 +3,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
-use mako_assets::{HeldSprite, MinecraftDir, VersionJar};
-
-use super::VERSION_ID;
+use mako_assets::{HeldSprite, VersionJar};
 
 /// What an item is baked from.
 pub enum Source {
@@ -49,13 +47,13 @@ pub struct ItemBaker {
 const LONGEST_QUEUE: usize = 256;
 
 impl ItemBaker {
-    /// Orders an item; false when that has to wait.
-    pub fn ask(&mut self, name: &str, source: Source) -> bool {
+    /// Orders an item from the files of `jar`; false when that has to wait.
+    pub fn ask(&mut self, name: &str, source: Source, jar: &VersionJar) -> bool {
         if self.waiting >= LONGEST_QUEUE {
             return false;
         }
         if self.worker.is_none() {
-            self.worker = start();
+            self.worker = start(jar.clone());
         }
         let Some(worker) = &self.worker else {
             return false;
@@ -96,24 +94,16 @@ impl ItemBaker {
     }
 }
 
-fn start() -> Option<Worker> {
+fn start(mut jar: VersionJar) -> Option<Worker> {
     let (jobs, orders) = channel::<(String, Source)>();
     let (finished, done) = channel();
     let spawned = std::thread::Builder::new()
         .name("item baker".into())
         .spawn(move || {
-            // The jar stays open as long as there is work.
-            while let Ok(first) = orders.recv() {
-                let mut jar = MinecraftDir::locate()
-                    .ok()
-                    .and_then(|dir| dir.version(VERSION_ID).ok());
-                let mut order = Some(first);
-                while let Some((name, source)) = order {
-                    let sprite = jar.as_mut().and_then(|jar| bake(jar, &name, &source));
-                    if finished.send((name, sprite)).is_err() {
-                        return;
-                    }
-                    order = orders.try_recv().ok();
+            while let Ok((name, source)) = orders.recv() {
+                let sprite = bake(&mut jar, &name, &source);
+                if finished.send((name, sprite)).is_err() {
+                    return;
                 }
             }
         });
