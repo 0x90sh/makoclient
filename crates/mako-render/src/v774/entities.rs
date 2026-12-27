@@ -2,8 +2,11 @@
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
+use mako_assets::{HELD_ATLAS, HeldTexture};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
@@ -14,6 +17,7 @@ use crate::player_model::entity_shade;
 use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
+use super::glint_sprites::{GlintSprites, SpritePlace};
 use super::mob_models::MobQuad;
 
 /// Sheet width in texels.
@@ -92,9 +96,8 @@ const GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
 /// Tiles of the glint per texture of an armour layer and of an entity.
 const ARMOUR_GLINT_SCALE: f32 = 0.16;
 const ENTITY_GLINT_SCALE: f32 = 0.5;
-/// Tiles of the glint per texture of the item atlas, and that atlas's size in the unchanged game.
+/// Tiles of the glint per item or block atlas.
 const ITEM_GLINT_SCALE: f32 = 8.0;
-const ITEM_ATLAS: [f32; 2] = [1024.0, 512.0];
 
 /// How far the glint has moved: along -u and +v, in tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,12 +124,11 @@ impl GlintClock {
         ]
     }
 
-    /// [`Self::uv`] for a texel of an item's texture, which lies in the item atlas.
-    pub fn item_uv(self, [x, y]: [f32; 2]) -> [f32; 2] {
-        self.uv([
-            x * ITEM_GLINT_SCALE / ITEM_ATLAS[0],
-            y * ITEM_GLINT_SCALE / ITEM_ATLAS[1],
-        ])
+    /// [`Self::uv`] for a point of an item's texture (0 to 1 over the texture), which lies at
+    /// `place` in its atlas.
+    pub fn item_uv(self, place: &SpritePlace, point: [f32; 2]) -> [f32; 2] {
+        self.uv([0, 1]
+            .map(|i| (place.at[i] + point[i] * place.size[i]) * ITEM_GLINT_SCALE / place.atlas[i]))
     }
 }
 
@@ -146,6 +148,15 @@ impl Default for Glint {
     }
 }
 
+/// The texture of a held item's atlas that `quad` shows.
+fn texture_of(quad: &MobQuad, textures: &[HeldTexture]) -> Option<usize> {
+    let middle = [0, 1].map(|i| quad.uvs.iter().map(|uv| uv[i]).sum::<f32>() / 4.0);
+    let texel = middle.map(|c| c * HELD_ATLAS as f32);
+    textures.iter().position(|texture| {
+        (0..2).all(|i| (0.0..=texture.span).contains(&(texel[i] - texture.at[i])))
+    })
+}
+
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
     vertices: Vec<EntityVertex>,
@@ -159,6 +170,7 @@ pub struct EntityMeshV774 {
     mask_vertices: Vec<EntityVertex>,
     mask_indices: Vec<u32>,
     glint: Glint,
+    sprites: Arc<GlintSprites>,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
 }
@@ -213,13 +225,40 @@ impl EntityMeshV774 {
         };
     }
 
-    /// Lays the item glint over `quads` (already pushed) of an item texture `tex_size` texels
-    /// wide and high, with the glint textures in sheet cell `slot`.
-    pub fn push_item_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
+    /// Where the textures of the items the glint is laid over lie in the game's atlases.
+    pub fn set_glint_sprites(&mut self, sprites: &Arc<GlintSprites>) {
+        if !Arc::ptr_eq(&self.sprites, sprites) {
+            self.sprites = Arc::clone(sprites);
+        }
+    }
+
+    /// Lays the item glint over `quads` (already pushed) of a held item, whose atlas holds
+    /// `textures`, with the glint textures in sheet cell `slot`.
+    pub fn push_item_glint(&mut self, quads: &[MobQuad], textures: &[HeldTexture], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, 0, |uv| {
-            clock.item_uv([0, 1].map(|i| uv[i] * tex_size[i] as f32))
-        });
+        let sprites = Arc::clone(&self.sprites);
+        // An entity's texture in the atlas starts at its corner.
+        let whole = HeldTexture {
+            name: String::new(),
+            at: [0.0; 2],
+            span: SpritePlace::default().size[0],
+        };
+        let mut from = 0;
+        while from < quads.len() {
+            let texture = texture_of(&quads[from], textures);
+            let run = quads[from..]
+                .iter()
+                .take_while(|quad| texture_of(quad, textures) == texture)
+                .count();
+            let texture = texture.map_or(&whole, |index| &textures[index]);
+            let place = sprites.place(&texture.name).unwrap_or_default();
+            self.push_glint(&quads[from..from + run], slot, 0, |uv| {
+                let point =
+                    [0, 1].map(|i| (uv[i] * HELD_ATLAS as f32 - texture.at[i]) / texture.span);
+                clock.item_uv(&place, point)
+            });
+            from += run;
+        }
     }
 
     /// Lays the armour glint over armour `quads`.
@@ -1103,12 +1142,12 @@ mod tests {
         let mut mesh = EntityMeshV774::default();
         let mut bad = quad(0.0);
         bad.corners[0].x = f32::NAN;
-        mesh.push_item_glint(&[quad(0.0), bad], [16, 16], 7);
+        mesh.push_item_glint(&[quad(0.0), bad], &[], 7);
         assert_eq!(mesh.glint_vertices.len(), 4);
         assert_eq!(mesh.glint_indices.len(), 6);
         mesh.clear();
         mesh.set_glint(GlintClock::new(1.0, 0.5), 0.0);
-        mesh.push_item_glint(&[quad(0.0)], [16, 16], 7);
+        mesh.push_item_glint(&[quad(0.0)], &[], 7);
         assert!(mesh.is_empty());
     }
 
@@ -1125,12 +1164,51 @@ mod tests {
                 .fold(0.0, f32::max)
         };
         let mut whole = quad(0.0);
-        whole.uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        mesh.push_item_glint(std::slice::from_ref(&whole), [16, 16], 7);
+        let side = 16.0 / HELD_ATLAS as f32;
+        whole.uvs = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]];
+        mesh.push_item_glint(std::slice::from_ref(&whole), &[], 7);
         assert!((span(&mesh) - 0.125f32.hypot(0.25)).abs() < 1e-6);
+        whole.uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         mesh.clear();
         mesh.push_armour_glint(&[whole], 7);
         assert!((span(&mesh) - 0.16f32.hypot(0.16)).abs() < 1e-6);
+    }
+
+    /// Each layer of an item shows the part of the glint its own texture lies under.
+    #[test]
+    fn a_layers_glint_starts_at_its_texture_in_the_atlas() {
+        let mut sprites = GlintSprites::default();
+        let names = ["minecraft:item/a", "minecraft:item/b"];
+        sprites.pack(names.map(|name| (name.to_string(), [16; 2])).to_vec(), 1);
+        let textures = [(names[0], 1.0), (names[1], 19.0)].map(|(name, x)| HeldTexture {
+            name: name.to_string(),
+            at: [x, 1.0],
+            span: 16.0,
+        });
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_glint(GlintClock::new(0.0, 0.5), 0.75);
+        mesh.set_glint_sprites(&Arc::new(sprites.clone()));
+        let layer = |x: f32| {
+            let corner =
+                |dx: f32, dy: f32| [(x + dx) / HELD_ATLAS as f32, (1.0 + dy) / HELD_ATLAS as f32];
+            let mut layer = quad(0.0);
+            layer.uvs = [
+                corner(0.0, 0.0),
+                corner(16.0, 0.0),
+                corner(16.0, 16.0),
+                corner(0.0, 16.0),
+            ];
+            layer
+        };
+        mesh.push_item_glint(&[layer(1.0), layer(19.0)], &textures, 7);
+        for (vertices, name) in mesh.glint_vertices.chunks(4).zip(names) {
+            let place = sprites.place(name).unwrap();
+            for (vertex, point) in vertices.iter().zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]) {
+                let expected = GlintClock::new(0.0, 0.5).item_uv(&place, point);
+                assert!((0..2).all(|i| (vertex.uv[i] - expected[i]).abs() < 1e-5));
+            }
+        }
+        assert_ne!(sprites.place(names[0]), sprites.place(names[1]));
     }
 
     fn noop_device() -> (wgpu::Device, wgpu::Queue) {

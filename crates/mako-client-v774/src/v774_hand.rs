@@ -396,7 +396,7 @@ impl Hand {
         if side.glint {
             mesh.push_item_glint(
                 &self.quads,
-                [HELD_ATLAS; 2],
+                &sprite.textures,
                 crate::v774_game::entities::glint_slot(),
             );
         }
@@ -421,6 +421,7 @@ mod tests {
 
     fn sprite() -> HeldSprite {
         HeldSprite {
+            textures: Default::default(),
             model: HeldModel {
                 quads: vec![HeldQuad {
                     corners: [

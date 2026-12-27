@@ -948,9 +948,20 @@ pub struct HeldSprite {
     /// file: `model` then has no quads and only its displays.
     pub special: Option<SpecialItem>,
     pub atlas: Image,
+    /// Where the item's and block's textures lie in `atlas`; empty when it holds an entity's.
+    pub textures: Arc<[HeldTexture]>,
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
     pub contexts: Box<ContextDisplays>,
+}
+
+/// One texture (`minecraft:item/apple`) in the atlas of a [`HeldSprite`]: its first texel and how
+/// many it is drawn over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldTexture {
+    pub name: String,
+    pub at: [f32; 2],
+    pub span: f32,
 }
 
 /// The model's `ground`, `fixed`, `gui` and `thirdperson_lefthand` displays, for item displays.
@@ -1123,6 +1134,7 @@ fn bake_held_trident(
     let display =
         |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
     Some(HeldSprite {
+        textures: Arc::default(),
         model: HeldModel {
             quads: Vec::new(),
             block: false,
@@ -1195,6 +1207,7 @@ fn bake_special_head(
         }))
     };
     Some(HeldSprite {
+        textures: Arc::default(),
         model: HeldModel {
             quads: Vec::new(),
             block: true,
@@ -1292,6 +1305,7 @@ fn bake_model_v774(
     }
     let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
     let mut icons = HashMap::new();
+    let mut held_textures = Vec::new();
     for (index, name) in wanted.iter().enumerate() {
         let Some(image) = read(&format!("assets/minecraft/textures/{name}.png"))
             .and_then(|bytes| crate::decode_png(&bytes).ok())
@@ -1314,6 +1328,15 @@ fn bake_model_v774(
             (*name).to_string(),
             [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
         );
+        held_textures.push(HeldTexture {
+            name: if name.contains(':') {
+                (*name).to_string()
+            } else {
+                format!("minecraft:{name}")
+            },
+            at: [(x0 + 1) as f32, (y0 + 1) as f32],
+            span: span as f32,
+        });
     }
     let mut quads = Vec::new();
     match elements {
@@ -1349,6 +1372,7 @@ fn bake_model_v774(
             .map(|value| ItemDisplay::from_json(Some(value))),
     });
     Some(HeldSprite {
+        textures: held_textures.into(),
         contexts,
         model: HeldModel {
             quads,
@@ -1443,6 +1467,7 @@ fn bake_state_v774(
         return None;
     }
     Some(HeldSprite {
+        textures: Arc::default(),
         model: HeldModel {
             quads,
             block: true,
@@ -1531,6 +1556,7 @@ fn bake_shield(
         push_box(origin, size, uv, &mut quads);
     }
     Some(HeldSprite {
+        textures: Arc::default(),
         model: HeldModel {
             quads,
             block: true,
