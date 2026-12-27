@@ -3370,7 +3370,7 @@ impl EntitiesV774Client {
                 pose.head_yaw
             },
             head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
-            limb_swing: pose.limb_swing,
+            limb_swing: pose.steps(baby),
             // A fast glider's arms and legs all but stop swinging.
             limb_amount: if gliding {
                 pose.limb_amount / glide::limb_damp(pose.velocity)

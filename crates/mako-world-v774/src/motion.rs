@@ -167,6 +167,13 @@ pub struct EntityPose {
     pub cape_lag: [f32; 3],
 }
 
+impl EntityPose {
+    /// How far the legs have walked, for a baby or a grown-up.
+    pub fn steps(&self, baby: bool) -> f32 {
+        self.limb_swing * if baby { BABY_STEPS } else { 1.0 }
+    }
+}
+
 /// The tick values behind a pose, with the previous tick's: the entity's own rotation, head and body
 /// yaw, as the real client keeps them (`yRot`, `yRotO`, `yHeadRot`, `yBodyRot` and so on).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -280,7 +287,42 @@ pub struct MotionRules {
     pub flight: bool,
     /// It counts how far it has crept, hopped, flapped or lain down ([`crate::moods`]).
     pub mood: Option<MoodKind>,
+    pub stride: Stride,
 }
+
+/// How much its legs swing for a block a tick, and the most they do. Past 1 they only step faster.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stride {
+    pub rate: f32,
+    pub most: f32,
+}
+
+impl Stride {
+    const DEFAULT: Self = Self {
+        rate: 4.0,
+        most: 1.0,
+    };
+
+    /// 4 for 54 kinds of mob, measured at an even pace; a camel's legs swing more, and a creaking
+    /// steps up to three times as fast (`1.21.11-model-mobs` and `1.21.11-model-walks`, oracle runs
+    /// 52117287179 and 52176242891).
+    fn of(name: &str) -> Self {
+        match name {
+            "minecraft:camel" | "minecraft:camel_husk" => Self {
+                rate: 6.0,
+                most: 1.0,
+            },
+            "minecraft:creaking" => Self {
+                rate: 25.0,
+                most: 3.0,
+            },
+            _ => Self::DEFAULT,
+        }
+    }
+}
+
+/// A baby takes three steps for one of its parents, in all 32 kinds recorded (the same scenes).
+const BABY_STEPS: f32 = 3.0;
 
 impl MotionRules {
     pub const DEFAULT: Self = Self {
@@ -297,6 +339,7 @@ impl MotionRules {
         exact: false,
         flight: false,
         mood: None,
+        stride: Stride::DEFAULT,
     };
 }
 
@@ -823,6 +866,7 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         exact: false,
         flight: name == "minecraft:ender_dragon",
         mood: MoodKind::of(name),
+        stride: Stride::of(name),
     }
 }
 
@@ -960,6 +1004,7 @@ pub struct Motion {
     body_locked: bool,
     exact: bool,
     flight: bool,
+    stride: Stride,
     /// The last tick ended in a swimming pose.
     swam: bool,
     /// Seated in a vehicle this tick (and the tick before).
@@ -1035,6 +1080,7 @@ impl Motion {
             body_locked: false,
             exact: false,
             flight: false,
+            stride: Stride::DEFAULT,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1058,6 +1104,7 @@ impl Motion {
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
+        self.stride = rules.stride;
         self.flight = rules.flight;
     }
 
@@ -1313,7 +1360,8 @@ impl Motion {
         self.prev_wings = self.wings;
         self.wings = blend(self.wings, wings, WING_EASE);
 
-        let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
+        let speed = (moved_sq.sqrt() * f64::from(self.stride.rate)) as f32;
+        let speed = speed.min(self.stride.most);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
@@ -1832,6 +1880,40 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    /// At an even pace the real camel swings its legs by 0.36 at 0.06 blocks a tick and by 0.78 at 0.13,
+    /// a sniffer by 0.52; a creaking takes 2 steps at 0.08 and 3 at 0.2.
+    #[test]
+    fn every_kind_has_its_own_stride() {
+        for (name, pace, swing, steps) in [
+            ("minecraft:camel", 0.06, 0.36, 0.36),
+            ("minecraft:camel_husk", 0.13, 0.78, 0.78),
+            ("minecraft:sniffer", 0.13, 0.52, 0.52),
+            ("minecraft:sniffer", 0.26, 1.0, 1.0),
+            ("minecraft:creaking", 0.08, 1.0, 2.0),
+            ("minecraft:creaking", 0.2, 1.0, 3.0),
+        ] {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| MotionRules {
+                exact: true,
+                ..motion_rules(name)
+            });
+            let mut before = 0.0;
+            for tick in 1..40 {
+                store.get_mut(7).unwrap().position[0] = pace * f64::from(tick);
+                before = motions.get(7).unwrap().sample(1.0).limb_swing;
+                motions.advance(0.05, &store);
+            }
+            let pose = motions.get(7).unwrap().sample(1.0);
+            assert!((pose.limb_amount - swing).abs() < 0.001, "{name}: {pose:?}");
+            let taken = pose.limb_swing - before;
+            assert!((taken - steps).abs() < 0.001, "{name}: {taken}");
+            assert_eq!(pose.steps(false), pose.limb_swing);
+            assert_eq!(pose.steps(true), pose.limb_swing * 3.0);
+        }
     }
 
     #[test]
