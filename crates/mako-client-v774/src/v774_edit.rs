@@ -59,6 +59,10 @@ impl Field {
         self.set("");
     }
 
+    pub fn select_all(&mut self) {
+        self.edit.select_all();
+    }
+
     /// One key press with the box focused. True when the text changed.
     pub fn key(&mut self, code: KeyCode, typed: Option<&str>, mods: Mods) -> bool {
         if matches!(

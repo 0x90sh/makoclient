@@ -18,6 +18,9 @@ pub const ARROW: &str = "minecraft:arrow";
 pub const ARROW_KIND: i32 = 3;
 /// The first mob in the entity type registry; the rest follow in `MobKind::ALL` order.
 pub const MOB_KIND_BASE: i32 = 4;
+pub const LIGHTNING_BOLT: &str = "minecraft:lightning_bolt";
+/// Behind the mobs.
+pub const LIGHTNING_KIND: i32 = MOB_KIND_BASE + super::mobs::MobKind::ALL.len() as i32;
 
 fn flag(value: bool) -> Nbt {
     Nbt::Byte(i8::from(value))
@@ -162,6 +165,10 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
                 id: kind.name().into(),
                 data: None,
             }))
+            .chain([RegistryEntry {
+                id: LIGHTNING_BOLT.into(),
+                data: None,
+            }])
             .collect(),
         },
     ]

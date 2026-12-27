@@ -1,0 +1,1359 @@
+{
+ "name": "be_conduit",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "spectator": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -45.0,
+  "pitch": 35.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    7
+   ],
+   "to": [
+    1,
+    8,
+    9
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    8
+   ],
+   "to": [
+    -2,
+    5,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    8
+   ],
+   "to": [
+    -2,
+    6,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    8
+   ],
+   "to": [
+    -2,
+    7,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    8
+   ],
+   "to": [
+    -2,
+    8,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    9,
+    8
+   ],
+   "to": [
+    -2,
+    9,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    8
+   ],
+   "to": [
+    -1,
+    5,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -1,
+    9,
+    8
+   ],
+   "to": [
+    -1,
+    9,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    5,
+    8
+   ],
+   "to": [
+    0,
+    5,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    9,
+    8
+   ],
+   "to": [
+    0,
+    9,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    1,
+    5,
+    8
+   ],
+   "to": [
+    1,
+    5,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    1,
+    9,
+    8
+   ],
+   "to": [
+    1,
+    9,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    5,
+    8
+   ],
+   "to": [
+    2,
+    5,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    6,
+    8
+   ],
+   "to": [
+    2,
+    6,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    7,
+    8
+   ],
+   "to": [
+    2,
+    7,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    8,
+    8
+   ],
+   "to": [
+    2,
+    8,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    9,
+    8
+   ],
+   "to": [
+    2,
+    9,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    6
+   ],
+   "to": [
+    -2,
+    7,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    7
+   ],
+   "to": [
+    -2,
+    7,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    8
+   ],
+   "to": [
+    -2,
+    7,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    9
+   ],
+   "to": [
+    -2,
+    7,
+    9
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    10
+   ],
+   "to": [
+    -2,
+    7,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -1,
+    7,
+    6
+   ],
+   "to": [
+    -1,
+    7,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -1,
+    7,
+    10
+   ],
+   "to": [
+    -1,
+    7,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    7,
+    6
+   ],
+   "to": [
+    0,
+    7,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    7,
+    10
+   ],
+   "to": [
+    0,
+    7,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    1,
+    7,
+    6
+   ],
+   "to": [
+    1,
+    7,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    1,
+    7,
+    10
+   ],
+   "to": [
+    1,
+    7,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    7,
+    6
+   ],
+   "to": [
+    2,
+    7,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    7,
+    7
+   ],
+   "to": [
+    2,
+    7,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    7,
+    8
+   ],
+   "to": [
+    2,
+    7,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    7,
+    9
+   ],
+   "to": [
+    2,
+    7,
+    9
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    7,
+    10
+   ],
+   "to": [
+    2,
+    7,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    5,
+    6
+   ],
+   "to": [
+    0,
+    5,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    5,
+    7
+   ],
+   "to": [
+    0,
+    5,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    5,
+    8
+   ],
+   "to": [
+    0,
+    5,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    5,
+    9
+   ],
+   "to": [
+    0,
+    5,
+    9
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    5,
+    10
+   ],
+   "to": [
+    0,
+    5,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    6,
+    6
+   ],
+   "to": [
+    0,
+    6,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    6,
+    10
+   ],
+   "to": [
+    0,
+    6,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    7,
+    6
+   ],
+   "to": [
+    0,
+    7,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    7,
+    10
+   ],
+   "to": [
+    0,
+    7,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    8,
+    6
+   ],
+   "to": [
+    0,
+    8,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    8,
+    10
+   ],
+   "to": [
+    0,
+    8,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    9,
+    6
+   ],
+   "to": [
+    0,
+    9,
+    6
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    9,
+    7
+   ],
+   "to": [
+    0,
+    9,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    9,
+    8
+   ],
+   "to": [
+    0,
+    9,
+    8
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    9,
+    9
+   ],
+   "to": [
+    0,
+    9,
+    9
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    9,
+    10
+   ],
+   "to": [
+    0,
+    9,
+    10
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    7,
+    8
+   ],
+   "to": [
+    0,
+    7,
+    8
+   ],
+   "state": "minecraft:conduit[waterlogged=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    4,
+    8
+   ],
+   "state": "minecraft:conduit[waterlogged=false]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "tp @p -1.4 7.78 6.6"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "summon minecraft:drowned 0.5 7 11.5 {NoAI:1b,Silent:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c00",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c01",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c02",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c03",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c04",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c05",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c06",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c07",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c08",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c09",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c10",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c11",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c12",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c13",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c14",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c15",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c16",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c17",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c18",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c19",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c20",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c21",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c22",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c23",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c24",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c25",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c26",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c27",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c28",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c29",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c30",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c31",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c32",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c33",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c34",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c35",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c36",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c37",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c38",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c39",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c40",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c41",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c42",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c43",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c44",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c45",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c46",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c47",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c48",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c49",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c50",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c51",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c52",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c53",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c54",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c55",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c56",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c57",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c58",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c59",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c60",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c61",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c62",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c63",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c64",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c65",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c66",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c67",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c68",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c69",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c70",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c71",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c72",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c73",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c74",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c75",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c76",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c77",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c78",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c79",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c300",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open0",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open1",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open2",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open3",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open4",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open5",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open6",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open7",
+   "yaw": -45.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 20.0,
+   "screenshot": "level"
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "type": "minecraft:dialog_list",
+ "title": "A list",
+ "dialogs": [
+  "mako:rules",
+  "mako:shop"
+ ],
+ "columns": 2,
+ "exit_action": {
+  "label": "Back",
+  "width": 200
+ }
+}

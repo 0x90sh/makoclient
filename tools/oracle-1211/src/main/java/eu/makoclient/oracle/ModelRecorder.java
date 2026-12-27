@@ -1,5 +1,6 @@
 package eu.makoclient.oracle;
 
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.object.equipment.ElytraModel;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
@@ -16,7 +17,6 @@ import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.rendertype.TextureTransform;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -40,7 +40,7 @@ public final class ModelRecorder {
 	private record Seen(int id, String type, float partial) {
 	}
 
-	private static final Map<LivingEntityRenderState, Seen> STATES = new WeakHashMap<>();
+	private static final Map<EntityRenderState, Seen> STATES = new WeakHashMap<>();
 	private static final List<Map<String, Object>> FRAMES = new ArrayList<>();
 	private static final Map<Integer, Integer> COUNTS = new HashMap<>();
 	private static final Map<Integer, String> LAST = new HashMap<>();
@@ -108,7 +108,7 @@ public final class ModelRecorder {
 		return taken;
 	}
 
-	public static void extracted(LivingEntity entity, LivingEntityRenderState state, float partial) {
+	public static void extracted(LivingEntity entity, EntityRenderState state, float partial) {
 		if (on) {
 			STATES.put(state, new Seen(entity.getId(),
 					BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(), partial));
@@ -116,7 +116,7 @@ public final class ModelRecorder {
 	}
 
 	@SuppressWarnings("unchecked")
-	public static void drawn(LivingEntityRenderState state, Model<?> model, PoseStack pose) {
+	public static void drawn(EntityRenderState state, Model<?> model, PoseStack pose) {
 		Seen seen = on ? STATES.get(state) : null;
 		if (seen == null || COUNTS.getOrDefault(seen.id, 0) >= PER_ENTITY) {
 			return;
@@ -127,7 +127,7 @@ public final class ModelRecorder {
 		}
 		COUNTS.merge(seen.id, 1, Integer::sum);
 		model.resetPose();
-		((Model<LivingEntityRenderState>) model).setupAnim(state);
+		((Model<EntityRenderState>) model).setupAnim(state);
 		Map<String, Object> frame = new TreeMap<>();
 		frame.put("id", seen.id);
 		frame.put("type", seen.type);
@@ -135,8 +135,19 @@ public final class ModelRecorder {
 		frame.put("model", model.getClass().getSimpleName());
 		frame.put("state", values(state));
 		Map<String, Object> parts = new TreeMap<>();
-		parts(model.root(), "", parts);
+		Map<String, Object> scales = new TreeMap<>();
+		parts(model.root(), "", parts, scales);
+		ModelPart root = model.root();
+		List<Double> whole = new ArrayList<>(9);
+		for (float value : new float[] {root.x, root.y, root.z, root.xRot, root.yRot, root.zRot, root.xScale,
+				root.yScale, root.zScale}) {
+			whole.add(round(value));
+		}
+		frame.put("root", whole);
 		frame.put("parts", parts);
+		if (!scales.isEmpty()) {
+			frame.put("scales", scales);
+		}
 		if (state instanceof HumanoidRenderState humanoid) {
 			frame.put("wings", wings(humanoid));
 		}
@@ -152,7 +163,7 @@ public final class ModelRecorder {
 		elytra.resetPose();
 		elytra.setupAnim(state);
 		Map<String, Object> out = new TreeMap<>();
-		parts(elytra.root(), "", out);
+		parts(elytra.root(), "", out, new TreeMap<>());
 		return out;
 	}
 
@@ -218,8 +229,11 @@ public final class ModelRecorder {
 		return out;
 	}
 
-	/** Every part under `part` by its path: x, y, z, xRot, yRot, zRot, then 0 when hidden. */
-	private static void parts(ModelPart part, String path, Map<String, Object> out) {
+	/**
+	 * Every part under `part` by its path: x, y, z, xRot, yRot, zRot, then 0 when hidden. `scales` gets
+	 * the three factors of the parts that are stretched.
+	 */
+	private static void parts(ModelPart part, String path, Map<String, Object> out, Map<String, Object> scales) {
 		try {
 			Field field = ModelPart.class.getDeclaredField("children");
 			field.setAccessible(true);
@@ -234,7 +248,10 @@ public final class ModelRecorder {
 					numbers.add(0.0);
 				}
 				out.put(name, numbers);
-				parts(next, name, out);
+				if (next.xScale != 1.0F || next.yScale != 1.0F || next.zScale != 1.0F) {
+					scales.put(name, List.of(round(next.xScale), round(next.yScale), round(next.zScale)));
+				}
+				parts(next, name, out, scales);
 			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot read the model parts", e);

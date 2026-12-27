@@ -1,0 +1,41 @@
+{
+ "name": "07_stands",
+ "harness_tick_clock": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [{"from": [-12, 3, -8], "to": [12, 3, 24], "state": "minecraft:white_concrete"}],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "summon minecraft:armor_stand -4.00 4 5 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s0\"]}",
+    "item replace entity @e[tag=s0] weapon.mainhand with minecraft:grass_block",
+    "summon minecraft:armor_stand -2.40 4 5 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s1\"]}",
+    "item replace entity @e[tag=s1] weapon.mainhand with minecraft:oak_leaves",
+    "summon minecraft:armor_stand -0.80 4 5 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s2\"]}",
+    "item replace entity @e[tag=s2] weapon.mainhand with minecraft:short_grass",
+    "summon minecraft:armor_stand 0.80 4 5 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s3\"]}",
+    "item replace entity @e[tag=s3] weapon.mainhand with minecraft:vine",
+    "summon minecraft:armor_stand 2.40 4 5 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s4\"]}",
+    "item replace entity @e[tag=s4] weapon.mainhand with minecraft:potion[minecraft:potion_contents={potion:\"minecraft:healing\"}]",
+    "summon minecraft:armor_stand 4.00 4 5 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s5\"]}",
+    "item replace entity @e[tag=s5] weapon.mainhand with minecraft:splash_potion[minecraft:potion_contents={custom_color:3381555}]",
+    "summon minecraft:armor_stand -4.00 4 8 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s6\"]}",
+    "item replace entity @e[tag=s6] weapon.mainhand with minecraft:potion",
+    "summon minecraft:armor_stand -2.40 4 8 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s7\"]}",
+    "item replace entity @e[tag=s7] weapon.mainhand with minecraft:tipped_arrow[minecraft:potion_contents={potion:\"minecraft:poison\"}]",
+    "summon minecraft:armor_stand -0.80 4 8 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s8\"]}",
+    "item replace entity @e[tag=s8] weapon.mainhand with minecraft:leather_chestplate[minecraft:dyed_color=16711680]",
+    "summon minecraft:armor_stand 0.80 4 8 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s9\"]}",
+    "item replace entity @e[tag=s9] weapon.mainhand with minecraft:leather_boots",
+    "summon minecraft:armor_stand 2.40 4 8 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s10\"]}",
+    "item replace entity @e[tag=s10] weapon.mainhand with minecraft:lily_pad",
+    "summon minecraft:armor_stand 4.00 4 8 {NoGravity:1b,ShowArms:1b,Rotation:[180f,0f],Tags:[\"s11\"]}",
+    "item replace entity @e[tag=s11] weapon.mainhand with minecraft:fern"
+   ]
+  }
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "clear @p"],
+ "steps": [{"ticks": 30, "keys": "", "screenshot": "s"}]
+}
