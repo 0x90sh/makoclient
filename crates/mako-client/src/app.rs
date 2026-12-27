@@ -367,6 +367,7 @@ pub struct App {
     /// Where the mouse was last seen while the 1.21.11 game had the window,
     /// so the title screen does not show a stale hover when it comes back.
     hosted_cursor: Option<(f64, f64)>,
+    pub(crate) motion: mako_rawinput::Motion,
     launcher: Option<crate::launcher_link::LauncherLink>,
     in_game: bool,
     session_started_at: Instant,
@@ -1675,6 +1676,7 @@ impl App {
             modern: options.modern.then(crate::v774_shell::Shell::start),
             hosted: None,
             hosted_cursor: None,
+            motion: mako_rawinput::Motion::default(),
             in_game: false,
             session_started_at: now,
             connecting: None,
@@ -8720,6 +8722,19 @@ impl App {
         }
     }
 
+    fn take_motion(&mut self) {
+        self.motion.clone().drain(|delta| self.mouse_moved(delta));
+    }
+
+    fn mouse_moved(&mut self, delta: (f64, f64)) {
+        if let Some(game) = &mut self.hosted {
+            game.mouse_moved(delta);
+        } else if self.grabbed && self.in_game {
+            self.mark_input_now();
+            self.mouse_motion(delta);
+        }
+    }
+
     fn mouse_motion(&mut self, delta: (f64, f64)) {
         if self.game_focused() && self.peakstone_captures() {
             let (dx, dy) = self.game_options.mouse_delta(delta);
@@ -10184,6 +10199,7 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        self.take_motion();
         if self.hosted.is_some() {
             self.window_activity.event(&event);
             if let WindowEvent::CursorMoved { position, .. } = event {
@@ -10588,16 +10604,13 @@ impl ApplicationHandler for App {
             game.device_event(event_loop, device, event);
             return;
         }
-        if let DeviceEvent::MouseMotion { delta } = event
-            && self.grabbed
-            && self.in_game
-        {
-            self.mark_input_now();
-            self.mouse_motion(delta);
+        if let DeviceEvent::MouseMotion { delta } = event {
+            self.mouse_moved(delta);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.take_motion();
         if let Some(game) = &mut self.hosted {
             game.about_to_wait(event_loop);
             self.after_hosted(event_loop);

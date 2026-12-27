@@ -1065,6 +1065,7 @@ pub struct Game {
     limiter: FrameLimiter,
     /// Focus, occlusion and minimized state for "Reduce FPS when".
     window_activity: WindowActivity,
+    motion: mako_rawinput::Motion,
     /// The last key, click, scroll or mouse movement: AFK starts from here.
     last_input: Instant,
     /// The locale the menus and chat translations were loaded for.
@@ -1117,7 +1118,8 @@ pub fn set_activity_hook(hook: fn(u8)) {
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
     let mut game = Game::new(start, freecam, load_assets()?)?;
-    let event_loop = EventLoop::new()?;
+    let (event_loop, motion) = mako_rawinput::event_loop()?;
+    game.motion = motion;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
     match game.failure {
@@ -1366,6 +1368,7 @@ impl Game {
             terrain,
             limiter: FrameLimiter::default(),
             window_activity: WindowActivity::default(),
+            motion: mako_rawinput::Motion::default(),
             last_input: Instant::now(),
             loaded_locale: locale,
             server_packs: PlayPacks::new(pack_flow),
@@ -2465,6 +2468,20 @@ impl Game {
     fn window_middle(&self) -> PhysicalPosition<f64> {
         let (width, height) = self.gfx.as_ref().map_or((0, 0), |gfx| gfx.renderer.size());
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
+    }
+
+    pub fn mouse_moved(&mut self, delta: (f64, f64)) {
+        if !self.grabbed {
+            return;
+        }
+        self.last_input = Instant::now();
+        if !self.cursor_look {
+            self.turn_view(delta.0, delta.1);
+        }
+    }
+
+    fn take_motion(&mut self) {
+        self.motion.clone().drain(|delta| self.mouse_moved(delta));
     }
 
     fn turn_view(&mut self, dx: f64, dy: f64) {
@@ -9475,6 +9492,7 @@ impl ApplicationHandler for Game {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        self.take_motion();
         self.window_activity.event(&event);
         if matches!(
             event,
@@ -10019,18 +10037,13 @@ impl ApplicationHandler for Game {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
-        if matches!(event, DeviceEvent::MouseMotion { .. }) && self.grabbed {
-            self.last_input = Instant::now();
-        }
-        if let DeviceEvent::MouseMotion { delta } = event
-            && self.grabbed
-            && !self.cursor_look
-        {
-            self.turn_view(delta.0, delta.1);
+        if let DeviceEvent::MouseMotion { delta } = event {
+            self.mouse_moved(delta);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.take_motion();
         let Some(gfx) = &self.gfx else {
             return;
         };

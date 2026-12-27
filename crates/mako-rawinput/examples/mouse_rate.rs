@@ -26,7 +26,7 @@ mod harness {
     use winit::application::ApplicationHandler;
     use winit::event::{DeviceEvent, DeviceId, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop};
-    use winit::window::{CursorGrabMode, Window, WindowId};
+    use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
     const FRAME: Duration = Duration::from_micros(500);
     const WARMUP: Duration = Duration::from_secs(1);
@@ -82,7 +82,9 @@ mod harness {
             if self.window.is_some() {
                 return;
             }
-            match event_loop.create_window(Window::default_attributes()) {
+            let covers =
+                Window::default_attributes().with_fullscreen(Some(Fullscreen::Borderless(None)));
+            match event_loop.create_window(covers) {
                 Ok(window) => {
                     window.focus_window();
                     if let Err(error) = window.set_cursor_grab(CursorGrabMode::Confined) {
@@ -142,7 +144,7 @@ mod harness {
                     let sent = self.sent.load(Ordering::Relaxed) - self.sent_before;
                     let per = |n: u64| n as f64 / seconds;
                     println!(
-                        "| {} | {} | {:.0} | {:.0} | {:.0} | {:.0} | {:.1} |",
+                        "| {} | {} | {:.0} | {:.0} | {:.0} | {:.0} | {:.1} | {} |",
                         self.mode,
                         self.rate,
                         per(sent),
@@ -150,8 +152,10 @@ mod harness {
                         per(self.counts.cursor),
                         per(self.counts.frames),
                         1e6 / per(self.counts.frames) - FRAME.as_secs_f64() * 1e6,
+                        self.window.as_ref().is_some_and(Window::has_focus),
                     );
                     self.stop.store(true, Ordering::Relaxed);
+                    self.measuring = Some(Instant::now() + Duration::from_secs(3600));
                     event_loop.exit();
                 }
                 _ => {}

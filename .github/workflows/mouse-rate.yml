@@ -31,8 +31,8 @@ jobs:
           table() {
             echo "Mouse reports sent with SendInput; a frame is 500 us of busy work."
             echo
-            echo '| loop | rate asked | sent/s | reports read/s | CursorMoved/s | frames/s | us of event handling per frame |'
-            echo '| --- | --- | --- | --- | --- | --- | --- |'
+            echo '| loop | rate asked | sent/s | reports read/s | CursorMoved/s | frames/s | us of event handling per frame | focused |'
+            echo '| --- | --- | --- | --- | --- | --- | --- | --- |'
             for round in 1 2 3; do
               for rate in 0 1000 8000; do
                 for mode in winit batched; do
