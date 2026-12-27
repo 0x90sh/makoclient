@@ -7577,7 +7577,7 @@ impl Game {
                 .iter()
                 .any(|effect| self.local.has_effect(effect));
             gfx.renderer
-                .set_end_sky(self.dimension_name == "minecraft:the_end" && !blind);
+                .set_end_sky(self.dimension_air.has_end_sky(blind));
             gfx.renderer.set_starfield_ticks(world_age);
             gfx.renderer.set_end_flash(flash);
             // The panorama blurs itself; the scene blur would draw the world over it.
