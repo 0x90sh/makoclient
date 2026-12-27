@@ -4,6 +4,11 @@ use std::sync::{Mutex, TryLockError};
 
 const LINES: usize = 200;
 const MAX_LINE: usize = 1024;
+const MAX_HOSTS: usize = 8;
+/// A shorter name is more likely a part of other words than a server.
+const MIN_HOST: usize = 4;
+const CONNECTING: &str = "connecting to ";
+const HIDDEN_SERVER: &str = "<server>";
 
 static TAIL: Mutex<Tail> = Mutex::new(Tail::new());
 
@@ -31,9 +36,19 @@ pub fn snapshot() -> String {
     }
 }
 
+/// `text` without the addresses of the servers this run connected to.
+pub fn hide_servers(text: &str) -> String {
+    match TAIL.try_lock() {
+        Ok(tail) => hide_hosts(text, &tail.hosts),
+        Err(TryLockError::Poisoned(poisoned)) => hide_hosts(text, &poisoned.into_inner().hosts),
+        Err(TryLockError::WouldBlock) => text.to_owned(),
+    }
+}
+
 struct Tail {
     lines: VecDeque<String>,
     partial: Vec<u8>,
+    hosts: VecDeque<String>,
 }
 
 impl Tail {
@@ -41,6 +56,7 @@ impl Tail {
         Self {
             lines: VecDeque::new(),
             partial: Vec::new(),
+            hosts: VecDeque::new(),
         }
     }
 
@@ -57,7 +73,16 @@ impl Tail {
     fn finish_line(&mut self) {
         let raw = String::from_utf8_lossy(&self.partial).into_owned();
         self.partial.clear();
-        let line = clean(raw.trim_end_matches('\r'));
+        let raw = raw.trim_end_matches('\r');
+        if let Some(host) = connecting_host(raw)
+            && !self.hosts.iter().any(|known| known == host)
+        {
+            if self.hosts.len() == MAX_HOSTS {
+                self.hosts.pop_front();
+            }
+            self.hosts.push_back(host.to_owned());
+        }
+        let line = clean(raw, &self.hosts);
         if self.lines.len() == LINES {
             self.lines.pop_front();
         }
@@ -74,12 +99,54 @@ impl Tail {
     }
 }
 
-fn clean(line: &str) -> String {
-    let mut line = mako_auth::redact(line);
-    if let Some(at) = line.find("connecting to ") {
-        line.truncate(at + "connecting to ".len());
-        line.push_str("<server>");
+/// The host in a line such as `connecting to mc.example.net:25565`.
+fn connecting_host(line: &str) -> Option<&str> {
+    let (_, address) = line.split_once(CONNECTING)?;
+    let address = address.split_whitespace().next()?;
+    let host = match address.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => address,
+    };
+    (host.len() >= MIN_HOST).then_some(host)
+}
+
+fn hide_hosts(text: &str, hosts: &VecDeque<String>) -> String {
+    hosts
+        .iter()
+        .fold(text.to_owned(), |text, host| hide_host(&text, host))
+}
+
+fn hide_host(text: &str, host: &str) -> String {
+    let bytes = text.as_bytes();
+    let inside_word = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphanumeric);
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(found) = bytes.get(at..at + host.len()) {
+        let end = at + host.len();
+        if found.eq_ignore_ascii_case(host.as_bytes())
+            && !inside_word(at.checked_sub(1).and_then(|before| bytes.get(before)))
+            && !inside_word(bytes.get(end))
+        {
+            out.push_str(&text[copied..at]);
+            out.push_str(HIDDEN_SERVER);
+            copied = end;
+            at = end;
+        } else {
+            at += 1;
+        }
     }
+    out.push_str(&text[copied..]);
+    out
+}
+
+fn clean(line: &str, hosts: &VecDeque<String>) -> String {
+    let mut line = mako_auth::redact(line);
+    if let Some(at) = line.find(CONNECTING) {
+        line.truncate(at + CONNECTING.len());
+        line.push_str(HIDDEN_SERVER);
+    }
+    let line = hide_hosts(&line, hosts);
     let mut line = mask_ipv4(&line);
     if line.len() > MAX_LINE {
         let mut end = MAX_LINE;
@@ -186,6 +253,32 @@ mod tests {
         assert!(!text.contains("8.8.8.8"));
         assert!(text.contains("connecting to <server>"));
         assert!(text.contains("<ip>:25565"));
+    }
+
+    #[test]
+    fn the_server_stays_hidden_in_every_line_after_the_join() {
+        let text = text_of(
+            "connecting to Play.Example.net:25565\nlogged in to play.example.net:25565 as Steve\nconnection failed: Connection refused: no further information: play.example.net\ndisplay.example.network is another word\n",
+        );
+        assert!(!text.to_lowercase().contains("play.example.net:"), "{text}");
+        assert!(
+            text.contains("logged in to <server>:25565 as Steve"),
+            "{text}"
+        );
+        assert!(
+            text.contains("no further information: <server>\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("display.example.network is another word"),
+            "{text}"
+        );
+        let text = text_of("connecting to [2001:db8::7]:25565\nlost [2001:db8::7]:25565 ä\n");
+        assert!(text.ends_with("lost <server>:25565 ä\n"), "{text}");
+        assert_eq!(
+            text_of("connecting to mc\nmc is short\n").lines().last(),
+            Some("mc is short")
+        );
     }
 
     #[test]
