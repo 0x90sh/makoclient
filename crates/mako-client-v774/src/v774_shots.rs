@@ -621,6 +621,7 @@ struct Names {
     entity_types: HashMap<String, i32>,
     effects: HashMap<String, i32>,
     attributes: HashMap<String, i32>,
+    potions: HashMap<String, i32>,
 }
 
 pub struct Shots {
@@ -877,8 +878,8 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
     })
 }
 
-/// `custom_color` of a potion and the dye of leather, from a command's item components.
-fn colour_components(components: &str) -> Vec<DataComponent> {
+/// A potion by its name or `custom_color` and the dye of leather, from a command's item components.
+fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<DataComponent> {
     let number = |key: &str| {
         let (_, rest) = components.split_once(key)?;
         let digits = rest
@@ -887,10 +888,14 @@ fn colour_components(components: &str) -> Vec<DataComponent> {
             .next()?;
         digits.parse::<i32>().ok()
     };
-    let potion = number("custom_color").map(|colour| {
+    let potion_id = components
+        .split_once("potion:\"")
+        .and_then(|(_, rest)| potions.get(rest.split('"').next()?).copied());
+    let custom_color = number("custom_color");
+    let potion = (potion_id.is_some() || custom_color.is_some()).then(|| {
         DataComponent::PotionContents(Box::new(mako_protocol::v774::slot::PotionContents {
-            potion_id: None,
-            custom_color: Some(colour),
+            potion_id,
+            custom_color,
             custom_effects: Vec::new(),
             custom_name: None,
         }))
@@ -1797,9 +1802,11 @@ impl Shots {
                 "minecraft:entity_type",
                 "minecraft:attribute",
                 "minecraft:mob_effect",
+                "minecraft:potion",
             ],
         )
         .context("cannot read the registries report")?;
+        let potions = lists.pop().unwrap_or_default();
         let effects = lists.pop().unwrap_or_default();
         let attributes = lists.pop().unwrap_or_default();
         let invert = |names: &ReportNames| -> HashMap<String, i32> {
@@ -1812,6 +1819,7 @@ impl Shots {
             entity_types: invert(&entity_types),
             effects: invert(&effects),
             attributes: invert(&attributes),
+            potions: invert(&potions),
         };
         Ok(())
     }
@@ -3691,6 +3699,37 @@ impl Shots {
                     }));
                 }
             }
+            // `item replace entity @e[tag=x,...] weapon.mainhand with <item>`.
+            ("item", "replace") if word(3).starts_with("@e[") => {
+                const SLOTS: [&str; 6] = [
+                    "weapon.mainhand",
+                    "weapon.offhand",
+                    "armor.feet",
+                    "armor.legs",
+                    "armor.chest",
+                    "armor.head",
+                ];
+                let slot = SLOTS.iter().position(|slot| *slot == word(4));
+                let slot = slot.with_context(|| format!("no equipment slot {}", word(4)))? as u8;
+                let tag = word(3)
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next())
+                    .unwrap_or("");
+                let (item, components) = word(6).split_once('[').unwrap_or((word(6), ""));
+                let mut stack = Self::item_slot(items, item, 1).context("unknown item")?;
+                stack
+                    .added
+                    .extend(colour_components(components, &self.names.potions));
+                for (id, .., tags) in &self.summoned {
+                    if tags.iter().any(|t| t == tag) {
+                        out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                            entity_id: *id,
+                            slots: vec![(slot, stack.clone())],
+                        }));
+                    }
+                }
+            }
             // `move <n> x y z yaw pitch`: the n-th summoned entity goes where the real server had
             // it (a trace of the oracle's entity, replayed tick by tick).
             ("move", n) => {
@@ -4196,7 +4235,9 @@ impl Shots {
                     Self::item_slot(items, item, 1).context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
-                stack.added.extend(colour_components(components));
+                stack
+                    .added
+                    .extend(colour_components(components, &self.names.potions));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
@@ -4684,15 +4725,8 @@ impl Shots {
                             slot.added
                                 .push(DataComponent::ChargedProjectiles(vec![shot]));
                         }
-                        if let Some(dye) = item_text.split("dyed_color\":").nth(1)
-                            && let Ok(rgb) = dye
-                                .chars()
-                                .take_while(char::is_ascii_digit)
-                                .collect::<String>()
-                                .parse::<i32>()
-                        {
-                            slot.added.push(DataComponent::DyedColor(rgb));
-                        }
+                        slot.added
+                            .extend(colour_components(item_text, &self.names.potions));
                         // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
                         if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
                             let field = |key: &str| {
@@ -4833,7 +4867,8 @@ impl Shots {
                         .unwrap_or(1);
                     if let Some(mut slot) = Self::item_slot(items, name, count) {
                         Self::glint_override(&mut slot, line);
-                        slot.added.extend(colour_components(line));
+                        slot.added
+                            .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),

@@ -4206,6 +4206,7 @@ mod tests {
                 special: None,
                 first_person_left: None,
                 contexts: Box::default(),
+                stack_colour: 0xff_ffff,
                 atlas: Image {
                     width: HELD_ATLAS,
                     height: HELD_ATLAS,

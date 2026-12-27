@@ -10888,6 +10888,7 @@ fn held_shape(
         },
         first_person_left: None,
         contexts: Box::default(),
+        stack_colour: 0xff_ffff,
     })
 }
 
