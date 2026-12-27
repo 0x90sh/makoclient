@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::{BlockAtlas, Error, Image, Result, UvRect};
@@ -11,12 +12,25 @@ pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
     pack_with_limit(tiles, MAX_ATLAS_SIZE)
 }
 
-fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<BlockAtlas> {
+fn pack_with_limit(tiles: Vec<(String, Image)>, max_size: u32) -> Result<BlockAtlas> {
+    let tiles = tiles
+        .into_iter()
+        .map(|(name, image)| (name, Cow::Owned(image)))
+        .collect();
+    pack_tiles(tiles, max_size)
+}
+
+/// Like `pack_atlas`, for tiles that may be borrowed, so that decoded textures the caller keeps
+/// are not held twice.
+pub(crate) fn pack_tiles(
+    mut tiles: Vec<(String, Cow<'_, Image>)>,
+    max_size: u32,
+) -> Result<BlockAtlas> {
     tiles.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut frames = Vec::with_capacity(tiles.len());
     for (name, image) in tiles {
-        match first_frame(image) {
+        match first_frame_cow(image) {
             Some(frame) => frames.push((name, frame)),
             None => log::warn!("skipping texture {name}: not square and not an animation strip"),
         }
@@ -46,7 +60,7 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
         {
             continue;
         }
-        let mut image = frame.clone();
+        let mut image = Image::clone(frame);
         // The 1.21 jar's leaf textures are black where they are clear. The real client's fast
         // leaves show those pixels as a dark leaf colour, about 0.41 of the texture's mean
         // (pale oak and oak frames of the oracle), not as black holes. 1.8.9 (`leaves_*`) keeps
@@ -58,7 +72,7 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
             }
             pixel[3] = 255;
         }
-        opaque_leaves.push((opaque_name, image));
+        opaque_leaves.push((opaque_name, Cow::Owned(image)));
     }
     frames.extend(opaque_leaves);
 
@@ -86,13 +100,13 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
     let mut uvs = HashMap::with_capacity(frames.len());
     let atlas_size = side as f32;
 
-    for (index, (name, frame)) in frames.iter().enumerate() {
+    for (index, (name, frame)) in frames.into_iter().enumerate() {
         let index = index as u32;
         let x0 = (index % cols) * tile_size;
         let y0 = (index / cols) * tile_size;
-        blit_scaled(&mut rgba, side, frame, tile_size, x0, y0);
+        blit_scaled(&mut rgba, side, &frame, tile_size, x0, y0);
         uvs.insert(
-            name.clone(),
+            name,
             UvRect {
                 u0: (x0 as f32 + 0.5) / atlas_size,
                 v0: (y0 as f32 + 0.5) / atlas_size,
@@ -159,6 +173,26 @@ pub(crate) fn first_frame(image: Image) -> Option<Image> {
         height: w,
         rgba,
     })
+}
+
+fn first_frame_cow(image: Cow<'_, Image>) -> Option<Cow<'_, Image>> {
+    let image = match image {
+        Cow::Owned(image) => return first_frame(image).map(Cow::Owned),
+        Cow::Borrowed(image) => image,
+    };
+    let (w, h) = (image.width, image.height);
+    if w == 0 || h < w || h % w != 0 {
+        return None;
+    }
+    if h == w {
+        return Some(Cow::Borrowed(image));
+    }
+    let rgba = image.rgba.get(..w as usize * w as usize * 4)?.to_vec();
+    Some(Cow::Owned(Image {
+        width: w,
+        height: w,
+        rgba,
+    }))
 }
 
 fn blit_scaled(dst: &mut [u8], dst_width: u32, src: &Image, tile_size: u32, x0: u32, y0: u32) {

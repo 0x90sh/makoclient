@@ -16,6 +16,7 @@ mod tiles;
 mod unicode_font;
 mod unicode_pages;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufReader, Cursor, Read};
@@ -457,14 +458,13 @@ impl VersionJar {
         let tiles = decoded
             .tiles
             .iter()
-            .map(|(stem, image)| (stem.clone(), image.clone()))
+            .map(|(stem, image)| (stem.clone(), Cow::Borrowed(image)))
             .collect();
-        pack_atlas(tiles)
+        atlas::pack_tiles(tiles, MAX_ATLAS_SIZE)
     }
 
     pub fn block_atlas(&mut self) -> Result<BlockAtlas> {
-        let decoded = self.decode_block_textures()?;
-        self.block_atlas_from(&decoded)
+        pack_atlas(self.decode_block_textures()?.tiles)
     }
 
     /// The block atlas with the chest and bed entity textures added as tiles
