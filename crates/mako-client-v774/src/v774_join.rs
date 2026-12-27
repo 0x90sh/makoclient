@@ -163,7 +163,7 @@ pub fn apply_refresh(play: &mut PlaySession, signing: Option<&mut ChatSigning>) 
 pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
     let mut play = log_in(target, options)?;
     play.next_event(options)
-        .with_context(|| ConnectionEnded(failed_configuration(target)))?;
+        .with_context(|| failed_configuration(target))?;
     Ok(play)
 }
 
@@ -205,7 +205,7 @@ pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> 
             options,
         ),
     }
-    .with_context(|| ConnectionEnded(failed_configuration(target)))?;
+    .with_context(|| failed_configuration(target))?;
     let mut play = session
         .play_from_login()
         .context(ConnectionEnded("cannot enter the play state".into()))?;
