@@ -99,6 +99,8 @@ pub struct Outcome {
     pub send: Vec<ScreenSend>,
     /// The screen closed: the game takes the mouse back.
     pub closed: bool,
+    /// A page of a book rustles.
+    pub page_turned: bool,
     /// Open the chat with this text typed in.
     pub suggest: Option<String>,
 }
@@ -732,6 +734,7 @@ impl ServerScreens {
     fn book_action(&mut self, action: BookAction, lang: &Lang, now: Instant, out: &mut Outcome) {
         match action {
             BookAction::None => {}
+            BookAction::Turned => out.page_turned = true,
             BookAction::Close => {
                 self.screen = None;
                 out.closed = true;

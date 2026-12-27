@@ -8834,6 +8834,9 @@ impl Game {
 
     /// Sends what a server screen produced and hands the mouse back when it closed.
     fn screens_outcome(&mut self, out: crate::v774_server_screens::Outcome) {
+        if out.page_turned {
+            self.sounds.play_page_turn();
+        }
         if let Some(net) = &self.net {
             for send in &out.send {
                 if let Err(error) = send.deliver(&net.sender) {

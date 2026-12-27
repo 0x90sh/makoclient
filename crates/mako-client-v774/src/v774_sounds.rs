@@ -218,15 +218,18 @@ impl Sounds {
 
     /// Notes the words of a sound, whatever the volume sliders say.
     fn hear(&self, request: &PlayRequest) {
-        let Some(at) = request.at else {
-            return;
-        };
         let Some(caption) = self.audio.caption(&request.event) else {
             return;
         };
-        let range = request
-            .range
-            .unwrap_or(caption.attenuation * request.volume.max(1.0));
+        // A sound of the interface has no place, and the arrow of its line points to where the
+        // world begins (`20_book`).
+        let (at, range) = match request.at {
+            Some(at) => {
+                let own = caption.attenuation * request.volume.max(1.0);
+                (at, request.range.unwrap_or(own))
+            }
+            None => ([0.0; 3], f32::INFINITY),
+        };
         if let Ok(mut heard) = self.heard.lock()
             && heard.len() < MAX_HEARD
         {
@@ -415,6 +418,14 @@ impl Sounds {
     pub fn play_button_click(&self) {
         let volume = BUTTON_CLICK_VOLUME * self.ui;
         let event = "minecraft:ui.button.click";
+        self.play_event(event, None, volume, 1.0, Category::Master);
+    }
+
+    /// An arrow of a book, a quarter as loud as other interface sounds
+    /// (`1.21.11-shots-subtitles-screens/20_book`).
+    pub fn play_page_turn(&self) {
+        let volume = BUTTON_CLICK_VOLUME * self.ui;
+        let event = "minecraft:item.book.page_turn";
         self.play_event(event, None, volume, 1.0, Category::Master);
     }
 
