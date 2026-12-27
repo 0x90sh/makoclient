@@ -18,6 +18,7 @@ use super::entities::clientbound as entity_cb;
 use super::hud::clientbound as hud_cb;
 use super::hud::serverbound as hud_sb;
 use super::hud::{FilterMask, MAX_ARGUMENT_SIGNATURES, MAX_CHAT_MESSAGE_CHARS, PackedSignature};
+use super::known_data::KnownDataHook;
 use super::login::{
     CookieRequest, CookieResponse, EncryptionRequest, LoginAcknowledged, LoginPluginRequest,
     LoginPluginResponse, LoginStart, LoginSuccess, ProfileProperty,
@@ -166,6 +167,7 @@ pub struct ConnectOptions {
     pub accept_code_of_conduct: bool,
     pub chat_keys: Option<ChatKeys>,
     pub packs: PackHook,
+    pub known_data: KnownDataHook,
 }
 
 impl Default for ConnectOptions {
@@ -177,6 +179,7 @@ impl Default for ConnectOptions {
             accept_code_of_conduct: false,
             chat_keys: None,
             packs: PackHook::default(),
+            known_data: KnownDataHook::default(),
         }
     }
 }
@@ -1210,6 +1213,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     &io.codec,
                     &serverbound::AcknowledgeFinishConfiguration,
                 )?;
+                options.known_data.fill(&mut session.registries);
                 return Ok(());
             }
             ConfigPacket::Disconnect(d) => {
@@ -1252,12 +1256,14 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
-                session.server_known_packs = k.packs;
                 status::send(
                     &mut io.writer,
                     &io.codec,
-                    &serverbound::KnownPacks { packs: Vec::new() },
+                    &serverbound::KnownPacks {
+                        packs: options.known_data.answer(&k.packs),
+                    },
                 )?;
+                session.server_known_packs = k.packs;
             }
             ConfigPacket::RegistryData(r) => {
                 if session.registries.len() >= MAX_REGISTRIES {
