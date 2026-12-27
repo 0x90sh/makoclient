@@ -17,6 +17,7 @@ use crate::lod_mesh::{
 use crate::queue_gate::GatedQueue;
 
 const UPLOADS_PER_FRAME: usize = 24;
+const FULL_RETRY: Duration = Duration::from_secs(1);
 const QUAD_VERTICES: u32 = 4;
 const VIEW_MARGIN: f32 = 0.15;
 const RERANK_TURN: f32 = 0.26;
@@ -536,6 +537,7 @@ pub struct LodRenderer {
     draws: Vec<DrawIndirect>,
     uploaded: Vec<DrawIndirect>,
     starved: bool,
+    retry_at: Option<Instant>,
     stats: LodStats,
 }
 
@@ -561,6 +563,7 @@ impl LodRenderer {
             draws: Vec::new(),
             uploaded: Vec::new(),
             starved: false,
+            retry_at: None,
             stats: LodStats::default(),
         }
     }
@@ -599,6 +602,7 @@ impl LodRenderer {
         self.draws.clear();
         self.uploaded.clear();
         self.starved = false;
+        self.retry_at = None;
         self.stats = LodStats::default();
         if let (Some(source), Some(_)) = (&self.source, &self.config) {
             let threads = (mako_sysmem::background::budget() / 3).clamp(MIN_WORKERS, MAX_WORKERS);
@@ -658,6 +662,10 @@ impl LodRenderer {
         let cam_x = camera.x.floor() as i32;
         let cam_z = camera.z.floor() as i32;
         let anchor = ring_center_tile(0, cam_x, cam_z);
+        if self.retry_at.is_some_and(|at| Instant::now() >= at) {
+            self.retry_at = None;
+            self.anchor = None;
+        }
         let turned = self
             .ranked_toward
             .is_some_and(|last| angle_between(last, toward) > RERANK_TURN);
@@ -692,7 +700,9 @@ impl LodRenderer {
                         log::warn!("far terrain buffers are full; tile {key:?} waits");
                         self.starved = true;
                     }
-                    self.anchor = None;
+                    // Asking again at once would rebuild the same tile every frame.
+                    self.retry_at
+                        .get_or_insert_with(|| Instant::now() + FULL_RETRY);
                 }
             }
         }
