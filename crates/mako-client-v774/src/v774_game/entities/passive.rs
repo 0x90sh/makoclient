@@ -797,6 +797,7 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        (look.rears, look.grazes) = (mood.rears, mood.grazes);
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);

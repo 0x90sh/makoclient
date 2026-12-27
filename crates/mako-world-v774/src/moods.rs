@@ -28,6 +28,10 @@ const HOLD_STEP: f32 = 0.2;
 const CAT_LIES: u8 = 20;
 const CAT_RELAXES: u8 = 21;
 
+const HORSE_FLAGS: u8 = 17;
+const HORSE_GRAZES: i8 = 16;
+const HORSE_REARS: i8 = 32;
+
 const GUARDIAN_MOVES: u8 = 16;
 /// The tail's swing in radians a tick: it sets off at once, then settles for the way it moves.
 const TAIL_START: f32 = 4.0;
@@ -68,6 +72,7 @@ pub enum MoodKind {
     Cat,
     Guardian,
     Allay,
+    Horse,
 }
 
 impl MoodKind {
@@ -79,6 +84,11 @@ impl MoodKind {
             "minecraft:parrot" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
+            "minecraft:horse"
+            | "minecraft:donkey"
+            | "minecraft:mule"
+            | "minecraft:skeleton_horse"
+            | "minecraft:zombie_horse" => Self::Horse,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
             _ => return None,
         })
@@ -100,6 +110,8 @@ pub struct Moods {
     lie_tail: Eased,
     relax: Eased,
     holds: Eased,
+    rears: Eased,
+    grazes: Eased,
     tail: Eased,
     tail_speed: f32,
     spikes: Eased,
@@ -127,6 +139,9 @@ pub struct Mood {
     pub relax: f32,
     /// How far an allay holds its item out, 0 to 1.
     pub holds: f32,
+    /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
+    pub rears: f32,
+    pub grazes: f32,
     /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
     pub tail: f32,
     pub spikes: f32,
@@ -151,6 +166,8 @@ impl Moods {
             lie_tail: Eased::default(),
             relax: Eased::default(),
             holds: Eased::default(),
+            rears: Eased::default(),
+            grazes: Eased::default(),
             tail: Eased {
                 now: start,
                 before: start,
@@ -218,6 +235,13 @@ impl Moods {
                 let holds = item.is_some_and(|stack| !stack.is_empty());
                 self.holds.walk(holds, HOLD_STEP, HOLD_STEP, 1.0);
             }
+            MoodKind::Horse => {
+                let flags = match entity.metadata.get(&HORSE_FLAGS) {
+                    Some(EntityDataValue::Byte(flags)) => *flags,
+                    _ => 0,
+                };
+                self.tick_horse(flags & HORSE_REARS != 0, flags & HORSE_GRAZES != 0);
+            }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
         }
     }
@@ -228,6 +252,24 @@ impl Moods {
 
     pub fn set_dry(&mut self, dry: bool) {
         self.dry = dry;
+    }
+
+    /// Fitted to the recorded amounts of `1.21.11-model-horses` (oracle run 52146212719).
+    fn tick_horse(&mut self, rears: bool, grazes: bool) {
+        let up = |now: f32| now + (1.0 - now) * 0.4 + 0.05;
+        let (rear, graze) = (self.rears.now, self.grazes.now);
+        let rear = if rears {
+            up(rear)
+        } else {
+            rear + (0.8 * rear.powi(3) - rear) * 0.6 - 0.05
+        };
+        let graze = if grazes {
+            up(graze)
+        } else {
+            graze * 0.6 - 0.05
+        };
+        self.rears.set(rear.clamp(0.0, 1.0));
+        self.grazes.set(graze.clamp(0.0, 1.0));
     }
 
     fn tick_guardian(&mut self, moves: bool) {
@@ -264,6 +306,8 @@ impl Moods {
             lie_tail: self.lie_tail.at(t),
             relax: self.relax.at(t),
             holds: self.holds.at(t),
+            rears: self.rears.at(t),
+            grazes: self.grazes.at(t),
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
         }
@@ -297,6 +341,42 @@ mod tests {
         assert!((speeds[37].0 - 1.720).abs() < 0.01);
         assert!(speeds[66].1 < 0.001);
         assert!((speeds[94].1 - 0.823).abs() < 0.01);
+    }
+
+    /// The recorded amounts at 11 moments of `1.21.11-model-horses/z3_horses`.
+    #[test]
+    fn a_horse_rears_and_grazes_like_the_recording() {
+        let mut moods = Moods::new(MoodKind::Horse, 7);
+        let mut ticks = vec![moods.sample(0.0)];
+        for tick in 1..40 {
+            moods.tick_horse(tick < 30, tick < 30);
+            ticks.push(moods.sample(1.0));
+        }
+        let at = |time: f32| {
+            let (a, b) = (ticks[time as usize], ticks[time as usize + 1]);
+            let mix = |a: f32, b: f32| a + (b - a) * time.fract();
+            [mix(a.rears, b.rears), mix(a.grazes, b.grazes)]
+        };
+        // The real one began at its 13th tick and ended at its 45th; both are moved here.
+        for (time, rears, grazes) in [
+            (0.26, 0.117, 0.117),
+            (1.34, 0.5418, 0.5418),
+            (2.48, 0.7978, 0.7978),
+            (3.82, 0.9617, 0.9617),
+            (5.04, 1.0, 1.0),
+            (29.18, 0.9694, 0.919),
+            (29.74, 0.8742, 0.667),
+            (30.38, 0.7261, 0.4474),
+            (30.98, 0.5619, 0.2854),
+            (31.24, 0.4842, 0.2411),
+        ] {
+            let [rear, graze] = at(time);
+            assert!((rear - rears).abs() < 1e-3, "{time}: rears {rear}, {rears}");
+            assert!(
+                (graze - grazes).abs() < 1e-3,
+                "{time}: grazes {graze}, {grazes}"
+            );
+        }
     }
 
     #[test]
