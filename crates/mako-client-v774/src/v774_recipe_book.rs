@@ -1472,7 +1472,8 @@ impl RecipeBookUi {
         }
         if self.pages() > 1 {
             let width = ui.text_width(&self.page_label, TEXT_SIZE, Weight::Regular);
-            let top = book.1 + PAGE_LABEL_Y - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+            let cap = ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+            let top = (book.1 + PAGE_LABEL_Y - cap).floor();
             let left = book.0 + PAGE_LABEL_CENTER - width / 2.0;
             ui.text(
                 left + 1.0,
