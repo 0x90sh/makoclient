@@ -150,11 +150,13 @@ mod dirty;
 pub(crate) mod entities;
 mod lids;
 pub(crate) mod maps;
+mod mouse_look;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
+use mouse_look::MouseLook;
 
 pub const VERSION_ID: &str = "1.21.11";
 // Player Action statuses (minecraft-data pc/1.21.11).
@@ -947,6 +949,8 @@ pub struct Game {
     grabbed: bool,
     /// The view follows the cursor instead of raw mouse motion (Raw Input off).
     cursor_look: bool,
+    /// Mouse motion the view has not turned by yet.
+    look: MouseLook,
     last_frame: Instant,
     frame_ms: f32,
     corrections: Corrections,
@@ -1067,6 +1071,8 @@ pub struct Game {
     window_activity: WindowActivity,
     /// The last key, click, scroll or mouse movement: AFK starts from here.
     last_input: Instant,
+    /// Input came in since `last_input` was set: the clock is read once for all of it.
+    input_seen: bool,
     /// The locale the menus and chat translations were loaded for.
     loaded_locale: String,
     /// Server resource packs: the flow, the consent question and the pack list screen.
@@ -1283,6 +1289,7 @@ impl Game {
             flat_world: false,
             grabbed: false,
             cursor_look: false,
+            look: MouseLook::default(),
             last_frame: Instant::now(),
             frame_ms: 0.0,
             corrections: Corrections::default(),
@@ -1378,6 +1385,7 @@ impl Game {
             limiter: FrameLimiter::default(),
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
+            input_seen: false,
             loaded_locale: locale,
             server_packs: PlayPacks::new(pack_flow),
             consent: None,
@@ -2478,8 +2486,13 @@ impl Game {
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
     }
 
-    fn turn_view(&mut self, dx: f64, dy: f64) {
-        if self.pause.is_open() {
+    /// Turns the view by the mouse motion since the last call. Runs once a frame, before its
+    /// ticks, and ahead of a click that aims at once.
+    fn apply_look(&mut self) {
+        let Some((dx, dy)) = self.look.take() else {
+            return;
+        };
+        if !self.grabbed || self.screen_wants_mouse() {
             return;
         }
         if self.freecam {
@@ -2497,6 +2510,7 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        self.look.clear();
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
@@ -4893,6 +4907,7 @@ impl Game {
         }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
+        self.apply_look();
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
@@ -7731,6 +7746,7 @@ impl Game {
 
     /// Does what an F3 combination asks and says so in chat.
     fn debug_action(&mut self, action: DebugAction) {
+        self.apply_look();
         let now = Instant::now();
         let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
         match action {
@@ -9207,6 +9223,9 @@ impl Game {
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
         }
+        if pressed && matches!(action, Action::Attack | Action::Use | Action::PickBlock) {
+            self.apply_look();
+        }
         if !pressed {
             if action == Action::Attack && !self.freecam {
                 self.local.release_attack(&mut self.outgoing);
@@ -9496,7 +9515,7 @@ impl ApplicationHandler for Game {
                 | WindowEvent::MouseWheel { .. }
                 | WindowEvent::CursorMoved { .. }
         ) {
-            self.last_input = Instant::now();
+            self.input_seen = true;
         }
         if self.mod_menu_open() && self.mod_menu_event(&event) {
             return;
@@ -9537,7 +9556,7 @@ impl ApplicationHandler for Game {
                     let middle = self.window_middle();
                     let (dx, dy) = (position.x - middle.x, position.y - middle.y);
                     if (dx, dy) != (0.0, 0.0) {
-                        self.turn_view(dx, dy);
+                        self.look.add(dx, dy);
                         if let Some(gfx) = &self.gfx {
                             let _ = gfx.window.set_cursor_position(middle);
                         }
@@ -10032,14 +10051,13 @@ impl ApplicationHandler for Game {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
-        if matches!(event, DeviceEvent::MouseMotion { .. }) && self.grabbed {
-            self.last_input = Instant::now();
-        }
         if let DeviceEvent::MouseMotion { delta } = event
             && self.grabbed
-            && !self.cursor_look
         {
-            self.turn_view(delta.0, delta.1);
+            self.input_seen = true;
+            if !self.cursor_look {
+                self.look.add(delta.0, delta.1);
+            }
         }
     }
 
@@ -10050,6 +10068,9 @@ impl ApplicationHandler for Game {
         // The player's Max Framerate, paced like the 1.8.9 path, lowered by
         // the vanilla "Reduce FPS when" option.
         let now = Instant::now();
+        if std::mem::take(&mut self.input_seen) {
+            self.last_input = now;
+        }
         if self.window_activity.minimized_check_due(now) {
             self.window_activity
                 .set_minimized(gfx.window.is_minimized());
