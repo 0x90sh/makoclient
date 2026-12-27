@@ -3883,6 +3883,7 @@ mod tests {
         world.registries =
             mako_world_v774::RegistryLookups::from_registries(&[registry], &[]).unwrap();
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut given_away = Vec::new();
         for (kind, name) in kinds.iter().enumerate() {
             let quads = [0x00, 0x20].map(|flags| {
                 world.entities.clear();
@@ -3919,8 +3920,11 @@ mod tests {
             });
             // Without loaded textures a horse is its shadow alone.
             assert!(quads[0] > 0, "{name}");
-            assert_eq!(quads[1], 0, "an invisible {name}");
+            if quads[1] > 0 {
+                given_away.push((*name, quads[1]));
+            }
         }
+        assert!(given_away.is_empty(), "{given_away:?}");
     }
 
     /// What the real client shows of an invisible entity: `1.21.11-shots-invisible`.
