@@ -360,6 +360,36 @@ pub fn weathered_sky_color(color: [f32; 3], weather: WeatherView) -> [f32; 3] {
     out
 }
 
+/// The share of rain and of thunder in the 1.21.11 sky: rain counts as far as it is over the
+/// thunder. Fitted to the horizon and the sky of 50 frames (`1.21.11-world-look`, run
+/// 52115895737): thunder 0.3 darkens the horizon by a tenth, not by a fifth.
+fn storm_shares(weather: WeatherView) -> (f32, f32) {
+    ((weather.rain - weather.thunder).max(0.0), weather.thunder)
+}
+
+/// [`weathered_sky_color`] for 1.21.11, the same at full rain and at full thunder.
+pub fn modern_storm_sky(color: [f32; 3], weather: WeatherView) -> [f32; 3] {
+    let (rain, thunder) = storm_shares(weather);
+    let calm = WeatherView {
+        rain,
+        thunder: 0.0,
+        ..weather
+    };
+    let gray = luminance(color) * 0.2175;
+    let keep = 1.0 - 0.9375 * thunder;
+    let stormy = color.map(|c| c * keep + gray * thunder);
+    weathered_sky_color(stormy, calm)
+}
+
+/// [`weathered_fog_color`] for 1.21.11.
+pub fn modern_storm_fog(color: [f32; 3], weather: WeatherView) -> [f32; 3] {
+    let (rain, thunder) = storm_shares(weather);
+    let factor = |rainy: f32, stormy: f32| (1.0 - rainy * rain) * (1.0 - stormy * thunder);
+    let [r, g, b] = color;
+    let red_green = factor(0.5, 0.75);
+    [r * red_green, g * red_green, b * factor(0.4, 0.7)]
+}
+
 pub fn weathered_fog_color(color: [f32; 3], weather: WeatherView) -> [f32; 3] {
     let mut out = color;
     if weather.rain > 0.0 {
@@ -532,7 +562,11 @@ impl Environment {
                     Some(biome) => biome.map(|c| c * brightness(angle)),
                     None => sky_color(angle, state.temperature),
                 };
-                let sky = weathered_sky_color(lit, weather);
+                let sky = if modern {
+                    modern_storm_sky(lit, weather)
+                } else {
+                    weathered_sky_color(lit, weather)
+                };
                 let base = state.biome_fog.unwrap_or(FOG_BASE);
                 let mut fog = if modern {
                     toward_sky(fog_at(state.time, base), sky, chunks)
@@ -542,7 +576,12 @@ impl Environment {
                 if chunks >= SUNRISE_FOG_MIN_CHUNKS {
                     fog = sunrise_fog(fog, angle, state.look);
                 }
-                (sky, weathered_fog_color(fog, weather))
+                let fog = if modern {
+                    modern_storm_fog(fog, weather)
+                } else {
+                    weathered_fog_color(fog, weather)
+                };
+                (sky, fog)
             }
             Dimension::Nether => {
                 let fog = state
@@ -1241,6 +1280,34 @@ mod tests {
         assert!(thunder.iter().zip(wet).all(|(t, w)| *t < w));
         let gray = luminance(wet) * 0.2;
         assert!(close(thunder[0], wet[0] * 0.25 + gray * 0.75));
+    }
+
+    #[test]
+    fn a_1_21_11_storm_ends_where_the_old_one_does_and_comes_later() {
+        let sky = [0.5, 0.7, 1.0];
+        for (rain, thunder) in [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 1.0)] {
+            let weather = storm(rain, thunder, 0.0);
+            let pairs = [
+                (
+                    modern_storm_sky(sky, weather),
+                    weathered_sky_color(sky, weather),
+                ),
+                (
+                    modern_storm_fog(sky, weather),
+                    weathered_fog_color(sky, weather),
+                ),
+            ];
+            for (new, old) in pairs {
+                for i in 0..3 {
+                    assert!(
+                        (new[i] - old[i]).abs() < 0.02,
+                        "{rain} {thunder}: {new:?} {old:?}"
+                    );
+                }
+            }
+        }
+        let early = storm(1.0, 0.3, 0.0);
+        assert!(modern_storm_fog(sky, early)[0] > weathered_fog_color(sky, early)[0] * 1.15);
     }
 
     #[test]
