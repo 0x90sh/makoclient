@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::{
     Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
-    VersionJar, bake_variants, blockstate_path,
+    VersionJar, bake_variants, blockstate_path, state_tint,
 };
 
 pub const ICON: u32 = 16;
@@ -1642,6 +1642,11 @@ fn bake_state_v774(
 /// The colour a tinted face has away from any biome, the colours of the block's inventory icon
 /// (Minecraft Wiki, "Block colors").
 fn default_block_tint(block: &str, properties: &[(&str, &str)]) -> Option<[u8; 3]> {
+    let property = |key: &str| Some(properties.iter().find(|(name, _)| *name == key)?.1);
+    if let Some(colour) = state_tint(block, property) {
+        let [_, rgb @ ..] = colour.to_be_bytes();
+        return Some(rgb);
+    }
     Some(match block {
         "grass_block" | "short_grass" | "tall_grass" | "fern" | "large_fern" | "potted_fern"
         | "sugar_cane" | "bush" => [0x7c, 0xbd, 0x6b],
@@ -1650,19 +1655,6 @@ fn default_block_tint(block: &str, properties: &[(&str, &str)]) -> Option<[u8; 3
         "birch_leaves" => [0x80, 0xa7, 0x55],
         "spruce_leaves" => [0x61, 0x99, 0x61],
         "lily_pad" => [0x20, 0x80, 0x30],
-        "redstone_wire" => {
-            let power = properties
-                .iter()
-                .find(|(key, _)| *key == "power")
-                .and_then(|(_, value)| value.parse::<u8>().ok())
-                .unwrap_or(0)
-                .min(15);
-            let f = f32::from(power) / 15.0;
-            let red = f * 0.6 + if power > 0 { 0.4 } else { 0.3 };
-            let green = (f * f * 0.7 - 0.5).clamp(0.0, 1.0);
-            let blue = (f * f * 0.6 - 0.7).clamp(0.0, 1.0);
-            [red, green, blue].map(|c| (c * 255.0).round() as u8)
-        }
         _ => return None,
     })
 }
@@ -1860,11 +1852,14 @@ mod tests {
     }
 
     #[test]
-    fn redstone_dust_is_tinted_by_its_power() {
+    fn redstone_dust_is_tinted_by_its_power_and_stems_by_their_age() {
         let off = default_block_tint("redstone_wire", &[("power", "0")]);
         let full = default_block_tint("redstone_wire", &[("power", "15")]);
-        assert_eq!(off, Some([77, 0, 0]));
-        assert_eq!(full, Some([255, 51, 0]));
+        assert_eq!(off, Some([76, 0, 0]));
+        assert_eq!(full, Some([255, 50, 0]));
+        let stem = default_block_tint("melon_stem", &[("age", "3")]);
+        assert_eq!(stem, Some([96, 231, 12]));
+        assert_eq!(default_block_tint("melon_stem", &[]), Some([0, 255, 0]));
         assert_eq!(default_block_tint("stone", &[]), None);
     }
 
