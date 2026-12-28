@@ -575,17 +575,18 @@ mod tests {
                     shift: frame.shift,
                 };
                 for action in &frame.window {
+                    let held = self.world.inventory.cursor.clone();
                     self.windows.act(*action, &mut self.world, &hands)?;
+                    let sent: Vec<_> = self.windows.outgoing().collect();
+                    if let Some(open) = &self.world.inventory.open_container {
+                        self.chest.clone_from_slice(&open.slots[..CHEST_SLOTS]);
+                    }
+                    if sent.iter().any(is_close) {
+                        self.world.inventory.cursor = Slot::empty();
+                        self.world.inventory.insert_stack(held, &self.items);
+                    }
+                    self.sent.extend(sent);
                 }
-                let sent: Vec<_> = self.windows.outgoing().collect();
-                if let Some(open) = &self.world.inventory.open_container {
-                    self.chest.clone_from_slice(&open.slots[..CHEST_SLOTS]);
-                }
-                if sent.iter().any(is_close) {
-                    let cursor = std::mem::take(&mut self.world.inventory.cursor);
-                    self.world.inventory.insert_stack(cursor, &self.items);
-                }
-                self.sent.extend(sent);
                 if frame.right_click && !self.windows.is_open() {
                     self.open_chest();
                 }
