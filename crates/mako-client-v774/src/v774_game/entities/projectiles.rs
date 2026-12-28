@@ -16,6 +16,7 @@ use mako_world_v774::{Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
 use super::dropped::stack_of;
+use super::kinds::ById;
 
 /// Abstract Arrow metadata (Minecraft Wiki, "Java Edition protocol/Entity
 /// metadata"): index 8 flags (0x02 no-clip), index 10 in ground.
@@ -207,6 +208,7 @@ pub enum Trail {
 
 #[derive(Default)]
 pub struct Projectiles {
+    kinds: ById<Option<ProjectileKind>>,
     flights: FxHashMap<i32, Flight>,
     accumulator: f64,
     scratch: Vec<Aabb>,
@@ -231,16 +233,16 @@ impl Projectiles {
                 .get(*id)
                 .is_some_and(|e| e.uuid == flight.uuid)
         });
+        self.kinds.begin();
         for entity in world.entities.iter() {
+            let name = || world.entity_kind_name(entity.kind);
+            let kind = self.kinds.get(entity.kind, name, ProjectileKind::of_entity);
+            let Some(Some(kind)) = kind else {
+                continue;
+            };
             if self.flights.contains_key(&entity.id) {
                 continue;
             }
-            let Some(kind) = world
-                .entity_name(entity.id)
-                .and_then(ProjectileKind::of_entity)
-            else {
-                continue;
-            };
             let projectile = Projectile::new(kind, server_state(entity), entity.yaw, entity.pitch);
             self.flights.insert(
                 entity.id,

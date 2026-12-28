@@ -97,9 +97,8 @@ pub struct GpuInfo {
 
 /// The processor line of this machine, read once (`<cores>x <model name>`).
 pub fn read_cpu() -> Option<String> {
-    let cores = std::thread::available_parallelism().ok()?;
-    let name = mako_client_base::debug_screen::cpu_name();
-    Some(format!("{cores}x {name}"))
+    let cpu = mako_sysmem::cpu()?;
+    Some(format!("{}x {}", cpu.threads, cpu.name))
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -391,9 +390,11 @@ pub struct FpsCounter {
 
 /// This process's resident memory and the machine's total, in MB.
 fn read_memory() -> Option<(u64, u64)> {
-    let used = mako_client_base::debug_screen::process_memory()?;
-    let total = mako_client_base::debug_screen::total_ram()?;
-    Some((used >> 20, total >> 20))
+    const MB: u64 = 1024 * 1024;
+    Some((
+        mako_sysmem::process_memory()? / MB,
+        mako_sysmem::total_memory()? / MB,
+    ))
 }
 
 impl FpsCounter {

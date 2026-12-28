@@ -1,8 +1,6 @@
 //! What a minecart carries: the block model baked from the jar for the furnace, hopper, TNT,
 //! spawner and command block carts (the chest cart draws its chest as part of its model).
 
-use std::borrow::Cow;
-
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
 
@@ -21,17 +19,25 @@ pub const TNT: &str = "model:block/tnt";
 const SPAWNER: &str = "model:block/spawner";
 const COMMAND_BLOCK: &str = "model:block/command_block";
 
-/// The baked block model key a minecart of type `kind` carries, `None` for the empty cart and the
-/// chest cart.
-pub fn content(kind: &str, entity: &Entity) -> Option<Cow<'static, str>> {
-    // A block of the entity's own (`DisplayState`), named by its state id; the game resolves it.
+/// The block a minecart carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    /// A block state id.
+    State(i32),
+    /// The key of a baked block model.
+    Model(&'static str),
+}
+
+/// What a minecart of type `kind` carries, `None` for the empty cart and the chest cart.
+pub fn content(kind: &str, entity: &Entity) -> Option<Content> {
+    // A block of the entity's own (`DisplayState`).
     if let Some(EntityDataValue::BlockState(state)) = entity.metadata.get(&BLOCK_INDEX)
         && *state > 0
     {
-        return Some(Cow::Owned(format!("{STATE_PREFIX}{state}")));
+        return Some(Content::State(*state));
     }
     let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
-    Some(Cow::Borrowed(match short {
+    Some(Content::Model(match short {
         "furnace_minecart" => {
             if matches!(
                 entity.metadata.get(&FUEL_INDEX),
@@ -50,7 +56,7 @@ pub fn content(kind: &str, entity: &Entity) -> Option<Cow<'static, str>> {
     }))
 }
 
-/// The key of a block named by its state id.
+/// What the key of a block state's model starts with, before the state id.
 pub const STATE_PREFIX: &str = "state:";
 
 /// How far down a minecart carries its block, in sixteenths: the entity data's own value, else
@@ -100,14 +106,14 @@ mod tests {
     fn each_block_cart_names_its_model() {
         let entity = entity();
         assert_eq!(
-            content("minecraft:tnt_minecart", &entity).as_deref(),
-            Some(TNT)
+            content("minecraft:tnt_minecart", &entity),
+            Some(Content::Model(TNT))
         );
         assert_eq!(content("minecraft:minecart", &entity), None);
         assert_eq!(content("minecraft:chest_minecart", &entity), None);
         assert_eq!(
-            content("minecraft:furnace_minecart", &entity).as_deref(),
-            Some(FURNACE)
+            content("minecraft:furnace_minecart", &entity),
+            Some(Content::Model(FURNACE))
         );
     }
 }

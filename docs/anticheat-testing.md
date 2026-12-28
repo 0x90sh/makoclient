@@ -267,3 +267,15 @@ GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something 
 | Camel walking off (`ride-camel`, run 51047891094, flagged once in 7 runs) | the mount slides on, about 0.54 of the speed left each tick (0.204671, 0.110340, 0.058835) | in `camel_pushed` the client receives a motion of 0.4 one tick before the ride, has no sideways motion on the first ridden tick, finishes the interpolation it had started and stands still |
 
 So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.
+
+### Flags in the scheduled run (2026-12-27)
+
+Runs 51924161710 (`ladder-hit`, 2026-12-26) and 52085259090 (`hit-sprint`, 2026-12-27) failed on the commit that had passed on 2026-12-24 and 25. A repeat on that commit (run 52100094535, 120 `hit-sprint` and 60 `ladder-hit`) flagged 1 and 2 times. None of the causes is a difference from vanilla.
+
+- `ladder-hit`, unsent motion: the Target knocked the Bot off the tower into the pool lane. There the Bot sank too slowly to send a position (under 0.03) and then got a velocity. GrimAC carries the unsent 0.028888 into the next tick: it expected (0.351125 - 0.028888) x 0.8 - 0.02 + 0.04 (swim jump) = 0.277790, the Bot moved 0.260900, and the flag was 0.016890.
+- `ladder-hit`, pool wall (both repeat flags): pressed against the north wall, the Bot's box ends at z 28.0 and its position is the box centre, 28.300000011920925. A box rebuilt from that position, as vanilla's and the server's `setPosition` do it, starts at 27.999999999999996, inside the wall. The server logs `Bot moved wrongly!` and teleports the Bot back, and the Simulation, AntiKB and GroundSpoof flags follow.
+- `hit-sprint`: the server sends the sprint flag and the movement speed in separate writes, with a GrimAC transaction before each and none after. A client tick between the two moves with only one of them, and the offset is 0.029400 = (0.13 - 0.10) x 0.98. The repeat flag has the split in its trace (flag before tick 83, speed before tick 84). The real 1.8.9 client gets the same flags when the packets are delayed (run 51066742540).
+
+The tower now stands in a glass box (x 196 to 207, z 38 to 42), so the Bot stays at the ladder. The headless Bot starts a tick only after 5 ms with nothing from the server (25 ms at most), so it does not tick inside a burst. The game client is unchanged and ticks like vanilla. With both, the same repeat flagged nothing (run 52100423639).
+
+Still possible: unsent motion before a velocity in other scenarios (`fight-pool`), and the rounding at any wall a fighter is pressed against, the glass included.

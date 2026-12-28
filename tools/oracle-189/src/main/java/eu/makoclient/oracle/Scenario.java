@@ -42,6 +42,8 @@ final class Scenario {
 	/** Screenshot runs keep the HUD and hand instead of pressing F1. */
 	@SerializedName("shot_hud")
 	boolean shotHud;
+	/** Screenshot runs: 0 first person, 1 third person from behind, 2 from the front. */
+	int perspective;
 	int[][] probe = new int[0][];
 	@SerializedName("light_probe")
 	int[][] lightProbe = new int[0][];
@@ -263,6 +265,10 @@ final class Scenario {
 		boolean elder;
 		boolean saddled;
 		int[] block;
+		float yaw;
+		Stack stack;
+		Stack held;
+		Stack helmet;
 	}
 
 	static final class Step {

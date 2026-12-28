@@ -39,6 +39,22 @@ slint = { version = "1.19.1", default-features = false, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
 
+# The menu bar and the Dock, in the versions Slint already brings.
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.21", default-features = false }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSResponder",
+    "NSRunningApplication",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSString",
+    "NSUserDefaults",
+] }
+
 [features]
 dev = ["mako-launcher-core/dev"]
 

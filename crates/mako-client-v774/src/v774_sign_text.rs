@@ -22,6 +22,7 @@ use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
 use crate::text::{colored_glyphs, span_lines};
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten_in};
+use crate::v774_game::near::{Kind, NearBlocks};
 
 type Lang = HashMap<String, String>;
 
@@ -109,6 +110,8 @@ struct Cached {
 pub struct SignScene<'a> {
     pub world: &'a World,
     pub registry: &'a BlockRegistry,
+    /// Found with the eye of `camera` as the view.
+    pub near: &'a NearBlocks,
     pub camera: &'a Camera,
     pub lang: &'a Lang,
 }
@@ -142,8 +145,9 @@ impl SignTexts {
         let eye = scene.camera.eye();
         let origin = scene.camera.render_origin().as_dvec3();
         mesh.set_origin(scene.camera.render_origin());
-        for (pos, entry) in scene.world.block_entities_near(eye.x, eye.z, TEXT_RANGE) {
-            let Some(data) = entry.data.as_ref() else {
+        for (pos, state) in scene.near.of(Kind::Sign) {
+            let entry = scene.world.block_entity(pos[0], pos[1], pos[2]);
+            let Some(data) = entry.and_then(|entry| entry.data.as_ref()) else {
                 continue;
             };
             if data.get("front_text").is_none() {
@@ -157,9 +161,6 @@ impl SignTexts {
             if center.distance_squared(eye) >= TEXT_RANGE * TEXT_RANGE {
                 continue;
             }
-            let Some(state) = scene.world.block(pos[0], pos[1], pos[2]) else {
-                continue;
-            };
             let (Some(block), Some(info)) =
                 (scene.registry.block(state), scene.registry.state(state))
             else {

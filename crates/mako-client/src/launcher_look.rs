@@ -7,11 +7,11 @@
 //! decoder and nothing is allocated per frame.
 
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Instant;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::{Instant, SystemTime};
 
 use mako_mods::active_theme::{self, Choice, Watched};
 use mako_mods::picture_contrast::{Area, Grid, Pick, luminance_of};
@@ -171,8 +171,105 @@ pub fn chosen_file() -> Option<PathBuf> {
     Choice::read(&dir).path(&dir)
 }
 
-struct Loaded {
-    result: Option<(Shown, Picture)>,
+enum Loaded {
+    /// What was asked for, or nothing when there is no theme to show, and the file a full look came from.
+    Look(Option<(Shown, Picture)>, Option<Seen>),
+    /// The file behind the full look on screen did not change.
+    Same,
+    /// The same theme as in game, made after its full picture was sent.
+    Soft(Shown, Picture),
+}
+
+/// The theme file a full look was made from, as it was then, and what it was made for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Seen {
+    path: PathBuf,
+    modified: SystemTime,
+    length: u64,
+    size: (u32, u32),
+    dark: bool,
+}
+
+impl Seen {
+    fn read(path: &Path, size: (u32, u32), dark: bool) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(Self {
+            path: path.to_path_buf(),
+            modified: meta.modified().ok()?,
+            length: meta.len(),
+            size,
+            dark,
+        })
+    }
+}
+
+/// What a load thread works on.
+struct Request {
+    file: Option<PathBuf>,
+    size: (u32, u32),
+    blurred: bool,
+    dark: bool,
+    /// The file behind the full look on screen.
+    seen: Option<Seen>,
+}
+
+/// Reads the theme and sends its look. After a full one the look for in game follows, made from the same background.
+fn load(request: Request, stop: &dyn Fn() -> bool, sender: &Sender<Loaded>) {
+    let Request {
+        file,
+        size,
+        blurred,
+        dark,
+        seen,
+    } = request;
+    let path = file.or_else(chosen_file);
+    // Looked at before the file is read, so a save in between counts as a change.
+    let now = path
+        .as_deref()
+        .filter(|_| !blurred)
+        .and_then(|path| Seen::read(path, size, dark));
+    if now.is_some() && now == seen {
+        let _ = sender.send(Loaded::Same);
+        return;
+    }
+    let built = path.and_then(|path| {
+        let bundle = ThemeBundle::load_file(&path).ok()?;
+        build_layers(&bundle, size, blurred, dark, stop)
+    });
+    let Some((shown, picture, background)) = built else {
+        let _ = sender.send(Loaded::Look(None, None));
+        return;
+    };
+    let copy = (!blurred).then(|| shown.clone());
+    let _ = sender.send(Loaded::Look(Some((shown, picture)), now));
+    if let Some(shown) = copy
+        && !stop()
+    {
+        mako_sysmem::background::lower_current_thread();
+        if let Some((shown, picture)) = soften(shown, background) {
+            let _ = sender.send(Loaded::Soft(shown, picture));
+        }
+    }
+}
+
+/// A full look as the menus in game show it: only the background, small and blurred.
+fn soften(full: Shown, background: Option<Picture>) -> Option<(Shown, Picture)> {
+    let background = background.map(crate::wallpaper::blurred);
+    let parts: Vec<(u32, u32, &[u8])> = background
+        .iter()
+        .map(|picture| (picture.size.0, picture.size.1, picture.rgba.as_slice()))
+        .collect();
+    let (picture, regions) = pack(&parts)?;
+    let shown = Shown {
+        background: regions.first().copied(),
+        art: None,
+        figures: Vec::new(),
+        logo: None,
+        particles: None,
+        grid: None,
+        ..full
+    };
+    Some((shown, picture))
 }
 
 /// What the last load was for.
@@ -190,6 +287,10 @@ pub struct Loader {
     asked: Option<Asked>,
     pending: Option<Receiver<Loaded>>,
     shown: Option<Arc<Shown>>,
+    /// The look for in game and the request it was made after, so entering a world does not decode the theme again.
+    soft: Option<(Asked, Shown, Picture)>,
+    /// The file behind the full look on screen, so a window that gets the focus back does not decode it again.
+    seen: Option<Seen>,
     /// Counts the swaps, so the menus can tell a new theme from the one they cached.
     generation: u64,
     watch: Option<Watch>,
@@ -322,9 +423,11 @@ impl Loader {
             {
                 // Saved in the Studio or picked in the launcher: decode again; the old theme stays until then.
                 self.asked = None;
+                self.soft = None;
             }
         } else {
             self.watch = None;
+            self.soft = None;
         }
         let size = bucket(want.size);
         let grown = self
@@ -366,6 +469,7 @@ impl Loader {
             if !want.enabled {
                 self.latest.fetch_add(1, Ordering::SeqCst);
                 self.pending = None;
+                self.seen = None;
                 return self.shown.take().map(|_| {
                     self.generation += 1;
                     Change::Clear
@@ -373,43 +477,70 @@ impl Loader {
             }
             let (sender, receiver) = channel();
             let id = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
-            let latest = Arc::clone(&self.latest);
-            let (blurred, dark) = (want.blurred, want.dark);
-            let file = want.file.map(PathBuf::from);
-            std::thread::Builder::new()
-                .name("launcher-theme".into())
-                .spawn(move || {
-                    let result = file.or_else(chosen_file).and_then(|path| {
-                        let bundle = ThemeBundle::load_file(&path).ok()?;
-                        build_until(&bundle, keep, blurred, dark, &|| {
-                            latest.load(Ordering::SeqCst) != id
-                        })
-                    });
-                    let _ = sender.send(Loaded { result });
-                })
-                .ok()?;
+            if let Some(look) = self.kept_soft(&want, keep) {
+                let _ = sender.send(Loaded::Look(Some(look), None));
+            } else {
+                let latest = Arc::clone(&self.latest);
+                let request = Request {
+                    file: want.file.map(PathBuf::from),
+                    size: keep,
+                    blurred: want.blurred,
+                    dark: want.dark,
+                    seen: self.seen.clone(),
+                };
+                std::thread::Builder::new()
+                    .name("launcher-theme".into())
+                    .spawn(move || {
+                        let stop = || latest.load(Ordering::SeqCst) != id;
+                        load(request, &stop, &sender);
+                    })
+                    .ok()?;
+            }
             self.pending = Some(receiver);
         }
         None
     }
 
+    fn kept_soft(&self, want: &Want<'_>, size: (u32, u32)) -> Option<(Shown, Picture)> {
+        let (made_for, shown, picture) = self.soft.as_ref()?;
+        let fits = want.blurred
+            && made_for.dark == want.dark
+            && made_for.file.as_deref() == want.file
+            && made_for.size.0 >= size.0
+            && made_for.size.1 >= size.1;
+        fits.then(|| (shown.clone(), picture.clone()))
+    }
+
     fn take(&mut self) -> Option<Change> {
-        let loaded = match self.pending.as_ref()?.try_recv() {
-            Ok(loaded) => loaded,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => {
+        match self.pending.as_ref()?.try_recv() {
+            Ok(Loaded::Look(look, seen)) => {
+                self.seen = seen;
+                let blurred = self.asked.as_ref().is_some_and(|asked| asked.blurred);
+                if look.is_none() || !blurred {
+                    self.soft = None;
+                }
+                self.generation += 1;
+                match look {
+                    Some((shown, picture)) => {
+                        self.shown = Some(Arc::new(shown));
+                        Some(Change::Show(picture))
+                    }
+                    None => {
+                        self.pending = None;
+                        self.shown.take().map(|_| Change::Clear)
+                    }
+                }
+            }
+            Ok(Loaded::Soft(shown, picture)) => {
                 self.pending = None;
-                return None;
+                self.soft = self.asked.clone().map(|asked| (asked, shown, picture));
+                None
             }
-        };
-        self.pending = None;
-        self.generation += 1;
-        match loaded.result {
-            Some((shown, picture)) => {
-                self.shown = Some(Arc::new(shown));
-                Some(Change::Show(picture))
+            Err(TryRecvError::Empty) => None,
+            Ok(Loaded::Same) | Err(TryRecvError::Disconnected) => {
+                self.pending = None;
+                None
             }
-            None => self.shown.take().map(|_| Change::Clear),
         }
     }
 }
@@ -438,7 +569,7 @@ fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_DECODE_BYTES);
     reader.limits(limits);
-    Some(reader.decode().ok()?.to_rgba8())
+    Some(reader.decode().ok()?.into_rgba8())
 }
 
 /// Shrinks `picture` by one factor until it fits `max` (never enlarges).
@@ -482,9 +613,21 @@ fn build_until(
     bundle: &ThemeBundle,
     size: (u32, u32),
     blurred: bool,
-    system_dark: bool,
+    dark: bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<(Shown, Picture)> {
+    let (shown, picture, _) = build_layers(bundle, size, blurred, dark, stop)?;
+    Some((shown, picture))
+}
+
+/// `build_until`, with the background as it was packed.
+fn build_layers(
+    bundle: &ThemeBundle,
+    size: (u32, u32),
+    blurred: bool,
+    system_dark: bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<(Shown, Picture, Option<Picture>)> {
     let theme = bundle.theme();
     // A theme with light and dark variants shows the one its mode picks (`LauncherTheme::for_scheme`).
     let launcher = &theme.launcher()?.for_scheme(system_dark);
@@ -618,7 +761,7 @@ fn build_until(
             .map(Arc::new),
         grid: if blurred { None } else { grid },
     };
-    Some((shown, atlas))
+    Some((shown, atlas, background))
 }
 
 /// Stacks the parts from the top with a small gap. An empty list gives a 1x1 clear picture, so the texture never
@@ -736,6 +879,10 @@ mod tests {
     }
 
     fn bundle(background: [u8; 4], text: Option<u32>) -> ThemeBundle {
+        ThemeBundle::from_bytes(bundle_bytes(background, text)).unwrap()
+    }
+
+    fn bundle_bytes(background: [u8; 4], text: Option<u32>) -> Vec<u8> {
         use mako_mods::{LauncherArt, LauncherBackground, LauncherPalette, LauncherTheme};
         let theme = mako_mods::Theme {
             name: "Test".into(),
@@ -773,8 +920,7 @@ mod tests {
         assets.insert("background.png".to_owned(), png(1600, 900, background));
         assets.insert("figure.png".to_owned(), png(300, 600, [10, 200, 10, 128]));
         assets.insert("logo.png".to_owned(), png(400, 100, [200, 10, 10, 255]));
-        let bytes = theme.to_file_bytes_with_assets(&assets).unwrap();
-        ThemeBundle::from_bytes(bytes).unwrap()
+        theme.to_file_bytes_with_assets(&assets).unwrap()
     }
 
     #[test]
@@ -981,6 +1127,63 @@ mod tests {
         assert!(shown.grid.is_none());
         assert!(shown.art.is_none() && shown.logo.is_none());
         assert!(atlas.size.0 <= 480);
+    }
+
+    #[test]
+    fn a_full_look_softens_to_the_one_built_for_in_game() {
+        let bundle = bundle([20, 30, 40, 255], Some(0xffffff));
+        let size = (1920, 1080);
+        let (full, _, background) = build_layers(&bundle, size, false, true, &|| false).unwrap();
+        let (soft, picture) = soften(full, background).unwrap();
+        let (fresh, fresh_picture) = build(&bundle, size, true, true).unwrap();
+        assert_eq!(picture.size, fresh_picture.size);
+        assert!(picture.rgba == fresh_picture.rgba);
+        assert_eq!(format!("{soft:?}"), format!("{fresh:?}"));
+    }
+
+    #[test]
+    fn the_focus_and_a_world_take_the_looks_that_were_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.makotheme");
+        std::fs::write(&file, bundle_bytes([20, 30, 40, 255], None)).unwrap();
+        let want = |blurred, enabled| Want {
+            enabled,
+            file: Some(&file),
+            size: (1280, 720),
+            blurred,
+            dark: true,
+        };
+        let mut loader = Loader::default();
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while loader.soft.is_none() {
+            loader.poll(want(false, true));
+            assert!(Instant::now() < deadline, "the look for in game never came");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(loader.shown().is_some_and(|shown| shown.logo.is_some()));
+
+        // The window gets the focus back: the file is the same, so nothing is decoded.
+        let generation = loader.generation();
+        loader.reload();
+        assert!(loader.poll(want(false, true)).is_none());
+        while loader.pending.is_some() {
+            assert!(loader.poll(want(false, true)).is_none());
+            assert!(Instant::now() < deadline, "the check never ended");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(loader.generation(), generation);
+
+        let Some(Change::Show(picture)) = loader.poll(want(true, true)) else {
+            panic!("the theme was decoded again");
+        };
+        assert!(picture.size.0 <= 480);
+        assert!(loader.shown().is_some_and(|shown| shown.logo.is_none()));
+        assert!(loader.soft.is_some());
+        assert!(matches!(
+            loader.poll(want(true, false)),
+            Some(Change::Clear)
+        ));
+        assert!(loader.soft.is_none());
     }
 
     #[test]

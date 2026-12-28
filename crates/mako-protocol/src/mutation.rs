@@ -103,7 +103,8 @@ pub(crate) fn packet<P: Packet>(valid: &[u8]) {
 
 /// Decodes a 1.8.9 packet and what the client decodes from its body later.
 fn decode_189(bytes: &[u8]) {
-    use crate::play::players::metadata_entries;
+    use crate::play::clientbound::{ChunkDataView, MapChunkBulkView};
+    use crate::play::players::{EntityMetadata, metadata_entries, metadata_flags};
     use crate::play::server_ui::boss_metadata;
     match ClientboundPacket::decode(bytes) {
         Ok(ClientboundPacket::ChunkData(p)) => drop(p.column_or_empty(true)),
@@ -115,6 +116,18 @@ fn decode_189(bytes: &[u8]) {
         }
         Ok(ClientboundPacket::EntityMetadata(p)) => drop(metadata_entries(&p.metadata)),
         _ => {}
+    }
+    // The connection reads these three where they lie in its buffer.
+    if let Ok(chunk) = ChunkDataView::decode(bytes) {
+        drop(chunk.column_or_empty(true));
+    }
+    if let Ok(chunks) = MapChunkBulkView::decode(bytes) {
+        drop(chunks.columns().map(Iterator::count));
+    }
+    if let Ok((_, metadata)) = EntityMetadata::split(bytes) {
+        drop(metadata_entries(metadata));
+        drop(metadata_flags(metadata));
+        drop(boss_metadata(metadata));
     }
 }
 

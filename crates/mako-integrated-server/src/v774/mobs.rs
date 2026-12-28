@@ -576,6 +576,26 @@ fn slipperiness(blocks: &BlockRegistry, state: u32) -> f64 {
     }
 }
 
+/// The light a lamp gives off; 0 for everything else.
+fn emission(blocks: &BlockRegistry, state: u32) -> i32 {
+    match blocks.short_name(state) {
+        Some("torch" | "wall_torch" | "lantern" | "campfire" | "fire") => 14,
+        Some(
+            "glowstone"
+            | "sea_lantern"
+            | "lava"
+            | "jack_o_lantern"
+            | "shroomlight"
+            | "redstone_lamp"
+            | "ochre_froglight"
+            | "verdant_froglight"
+            | "pearlescent_froglight",
+        ) => 15,
+        Some("soul_torch" | "soul_wall_torch" | "soul_lantern") => 10,
+        _ => 0,
+    }
+}
+
 thread_local! {
     /// Boxes of one block while a move is clipped; kept so the move allocates nothing.
     static BOXES: std::cell::RefCell<Vec<Aabb>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1891,23 +1911,13 @@ impl Mobs {
     }
 
     fn sky_exposed(ctx: &mut World, x: i32, y: i32, z: i32) -> bool {
-        let top = ctx.world.dimension().min_y + ctx.world.dimension().height as i32;
-        let mut cell = y + 1;
-        while cell < top {
-            match ctx.world.block(x, cell, z) {
-                Some(state)
-                    if state != AIR
-                        && ctx.blocks.render_class(state) != BlockRenderClass::Cutout
-                        && !is_water(ctx.blocks, state)
-                        && is_solid(ctx.blocks, state) =>
-                {
-                    return false;
-                }
-                _ => {}
-            }
-            cell += 1;
-        }
-        true
+        let blocks = ctx.blocks;
+        !ctx.world.any_from(x, y.saturating_add(1), z, &|state| {
+            state != AIR
+                && blocks.render_class(state) != BlockRenderClass::Cutout
+                && !is_water(blocks, state)
+                && is_solid(blocks, state)
+        })
     }
 
     /// A zombie on Hard that keeps walking into a wooden door breaks it after a while (iron doors
@@ -3371,6 +3381,13 @@ impl Mobs {
     /// is over 7 within 7 or 8 blocks).
     fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
         let reach = (15 - least).max(0);
+        let blocks = ctx.blocks;
+        // Most places have no lamp anywhere near; the sections' palettes say so without
+        // visiting thousands of cells.
+        let lamp = |state: u32| state != AIR && emission(blocks, state) >= least;
+        if !ctx.world.may_hold_near([x, y, z], reach, &lamp) {
+            return false;
+        }
         for dx in -reach..=reach {
             let across = reach - dx.abs();
             for dy in -across..=across {
@@ -3383,23 +3400,7 @@ impl Mobs {
                     if state == AIR {
                         continue;
                     }
-                    let level = match ctx.blocks.short_name(state) {
-                        Some("torch" | "wall_torch" | "lantern" | "campfire" | "fire") => 14,
-                        Some(
-                            "glowstone"
-                            | "sea_lantern"
-                            | "lava"
-                            | "jack_o_lantern"
-                            | "shroomlight"
-                            | "redstone_lamp"
-                            | "ochre_froglight"
-                            | "verdant_froglight"
-                            | "pearlescent_froglight",
-                        ) => 15,
-                        Some("soul_torch" | "soul_wall_torch" | "soul_lantern") => 10,
-                        _ => 0,
-                    };
-                    if level - distance >= least {
+                    if emission(blocks, state) - distance >= least {
                         return true;
                     }
                 }

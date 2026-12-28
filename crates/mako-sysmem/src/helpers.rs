@@ -3,6 +3,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+use crate::cores::cores;
+
+const FRAME_THREADS: usize = 2;
+
 /// Threads that help the calling thread through a list of numbered jobs.
 ///
 /// [`Helpers::run`] works through the jobs on the calling thread. Helpers that wake up
@@ -38,8 +42,13 @@ struct Shared {
     state: Mutex<State>,
     wake: Condvar,
     idle: Condvar,
-    next: AtomicUsize,
+    next: NextJob,
 }
+
+/// Every thread writes this for each job. On a cache line of its own it does not slow down a helper
+/// that takes the lock to say it is done.
+#[repr(align(128))]
+struct NextJob(AtomicUsize);
 
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
@@ -48,7 +57,7 @@ impl Shared {
 
     fn work(&self, task: Task) {
         loop {
-            let index = self.next.fetch_add(1, Ordering::Relaxed);
+            let index = self.next.0.fetch_add(1, Ordering::Relaxed);
             if index >= task.count {
                 return;
             }
@@ -75,7 +84,10 @@ impl Drop for Withdraw<'_> {
 }
 
 impl Helpers {
+    /// Starts at most `threads` helpers: two hardware threads stay free for the frame, and on a
+    /// dual core the caller does all the work, because a helper would only take a core from it.
     pub fn new(name: &str, threads: usize) -> Self {
+        let threads = threads.min(cores().logical.saturating_sub(FRAME_THREADS));
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 task: None,
@@ -85,7 +97,7 @@ impl Helpers {
             }),
             wake: Condvar::new(),
             idle: Condvar::new(),
-            next: AtomicUsize::new(0),
+            next: NextJob(AtomicUsize::new(0)),
         });
         let mut started = 0;
         for index in 0..threads {
@@ -135,7 +147,7 @@ impl Helpers {
             call: call::<F>,
             count,
         };
-        shared.next.store(0, Ordering::Relaxed);
+        shared.next.0.store(0, Ordering::Relaxed);
         {
             let mut state = shared.state();
             state.task = Some(task);
@@ -143,7 +155,12 @@ impl Helpers {
             state.panic = None;
         }
         let withdraw = Withdraw(shared);
-        shared.wake.notify_all();
+        // A helper that wakes up to find every job taken costs a core time and the caller the lock.
+        if count > self.threads {
+            shared.wake.notify_all();
+        } else {
+            (1..count).for_each(|_| shared.wake.notify_one());
+        }
         shared.work(task);
         drop(withdraw);
         let panic = shared.state().panic.take();
@@ -177,7 +194,7 @@ fn help(shared: &Shared) {
         let mut state = shared.state();
         if let Err(panic) = outcome {
             state.panic.get_or_insert(panic);
-            shared.next.store(task.count, Ordering::Relaxed);
+            shared.next.0.store(task.count, Ordering::Relaxed);
         }
         state.busy -= 1;
         if state.busy == 0 {
