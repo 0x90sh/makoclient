@@ -576,7 +576,7 @@ impl<'a> Replay<'a> {
 /// The size of the loom's and the stonecutter's window, whose buttons the scenes press.
 const WINDOW: (f32, f32) = (176.0, 166.0);
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 enum Sent {
     Swing,
     Select(i32),
@@ -585,6 +585,8 @@ enum Sent {
     Button(i8),
     Rename,
     Other(String),
+    /// The slots and buttons of a drag, sorted.
+    Dragged(Vec<(i16, i8)>),
 }
 
 fn sent(packet: ContainerPacket) -> Sent {
@@ -642,20 +644,19 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
 
 /// The game keeps dragged-over slots in a hash set, so the order of the
 /// add-slot packets is arbitrary: compare each run of them as a group.
-fn canonical(list: Vec<Sent>) -> Vec<String> {
+fn canonical(list: Vec<Sent>) -> Vec<Sent> {
     let mut out = Vec::new();
-    let mut group: Vec<String> = Vec::new();
-    let flush = |group: &mut Vec<String>, out: &mut Vec<String>| {
+    let mut group = Vec::new();
+    let flush = |group: &mut Vec<(i16, i8)>, out: &mut Vec<Sent>| {
         if !group.is_empty() {
-            group.sort();
-            out.push(format!("drag slots {group:?}"));
-            group.clear();
+            group.sort_unstable();
+            out.push(Sent::Dragged(std::mem::take(group)));
         }
     };
     for entry in list {
         match entry {
             Sent::Click(click) if click.mode == 5 && click.button & 3 == 1 => {
-                group.push(format!("{} {}", click.slot, click.button));
+                group.push((click.slot, click.button));
             }
             Sent::Click(mut click) => {
                 flush(&mut group, &mut out);
@@ -665,11 +666,11 @@ fn canonical(list: Vec<Sent>) -> Vec<String> {
                     stack.components.sort_unstable();
                     stack.remove_components.sort_unstable();
                 }
-                out.push(format!("{click:?}"));
+                out.push(Sent::Click(click));
             }
             other => {
                 flush(&mut group, &mut out);
-                out.push(format!("{other:?}"));
+                out.push(other);
             }
         }
     }
