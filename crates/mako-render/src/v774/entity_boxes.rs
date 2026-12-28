@@ -9,7 +9,7 @@ use glam::Vec3;
 
 use crate::player_model::{FACE_POINTS, entity_lights};
 
-use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, lamps};
+use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, gui_shade, lamps};
 use super::mob_models::MobQuad;
 
 /// A box the vertex shader `vs_box` turns into the 24 vertices of its faces.
@@ -80,6 +80,8 @@ pub(super) enum Shading {
     /// By the direction they look in, in light this bright, under the lamps of the Nether or those
     /// of the other worlds.
     Lit { brightness: f32, nether: bool },
+    /// By the lamps of the screens, in light this bright.
+    Gui { brightness: f32 },
     /// Not at all: they glow.
     Glowing,
 }
@@ -126,8 +128,14 @@ fn cut(quad: &MobQuad, cell: Cell) -> Option<[u16; 4]> {
 }
 
 fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
-    let Shading::Lit { brightness, nether } = shading else {
-        return [1.0; FACES];
+    let (brightness, nether) = match shading {
+        Shading::Lit { brightness, nether } => (brightness, nether),
+        Shading::Gui { brightness } => {
+            return quads
+                .each_ref()
+                .map(|quad| gui_shade(quad.normal) * brightness);
+        }
+        Shading::Glowing => return [1.0; FACES],
     };
     let lights = |normal: Vec3| {
         if nether {
@@ -369,7 +377,6 @@ impl BoxedQuads {
     }
 
     /// Every quad as vertices, in drawing order.
-    #[cfg(test)]
     pub(super) fn flattened(&self) -> Vec<EntityVertex> {
         self.vertices_after(0).collect()
     }

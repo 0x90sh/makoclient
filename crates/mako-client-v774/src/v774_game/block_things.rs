@@ -9,7 +9,7 @@ use mako_assets::{Image, decode_png};
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
-use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
+use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of};
 use mako_render::v774::block_things::{
     BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
     pot_wall_quad,
@@ -19,8 +19,8 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
-use super::lids;
 use super::near::{Kind, NearBlocks};
+use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
 /// The jar's pottery patterns, in the order of their tiles in the pot cell (tile 0 is the plain
@@ -118,7 +118,7 @@ const PYRAMID: [&str; 5] = [
 ];
 
 pub fn start() -> u16 {
-    lids::lid_end()
+    Area::BlockThings.start()
 }
 
 /// Where the players are whose nearness opens an enchanting table's book (a spectator does
@@ -143,14 +143,24 @@ pub fn is_drawn(short_name: &str) -> bool {
         )
 }
 
-/// The blocks a real client makes a block entity for without being told, which this module or
-/// its beam needs to find.
+/// The blocks a real client makes a block entity for without being told, which this module, its
+/// beam, the heads or the banners need to find.
 pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
-            registry
-                .short_name(state)
-                .is_some_and(|name| is_drawn(name) || matches!(name, "beacon" | "end_gateway"))
+            registry.short_name(state).is_some_and(|name| {
+                is_drawn(name)
+                    || banner_of(name).is_some()
+                    || matches!(
+                        name,
+                        "beacon"
+                            | "end_gateway"
+                            | "player_head"
+                            | "player_wall_head"
+                            | "dragon_head"
+                            | "dragon_wall_head"
+                    )
+            })
         })
         .collect()
 }
@@ -205,6 +215,9 @@ impl Gateway {
     }
 }
 
+/// The faces of what is drawn at a block, from the block's corner.
+type BlockFaces = ([i32; 3], Vec<[[f32; 3]; 4]>);
+
 #[derive(Default)]
 pub struct BlockThings {
     books: TableBooks,
@@ -215,6 +228,7 @@ pub struct BlockThings {
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
+    book_faces: Vec<BlockFaces>,
 }
 
 impl BlockThings {
@@ -405,6 +419,7 @@ impl BlockThings {
         self.beams(world, registry, near, view.game_ticks, mesh, read);
         self.gateways(world, registry, near, view.game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
+        self.book_faces.clear();
         let readers = if tables.is_empty() {
             Vec::new()
         } else {
@@ -428,8 +443,23 @@ impl BlockThings {
             let light = [sky, block_light];
             let base = table_book_base(corner, yaw, pose.time);
             self.book(base, &pose, light, mesh, read);
+            // A crack lies on the floating book too (`1.21.11-shots-crack-others`); its faces
+            // are wound for the outside, from the block's corner.
+            let faces = book_quads(base, &pose).map(|face| {
+                let [a, b, c, d] = face.corners;
+                [a, d, c, b].map(|point| (point - corner).to_array())
+            });
+            self.book_faces.push((pos, faces.collect()));
         }
         self.tables = tables;
+    }
+
+    /// The faces of the book over the table at `pos` as last drawn, none for any other block.
+    pub fn book_faces(&self, pos: [i32; 3]) -> &[[[f32; 3]; 4]] {
+        self.book_faces
+            .iter()
+            .find(|(table, _)| *table == pos)
+            .map_or(&[], |(_, faces)| faces)
     }
 
     /// The beams of the beacons of `near` that stand on a pyramid and see the sky.
@@ -930,6 +960,33 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Our own server lists no block entities, and a real one tells them a packet later.
+    #[test]
+    fn heads_and_banners_are_known_when_they_are_placed() {
+        let names = [
+            "air",
+            "player_head",
+            "player_wall_head",
+            "dragon_head",
+            "dragon_wall_head",
+            "red_banner",
+            "white_wall_banner",
+            "zombie_head",
+        ];
+        let blocks: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                format!(r#""minecraft:{name}":{{"states":[{{"id":{id},"default":true}}]}}"#)
+            })
+            .collect();
+        let report = format!("{{{}}}", blocks.join(","));
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let mut tracked: Vec<_> = tracked_states(&registry).into_iter().collect();
+        tracked.sort_unstable();
+        assert_eq!(tracked, [1, 2, 3, 4, 5, 6]);
+    }
 
     #[test]
     fn waxed_statues_look_like_the_others() {

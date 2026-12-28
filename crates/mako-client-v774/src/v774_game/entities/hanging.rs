@@ -18,7 +18,7 @@ use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use super::kinds::ById;
-use super::projectile_end;
+use crate::v774_game::sheet::Area;
 
 pub const PAINTING: &str = "minecraft:painting";
 pub const ITEM_FRAME: &str = "minecraft:item_frame";
@@ -50,9 +50,9 @@ const GLOW_CELL: u16 = 2;
 const BACK_CELL: u16 = 3;
 const RING_CELL: u16 = 4;
 
-/// The first texture cell of the hanging entities, after the armour, projectile and fire cells.
+/// The first texture cell of the hanging entities.
 pub fn hanging_start() -> u16 {
-    projectile_end()
+    Area::Hanging.start()
 }
 
 /// How many cells the hanging entities use.
@@ -138,7 +138,12 @@ pub fn map_id_of(stack: &Slot) -> Option<i32> {
 
 /// The matrix of a map in this frame, from the map's pixel space.
 pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
-    frame_map_matrix(position, direction_of(entity), frame_rotation(entity))
+    frame_map_matrix(
+        position,
+        direction_of(entity),
+        frame_rotation(entity),
+        !entity.is_invisible(),
+    )
 }
 
 fn short(name: &str) -> &str {
@@ -415,22 +420,25 @@ impl Hanging {
         mesh: &mut EntityMeshV774,
     ) -> Mat4 {
         let direction = direction_of(entity);
+        let framed = !entity.is_invisible();
         let model = if holds_map && !self.map_model.is_empty() {
             &self.map_model
         } else {
             &self.model
         };
-        model.quads(position, direction, &mut self.front);
-        let cell = if glow { GLOW_CELL } else { FRAME_CELL };
-        mesh.push(
-            &self.front,
-            false,
-            cell_slot(cell),
-            FRAME_TEX_SIZE,
-            brightness,
-            false,
-        );
-        frame_item_matrix(position, direction, frame_rotation(entity), 0.5)
+        if framed {
+            model.quads(position, direction, &mut self.front);
+            let cell = if glow { GLOW_CELL } else { FRAME_CELL };
+            mesh.push(
+                &self.front,
+                false,
+                cell_slot(cell),
+                FRAME_TEX_SIZE,
+                brightness,
+                false,
+            );
+        }
+        frame_item_matrix(position, direction, frame_rotation(entity), 0.5, framed)
     }
 
     /// Draws an orb as a sprite facing the camera.

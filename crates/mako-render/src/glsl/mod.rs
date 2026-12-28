@@ -2237,12 +2237,12 @@ impl GlslPipeline {
                             parts.weather.draw_pack(pass, snow, pipeline, STOCK_GROUP);
                         }
                     }
-                    None => parts.weather.draw_streaks(pass),
+                    None => parts.weather.draw_rain(pass),
                 }
                 Section::Weather
             }
             Step::Lightning => {
-                parts.weather.draw_lightning(pass);
+                parts.weather.draw_bolts(pass);
                 Section::Weather
             }
             Step::Clouds => {

@@ -26,6 +26,16 @@ impl ArmUse {
     }
 }
 
+/// The uses of the right and the left arm as they are drawn. If the arm `main` needs both arms, the other
+/// one only holds its item (a loaded crossbow in each hand: `1.21.11-loaded/loaded_both`, oracle run
+/// 52174125713).
+pub fn settled(mut uses: [ArmUse; 2], main: usize) -> [ArmUse; 2] {
+    if uses[main].takes_both() {
+        uses[1 - main] = ArmUse::None;
+    }
+    uses
+}
+
 const SHIELD_OUT: f32 = FRAC_PI_6;
 /// A raised shield follows the look down only this far.
 const SHIELD_DOWN: f32 = 25.0 * PI / 180.0;
@@ -71,6 +81,32 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    #[test]
+    fn a_crossbow_in_the_main_hand_takes_the_other_arm_along() {
+        let (loaded, none) = (ArmUse::Loaded, ArmUse::None);
+        assert_eq!(settled([loaded; 2], 0), [loaded, none]);
+        assert_eq!(settled([loaded; 2], 1), [none, loaded]);
+        assert_eq!(settled([none, loaded], 0), [none, loaded]);
+        // The recorded arms: the right one at -1.471 and -0.3, the left one at -1.5 and 0.6.
+        let arms =
+            [0, 1].map(|side| used_arm(settled([loaded; 2], 0), side, 0.0, [0.0; 2]).unwrap());
+        let recorded = [[-1.471, -0.3], [-1.5, 0.6]];
+        for (ours, real) in arms.iter().flatten().zip(recorded.iter().flatten()) {
+            assert!((ours - real).abs() < 1e-3, "{arms:?}");
+        }
+        // With a raised shield in the other hand its arm helps too, whichever hand holds the crossbow
+        // (`loaded_shield_off` and `loaded_off_shield`, oracle run 52181284764).
+        for (uses, recorded) in [
+            ([loaded, ArmUse::Block], [[-1.471, -0.3], [-1.5, 0.6]]),
+            ([ArmUse::Block, loaded], [[-1.5, -0.6], [-1.471, 0.3]]),
+        ] {
+            let arms = [0, 1].map(|side| used_arm(settled(uses, 0), side, 0.3, [0.0; 2]).unwrap());
+            for (ours, real) in arms.iter().flatten().zip(recorded.iter().flatten()) {
+                assert!((ours - real).abs() < 1e-3, "{uses:?}: {arms:?}");
+            }
+        }
+    }
 
     /// Both arms of every recorded frame, with the sway that all arms have taken off.
     #[test]
