@@ -13,7 +13,7 @@ use mako_particles::{
     Anim, Behaviour, Growth, Particle, ParticleSystem, Rng, Setting, Sprite, make,
 };
 use mako_physics_v774::{BlockHit, Direction};
-use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::play::clientbound::{Explosion, LevelParticles};
 use mako_protocol::v774::slot::FireworkExplosion;
 use mako_render::ParticleBatch;
@@ -91,12 +91,14 @@ const TRACKING_ROUNDS: usize = 3;
 const TRACKING_TRIES: usize = 16;
 /// The totem burst runs 29 ticks, 30 rounds (recorded: 240 particles in ticks 11 to 39, 17 on the first).
 const TOTEM_TICKS: i32 = 29;
+/// In how many ticks an entity with effects shows one particle, the same for an invisible one, and
+/// how much rarer it is when all effects are ambient.
 const SWIRL_ONE_IN: u32 = 4;
-/// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
-const ARROW_RING_ONE_IN: u32 = 3;
-/// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
-const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
-const ARROW_RING_LIFE: i32 = 18;
+const INVISIBLE_SWIRL_ONE_IN: u32 = 15;
+const AMBIENT_SWIRL_RARER: u32 = 5;
+// Entity data of every living entity (Minecraft Wiki, Entity metadata).
+pub const METADATA_EFFECT_PARTICLES: u8 = 10;
+pub const METADATA_EFFECTS_AMBIENT: u8 = 11;
 const ITEM_BURST_PIECES: usize = 8;
 const ID_SHRIEK: i32 = 103;
 const SHRIEK_EVERY: i32 = 5;
@@ -232,6 +234,32 @@ struct Emitter {
     age: i32,
 }
 
+/// What the server says about the particles of an entity's effects.
+#[derive(Debug, Clone, Copy)]
+pub struct EffectMarks<'a> {
+    /// One for each effect that shows particles.
+    pub particles: &'a [mako_protocol::v774::metadata::Particle],
+    /// All of them are ambient, like a beacon's.
+    pub ambient: bool,
+    pub invisible: bool,
+}
+
+impl<'a> EffectMarks<'a> {
+    pub fn of(entity: &'a mako_world_v774::Entity) -> Self {
+        Self {
+            particles: match entity.metadata.get(&METADATA_EFFECT_PARTICLES) {
+                Some(EntityDataValue::Particles(particles)) => particles,
+                _ => &[],
+            },
+            ambient: matches!(
+                entity.metadata.get(&METADATA_EFFECTS_AMBIENT),
+                Some(EntityDataValue::Boolean(true))
+            ),
+            invisible: entity.is_invisible(),
+        }
+    }
+}
+
 pub struct Effects {
     system: ParticleSystem,
     world: World,
@@ -321,11 +349,12 @@ impl Effects {
         if long || FORCED.contains(&id) {
             return true;
         }
-        let far = self.viewer.is_some_and(|eye| {
+        // A place that is no number is near to nothing.
+        let near = self.viewer.is_none_or(|eye| {
             let distance: f64 = [0, 1, 2].map(|i| (eye[i] - at[i]).powi(2)).iter().sum();
-            distance > NEAR_SQUARED
+            distance <= NEAR_SQUARED
         });
-        if far {
+        if !near {
             return false;
         }
         if always && self.system.setting == Setting::Minimal {
@@ -603,17 +632,31 @@ impl Effects {
 
     /// The block pieces a sprinting player kicks up: one a tick, at a random spot under the feet
     /// (`width` wide, 0.1 above the ground), thrown up and back from the player's `motion`
-    /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`).
-    pub fn sprint(&mut self, feet: [f64; 3], motion: [f64; 3], width: f64, texture: Texture) {
-        if !self.system.allowed() {
+    /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`). Where `edge` names
+    /// a block along x or z, the piece stays in it.
+    pub fn sprint(
+        &mut self,
+        feet: [f64; 3],
+        motion: [f64; 3],
+        width: f64,
+        edge: [Option<f64>; 2],
+        texture: Texture,
+    ) {
+        let rng = &mut self.system.rng;
+        let mut spot = |feet: f64, edge: Option<f64>| {
+            let at = feet + (rng.unit() - 0.5) * width;
+            edge.map_or(at, |block| at.max(block).min(block + 1.0))
+        };
+        let pos = [
+            spot(feet[0], edge[0]),
+            feet[1] + 0.1,
+            spot(feet[2], edge[1]),
+        ];
+        // Not from more than 32 blocks away, like the other particles.
+        if !self.admit(ID_BLOCK, pos, false, false) {
             return;
         }
         let rng = &mut self.system.rng;
-        let pos = [
-            feet[0] + (rng.unit() - 0.5) * width,
-            feet[1] + 0.1,
-            feet[2] + (rng.unit() - 0.5) * width,
-        ];
         let sprite = Sprite::Block {
             rect: texture.rect,
             tint: texture.tint,
@@ -1040,37 +1083,35 @@ impl Effects {
         }
     }
 
-    /// One tick of the potion swirl around an entity with active effects: a quarter of the ticks
-    /// one effect particle, in the colour of one of the visible effects (picked at random, not
-    /// blended), at a random point of the entity's box. Recorded on a player with speed and
-    /// strength: 95 particles in 414 ticks (0.23 a tick), colours exactly the effects' own.
-    pub fn entity_effect_swirl(
-        &mut self,
-        feet: [f64; 3],
-        width: f64,
-        height: f64,
-        colours: &[i32],
-    ) {
-        if colours.is_empty() || !self.system.allowed() {
+    /// One tick of the swirl around an entity with effects: one of its particles, picked at random,
+    /// at a random point of its box in a quarter of the ticks. Recorded in 801 ticks each
+    /// (`1.21.11-particles-others`, run 52197928228): 185 to 227 with one to five effects, 45 with an
+    /// ambient one alone, 65 and 49 around an invisible husk, 6 with both.
+    pub fn effect_swirl(&mut self, feet: [f64; 3], width: f64, height: f64, marks: EffectMarks) {
+        if marks.particles.is_empty() {
             return;
         }
+        let one_in = if marks.invisible {
+            INVISIBLE_SWIRL_ONE_IN
+        } else {
+            SWIRL_ONE_IN
+        };
+        let rarer = if marks.ambient {
+            AMBIENT_SWIRL_RARER
+        } else {
+            1
+        };
         let rng = &mut self.system.rng;
-        if rng.below(SWIRL_ONE_IN) != 0 {
+        if rng.below(one_in * rarer) != 0 {
             return;
         }
-        let colour = colours[rng.below(colours.len() as u32) as usize];
+        let shown = &marks.particles[rng.below(marks.particles.len() as u32) as usize];
         let pos = [
             feet[0] + (rng.unit() - 0.5) * width,
             feet[1] + rng.unit() * height,
             feet[2] + (rng.unit() - 0.5) * width,
         ];
-        let data = ParticleData::Spell {
-            color: colour,
-            power: 1.0,
-        };
-        if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
-            self.system.push(particle);
-        }
+        self.spawn_id_with(shown.id, pos, [0.0; 3], &shown.data);
     }
 
     /// A critical arrow's four crit particles of one tick: from `from` a quarter of its `motion`
@@ -1114,8 +1155,8 @@ impl Effects {
         }
     }
 
-    /// A white effect ring at a flying spectral arrow, now and then (the real frames show a
-    /// hollow ring, which is the swirl sprite, not the instant-effect cross).
+    /// The white effect ring a flying spectral arrow leaves (the real frames show a hollow ring,
+    /// which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
             return;
@@ -1125,14 +1166,7 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        // Real frames (24 ticks, two arrows): three to six rings alive at once, each rising about
-        // 6 px a tick for 16 ticks or more: roughly one ring in three ticks, not one every tick.
-        if rng.below(ARROW_RING_ONE_IN) != 0 {
-            return;
-        }
-        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng)
-        {
-            particle.max_age = particle.max_age.max(ARROW_RING_LIFE);
+        if let Some(particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
             self.system.push(particle);
         }
     }
@@ -1780,6 +1814,70 @@ mod tests {
         assert!((at(1) - 2.0 / l).abs() < 1e-4);
         assert!((at(life / 2 + 5) - 1.0).abs() < 1e-4);
         assert!((at(life - 8) - 80.0 / (3.0 * l)).abs() < 1e-3);
+    }
+
+    /// The numbers of `08_far` in `1.21.11-particles-others`.
+    #[test]
+    fn dust_and_swirls_end_32_blocks_from_the_eye() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        let particles = [mako_protocol::v774::metadata::Particle {
+            id: 21,
+            data: ParticleData::Color(-1),
+        }];
+        let marks = EffectMarks {
+            particles: &particles,
+            ambient: false,
+            invisible: false,
+        };
+        for (away, seen) in [(20.0, true), (31.0, true), (33.0, false), (60.0, false)] {
+            let feet = [away, 4.0, 0.0];
+            let mut effects = Effects::new(3);
+            effects.set_viewer([0.0, 5.62, 0.0]);
+            effects.sprint(feet, [0.0; 3], 0.6, [None; 2], texture);
+            assert_eq!(effects.particles().len(), usize::from(seen), "{away}");
+            effects.clear();
+            effects.set_viewer([0.0, 5.62, 0.0]);
+            for _ in 0..100 {
+                effects.effect_swirl(feet, 0.6, 1.8, marks);
+            }
+            assert_eq!(!effects.particles().is_empty(), seen, "{away}");
+        }
+    }
+
+    #[test]
+    fn a_sprinter_nowhere_kicks_up_nothing() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            let mut effects = Effects::new(3);
+            effects.set_viewer([0.0, 5.62, 0.0]);
+            for edge in [[Some(bad), None], [None, Some(bad)], [Some(bad); 2]] {
+                effects.sprint([bad, 4.0, 4.5], [0.0; 3], 0.6, edge, texture);
+                effects.sprint([bad, bad, bad], [0.0; 3], bad, edge, texture);
+            }
+            assert!(effects.particles().is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn dust_stays_in_the_block_of_the_last_packet() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        let mut effects = Effects::new(3);
+        for _ in 0..50 {
+            effects.sprint([22.3, 4.0, 4.5], [0.0; 3], 0.6, [Some(21.0), None], texture);
+        }
+        for particle in effects.particles() {
+            assert_eq!(particle.pos[0], 22.0);
+            assert!((4.2..=4.8).contains(&particle.pos[2]));
+        }
     }
 
     #[test]

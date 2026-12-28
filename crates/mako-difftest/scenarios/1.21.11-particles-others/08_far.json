@@ -1,0 +1,394 @@
+{
+ "name": "po_far",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -64,
+    3,
+    -64
+   ],
+   "to": [
+    -1,
+    3,
+    64
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -64
+   ],
+   "to": [
+    64,
+    3,
+    64
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal",
+    "effect give @p minecraft:resistance infinite 4 true",
+    "summon minecraft:husk 5.676 4 19.819 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:blaze 18.626 8 8.952 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"b\"]}",
+    "summon minecraft:enderman 18.626 8 -7.952 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"c\"]}",
+    "summon minecraft:glow_squid 5.676 8 -18.819 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"d\"]}",
+    "summon minecraft:husk -10.972 8 -15.883 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}],Tags:[\"e\"]}",
+    "summon minecraft:phantom -19.424 8 -1.243 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"f\"]}",
+    "summon minecraft:wither -13.642 8 14.642 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"g\"]}",
+    "summon minecraft:tnt -1.243 6 20.424 {fuse:3000s,NoGravity:1b}",
+    "summon minecraft:husk 8.006 4 28.512 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:blaze 26.783 8 12.756 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"b\"]}",
+    "summon minecraft:enderman 26.783 8 -11.756 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"c\"]}",
+    "summon minecraft:glow_squid 8.006 8 -27.512 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"d\"]}",
+    "summon minecraft:husk -16.134 8 -23.255 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}],Tags:[\"e\"]}",
+    "summon minecraft:phantom -28.390 8 -2.028 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"f\"]}",
+    "summon minecraft:wither -20.006 8 21.006 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"g\"]}",
+    "summon minecraft:tnt -2.028 6 29.390 {fuse:3000s,NoGravity:1b}",
+    "summon minecraft:husk 8.627 4 30.830 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:blaze 28.958 8 13.770 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"b\"]}",
+    "summon minecraft:enderman 28.958 8 -12.770 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"c\"]}",
+    "summon minecraft:glow_squid 8.627 8 -29.830 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"d\"]}",
+    "summon minecraft:husk -17.510 8 -25.221 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}],Tags:[\"e\"]}",
+    "summon minecraft:phantom -30.781 8 -2.237 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"f\"]}",
+    "summon minecraft:wither -21.703 8 22.703 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"g\"]}",
+    "summon minecraft:tnt -2.237 6 31.781 {fuse:3000s,NoGravity:1b}",
+    "summon minecraft:husk 9.041 4 32.376 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:blaze 30.408 8 14.446 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"b\"]}",
+    "summon minecraft:enderman 30.408 8 -13.446 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"c\"]}",
+    "summon minecraft:glow_squid 9.041 8 -31.376 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"d\"]}",
+    "summon minecraft:husk -18.428 8 -26.532 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}],Tags:[\"e\"]}",
+    "summon minecraft:phantom -32.374 8 -2.376 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"f\"]}",
+    "summon minecraft:wither -22.835 8 23.835 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"g\"]}",
+    "summon minecraft:tnt -2.376 6 33.374 {fuse:3000s,NoGravity:1b}",
+    "summon minecraft:husk 10.853 4 39.137 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:blaze 36.752 8 17.405 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"b\"]}",
+    "summon minecraft:enderman 36.752 8 -16.405 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"c\"]}",
+    "summon minecraft:glow_squid 10.853 8 -38.137 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"d\"]}",
+    "summon minecraft:husk -22.443 8 -32.266 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}],Tags:[\"e\"]}",
+    "summon minecraft:phantom -39.348 8 -2.986 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"f\"]}",
+    "summon minecraft:wither -27.784 8 28.784 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"g\"]}",
+    "summon minecraft:tnt -2.986 6 40.348 {fuse:3000s,NoGravity:1b}",
+    "summon minecraft:husk 16.029 4 58.456 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:blaze 54.878 8 25.857 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"b\"]}",
+    "summon minecraft:enderman 54.878 8 -24.857 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"c\"]}",
+    "summon minecraft:glow_squid 16.029 8 -57.456 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"d\"]}",
+    "summon minecraft:husk -33.915 8 -48.649 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}],Tags:[\"e\"]}",
+    "summon minecraft:phantom -59.272 8 -4.729 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"f\"]}",
+    "summon minecraft:wither -41.926 8 42.926 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[0f,0f],Tags:[\"g\"]}",
+    "summon minecraft:tnt -4.729 6 60.272 {fuse:3000s,NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 198,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 218,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 228,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 238,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  },
+  {
+   "tick": 248,
+   "commands": [],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 0,
+     "value": "8"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0
+  }
+ ]
+}

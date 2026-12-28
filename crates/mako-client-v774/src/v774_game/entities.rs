@@ -1932,6 +1932,21 @@ fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]
     blocks.fluid_state(x, y, z).amount > 0
 }
 
+/// Whether an entity kicks up pieces of the ground: everything with the sprint flag, standing or
+/// moving, that is not in water or lava. An invisible player and a spectator do too
+/// (`1.21.11-particles-others`, run 52197928228, `05_sprint_players`: 221 pieces in 221 ticks under
+/// each; `04_sprint_still` and, for the liquids, `07_wet`, run 52199058448).
+pub fn kicks_up_dust(
+    entity: &mako_world_v774::Entity,
+    feet: [f64; 3],
+    blocks: &mako_physics_v774::WorldCollider<'_>,
+) -> bool {
+    let [x, y, z] = feet.map(|v| v.floor() as i32);
+    entity.is_sprinting()
+        && blocks.fluid_state(x, y, z).is_empty()
+        && blocks.lava_state(x, y, z).is_empty()
+}
+
 impl EntitiesV774Client {
     fn draw_crystal(
         &mut self,
@@ -2186,6 +2201,18 @@ impl EntitiesV774Client {
         {
             self.textures.request_face(url);
         }
+    }
+
+    /// The feet of the entity as it is drawn now, on its way to where the server put it.
+    pub fn shown_at(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
+        self.motions
+            .sample(entity.id)
+            .map_or(entity.position, |pose| pose.position)
+    }
+
+    /// See [`mako_world_v774::Motions::dust_edge`].
+    pub fn dust_edge(&self, id: i32) -> [Option<f64>; 2] {
+        self.motions.dust_edge(id)
     }
 
     /// The model of an item that `bake` had ordered.
@@ -5009,6 +5036,52 @@ mod tests {
         assert_eq!([1.0, 3.0, 5.0].map(parts), [1, 1, 2]);
     }
 
+    /// The flags of `1.21.11-particles-others`: 8 sprinting, 2 sneaking, 32 invisible.
+    #[test]
+    fn a_sprinter_kicks_up_dust_even_when_invisible_but_not_in_a_liquid() {
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:water": {"properties": {"level": ["0"]},
+                "states": [{"id": 1, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:lava": {"properties": {"level": ["0"]},
+                "states": [{"id": 2, "default": true, "properties": {"level": "0"}}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = mako_world_v774::World::new(dimension);
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![
+                    mako_world_v774::Section::Uniform(mako_world_v774::AIR);
+                    dimension.sections()
+                ],
+                biomes: vec![mako_world_v774::BiomeSection::Uniform(0); dimension.sections()],
+                sky_light: vec![mako_world_v774::LightSection::Absent; dimension.light_sections()],
+                block_light: vec![
+                    mako_world_v774::LightSection::Absent;
+                    dimension.light_sections()
+                ],
+                block_entities: Default::default(),
+            },
+        );
+        world.set_block(1, 4, 0, 1);
+        world.set_block(2, 4, 0, 2);
+        world.entities.spawn(&spawn(5, 1, 0, 0.5, 4.0, 0.5));
+        let mut entity = world.entities.get(5).unwrap().clone();
+        let blocks = mako_physics_v774::WorldCollider::new(&world, &registry);
+        let mut dust = |flags: i8, x: f64| {
+            entity.metadata.insert(0, EntityDataValue::Byte(flags));
+            kicks_up_dust(&entity, [x, 4.0, 0.5], &blocks)
+        };
+        assert!(dust(8, 0.5));
+        assert!(dust(8 + 32, 0.5), "an invisible player");
+        assert!(dust(8 + 2, 0.5), "sneaking");
+        assert!(!dust(0, 0.5));
+        assert!(!dust(32, 0.5));
+        assert!(!dust(8, 1.5), "in water");
+        assert!(!dust(8, 2.5), "in lava");
+    }
+
     /// Not a test: prints how long the shadows of 200 mobs take.
     #[test]
     #[ignore = "a measurement, run with --release --ignored --nocapture"]
@@ -6336,6 +6409,41 @@ mod tests {
             }
         }
         assert_eq!(stuck, vec![(4, vec![1]), (9, vec![1])]);
+    }
+
+    /// `09_spectral` in `1.21.11-arrow-particles`: a ring a tick right where the arrow has come to,
+    /// and none once it is stuck.
+    #[test]
+    fn a_spectral_arrow_leaves_a_ring_where_it_is_each_tick() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::metadata::EntityDataValue;
+
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![RegistryEntry {
+                    id: "minecraft:spectral_arrow".into(),
+                    data: None,
+                }],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+        let mut client = EntitiesV774Client::default();
+        let local = (99, [0.0, 65.62, 0.0]);
+        client.advance_projectiles(0.0, &world, &OpenAir, local);
+        for _ in 0..8 {
+            client.advance_projectiles(0.05, &world, &OpenAir, local);
+            let at = client.projectiles.flight_position(1).expect("it flies");
+            let trails: Vec<_> = client.drain_arrow_trails().collect();
+            assert_eq!(trails, [projectiles::Trail::Spectral(at)]);
+        }
+        let arrow = world.entities.get_mut(1).expect("spawned");
+        arrow.metadata.insert(10, EntityDataValue::Boolean(true));
+        client.advance_projectiles(0.05, &world, &OpenAir, local);
+        assert_eq!(client.drain_arrow_trails().count(), 0);
     }
 
     #[test]

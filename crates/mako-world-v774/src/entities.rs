@@ -132,6 +132,10 @@ impl Entity {
     pub fn is_invisible(&self) -> bool {
         matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
     }
+
+    pub fn is_sprinting(&self) -> bool {
+        matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x08 != 0)
+    }
 }
 
 /// An angle the server sent as a float. The smoothing unwinds angles one turn at a time, so an

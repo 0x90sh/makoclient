@@ -994,25 +994,8 @@ fn born(
     Some(p)
 }
 
-/// The swirl colour of a mob effect by its registry name, `None` for the instant effects, which
-/// have no swirl, and for names it does not know.
-pub fn effect_colour(name: &str) -> Option<i32> {
-    if matches!(
-        name,
-        "minecraft:instant_health" | "minecraft:instant_damage" | "minecraft:saturation"
-    ) {
-        return None;
-    }
-    match crate::v774_effect_colors::effect_color(name) {
-        0 => None,
-        colour => i32::try_from(colour).ok(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::effect_colour;
-
     #[test]
     fn a_sent_dust_has_the_colour_of_its_block() {
         assert_eq!(
@@ -1029,13 +1012,5 @@ mod tests {
             Some(super::rgb(0x7CBD6B))
         );
         assert_eq!(super::sent_dust_colour("some_mod_block"), None);
-    }
-
-    #[test]
-    fn swirls_take_the_colour_of_their_own_effect() {
-        assert_eq!(effect_colour("minecraft:hunger"), Some(0x58_7653));
-        assert_eq!(effect_colour("minecraft:night_vision"), Some(0xC2_FF66));
-        assert_eq!(effect_colour("minecraft:instant_health"), None);
-        assert_eq!(effect_colour("minecraft:unheard_of"), None);
     }
 }

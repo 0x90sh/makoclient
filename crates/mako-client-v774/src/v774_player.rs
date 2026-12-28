@@ -30,8 +30,8 @@ use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::hud::serverbound::{
     DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
 };
-use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::metadata::{EntityDataValue, Particle};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{
     LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
@@ -57,6 +57,7 @@ use serde_json::Value;
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
+use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
@@ -110,6 +111,7 @@ const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
 const SHARED_FLAG_SPRINTING: u8 = 0x08;
 const SHARED_FLAG_SWIMMING: u8 = 0x10;
+const SHARED_FLAG_INVISIBLE: u8 = 0x20;
 const SHARED_FLAG_GLOWING: u8 = 0x40;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
@@ -779,6 +781,9 @@ pub struct LocalPlayer {
     absorption: f32,
     /// The arrows and the bee stings in the body.
     stuck: [i32; 2],
+    /// The particles of the own effects, whether all are ambient, and whether the player is
+    /// invisible, as the server says.
+    effect_marks: (Vec<Particle>, bool, bool),
     air: i32,
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
@@ -1792,6 +1797,7 @@ impl LocalPlayer {
             max_health: DEFAULT_MAX_HEALTH,
             absorption: 0.0,
             stuck: [0; 2],
+            effect_marks: Default::default(),
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
@@ -1907,6 +1913,7 @@ impl LocalPlayer {
                 self.player.ticks_frozen,
                 self.on_fire,
                 self.stuck,
+                std::mem::take(&mut self.effect_marks),
                 self.glowing,
                 self.player.fall_flying,
             )
@@ -1934,8 +1941,17 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((health, absorption, air, frozen_ticks, on_fire, stuck, glowing, fall_flying)) =
-            data
+        if let Some((
+            health,
+            absorption,
+            air,
+            frozen_ticks,
+            on_fire,
+            stuck,
+            effect_marks,
+            glowing,
+            fall_flying,
+        )) = data
         {
             self.vitals.health = health;
             self.absorption = absorption;
@@ -1943,6 +1959,7 @@ impl LocalPlayer {
             self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
             self.stuck = stuck;
+            self.effect_marks = effect_marks;
             self.glowing = glowing;
             self.player.fall_flying = fall_flying;
         }
@@ -2503,6 +2520,15 @@ impl LocalPlayer {
         self.item_user.is_using().then_some(self.using_offhand)
     }
 
+    pub fn effect_marks(&self) -> EffectMarks<'_> {
+        let (particles, ambient, invisible) = &self.effect_marks;
+        EffectMarks {
+            particles,
+            ambient: *ambient,
+            invisible: *invisible,
+        }
+    }
+
     /// The arrows and the bee stings in the player's body.
     pub fn stuck(&self) -> [i32; 2] {
         self.stuck
@@ -2891,6 +2917,7 @@ impl LocalPlayer {
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                     self.glowing = (*flags as u8) & SHARED_FLAG_GLOWING != 0;
+                    self.effect_marks.2 = (*flags as u8) & SHARED_FLAG_INVISIBLE != 0;
                 }
                 // Sleeping and dying have their own handling.
                 (METADATA_POSE, EntityDataValue::Pose(id)) => {
@@ -2909,6 +2936,12 @@ impl LocalPlayer {
                 }
                 (METADATA_ADDITIONAL_HEARTS, EntityDataValue::Float(hearts)) => {
                     self.absorption = *hearts;
+                }
+                (METADATA_EFFECT_PARTICLES, EntityDataValue::Particles(particles)) => {
+                    self.effect_marks.0.clone_from(particles);
+                }
+                (METADATA_EFFECTS_AMBIENT, EntityDataValue::Boolean(ambient)) => {
+                    self.effect_marks.1 = *ambient;
                 }
                 (METADATA_ARROWS, EntityDataValue::Int(arrows)) => self.stuck[0] = *arrows,
                 (METADATA_STINGS, EntityDataValue::Int(stings)) => self.stuck[1] = *stings,
