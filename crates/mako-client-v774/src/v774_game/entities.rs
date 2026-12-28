@@ -2329,7 +2329,8 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         self.trims.next_frame();
-        let near = world.entities.iter().filter(|entity| {
+        let all = world.entities.iter().chain(self.cages.mobs.iter());
+        let near = all.filter(|entity| {
             if entity.equipment.is_empty() {
                 return false;
             }
