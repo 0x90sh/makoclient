@@ -2274,12 +2274,12 @@ impl EntitiesV774Client {
         }
         let stand = self.stand.as_ref().map(|stand| &stand.entity.equipment);
         for (slot, stack) in stand.into_iter().flatten() {
-            let drawn = |name: &String| match *slot {
+            let drawn = |name: &str| match *slot {
                 dropped::OFF_HAND => true,
                 worn_head::HEAD => worn_head::is_item_head(name),
                 _ => false,
             };
-            if let Some(name) = item_look(world, stack).filter(drawn) {
+            if let Some(name) = item_look(world, stack).filter(|name| drawn(name)) {
                 self.dropped.ensure(hand_model(&name), bake);
             }
         }
