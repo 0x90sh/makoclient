@@ -698,7 +698,12 @@ struct Shadow {
     feet: DVec3,
     radius: f32,
     strength: f32,
+    /// The body stands on it: the part right under the feet does not show.
+    covered: bool,
 }
+
+/// How near the feet a surface is for the body to stand on it.
+const STANDS_ON: f64 = 0.05;
 
 /// How much nearer to the eye than its block a shadow is drawn, as a part of its distance: enough
 /// to win against the block, too little to reach the soles of a creaking a thousandth of a block
@@ -791,6 +796,7 @@ fn push_shadow(
         feet,
         radius,
         strength,
+        covered,
     } = shadow;
     if radius <= 0.0 {
         return 0;
@@ -805,7 +811,7 @@ fn push_shadow(
     let [x1, z1] = [feet.x + radius, feet.z + radius];
     let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64, light: f32| {
         let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32) * light;
-        if alpha <= 0.0 {
+        if alpha <= 0.0 || covered && feet.y - surface < STANDS_ON {
             return;
         }
         // On the block's face, a hair nearer to the eye: what stands on the block covers it.
@@ -1888,6 +1894,7 @@ impl EntitiesV774Client {
                 feet: absolute,
                 radius: shadow_radius(END_CRYSTAL, false, 0),
                 strength: 1.0,
+                covered: false,
             };
             push_shadow(
                 shadow,
@@ -3047,6 +3054,7 @@ impl EntitiesV774Client {
             feet: absolute,
             radius: FALLING_SHADOW,
             strength: 1.0,
+            covered: false,
         };
         push_shadow(
             shadow,
@@ -3097,6 +3105,7 @@ impl EntitiesV774Client {
             feet: absolute,
             radius: base.shadow_radius,
             strength: base.shadow_strength,
+            covered: false,
         };
         push_shadow(
             shadow,
@@ -3324,6 +3333,7 @@ impl EntitiesV774Client {
                     feet: absolute,
                     radius: dropped::shadow_radius(stack.count),
                     strength: 1.0,
+                    covered: false,
                 };
                 push_shadow(
                     shadow,
@@ -3964,13 +3974,13 @@ impl EntitiesV774Client {
         if humanoid {
             self.draw_stuck(entity, model, camera.eye_offset(), brightness, mesh);
         }
-        // The shadow of a slime on the ground lies under it, and the skin hides what is behind it.
-        let hides_shadow = model.name == "minecraft:slime" && entity.on_ground;
-        if !entity.is_invisible() && !hides_shadow {
+        if !entity.is_invisible() {
             let shadow = Shadow {
                 feet: absolute,
                 radius: shadow_radius(name, baby, slime_size) * self.attribute_scale(entity),
                 strength: 1.0,
+                // The skin of a slime hides what is behind it.
+                covered: model.name == "minecraft:slime",
             };
             push_shadow(
                 shadow,
@@ -4188,6 +4198,7 @@ mod tests {
             feet: DVec3::new(8.5, 4.0 + height, 8.5),
             radius: f32::MAX,
             strength: f32::MAX,
+            covered: false,
         };
         let columns = 65 * 65;
         assert_eq!(shadow_cost(1, true, widest(0.0)), (columns, columns));
@@ -4198,6 +4209,7 @@ mod tests {
             feet: DVec3::new(8.5, 4.0 + height, 8.5),
             radius: 0.5,
             strength: 1.0,
+            covered: false,
         };
         assert_eq!(shadow_cost(1, true, mob(0.0)), (1, 1));
         assert_eq!(shadow_cost(1, true, mob(1.2)), (2, 1));
@@ -4218,6 +4230,7 @@ mod tests {
                     feet: DVec3::new(8.0, 4.0 + height, 8.0),
                     radius,
                     strength,
+                    covered: false,
                 };
                 shadow_cost(1, true, shadow).1
             };
@@ -4261,6 +4274,7 @@ mod tests {
                 feet: DVec3::new(x + 0.5, 5.0, 5.5),
                 radius: 0.4,
                 strength: 1.0,
+                covered: false,
             };
             let ground = Ground {
                 blocks: Some(&blocks),
@@ -4291,6 +4305,7 @@ mod tests {
                     feet,
                     radius: 0.5,
                     strength: 1.0,
+                    covered: false,
                 };
                 let ground = Ground {
                     blocks: Some(&blocks),
@@ -4308,6 +4323,7 @@ mod tests {
                 feet: DVec3::new(8.5, 4.0, 8.5),
                 radius: 32.0,
                 strength: 100.0,
+                covered: false,
             };
             let ground = Ground {
                 blocks: Some(&blocks),
