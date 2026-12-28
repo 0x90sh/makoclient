@@ -1487,6 +1487,12 @@ pub fn hotbar_visible(game_mode: i8) -> bool {
     game_mode != GAME_MODE_SPECTATOR
 }
 
+/// How many columns of the experience bar are green (`1.21.11-shots-locator-far/07_fill`, oracle run
+/// 52350896948): whole columns of a bar that is one wider than the empty one.
+fn xp_fill(progress: f32) -> f32 {
+    (progress.clamp(0.0, 1.0) * (XP_WIDTH + 1.0)).floor()
+}
+
 pub fn hotbar_left(width: f32) -> f32 {
     (width / 2.0 - HOTBAR_HALF).floor()
 }
@@ -2027,11 +2033,16 @@ impl Hud {
         let x = hotbar_left(width);
         let y = height - XP_TOP_FROM_BOTTOM;
         ui.sprite(x, y, XP_WIDTH, XP_HEIGHT, XP_BACKGROUND.src(), rgb(WHITE));
-        let fill = (input.xp_progress.clamp(0.0, 1.0) * XP_WIDTH).ceil();
+        let fill = xp_fill(input.xp_progress);
+        let mut src = XP_PROGRESS.src();
+        src[2] = fill.min(XP_WIDTH);
         if fill > 0.0 {
-            let mut src = XP_PROGRESS.src();
-            src[2] = fill;
-            ui.sprite(x, y, fill, XP_HEIGHT, src, rgb(WHITE));
+            ui.sprite(x, y, src[2], XP_HEIGHT, src, rgb(WHITE));
+        }
+        // A level that is full to the end shows its last column twice.
+        if fill > XP_WIDTH {
+            src = [src[0] + XP_WIDTH - 1.0, src[1], 1.0, src[3]];
+            ui.sprite(x + XP_WIDTH, y, 1.0, XP_HEIGHT, src, rgb(WHITE));
         }
     }
 
@@ -2040,6 +2051,16 @@ impl Hud {
         let y = hotbar_top(height);
         let tint = rgb(self.colors.hotbar_tint.unwrap_or(WHITE));
         ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
+        // The shadow of a count lies over the frame of the chosen slot.
+        let (sx, sy) = selection_rect(width, height, input.selected_slot);
+        ui.sprite(
+            sx,
+            sy,
+            SELECTION_WIDTH,
+            SELECTION_HEIGHT,
+            HOTBAR_SELECTION.src(),
+            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
+        );
         for (index, icon) in input.hotbar.iter().enumerate() {
             draw_stack(ui, x + 3.0 + index as f32 * SLOT_STEP, y + 3.0, *icon);
         }
@@ -2055,15 +2076,6 @@ impl Hud {
         if input.attack_indicator == AttackIndicator::Hotbar {
             hotbar_attack_indicator(ui, width, height, input);
         }
-        let (sx, sy) = selection_rect(width, height, input.selected_slot);
-        ui.sprite(
-            sx,
-            sy,
-            SELECTION_WIDTH,
-            SELECTION_HEIGHT,
-            HOTBAR_SELECTION.src(),
-            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
-        );
     }
 
     fn hearts(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput, rows: u32) {
@@ -2276,6 +2288,49 @@ mod tests {
 
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
+
+    /// Counted in the 34 pictures of `07_fill`.
+    #[test]
+    fn the_experience_bar_fills_whole_columns_as_recorded() {
+        for (progress, columns) in [
+            (0.004, 0.0),
+            (0.0055, 1.0),
+            (0.01, 1.0),
+            (0.02, 3.0),
+            (0.05, 9.0),
+            (0.08, 14.0),
+            (0.1, 18.0),
+            (0.13, 23.0),
+            (0.15, 27.0),
+            (0.2, 36.0),
+            (0.22, 40.0),
+            (0.25, 45.0),
+            (0.3, 54.0),
+            (0.33, 60.0),
+            (0.37, 67.0),
+            (0.4, 73.0),
+            (0.45, 82.0),
+            (0.5, 91.0),
+            (0.52, 95.0),
+            (0.55, 100.0),
+            (0.6, 109.0),
+            (0.65, 118.0),
+            (0.7, 128.0),
+            (0.75, 137.0),
+            (0.8, 146.0),
+            (0.85, 155.0),
+            (0.9, 164.0),
+            (0.94, 172.0),
+            (0.95, 173.0),
+            (0.98, 179.0),
+            (0.99, 181.0),
+            (0.995, 182.0),
+            (0.9999, 182.0),
+            (1.0, 183.0),
+        ] {
+            assert_eq!(xp_fill(progress), columns, "{progress}");
+        }
+    }
 
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
