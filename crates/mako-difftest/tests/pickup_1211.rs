@@ -167,3 +167,20 @@ fn it_flies_to_another_player_and_to_a_zombie() -> Result {
     assert!(frames >= 10, "only {frames} frames");
     Ok(())
 }
+
+/// Whoever cannot be seen draws it to them like anybody else. It flies on to where they last stood
+/// when they are gone, and after them when they are moved.
+#[test]
+fn it_flies_to_whoever_is_unseen_gone_or_moved() -> Result {
+    for (name, least) in [
+        ("pickup_invisible", 3),
+        ("pickup_leaves", 3),
+        ("pickup_leaves_later", 3),
+        ("pickup_teleports", 3),
+    ] {
+        let frames = replay(name, Some(PLAYER_EYE))?;
+        println!("{name}: {frames} frames");
+        assert!(frames >= least, "{name}: only {frames} frames");
+    }
+    Ok(())
+}

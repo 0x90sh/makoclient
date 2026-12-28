@@ -15,6 +15,8 @@ pub struct Flight {
     pub shot: Option<(ProjectileKind, ProjectilePose)>,
     path: Pickup,
     collector: i32,
+    /// Where it flies to: the last place of whoever took it.
+    to: [f64; 3],
 }
 
 impl Flight {
@@ -93,6 +95,7 @@ impl Pickups {
                 shot,
                 path: Pickup::new(from, to),
                 collector,
+                to,
             });
         }
     }
@@ -103,8 +106,11 @@ impl Pickups {
         self.ticks = motions.ticks();
         for _ in 0..ticks.min(4) {
             self.flights.retain_mut(|flight| {
-                // Who left the world takes nothing along any more.
-                target(world, motions, own, flight.collector).is_some_and(|to| flight.path.tick(to))
+                // It flies on when they are gone (oracle run 52215041569, scene `pickup_leaves`).
+                if let Some(to) = target(world, motions, own, flight.collector) {
+                    flight.to = to;
+                }
+                flight.path.tick(flight.to)
             });
         }
     }
@@ -160,6 +166,20 @@ mod tests {
             take(&mut pickups, &world, &motions, id);
         }
         assert_eq!(pickups.flights().len(), MOST_FLIGHTS);
+    }
+
+    #[test]
+    fn it_flies_on_when_the_taker_is_gone() {
+        let (world, mut motions) = (world(1), Motions::default());
+        let mut pickups = Pickups::default();
+        take(&mut pickups, &world, &motions, 10);
+        for _ in 0..2 {
+            motions.advance(0.05, &world.entities);
+            pickups.advance(&world, &motions, None);
+        }
+        let flight = pickups.flights().first().expect("still in the air");
+        // Two of three ticks are four ninths of the way from x = 2 to x = 0.
+        assert!((flight.position(1.0)[0] - 10.0 / 9.0).abs() < 1e-9);
     }
 
     #[test]
