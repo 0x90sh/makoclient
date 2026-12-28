@@ -183,7 +183,8 @@ jobs:
             printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
-          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
+          sudo cp /usr/share/X11/xkb/symbols/de /usr/share/X11/xkb/symbols/us
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' timeout 3600 sh -c 'xkbcomp $DISPLAY - 2>/dev/null | grep -E "<(AD06|AC10|AC11|AE01|AE11|LSGT|KPDL|KP7)> " | sed "s/^/LAYOUT /"; (sleep 300; xkbcomp $DISPLAY - 2>/dev/null | grep -E "<(AD06|AC10|AC11|AE01|AE11|LSGT|KPDL|KP7)> " | sed "s/^/LAYOUT /") & exec ./gradlew "$@"' layout --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
