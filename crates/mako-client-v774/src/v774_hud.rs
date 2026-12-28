@@ -1669,11 +1669,11 @@ impl HudInput {
         }
     }
 
-    /// The sprite set of the absorption hearts: poison and wither re-texture
-    /// them too, freezing does not.
+    /// The sprite set of the absorption hearts. Poison leaves them gold (`hud_basics`, runs
+    /// 52215333049 and 52212135877), and so does freezing.
     pub fn absorption_kind(&self) -> HeartKind {
         match self.heart_kind() {
-            kind @ (HeartKind::Poisoned | HeartKind::Withered) => kind,
+            HeartKind::Withered => HeartKind::Withered,
             _ => HeartKind::Absorbing,
         }
     }
@@ -1950,6 +1950,16 @@ impl Hud {
         let y = hotbar_top(height);
         let tint = rgb(self.colors.hotbar_tint.unwrap_or(WHITE));
         ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
+        // Below the items: a pack may fill its middle (`hud_basics`, run 52212135877).
+        let (sx, sy) = selection_rect(width, height, input.selected_slot);
+        ui.sprite(
+            sx,
+            sy,
+            SELECTION_WIDTH,
+            SELECTION_HEIGHT,
+            HOTBAR_SELECTION.src(),
+            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
+        );
         for (index, icon) in input.hotbar.iter().enumerate() {
             draw_stack(ui, x + 3.0 + index as f32 * SLOT_STEP, y + 3.0, *icon);
         }
@@ -1965,15 +1975,6 @@ impl Hud {
         if input.attack_indicator == AttackIndicator::Hotbar {
             hotbar_attack_indicator(ui, width, height, input);
         }
-        let (sx, sy) = selection_rect(width, height, input.selected_slot);
-        ui.sprite(
-            sx,
-            sy,
-            SELECTION_WIDTH,
-            SELECTION_HEIGHT,
-            HOTBAR_SELECTION.src(),
-            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
-        );
     }
 
     fn hearts(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput, rows: u32) {
@@ -2637,6 +2638,7 @@ mod tests {
         assert_eq!(state.heart_kind(), HeartKind::Frozen);
         state.poisoned = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
+        assert_eq!(state.absorption_kind(), HeartKind::Absorbing);
         state.withered = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
         state.poisoned = false;
