@@ -7,8 +7,11 @@ use crossbeam_queue::ArrayQueue;
 use crate::catalog::bare;
 use crate::category::{Category, Volumes};
 use crate::decode::Sample;
+use crate::live::{Followed, Live};
 
 pub const MAX_VOICES: usize = 32;
+/// Voices only followed sounds may take on top, so that a loop starts among many short sounds.
+const LIVE_VOICES: usize = 8;
 pub const STREAM_QUEUE_FRAMES: usize = 1 << 15;
 pub const MIN_PITCH: f32 = 0.5;
 pub const MAX_PITCH: f32 = 2.0;
@@ -67,6 +70,7 @@ enum Source {
         sample: Arc<Sample>,
         frames: usize,
         pos: f64,
+        looping: bool,
     },
     Stream {
         buffer: Arc<StreamBuffer>,
@@ -85,6 +89,10 @@ pub struct Voice {
     spatial: Option<Spatial>,
     event: Option<Arc<str>>,
     last_gains: Option<[f32; 2]>,
+    live: Option<Followed>,
+    /// `step` at pitch 1 and the pitch of the file's entry, for a pitch that changes.
+    plain_step: f64,
+    file_pitch: f32,
 }
 
 pub fn clamp_pitch(pitch: f32) -> f32 {
@@ -104,12 +112,14 @@ impl Voice {
         category: Category,
         spatial: Option<Spatial>,
     ) -> Self {
-        let step = f64::from(sample.rate) / f64::from(out_rate) * f64::from(clamp_pitch(pitch));
+        let plain_step = f64::from(sample.rate) / f64::from(out_rate);
+        let step = plain_step * f64::from(clamp_pitch(pitch));
         Self {
             source: Source::Sample {
                 frames: sample.frames(),
                 sample,
                 pos: 0.0,
+                looping: false,
             },
             step,
             volume,
@@ -117,6 +127,9 @@ impl Voice {
             spatial,
             event: None,
             last_gains: None,
+            live: None,
+            plain_step,
+            file_pitch: 1.0,
         }
     }
 
@@ -152,7 +165,45 @@ impl Voice {
             spatial,
             event: None,
             last_gains: None,
+            live: None,
+            plain_step: f64::from(rate) / f64::from(out_rate),
+            file_pitch: 1.0,
         }
+    }
+
+    /// Lets the owner of `live` steer this voice, and repeats a sample without end if `repeat`.
+    pub(crate) fn followed(mut self, live: Arc<Live>, repeat: bool, file_pitch: f32) -> Self {
+        self.file_pitch = file_pitch;
+        if let Source::Sample { looping, .. } = &mut self.source {
+            *looping = repeat;
+        }
+        self.live = Some(Followed(live));
+        self
+    }
+
+    /// Takes over what the owner set since the last piece; false once the owner let go.
+    fn follow(&mut self) -> bool {
+        let Some(Followed(live)) = &self.live else {
+            return true;
+        };
+        let state = live.state();
+        self.step = self.plain_step * f64::from(clamp_pitch(state.pitch * self.file_pitch));
+        if let Some(spatial) = &mut self.spatial {
+            spatial.pos = state.at;
+        }
+        !live.stopped()
+    }
+
+    /// The volume its owner gives it, 1 for a sound nobody follows.
+    fn live_volume(&self) -> f32 {
+        self.live.as_ref().map_or(1.0, |Followed(live)| {
+            let volume = live.state().volume;
+            if volume.is_finite() {
+                volume.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        })
     }
 
     pub fn named(self, event: &str) -> Self {
@@ -197,8 +248,12 @@ impl Source {
                 sample,
                 frames,
                 pos,
+                looping,
             } => {
                 let frames = *frames;
+                if *looping && frames > 0 && *pos as usize >= frames {
+                    *pos %= frames as f64;
+                }
                 let index = *pos as usize;
                 if index >= frames {
                     return Pulled::Done;
@@ -265,7 +320,7 @@ pub struct Mixer {
 impl Mixer {
     pub fn new(out_rate: u32, volumes: Arc<Volumes>) -> Self {
         Self {
-            voices: Vec::with_capacity(MAX_VOICES),
+            voices: Vec::with_capacity(MAX_VOICES + LIVE_VOICES),
             out_rate,
             volumes,
             listener: Listener::default(),
@@ -285,7 +340,12 @@ impl Mixer {
     }
 
     pub fn add(&mut self, voice: Voice) -> bool {
-        if self.voices.len() >= MAX_VOICES {
+        let room = if voice.live.is_some() {
+            MAX_VOICES + LIVE_VOICES
+        } else {
+            MAX_VOICES
+        };
+        if self.voices.len() >= room {
             return false;
         }
         self.voices.push(voice);
@@ -310,6 +370,7 @@ impl Mixer {
         if voice.category == Category::Music {
             gain *= volumes.music_gain();
         }
+        gain *= voice.live_volume();
         let Some(spatial) = voice.spatial else {
             return [gain, gain];
         };
@@ -345,6 +406,10 @@ impl Mixer {
         let frames = out.len() / channels;
         let mut index = 0;
         while index < self.voices.len() {
+            if !self.voices[index].follow() {
+                self.voices.swap_remove(index);
+                continue;
+            }
             let target = self.target_gains(&self.voices[index]);
             let voice = &mut self.voices[index];
             let from = voice.last_gains.unwrap_or(target);
@@ -355,9 +420,17 @@ impl Mixer {
             let silent = from == [0.0; 2] && target == [0.0; 2];
             if silent
                 && let Source::Sample {
-                    frames: len, pos, ..
+                    frames: len,
+                    pos,
+                    looping,
+                    ..
                 } = &mut voice.source
             {
+                if *looping && *len > 0 {
+                    *pos = (*pos + voice.step * frames as f64) % *len as f64;
+                    index += 1;
+                    continue;
+                }
                 for _ in 0..frames {
                     if *pos as usize >= *len {
                         finished = true;
