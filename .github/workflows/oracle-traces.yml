@@ -183,6 +183,14 @@ jobs:
             cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
             printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
+          # What the client finds in its options.txt when it starts, and a script that runs beside it.
+          if [ -f "$SCENARIOS/options.txt" ]; then
+            mkdir -p "tools/$ORACLE/run"
+            cat "$SCENARIOS/options.txt" >> "tools/$ORACLE/run/options.txt"
+          fi
+          if [ -f "$SCENARIOS/during.sh" ]; then
+            bash "$SCENARIOS/during.sh" "$out" > "$out/during.log" 2>&1 &
+          fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
