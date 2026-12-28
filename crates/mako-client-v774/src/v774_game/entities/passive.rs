@@ -714,6 +714,7 @@ impl EntitiesV774Client {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
         }
+        look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         if name == "minecraft:sheep" && super::plain_name(entity) == Some(RAINBOW) {

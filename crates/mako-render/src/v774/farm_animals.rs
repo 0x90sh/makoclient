@@ -3,7 +3,7 @@
 //! the real client from eight sides (`1.21.11-shots-kinds`, oracle run 52193586833); the joints are
 //! recorded (`1.21.11-shots-zoo`, oracle run 52192576991).
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::animal_poses::Rig;
 use super::mob_models::MobPose;
@@ -224,6 +224,26 @@ fn shulker_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(path, [64, 64]));
 }
 
+/// The lid of a shulker that is `look.lid` open: it rises in half a wave, makes one turn and floats up and
+/// down when more than half open. Within 0.001 pixels and 0.001 radians of 67 recorded frames
+/// (`1.21.11-shots-zoo/near_shulker`, oracle run 52192576991).
+fn shulker(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let open = (1.0 - (look.lid * PI).cos()) / 2.0;
+    let float = if look.lid > 0.5 {
+        (pose.age * 0.1).sin() * 0.7
+    } else {
+        0.0
+    };
+    rig.with("lid", |j| {
+        j.pivot.y = 24.0 - 16.0 * open + float;
+        j.angles.y = if look.lid > 0.3 {
+            open.powi(4) * TAU
+        } else {
+            0.0
+        };
+    });
+}
+
 pub static FARM_MODELS: &[PModel] = &[
     model("minecraft:cow", 1.0, &COW_PARTS, cow_layers, 0.7).with_young(&young::COW),
     model(
@@ -242,5 +262,58 @@ pub static FARM_MODELS: &[PModel] = &[
         &SHULKER_PARTS,
         shulker_layers,
         0.0,
-    ),
+    )
+    .acting(shulker),
 ];
+
+#[cfg(test)]
+mod tests {
+    use glam::{Mat4, Vec3};
+
+    use super::*;
+    use crate::mob_parts::MAX_PARTS;
+
+    /// Place and turn of the recorded lid at an age and an opening.
+    #[test]
+    fn a_shulkers_lid_moves_like_the_recorded_one() {
+        let model = super::super::passive_models::passive_model("minecraft:shulker").unwrap();
+        let lid = model.part_index("lid").unwrap();
+        for (age, open, y, turn) in [
+            (1.02, 0.001, 24.0, 0.0),
+            (5.12, 0.206, 22.3825, 0.0),
+            (7.12, 0.306, 20.5795, 0.0131),
+            (9.04, 0.402, 18.4248, 0.0926),
+            (38.78, 1.0, 7.5299, TAU),
+        ] {
+            let look = Look {
+                lid: open,
+                ..Look::default()
+            };
+            let pose = MobPose {
+                age,
+                ..MobPose::default()
+            };
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.pose_parts(&pose, &look, &mut mats);
+            let place = mats[lid].transform_point3(Vec3::ZERO);
+            assert!((1.501 - place.y - y / 16.0).abs() < 1e-3, "{open}: {place}");
+            let front = mats[lid].transform_vector3(Vec3::Z);
+            let shut = mats[model.part_index("base").unwrap()].transform_vector3(Vec3::Z);
+            let angle = front.angle_between(shut);
+            assert!(
+                (angle - (turn % TAU)).abs() < 1e-2 || turn == TAU,
+                "{open}: {angle}"
+            );
+        }
+    }
+
+    #[test]
+    fn wool_goes_through_all_colours() {
+        assert_eq!(rainbow_wool(0.0), wool(0));
+        assert_eq!(rainbow_wool(25.0 * 15.0), wool(15));
+        assert_eq!(rainbow_wool(400.0), wool(0));
+        let half = rainbow_wool(12.5);
+        assert!((half[1] - (wool(0)[1] + wool(1)[1]) / 2.0).abs() < 1e-6);
+        assert!(rainbow_wool(f32::NAN)[0].is_finite());
+    }
+}
