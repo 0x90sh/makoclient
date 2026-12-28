@@ -51,6 +51,11 @@ const SCRAMBLED_LETTERS: [usize; 12] = [6, 6, 5, 3, 5, 6, 3, 6, 6, 4, 5, 5];
 /// Empty rows after each of the two texts.
 const AFTER_TEXT: usize = 8;
 const STARS: u32 = 0x060f18;
+/// A server's resource pack can bring its own texts. The game's have 9 KB, 210 KB (the credits) and
+/// 0.3 KB, and fill about 4400 rows. A larger file is left out, further rows are cut off.
+const MAX_TEXT_BYTES: usize = 64 * 1024;
+const MAX_CREDITS_BYTES: usize = 512 * 1024;
+const MAX_ROWS: usize = 16 * 1024;
 
 struct Row {
     spans: Vec<FlatSpan>,
@@ -83,6 +88,31 @@ struct Words {
     poem: String,
     credits: Vec<Line>,
     after: String,
+}
+
+impl Words {
+    fn new(read: impl Fn(&str) -> Option<Vec<u8>>, player: &str) -> Self {
+        let within = |name: &str, most: usize| read(name).filter(|bytes| bytes.len() <= most);
+        let text = |name: &str| {
+            let bytes = within(name, MAX_TEXT_BYTES).unwrap_or_default();
+            told(&String::from_utf8_lossy(&bytes), player)
+        };
+        Self {
+            poem: text("texts/end.txt"),
+            credits: within("texts/credits.json", MAX_CREDITS_BYTES)
+                .map_or_else(Vec::new, |json| lines_of(&json)),
+            after: text("texts/postcredits.txt"),
+        }
+    }
+
+    fn rows(&self, ui: &mut Ui) -> Vec<Row> {
+        let mut rows = Vec::new();
+        push_text(ui, &self.poem, &mut rows);
+        push_credits(ui, &self.credits, &mut rows);
+        push_text(ui, &self.after, &mut rows);
+        rows.truncate(MAX_ROWS);
+        rows
+    }
 }
 
 pub struct EndRoll {
@@ -167,17 +197,9 @@ impl EndRoll {
         let read = |name: &str| -> Option<Vec<u8>> {
             files.packed(|jar| jar.read(&format!("assets/minecraft/{name}")).ok())
         };
-        let text = |name: &str| {
-            let bytes = read(name).unwrap_or_default();
-            told(&String::from_utf8_lossy(&bytes), player)
-        };
         let picture = |name: &str| mako_assets::decode_png(&read(name)?).ok();
         Self {
-            words: Some(Words {
-                poem: text("texts/end.txt"),
-                credits: read("texts/credits.json").map_or_else(Vec::new, |json| lines_of(&json)),
-                after: text("texts/postcredits.txt"),
-            }),
+            words: Some(Words::new(read, player)),
             rows: Vec::new(),
             logo: picture("textures/gui/title/minecraft.png")
                 .map_or_else(Vec::new, |image| tiles(&image, "end logo", 128, 176, 32.0)),
@@ -235,9 +257,7 @@ impl EndRoll {
         let (w, h) = ui.size();
         self.height = h;
         if let Some(words) = self.words.take() {
-            push_text(ui, &words.poem, &mut self.rows);
-            push_credits(ui, &words.credits, &mut self.rows);
-            push_text(ui, &words.after, &mut self.rows);
+            self.rows = words.rows(ui);
         }
         ui.discard();
         if !stars {
@@ -352,6 +372,32 @@ mod tests {
             "\u{a7}2Mako \u{a7}f\u{a7}kXXXXXX\u{a7}3on"
         );
         assert_eq!(told("PLAYERNAME", "$1"), "$1");
+    }
+
+    #[test]
+    fn endless_texts_are_left_out_or_cut_off() {
+        let mut ui = Ui::new();
+        let too_large = Words::new(|_| Some(vec![b'x'; MAX_CREDITS_BYTES + 1]), "Mako");
+        assert_eq!(too_large.rows(&mut ui).len(), 2 * AFTER_TEXT);
+        for text in ["\n", "x", " ", "\u{a7}a.\u{a7}b.", "PLAYERNAME", SCRAMBLED] {
+            let full = |most: usize| text.repeat(most / text.len()).into_bytes();
+            let words = Words::new(
+                |name| {
+                    Some(match name {
+                        "texts/credits.json" => {
+                            let sections = "{},".repeat(MAX_CREDITS_BYTES / 3 - 1);
+                            format!("[{sections}{{}}]").into_bytes()
+                        }
+                        _ => full(MAX_TEXT_BYTES),
+                    })
+                },
+                "Mako",
+            );
+            let begun = std::time::Instant::now();
+            let rows = words.rows(&mut ui).len();
+            println!("{text:?} {rows} rows in {:?}", begun.elapsed());
+            assert!(rows > 2 * AFTER_TEXT && rows <= MAX_ROWS, "{text:?} {rows}");
+        }
     }
 
     /// The rows of the pack's own words in run 52301185765.
