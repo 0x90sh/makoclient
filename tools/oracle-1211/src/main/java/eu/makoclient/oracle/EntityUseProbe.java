@@ -67,6 +67,8 @@ final class EntityUseProbe {
 		ItemStack heldMain = player.getMainHandItem().copy();
 		ItemStack heldOff = player.getOffhandItem().copy();
 		long calls = 0;
+		Map<String, Object> sounds = new LinkedHashMap<>();
+		SoundTap.open(player.getX(), player.getY(), player.getZ() + 2.0);
 		for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
 			String typeName = BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath();
 			if (typeName.equals("player")) {
@@ -98,6 +100,7 @@ final class EntityUseProbe {
 					for (InteractionHand hand : InteractionHand.values()) {
 						Entity entity = null;
 						Map<String, List<String>> codes = new LinkedHashMap<>();
+						Map<String, List<String>> heard = new LinkedHashMap<>();
 						for (int i = 0; i < stacks.size(); i++) {
 							if (entity == null) {
 								entity = create(mc, type, variant);
@@ -106,7 +109,12 @@ final class EntityUseProbe {
 							player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 							player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 							player.setItemInHand(hand, stacks.get(i).copy());
+							SoundTap.take(null);
 							String code = probe(player, entity, hand);
+							String sound = SoundTap.take(null);
+							if (!sound.isEmpty()) {
+								heard.computeIfAbsent(sound, k -> new ArrayList<>()).add(names.get(i));
+							}
 							calls++;
 							if (!code.equals("P")) {
 								codes.computeIfAbsent(code, k -> new ArrayList<>()).add(names.get(i));
@@ -119,7 +127,12 @@ final class EntityUseProbe {
 						sneak(player, sneak);
 						player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 						player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+						SoundTap.take(null);
 						String code = probe(player, entity, hand);
+						String bare = SoundTap.take(null);
+						if (!bare.isEmpty()) {
+							heard.computeIfAbsent(bare, k -> new ArrayList<>()).add("empty");
+						}
 						player.stopRiding();
 						if (!code.equals("P")) {
 							codes.computeIfAbsent(code, k -> new ArrayList<>()).add("empty");
@@ -127,6 +140,11 @@ final class EntityUseProbe {
 						Map<String, String> joined = new LinkedHashMap<>();
 						codes.forEach((k, v) -> joined.put(k, String.join(" ", v)));
 						String key = typeName + "|" + variant + (sneak ? "|sneak" : "");
+						if (!heard.isEmpty()) {
+							Map<String, String> listed = new LinkedHashMap<>();
+							heard.forEach((k, v) -> listed.put(k, String.join(" ", v)));
+							sounds.put(key + (hand == InteractionHand.OFF_HAND ? "|off" : ""), listed);
+						}
 						if (hand == InteractionHand.MAIN_HAND) {
 							main = joined;
 							if (!joined.isEmpty()) {
@@ -153,6 +171,8 @@ final class EntityUseProbe {
 		out.put("types", String.join(" ", probed));
 		out.put("results", results);
 		out.put("states", states);
+		out.put("click_sounds", sounds);
+		out.put("sounds", SoundTap.close());
 		return out;
 	}
 

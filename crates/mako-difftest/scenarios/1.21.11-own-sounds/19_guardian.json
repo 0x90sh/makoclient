@@ -1,0 +1,86 @@
+{
+ "name": "own_guardian",
+ "start": {
+  "x": 0.5,
+  "y": -4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    -6,
+    -3
+   ],
+   "to": [
+    6,
+    3,
+    16
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -5,
+    -5,
+    -2
+   ],
+   "to": [
+    5,
+    3,
+    15
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 400
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true",
+    "effect give @p minecraft:resistance 1000 4 true"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:guardian 0.5 -3 10.5"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "kill @e[type=minecraft:guardian]"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "summon minecraft:elder_guardian 0.5 -3 10.5"
+   ]
+  },
+  {
+   "tick": 395,
+   "commands": [
+    "kill @e[type=minecraft:elder_guardian]"
+   ]
+  }
+ ],
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "loose": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

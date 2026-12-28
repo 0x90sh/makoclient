@@ -1,0 +1,193 @@
+{
+ "name": "own_under_water",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 10.5,
+  "yaw": 180,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -7,
+    -9,
+    -7
+   ],
+   "to": [
+    7,
+    3,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -6,
+    -8,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    8
+   ],
+   "to": [
+    7,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4077
+  },
+  {
+   "ticks": 60
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 163,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 169,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 199,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 209,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 309,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 369,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 370,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 390,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 392,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 412,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 457,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  },
+  {
+   "tick": 477,
+   "commands": [
+    "tp @p 0.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 4077,
+   "commands": [
+    "tp @p 0.5 4 10.5"
+   ]
+  }
+ ],
+ "sound_state": true,
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "loose": true
+}

@@ -1,0 +1,60 @@
+{
+ "name": "own_glide_short",
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    300
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 12,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 80,
+   "pitch": 20.0
+  }
+ ],
+ "events": [],
+ "elytra": true,
+ "flight": true,
+ "settle": 2,
+ "sound_state": true,
+ "loose": true
+}

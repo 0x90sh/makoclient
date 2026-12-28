@@ -21,6 +21,12 @@ public abstract class SoundManagerMixin {
 		Capture.soundQueued(sound, ticks);
 	}
 
+	@Inject(method = "queueTickingSound", at = @At("HEAD"), require = 0)
+	private void makoOracleSoundTicking(net.minecraft.client.resources.sounds.TickableSoundInstance sound,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		Capture.soundTicking(sound);
+	}
+
 	@Inject(method = "play", at = @At("RETURN"))
 	private void makoOracleSoundResolved(SoundInstance sound, CallbackInfoReturnable<?> ci) {
 		Capture.soundResolved(sound);

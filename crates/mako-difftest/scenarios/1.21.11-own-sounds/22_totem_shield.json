@@ -1,0 +1,80 @@
+{
+ "name": "own_totem_shield",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 110
+  },
+  {
+   "ticks": 130,
+   "keys": "U"
+  },
+  {
+   "ticks": 20
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:totem_of_undying"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "damage @p 100 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:shield",
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 2.0 {Tags:[\"z\"],PersistenceRequired:1b}"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "received_wire": true,
+ "play_packets": true,
+ "entity_state": true,
+ "loose": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p",
+  "item replace entity @p weapon.offhand with minecraft:air"
+ ]
+}

@@ -106,6 +106,12 @@ final class Scenario {
 	boolean dumpDataSerializers;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
+	/**
+	 * Records each tick the volume, pitch and place of every looping or ticking sound that plays and the
+	 * number of sounds the engine plays (needs master_volume: a silent client starts no loops).
+	 */
+	@SerializedName("sound_state")
+	boolean soundState;
 	/** The master volume for this scenario; the run is silent otherwise. */
 	@SerializedName("master_volume")
 	Double masterVolume;

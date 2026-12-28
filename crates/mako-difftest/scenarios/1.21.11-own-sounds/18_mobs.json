@@ -1,0 +1,95 @@
+{
+ "name": "own_mobs",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:grass_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 1120
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:bee 4 6 4",
+    "summon minecraft:bee -4 6 4 {NoAI:1b}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "execute as @e[type=minecraft:bee] run data merge entity @s {anger_end_time:1000000000L}"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "kill @e[type=minecraft:bee]"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "summon minecraft:blaze 5 4 5 {NoAI:1b}",
+    "summon minecraft:warden 6 4 -5 {NoAI:1b}",
+    "summon minecraft:phantom -5 8 5 {NoAI:1b}"
+   ]
+  },
+  {
+   "tick": 600,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 610,
+   "commands": [
+    "summon minecraft:sniffer 4 4 4",
+    "summon minecraft:breeze -6 4 6 {NoAI:1b}",
+    "summon minecraft:armadillo 2 4 5"
+   ]
+  },
+  {
+   "tick": 1100,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "loose": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

@@ -1,0 +1,872 @@
+{
+ "name": "own_desert",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -15,
+    1,
+    -15
+   ],
+   "to": [
+    15,
+    3,
+    15
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -14
+   ],
+   "to": [
+    -14,
+    4,
+    -14
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -10
+   ],
+   "to": [
+    -14,
+    4,
+    -10
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -6
+   ],
+   "to": [
+    -14,
+    4,
+    -6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -2
+   ],
+   "to": [
+    -14,
+    4,
+    -2
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    2
+   ],
+   "to": [
+    -14,
+    4,
+    2
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    6
+   ],
+   "to": [
+    -14,
+    4,
+    6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    10
+   ],
+   "to": [
+    -14,
+    4,
+    10
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    -14,
+    4,
+    14
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -14
+   ],
+   "to": [
+    -10,
+    4,
+    -14
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -10
+   ],
+   "to": [
+    -10,
+    4,
+    -10
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -6
+   ],
+   "to": [
+    -10,
+    4,
+    -6
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -2
+   ],
+   "to": [
+    -10,
+    4,
+    -2
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    2
+   ],
+   "to": [
+    -10,
+    4,
+    2
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    6
+   ],
+   "to": [
+    -10,
+    4,
+    6
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    10
+   ],
+   "to": [
+    -10,
+    4,
+    10
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    14
+   ],
+   "to": [
+    -10,
+    4,
+    14
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -14
+   ],
+   "to": [
+    -6,
+    4,
+    -14
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -10
+   ],
+   "to": [
+    -6,
+    4,
+    -10
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    4,
+    -6
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -2
+   ],
+   "to": [
+    -6,
+    4,
+    -2
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    2
+   ],
+   "to": [
+    -6,
+    4,
+    2
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    -6,
+    4,
+    6
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    10
+   ],
+   "to": [
+    -6,
+    4,
+    10
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    14
+   ],
+   "to": [
+    -6,
+    4,
+    14
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -14
+   ],
+   "to": [
+    -2,
+    4,
+    -14
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -10
+   ],
+   "to": [
+    -2,
+    4,
+    -10
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -6
+   ],
+   "to": [
+    -2,
+    4,
+    -6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    -2,
+    4,
+    6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    10
+   ],
+   "to": [
+    -2,
+    4,
+    10
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    14
+   ],
+   "to": [
+    -2,
+    4,
+    14
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -14
+   ],
+   "to": [
+    2,
+    4,
+    -14
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -10
+   ],
+   "to": [
+    2,
+    4,
+    -10
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -6
+   ],
+   "to": [
+    2,
+    4,
+    -6
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    4,
+    6
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    10
+   ],
+   "to": [
+    2,
+    4,
+    10
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    14
+   ],
+   "to": [
+    2,
+    4,
+    14
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -14
+   ],
+   "to": [
+    6,
+    4,
+    -14
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -10
+   ],
+   "to": [
+    6,
+    4,
+    -10
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    4,
+    -6
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -2
+   ],
+   "to": [
+    6,
+    4,
+    -2
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    6,
+    4,
+    2
+   ],
+   "to": [
+    6,
+    4,
+    2
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    4,
+    6
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    6,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    4,
+    10
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    6,
+    4,
+    14
+   ],
+   "to": [
+    6,
+    4,
+    14
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -14
+   ],
+   "to": [
+    10,
+    4,
+    -14
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -10
+   ],
+   "to": [
+    10,
+    4,
+    -10
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -6
+   ],
+   "to": [
+    10,
+    4,
+    -6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -2
+   ],
+   "to": [
+    10,
+    4,
+    -2
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    10,
+    4,
+    2
+   ],
+   "to": [
+    10,
+    4,
+    2
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    10,
+    4,
+    6
+   ],
+   "to": [
+    10,
+    4,
+    6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    10,
+    4,
+    10
+   ],
+   "to": [
+    10,
+    4,
+    10
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    10,
+    4,
+    14
+   ],
+   "to": [
+    10,
+    4,
+    14
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    14,
+    4,
+    -14
+   ],
+   "to": [
+    14,
+    4,
+    -14
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    14,
+    4,
+    -10
+   ],
+   "to": [
+    14,
+    4,
+    -10
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    14,
+    4,
+    -6
+   ],
+   "to": [
+    14,
+    4,
+    -6
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    14,
+    4,
+    -2
+   ],
+   "to": [
+    14,
+    4,
+    -2
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    14,
+    4,
+    2
+   ],
+   "to": [
+    14,
+    4,
+    2
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    14,
+    4,
+    6
+   ],
+   "to": [
+    14,
+    4,
+    6
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    14,
+    4,
+    10
+   ],
+   "to": [
+    14,
+    4,
+    10
+   ],
+   "state": "minecraft:tall_dry_grass"
+  },
+  {
+   "from": [
+    14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    4,
+    14
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -3,
+    9,
+    5
+   ],
+   "to": [
+    3,
+    9,
+    9
+   ],
+   "state": "minecraft:pale_oak_wood"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    5
+   ],
+   "to": [
+    3,
+    8,
+    9
+   ],
+   "state": "minecraft:pale_hanging_moss[tip=true]"
+  },
+  {
+   "from": [
+    -3,
+    9,
+    -9
+   ],
+   "to": [
+    3,
+    9,
+    -5
+   ],
+   "state": "minecraft:red_sand"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2000
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  },
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -16 16 12 16 minecraft:desert"
+   ]
+  }
+ ],
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "fillbiome -16 0 -16 16 12 16 minecraft:plains"
+ ],
+ "loose": true
+}

@@ -1,0 +1,2495 @@
+{
+ "name": "own_actions",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 45
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -60.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 12,
+   "pitch": -30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 24
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:water_bucket"
+   ]
+  },
+  {
+   "tick": 46,
+   "server_close": true
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:lava_bucket"
+   ]
+  },
+  {
+   "tick": 83,
+   "server_close": true
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:powder_snow_bucket"
+   ]
+  },
+  {
+   "tick": 120,
+   "server_close": true
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:cod_bucket"
+   ]
+  },
+  {
+   "tick": 157,
+   "server_close": true
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:salmon_bucket"
+   ]
+  },
+  {
+   "tick": 194,
+   "server_close": true
+  },
+  {
+   "tick": 195,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:pufferfish_bucket"
+   ]
+  },
+  {
+   "tick": 231,
+   "server_close": true
+  },
+  {
+   "tick": 232,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:tropical_fish_bucket"
+   ]
+  },
+  {
+   "tick": 268,
+   "server_close": true
+  },
+  {
+   "tick": 269,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:axolotl_bucket"
+   ]
+  },
+  {
+   "tick": 305,
+   "server_close": true
+  },
+  {
+   "tick": 306,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:tadpole_bucket"
+   ]
+  },
+  {
+   "tick": 342,
+   "server_close": true
+  },
+  {
+   "tick": 343,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:water",
+    "item replace entity @p weapon.mainhand with minecraft:bucket"
+   ]
+  },
+  {
+   "tick": 379,
+   "server_close": true
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:lava",
+    "item replace entity @p weapon.mainhand with minecraft:bucket"
+   ]
+  },
+  {
+   "tick": 416,
+   "server_close": true
+  },
+  {
+   "tick": 417,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:powder_snow",
+    "item replace entity @p weapon.mainhand with minecraft:bucket"
+   ]
+  },
+  {
+   "tick": 453,
+   "server_close": true
+  },
+  {
+   "tick": 454,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:water_cauldron[level=3]",
+    "item replace entity @p weapon.mainhand with minecraft:bucket"
+   ]
+  },
+  {
+   "tick": 490,
+   "server_close": true
+  },
+  {
+   "tick": 491,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:lava_cauldron",
+    "item replace entity @p weapon.mainhand with minecraft:bucket"
+   ]
+  },
+  {
+   "tick": 527,
+   "server_close": true
+  },
+  {
+   "tick": 528,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:powder_snow_cauldron[level=3]",
+    "item replace entity @p weapon.mainhand with minecraft:bucket"
+   ]
+  },
+  {
+   "tick": 564,
+   "server_close": true
+  },
+  {
+   "tick": 565,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:cauldron",
+    "item replace entity @p weapon.mainhand with minecraft:water_bucket"
+   ]
+  },
+  {
+   "tick": 601,
+   "server_close": true
+  },
+  {
+   "tick": 602,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:cauldron",
+    "item replace entity @p weapon.mainhand with minecraft:lava_bucket"
+   ]
+  },
+  {
+   "tick": 638,
+   "server_close": true
+  },
+  {
+   "tick": 639,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:cauldron",
+    "item replace entity @p weapon.mainhand with minecraft:powder_snow_bucket"
+   ]
+  },
+  {
+   "tick": 675,
+   "server_close": true
+  },
+  {
+   "tick": 676,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:water",
+    "item replace entity @p weapon.mainhand with minecraft:glass_bottle"
+   ]
+  },
+  {
+   "tick": 712,
+   "server_close": true
+  },
+  {
+   "tick": 713,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:water_cauldron[level=3]",
+    "item replace entity @p weapon.mainhand with minecraft:glass_bottle"
+   ]
+  },
+  {
+   "tick": 749,
+   "server_close": true
+  },
+  {
+   "tick": 750,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:cauldron",
+    "item replace entity @p weapon.mainhand with minecraft:potion[potion_contents=\"water\"]"
+   ]
+  },
+  {
+   "tick": 786,
+   "server_close": true
+  },
+  {
+   "tick": 787,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:dirt",
+    "item replace entity @p weapon.mainhand with minecraft:potion[potion_contents=\"water\"]"
+   ]
+  },
+  {
+   "tick": 823,
+   "server_close": true
+  },
+  {
+   "tick": 824,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:netherrack",
+    "item replace entity @p weapon.mainhand with minecraft:flint_and_steel"
+   ]
+  },
+  {
+   "tick": 860,
+   "server_close": true
+  },
+  {
+   "tick": 861,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:campfire[lit=false]",
+    "item replace entity @p weapon.mainhand with minecraft:flint_and_steel"
+   ]
+  },
+  {
+   "tick": 897,
+   "server_close": true
+  },
+  {
+   "tick": 898,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:candle[lit=false]",
+    "item replace entity @p weapon.mainhand with minecraft:flint_and_steel"
+   ]
+  },
+  {
+   "tick": 934,
+   "server_close": true
+  },
+  {
+   "tick": 935,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:tnt",
+    "item replace entity @p weapon.mainhand with minecraft:flint_and_steel"
+   ]
+  },
+  {
+   "tick": 971,
+   "server_close": true
+  },
+  {
+   "tick": 972,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:netherrack",
+    "item replace entity @p weapon.mainhand with minecraft:fire_charge"
+   ]
+  },
+  {
+   "tick": 1008,
+   "server_close": true
+  },
+  {
+   "tick": 1009,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:campfire[lit=false]",
+    "item replace entity @p weapon.mainhand with minecraft:fire_charge"
+   ]
+  },
+  {
+   "tick": 1045,
+   "server_close": true
+  },
+  {
+   "tick": 1046,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:campfire[lit=true]",
+    "item replace entity @p weapon.mainhand with minecraft:iron_shovel"
+   ]
+  },
+  {
+   "tick": 1082,
+   "server_close": true
+  },
+  {
+   "tick": 1083,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:grass_block",
+    "item replace entity @p weapon.mainhand with minecraft:iron_shovel"
+   ]
+  },
+  {
+   "tick": 1119,
+   "server_close": true
+  },
+  {
+   "tick": 1120,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:dirt",
+    "item replace entity @p weapon.mainhand with minecraft:iron_hoe"
+   ]
+  },
+  {
+   "tick": 1156,
+   "server_close": true
+  },
+  {
+   "tick": 1157,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_log",
+    "item replace entity @p weapon.mainhand with minecraft:iron_axe"
+   ]
+  },
+  {
+   "tick": 1193,
+   "server_close": true
+  },
+  {
+   "tick": 1194,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:waxed_copper_block",
+    "item replace entity @p weapon.mainhand with minecraft:iron_axe"
+   ]
+  },
+  {
+   "tick": 1230,
+   "server_close": true
+  },
+  {
+   "tick": 1231,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:oxidized_copper",
+    "item replace entity @p weapon.mainhand with minecraft:iron_axe"
+   ]
+  },
+  {
+   "tick": 1267,
+   "server_close": true
+  },
+  {
+   "tick": 1268,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:copper_block",
+    "item replace entity @p weapon.mainhand with minecraft:honeycomb 4"
+   ]
+  },
+  {
+   "tick": 1304,
+   "server_close": true
+  },
+  {
+   "tick": 1305,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:grass_block",
+    "item replace entity @p weapon.mainhand with minecraft:bone_meal 4"
+   ]
+  },
+  {
+   "tick": 1341,
+   "server_close": true
+  },
+  {
+   "tick": 1342,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:pumpkin",
+    "item replace entity @p weapon.mainhand with minecraft:shears"
+   ]
+  },
+  {
+   "tick": 1378,
+   "server_close": true
+  },
+  {
+   "tick": 1379,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:beehive[honey_level=5]",
+    "item replace entity @p weapon.mainhand with minecraft:shears"
+   ]
+  },
+  {
+   "tick": 1415,
+   "server_close": true
+  },
+  {
+   "tick": 1416,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:beehive[honey_level=5]",
+    "item replace entity @p weapon.mainhand with minecraft:glass_bottle"
+   ]
+  },
+  {
+   "tick": 1452,
+   "server_close": true
+  },
+  {
+   "tick": 1453,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_sign",
+    "item replace entity @p weapon.mainhand with minecraft:honeycomb 4"
+   ]
+  },
+  {
+   "tick": 1489,
+   "server_close": true
+  },
+  {
+   "tick": 1490,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:jukebox",
+    "item replace entity @p weapon.mainhand with minecraft:music_disc_cat"
+   ]
+  },
+  {
+   "tick": 1526,
+   "server_close": true
+  },
+  {
+   "tick": 1527,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:jukebox",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1563,
+   "server_close": true
+  },
+  {
+   "tick": 1564,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:note_block",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1600,
+   "server_close": true
+  },
+  {
+   "tick": 1601,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:bell[attachment=floor]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1637,
+   "server_close": true
+  },
+  {
+   "tick": 1638,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:oak_door[half=upper]",
+    "setblock 0 4 2 minecraft:oak_door[half=lower]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1674,
+   "server_close": true
+  },
+  {
+   "tick": 1675,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:iron_door[half=upper]",
+    "setblock 0 4 2 minecraft:iron_door[half=lower]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1711,
+   "server_close": true
+  },
+  {
+   "tick": 1712,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:copper_door[half=upper]",
+    "setblock 0 4 2 minecraft:copper_door[half=lower]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1748,
+   "server_close": true
+  },
+  {
+   "tick": 1749,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:crimson_door[half=upper]",
+    "setblock 0 4 2 minecraft:crimson_door[half=lower]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1785,
+   "server_close": true
+  },
+  {
+   "tick": 1786,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:cherry_door[half=upper]",
+    "setblock 0 4 2 minecraft:cherry_door[half=lower]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1822,
+   "server_close": true
+  },
+  {
+   "tick": 1823,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:bamboo_door[half=upper]",
+    "setblock 0 4 2 minecraft:bamboo_door[half=lower]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1859,
+   "server_close": true
+  },
+  {
+   "tick": 1860,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_trapdoor",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1896,
+   "server_close": true
+  },
+  {
+   "tick": 1897,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:copper_trapdoor",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1933,
+   "server_close": true
+  },
+  {
+   "tick": 1934,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_fence_gate",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 1970,
+   "server_close": true
+  },
+  {
+   "tick": 1971,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:crimson_fence_gate",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2007,
+   "server_close": true
+  },
+  {
+   "tick": 2008,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone_button[face=floor]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2044,
+   "server_close": true
+  },
+  {
+   "tick": 2045,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_button[face=floor]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2081,
+   "server_close": true
+  },
+  {
+   "tick": 2082,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:lever[face=floor]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2118,
+   "server_close": true
+  },
+  {
+   "tick": 2119,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:lever[face=floor,powered=true]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2155,
+   "server_close": true
+  },
+  {
+   "tick": 2156,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:repeater",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2192,
+   "server_close": true
+  },
+  {
+   "tick": 2193,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:comparator",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2229,
+   "server_close": true
+  },
+  {
+   "tick": 2230,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:daylight_detector",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2266,
+   "server_close": true
+  },
+  {
+   "tick": 2267,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:cake",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2303,
+   "server_close": true
+  },
+  {
+   "tick": 2304,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:flower_pot",
+    "item replace entity @p weapon.mainhand with minecraft:poppy 4"
+   ]
+  },
+  {
+   "tick": 2340,
+   "server_close": true
+  },
+  {
+   "tick": 2341,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:composter",
+    "item replace entity @p weapon.mainhand with minecraft:wheat_seeds 4"
+   ]
+  },
+  {
+   "tick": 2377,
+   "server_close": true
+  },
+  {
+   "tick": 2378,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:chiseled_bookshelf[facing=north]",
+    "item replace entity @p weapon.mainhand with minecraft:book 4"
+   ]
+  },
+  {
+   "tick": 2414,
+   "server_close": true
+  },
+  {
+   "tick": 2415,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:decorated_pot",
+    "item replace entity @p weapon.mainhand with minecraft:stick 4"
+   ]
+  },
+  {
+   "tick": 2451,
+   "server_close": true
+  },
+  {
+   "tick": 2452,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:barrel",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2488,
+   "server_close": true
+  },
+  {
+   "tick": 2489,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:chest",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2525,
+   "server_close": true
+  },
+  {
+   "tick": 2526,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:ender_chest",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2562,
+   "server_close": true
+  },
+  {
+   "tick": 2563,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:shulker_box",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2599,
+   "server_close": true
+  },
+  {
+   "tick": 2600,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:lectern[facing=north]",
+    "item replace entity @p weapon.mainhand with minecraft:writable_book"
+   ]
+  },
+  {
+   "tick": 2636,
+   "server_close": true
+  },
+  {
+   "tick": 2637,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:dragon_egg",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2673,
+   "server_close": true
+  },
+  {
+   "tick": 2674,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:candle[lit=true]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 2710,
+   "server_close": true
+  },
+  {
+   "tick": 2711,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:respawn_anchor",
+    "item replace entity @p weapon.mainhand with minecraft:glowstone 4"
+   ]
+  },
+  {
+   "tick": 2747,
+   "server_close": true
+  },
+  {
+   "tick": 2748,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:end_portal_frame",
+    "item replace entity @p weapon.mainhand with minecraft:ender_eye"
+   ]
+  },
+  {
+   "tick": 2784,
+   "server_close": true
+  },
+  {
+   "tick": 2785,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:snowball 4"
+   ]
+  },
+  {
+   "tick": 2821,
+   "server_close": true
+  },
+  {
+   "tick": 2822,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:egg 4"
+   ]
+  },
+  {
+   "tick": 2858,
+   "server_close": true
+  },
+  {
+   "tick": 2859,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:ender_pearl"
+   ]
+  },
+  {
+   "tick": 2895,
+   "server_close": true
+  },
+  {
+   "tick": 2896,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:experience_bottle"
+   ]
+  },
+  {
+   "tick": 2932,
+   "server_close": true
+  },
+  {
+   "tick": 2933,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:splash_potion"
+   ]
+  },
+  {
+   "tick": 2969,
+   "server_close": true
+  },
+  {
+   "tick": 2970,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:lingering_potion"
+   ]
+  },
+  {
+   "tick": 3006,
+   "server_close": true
+  },
+  {
+   "tick": 3007,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:wind_charge"
+   ]
+  },
+  {
+   "tick": 3043,
+   "server_close": true
+  },
+  {
+   "tick": 3044,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:firework_rocket"
+   ]
+  },
+  {
+   "tick": 3080,
+   "server_close": true
+  },
+  {
+   "tick": 3081,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:fishing_rod"
+   ]
+  },
+  {
+   "tick": 3117,
+   "server_close": true
+  },
+  {
+   "tick": 3118,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:iron_helmet"
+   ]
+  },
+  {
+   "tick": 3154,
+   "server_close": true
+  },
+  {
+   "tick": 3155,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:elytra"
+   ]
+  },
+  {
+   "tick": 3191,
+   "server_close": true
+  },
+  {
+   "tick": 3192,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:carved_pumpkin"
+   ]
+  },
+  {
+   "tick": 3228,
+   "server_close": true
+  },
+  {
+   "tick": 3229,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:goat_horn[instrument=\"minecraft:ponder_goat_horn\"]"
+   ]
+  },
+  {
+   "tick": 3265,
+   "server_close": true
+  },
+  {
+   "tick": 3266,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:goat_horn[instrument=\"minecraft:dream_goat_horn\"]"
+   ]
+  },
+  {
+   "tick": 3302,
+   "server_close": true
+  },
+  {
+   "tick": 3303,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:ender_eye"
+   ]
+  },
+  {
+   "tick": 3339,
+   "server_close": true
+  },
+  {
+   "tick": 3340,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:spyglass"
+   ]
+  },
+  {
+   "tick": 3376,
+   "server_close": true
+  },
+  {
+   "tick": 3377,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:shield"
+   ]
+  },
+  {
+   "tick": 3413,
+   "server_close": true
+  },
+  {
+   "tick": 3414,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:trident"
+   ]
+  },
+  {
+   "tick": 3450,
+   "server_close": true
+  },
+  {
+   "tick": 3451,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:bow"
+   ]
+  },
+  {
+   "tick": 3487,
+   "server_close": true
+  },
+  {
+   "tick": 3488,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:crossbow"
+   ]
+  },
+  {
+   "tick": 3524,
+   "server_close": true
+  },
+  {
+   "tick": 3525,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:iron_spear"
+   ]
+  },
+  {
+   "tick": 3561,
+   "server_close": true
+  },
+  {
+   "tick": 3562,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:wooden_spear"
+   ]
+  },
+  {
+   "tick": 3598,
+   "server_close": true
+  },
+  {
+   "tick": 3599,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:brush"
+   ]
+  },
+  {
+   "tick": 3635,
+   "server_close": true
+  },
+  {
+   "tick": 3636,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:air",
+    "item replace entity @p weapon.mainhand with minecraft:iron_spear"
+   ]
+  },
+  {
+   "tick": 3672,
+   "server_close": true
+  },
+  {
+   "tick": 3673,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:air",
+    "item replace entity @p weapon.mainhand with minecraft:wooden_spear"
+   ]
+  },
+  {
+   "tick": 3709,
+   "server_close": true
+  },
+  {
+   "tick": 3710,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:air",
+    "item replace entity @p weapon.mainhand with minecraft:iron_sword"
+   ]
+  },
+  {
+   "tick": 3746,
+   "server_close": true
+  },
+  {
+   "tick": 3747,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 5 2 minecraft:air",
+    "setblock 0 4 2 minecraft:air",
+    "item replace entity @p weapon.mainhand with minecraft:mace"
+   ]
+  },
+  {
+   "tick": 3783,
+   "server_close": true
+  }
+ ],
+ "received_wire": true,
+ "play_packets": true,
+ "held_state": true,
+ "loose": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ]
+}
