@@ -40,16 +40,38 @@ fn terrain(cx: i32, cz: i32) -> Section {
 }
 
 fn world_with(sections: impl Fn(i32, i32) -> Section, radius: i32) -> World {
+    stacked_world(|cx, y, cz| (y == 0).then(|| sections(cx, cz)), radius)
+}
+
+fn stacked_world(sections: impl Fn(i32, usize, i32) -> Option<Section>, radius: i32) -> World {
     let mut world = World::new();
     for cx in -radius..=radius {
         for cz in -radius..=radius {
             let mut column = Column::empty();
-            column.sections[0] = Some(sections(cx, cz));
+            for (y, section) in column.sections.iter_mut().enumerate() {
+                *section = sections(cx, y, cz);
+            }
             world.insert_column(ColumnPos { x: cx, z: cz }, column);
         }
     }
     world.compute_light();
     world
+}
+
+/// The section with the origin in the middle of three layers of the same blocks.
+fn deep_inside(state: BlockState) -> (World, SectionPos) {
+    let world = stacked_world(|_, y, _| (y < 3).then(|| section_from(|_, _, _| state)), 1);
+    (world, SectionPos { x: 0, y: 1, z: 0 })
+}
+
+fn biome_colors() -> Option<&'static BiomeColors> {
+    let map = || mako_assets::Image {
+        width: 256,
+        height: 256,
+        rgba: (0..256 * 256 * 4).map(|i| (i % 251) as u8).collect(),
+    };
+    let colors = BiomeColors::from_images(&map(), &map())?;
+    Some(Box::leak(Box::new(colors)))
 }
 
 const ORIGIN: SectionPos = SectionPos { x: 0, y: 0, z: 0 };
@@ -79,15 +101,9 @@ fn terrain_section(bencher: Bencher) {
 
 #[divan::bench]
 fn terrain_section_with_biome_colors(bencher: Bencher) {
-    let map = || mako_assets::Image {
-        width: 256,
-        height: 256,
-        rgba: (0..256 * 256 * 4).map(|i| (i % 251) as u8).collect(),
-    };
-    let Some(colors) = BiomeColors::from_images(&map(), &map()) else {
+    let Some(colors) = biome_colors() else {
         return;
     };
-    let colors: &'static BiomeColors = Box::leak(Box::new(colors));
     let world = world_with(terrain, 1);
     let mut mesher = Mesher::new().with_biome_colors(colors);
     bencher.bench_local(|| mesher.mesh_section(black_box(&world), ORIGIN));
@@ -98,6 +114,60 @@ fn all_air_section(bencher: Bencher) {
     let world = world_with(|_, _| Section::empty(), 1);
     let mut mesher = Mesher::new();
     bencher.bench_local(|| mesher.mesh_section(black_box(&world), ORIGIN));
+}
+
+#[divan::bench]
+fn buried_stone_section(bencher: Bencher) {
+    let (world, pos) = deep_inside(BlockState::new(1, 0));
+    let mut mesher = Mesher::new();
+    bencher.bench_local(|| mesher.mesh_section(black_box(&world), pos));
+}
+
+#[divan::bench]
+fn deep_ocean_section(bencher: Bencher) {
+    let (world, pos) = deep_inside(BlockState::new(9, 0));
+    let mut mesher = Mesher::new();
+    bencher.bench_local(|| mesher.mesh_section(black_box(&world), pos));
+}
+
+#[divan::bench]
+fn ocean_surface_section(bencher: Bencher) {
+    let water = |y: usize| BlockState::new(if y < 14 { 9 } else { 0 }, 0);
+    let world = world_with(|_, _| section_from(|_, y, _| water(y)), 1);
+    let mut mesher = Mesher::new();
+    bencher.bench_local(|| mesher.mesh_section(black_box(&world), ORIGIN));
+}
+
+/// Above y 64 the grass colour changes with the height.
+#[divan::bench]
+fn mountain_section_with_biome_colors(bencher: Bencher) {
+    let Some(colors) = biome_colors() else {
+        return;
+    };
+    let world = stacked_world(|cx, y, cz| (y == 6).then(|| terrain(cx, cz)), 1);
+    let mut mesher = Mesher::new().with_biome_colors(colors);
+    let pos = SectionPos { x: 0, y: 6, z: 0 };
+    bencher.bench_local(|| mesher.mesh_section(black_box(&world), pos));
+}
+
+#[divan::bench]
+fn leaves_section(bencher: Bencher) {
+    let state = |x: usize, y: usize, z: usize| match (x * 7 + y * 5 + z * 3) % 16 {
+        0 => BlockState::AIR,
+        1 => BlockState::new(17, 0),
+        _ => BlockState::new(18, 0),
+    };
+    let world = world_with(|_, _| section_from(state), 1);
+    let mut mesher = Mesher::new();
+    bencher.bench_local(|| mesher.mesh_section(black_box(&world), ORIGIN));
+}
+
+/// What a block change costs on the main thread.
+#[divan::bench]
+fn one_section_after_a_block_change(bencher: Bencher) {
+    let world = world_with(terrain, 1);
+    let dirty = vec![ORIGIN];
+    bencher.bench_local(|| mesh_sections(black_box(&world), black_box(&dirty)));
 }
 
 #[divan::bench]

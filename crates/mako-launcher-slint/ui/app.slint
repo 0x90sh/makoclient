@@ -56,7 +56,7 @@ export component AppWindow inherits Window {
 
     title: root.studio-only ? "Theme Studio" : root.product-name;
     icon: @image-url("../../../launcher/assets/mark.svg");
-    no-frame: true;
+    no-frame: !Theme.native-title-bar;
     resize-border-width: 6px;
     // The studio's own window is wider, so its live preview shows the launcher close to its real size.
     preferred-width: root.studio-only ? 1600px : 1180px;
@@ -108,7 +108,7 @@ export component AppWindow inherits Window {
             }
 
             AccountMenu {
-                x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.width;
+                x: root.width - (Theme.native-title-bar ? 0px : 138px) - 0.25 * Theme.rem - Theme.rem - self.width;
                 y: (Theme.bar + 2.5 * Theme.rem) / 2 + 0.5 * Theme.rem;
             }
         }
