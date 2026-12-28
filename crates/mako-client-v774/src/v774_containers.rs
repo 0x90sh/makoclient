@@ -4434,6 +4434,43 @@ mod tests {
         assert_eq!(cost.get(7, ""), "7");
     }
 
+    /// `1.21.11-menu-titles`, oracle run 52196753900: `hex` and `nested`.
+    #[test]
+    fn a_title_keeps_its_colours_and_is_dark_grey_without_one() {
+        let text = |text: &str, more: Vec<(&str, Nbt)>| {
+            let mut fields = vec![("text".to_string(), Nbt::String(text.into()))];
+            fields.extend(
+                more.into_iter()
+                    .map(|(key, value)| (key.to_string(), value)),
+            );
+            Nbt::Compound(fields)
+        };
+        let shop = text(
+            "Shop ",
+            vec![
+                ("color", Nbt::String("#ff8800".into())),
+                ("bold", Nbt::Byte(1)),
+            ],
+        );
+        let title = text(
+            "",
+            vec![("extra", Nbt::List(vec![shop, text("/3", Vec::new())]))],
+        );
+        for (menu, handled) in [(2, true), (12, false)] {
+            let mut inventory = InventoryState::default();
+            inventory.open_screen(&OpenScreen {
+                container_id: 1,
+                kind: menu,
+                title: title.clone(),
+            });
+            let mut screen = ContainerScreen::new();
+            assert_eq!(screen.open(&inventory, &HashMap::new()), handled);
+            let spans = screen.title().iter().filter(|span| !span.text.is_empty());
+            let spans: Vec<_> = spans.map(|s| (&*s.text, s.color, s.bold)).collect();
+            assert_eq!(spans, [("Shop ", 0xff_8800, true), ("/3", TEXT, false)]);
+        }
+    }
+
     #[test]
     fn titles_come_from_the_open_screen_packet() {
         let (screen, inventory) = opened(20);
