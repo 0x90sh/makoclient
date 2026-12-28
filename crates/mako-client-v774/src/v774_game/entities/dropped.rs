@@ -2,21 +2,29 @@
 //! block, bobbing and spinning slowly. Each distinct item is baked once with
 //! the held-item baker and kept in one cell of a small ring of texture cells.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldSprite, HeldTexture, Image, ItemDisplay};
-use mako_physics_v774::ProjectileKind;
+use mako_assets::{
+    HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, ItemDisplay, TINT_STACK,
+};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
-use mako_render::v774::hand::{display_matrix, held_quads};
+use mako_render::Frustum;
+use mako_render::v774::hand::{COLOURED_PART, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
+use super::hanging;
+use super::kinds::{ById, Kind, Role};
 use super::projectiles::thrown_item;
+use super::vehicles::{Content, STATE_PREFIX};
+use super::worn_head::HeadKind;
 use super::{glint_slot, held_item_slot};
+use crate::v774_displays::box_in_view;
 use crate::v774_hand::{hand_model, push_item, split_colour};
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
@@ -169,21 +177,234 @@ pub struct ItemLook {
     pub brightness: f32,
 }
 
+/// The display contexts of an item display, 0 (none) to 8 (fixed).
+const CONTEXTS: usize = 9;
+
+/// An item or block model, taken from the jar once, with what drawing it needs every frame.
+struct Baked {
+    key: Box<str>,
+    /// `None` when the jar has no such model.
+    sprite: Option<HeldSprite>,
+    skull: Option<HeadKind>,
+    trident: bool,
+    /// [`context_matrix`] of every display context.
+    contexts: [Mat4; CONTEXTS],
+    /// [`held_matrix`] against the right and the left arm.
+    held: [Mat4; 2],
+    /// The middle and half the size of the box around the quads; an entity model has none.
+    bounds: Option<(Vec3, Vec3)>,
+    /// See [`closed`].
+    closed: bool,
+    slot: Option<u16>,
+}
+
+impl Baked {
+    fn new(key: &str, mut sprite: Option<HeldSprite>) -> Self {
+        if let Some(sprite) = &mut sprite {
+            crop_atlas(sprite);
+        }
+        let known = sprite.as_ref();
+        let special = known.and_then(|sprite| sprite.special.as_ref());
+        Self {
+            key: key.into(),
+            skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
+            trident: special.is_some_and(|special| special.kind == "trident"),
+            contexts: std::array::from_fn(|context| {
+                known.map_or(Mat4::IDENTITY, |sprite| {
+                    context_matrix(sprite, context as u8)
+                })
+            }),
+            held: [false, true].map(|left| {
+                known.map_or(Mat4::IDENTITY, |sprite| {
+                    held_matrix(sprite, Mat4::IDENTITY, left)
+                })
+            }),
+            bounds: known.and_then(bounds),
+            closed: known.is_some_and(closed),
+            sprite,
+            slot: None,
+        }
+    }
+
+    /// Whether the model placed by `matrix` may be on the screen of `viewer`.
+    fn in_view(&self, matrix: &Mat4, viewer: Option<Onlooker>) -> bool {
+        match (self.bounds, viewer) {
+            (Some((middle, half)), Some(viewer)) => box_in_view(matrix, middle, half, &viewer.view),
+            _ => true,
+        }
+    }
+
+    /// Whether the model placed by `matrix` has `eye` in it, who then sees its inside.
+    fn surrounds(&self, matrix: &Mat4, eye: Vec3) -> bool {
+        self.bounds.is_some_and(|(middle, half)| {
+            let back = matrix.inverse();
+            let sway = back.x_axis.truncate().abs()
+                + back.y_axis.truncate().abs()
+                + back.z_axis.truncate().abs();
+            let from_middle = (back.transform_point3(eye) - middle).abs();
+            from_middle.cmple(half + sway * SIDE_SWAY).all()
+        })
+    }
+
+    /// The model and its texture cell, once it has both.
+    fn drawable(&self) -> Option<(&HeldSprite, u16)> {
+        Some((self.sprite.as_ref()?, self.slot?))
+    }
+}
+
+fn bounds(sprite: &HeldSprite) -> Option<(Vec3, Vec3)> {
+    if sprite.special.is_some() {
+        return None;
+    }
+    let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
+    let (low, high) = corners
+        .map(Vec3::from)
+        .map(|corner| (corner, corner))
+        .reduce(|(low, high), (corner, _)| (low.min(corner), high.max(corner)))?;
+    Some(((low + high) * 0.5, (high - low) * 0.5))
+}
+
+/// Whether a model hides its own inside, so nobody sees its sides from behind: an icon cut out
+/// with its edges, or a box of six faces, in both cases without see-through texels.
+fn closed(sprite: &HeldSprite) -> bool {
+    let HeldModel { quads, block, .. } = &sprite.model;
+    let Some((middle, half)) = bounds(sprite) else {
+        return false;
+    };
+    let sides = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| [axis, -axis]);
+    let has_side = |side: &Vec3| {
+        quads
+            .iter()
+            .any(|quad| Vec3::from(quad.normal).dot(*side) > 0.999)
+    };
+    if !sides.as_flattened().iter().all(has_side) {
+        return false;
+    }
+    let whole = |quad: &HeldQuad| covers_box_side(quad, middle, half);
+    if *block && !(quads.len() == 6 && half.min_element() > 1e-3 && quads.iter().all(whole)) {
+        return false;
+    }
+    let fine = |alpha: u8| alpha == 255 || (alpha == 0 && !block);
+    quads
+        .iter()
+        .all(|quad| alphas(&sprite.atlas, quad.uv).all(|alpha| alpha.is_some_and(fine)))
+}
+
+/// Whether the quad is the whole side of the box around `middle` that its normal points out of.
+fn covers_box_side(quad: &HeldQuad, middle: Vec3, half: Vec3) -> bool {
+    let normal = Vec3::from(quad.normal);
+    let [a, b, c, d] = quad.corners.map(|corner| Vec3::from(corner) - middle);
+    let at_corner = |v: Vec3| v.abs().abs_diff_eq(half, 1e-3);
+    let on_side = |v: Vec3| (v.dot(normal) - half.dot(normal.abs())).abs() < 1e-3;
+    [a, b, c, d].into_iter().all(|v| at_corner(v) && on_side(v))
+        && (a + c).abs_diff_eq(b + d, 1e-3)
+        && !a.abs_diff_eq(b, 1e-3)
+        && !b.abs_diff_eq(c, 1e-3)
+}
+
+/// The alphas of the texels a quad shows, `None` for one outside of the sheet.
+fn alphas(atlas: &Image, uv: [[f32; 2]; 4]) -> impl Iterator<Item = Option<u8>> + '_ {
+    let range = |axis: usize| {
+        let low = uv.iter().map(|at| at[axis]).fold(f32::MAX, f32::min);
+        let high = uv.iter().map(|at| at[axis]).fold(0.0, f32::max);
+        let first = low.max(0.0) as usize;
+        first..(high.ceil() as usize).max(first + 1)
+    };
+    let (columns, width) = (range(0), atlas.width as usize);
+    range(1).flat_map(move |y| {
+        columns.clone().map(move |x| {
+            let at = (y * width + x) * 4 + 3;
+            atlas.rgba.get(at).copied().filter(|_| x < width)
+        })
+    })
+}
+
+/// Cuts the sheet of a model down to the part its quads show: it has room for 36 textures, and
+/// most items have one.
+fn crop_atlas(sprite: &mut HeldSprite) {
+    if sprite.special.is_some() {
+        return;
+    }
+    let mut used = [0u32; 2];
+    for uv in sprite.model.quads.iter().flat_map(|quad| quad.uv) {
+        for (size, at) in used.iter_mut().zip(uv) {
+            *size = (*size).max(at.ceil() as u32 + 1);
+        }
+    }
+    let atlas = &mut sprite.atlas;
+    let (width, height) = (used[0].min(atlas.width), used[1].min(atlas.height));
+    let row = atlas.width as usize * 4;
+    if width == 0 || height == 0 || atlas.rgba.len() != row * atlas.height as usize {
+        return;
+    }
+    let rgba = atlas
+        .rgba
+        .chunks_exact(row)
+        .take(height as usize)
+        .flat_map(|line| &line[..width as usize * 4])
+        .copied()
+        .collect();
+    *atlas = Image {
+        width,
+        height,
+        rgba,
+    };
+}
+
+/// The models baked so far, by the key they are baked under and by block state.
+#[derive(Default)]
+struct Models {
+    baked: Vec<Baked>,
+    keys: FxHashMap<Box<str>, usize>,
+    /// By block state and which of the models its position picks between.
+    states: FxHashMap<(i32, usize), usize>,
+}
+
+impl Models {
+    fn named(&self, key: &str) -> Option<&Baked> {
+        self.keys.get(key).map(|&id| &self.baked[id])
+    }
+
+    fn of_state(&self, state: i32, choice: usize) -> Option<&Baked> {
+        self.states.get(&(state, choice)).map(|&id| &self.baked[id])
+    }
+}
+
 #[derive(Default)]
 pub struct DroppedItems {
-    baked: FxHashMap<String, Option<HeldSprite>>,
-    resident: FxHashMap<String, u16>,
-    ring: [Option<(String, u64)>; ITEM_RING_SLOTS],
+    kinds: ById<Kind>,
+    models: Models,
+    /// The model in each cell and the last frame it was wanted in.
+    ring: [Option<(usize, u64)>; ITEM_RING_SLOTS],
     frame: u64,
+    /// The frame in which every cell was found taken.
+    full: Option<u64>,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
     /// Where the textures `quads` show lie in their atlas.
     textures: Arc<[HeldTexture]>,
-    /// Scratch for the `state:<id>` key of a block display.
-    key: String,
+    viewer: Option<Onlooker>,
 }
 
+/// Who the models are drawn for, to leave out what they cannot see.
+#[derive(Clone, Copy)]
+pub struct Onlooker {
+    /// The camera, relative to the render origin.
+    pub eye: Vec3,
+    /// See [`crate::v774_displays::wide_view`].
+    pub view: Frustum,
+}
+
+/// How far behind a side the camera must be before the side is left out: the drawn view bobs
+/// around it by less.
+const SIDE_SWAY: f32 = 0.25;
+
 impl DroppedItems {
+    /// Leaves out what `viewer` cannot see from now on, or nothing.
+    pub fn look_from(&mut self, viewer: Option<Onlooker>) {
+        self.viewer = viewer;
+    }
+
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
     pub fn prepare(
@@ -195,6 +416,7 @@ impl DroppedItems {
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.frame += 1;
+        self.kinds.begin();
         for entity in world.entities.iter() {
             let distance: f64 = entity
                 .position
@@ -219,82 +441,93 @@ impl DroppedItems {
                     self.ensure(hand_model(&name), bake);
                 }
             }
-            let Some(kind) = world.entity_name(entity.id) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(kind) = self.kinds.get(entity.kind, name, Kind::of) else {
                 continue;
             };
-            if let Some(state) = super::carried_block(kind, entity) {
-                let key = self.state_key(state);
-                self.ensure(&key, bake);
-                self.key = key;
-            }
-            if kind == super::fishing::BOBBER {
-                self.ensure(super::fishing::CAST_ROD, bake);
-            }
-            if let Some(model) = super::vehicles::content(kind, entity) {
-                self.ensure(&model, bake);
-            }
-            match super::falling::block_of(kind, entity) {
-                Some(None) => self.ensure(super::vehicles::TNT, bake),
-                Some(Some(state)) => {
-                    let key = self.choice_key(state, variant(entity.id));
-                    self.ensure(&key, bake);
-                    self.key = key;
+            if kind.cart
+                && let Some(content) =
+                    name().and_then(|name| super::vehicles::content(name, entity))
+            {
+                match content {
+                    Content::State(state) => self.ensure_state(state, 0, bake),
+                    Content::Model(model) => self.ensure(model, bake),
                 }
-                None => {}
             }
-            let item = if kind == ITEM_ENTITY {
-                stack_of(entity).and_then(|stack| super::item_look(world, stack))
-            } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
-                thrown_item(world, entity, kind).map(Into::into)
-            } else if matches!(
-                super::hanging::kind_of(kind),
-                Some(super::hanging::Kind::ItemFrame | super::hanging::Kind::GlowItemFrame)
-            ) {
-                super::hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
-            } else {
-                super::shot_objects::item(world, entity, kind).map(Into::into)
+            let item: Option<Cow<'_, str>> = match kind.role {
+                Role::Item => stack_of(entity).and_then(|stack| super::item_look(world, stack)),
+                Role::Projectile(kind) if kind.is_item() => name()
+                    .and_then(|name| thrown_item(world, entity, name))
+                    .map(Into::into),
+                Role::Hanging(hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame) => {
+                    hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
+                }
+                Role::Display(display::Kind::Item) => {
+                    let look =
+                        display::item(entity).and_then(|(stack, _)| super::item_look(world, stack));
+                    if let Some(name) = look {
+                        self.ensure(&name, bake);
+                        self.ensure(hand_model(&name), bake);
+                    }
+                    None
+                }
+                Role::Falling(kind) => {
+                    match super::falling::block_of(kind, entity) {
+                        Some(state) => self.ensure_state(state, variant(entity.id), bake),
+                        None => self.ensure(super::vehicles::TNT, bake),
+                    }
+                    None
+                }
+                Role::Display(display::Kind::Block) => {
+                    if let Some(state) = display::block_state(entity) {
+                        self.ensure_state(state, 0, bake);
+                    }
+                    None
+                }
+                Role::Mob(_) => {
+                    let block = name().and_then(|name| super::carried_block(name, entity));
+                    if let Some(state) = block {
+                        self.ensure_state(state, 0, bake);
+                    }
+                    None
+                }
+                Role::Other => match name() {
+                    Some(super::fishing::BOBBER) => {
+                        self.ensure(super::fishing::CAST_ROD, bake);
+                        None
+                    }
+                    name => name
+                        .and_then(|name| super::shot_objects::item(world, entity, name))
+                        .map(Into::into),
+                },
+                _ => None,
             };
             if let Some(name) = item {
                 self.ensure(&name, bake);
             }
-            match display::kind_of(kind) {
-                Some(display::Kind::Item) => {
-                    if let Some((stack, _)) = display::item(entity)
-                        && let Some(name) = super::item_look(world, stack)
-                    {
-                        self.ensure(&name, bake);
-                        self.ensure(hand_model(&name), bake);
-                    }
+        }
+    }
+
+    /// [`Self::ensure`] for the `choice`th model of a block state.
+    fn ensure_state(
+        &mut self,
+        state: i32,
+        choice: usize,
+        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+    ) {
+        let id = match self.models.states.get(&(state, choice)) {
+            Some(&id) => id,
+            None => {
+                let mut key = format!("{STATE_PREFIX}{state}");
+                if choice > 0 {
+                    key.push_str(&format!("@{choice}"));
                 }
-                Some(display::Kind::Block) => {
-                    if let Some(state) = display::block_state(entity) {
-                        let key = self.state_key(state);
-                        self.ensure(&key, bake);
-                        self.key = key;
-                    }
-                }
-                _ => {}
+                let id = self.bake(&key, bake);
+                self.models.states.insert((state, choice), id);
+                id
             }
-        }
-    }
-
-    /// The `state:<id>` key of a block, built in the scratch string (taken: give it back).
-    fn state_key(&mut self, state: i32) -> String {
-        use std::fmt::Write;
-        let mut key = std::mem::take(&mut self.key);
-        key.clear();
-        let _ = write!(key, "{}{state}", super::vehicles::STATE_PREFIX);
-        key
-    }
-
-    /// The key of a block with the `choice`th of the models its position picks between.
-    fn choice_key(&mut self, state: i32, choice: usize) -> String {
-        use std::fmt::Write;
-        let mut key = self.state_key(state);
-        if choice > 0 {
-            let _ = write!(key, "@{choice}");
-        }
-        key
+        };
+        self.keep(id);
     }
 
     /// Draws a block display's model: the block's 1x1x1 model under `pose`.
@@ -305,9 +538,28 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = self.state_key(state);
-        self.draw_sprite(&key, pose, brightness, mesh);
-        self.key = key;
+        self.quads.clear();
+        if let Some(baked) = self.models.of_state(state, 0)
+            && let Some((sprite, slot)) = baked.drawable()
+            && baked.in_view(&pose, self.viewer)
+        {
+            push_quads(baked, sprite, pose, self.viewer, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        }
+    }
+
+    /// Draws the block a minecart carries.
+    pub fn draw_content(
+        &mut self,
+        content: Content,
+        matrix: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        match content {
+            Content::State(state) => self.draw_state(state, matrix, brightness, mesh),
+            Content::Model(model) => self.draw_sprite(model, matrix, brightness, mesh),
+        }
     }
 
     /// Draws the block of a primed TNT or a lit cart: the TNT model, or the one of `state`.
@@ -319,21 +571,17 @@ impl DroppedItems {
         white: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = match state {
-            Some(state) => self.state_key(state),
-            None => {
-                let mut key = std::mem::take(&mut self.key);
-                key.clear();
-                key.push_str(super::vehicles::TNT);
-                key
-            }
-        };
         self.quads.clear();
-        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
-            push_quads(sprite, matrix, &mut self.quads);
+        let baked = match state {
+            Some(state) => self.models.of_state(state, 0),
+            None => self.models.named(super::vehicles::TNT),
+        };
+        if let Some(baked) = baked
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
             mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
         }
-        self.key = key;
     }
 
     /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
@@ -349,10 +597,11 @@ impl DroppedItems {
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
     ) {
-        let key = self.choice_key(state, choice);
         self.quads.clear();
-        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
-            push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
+        if let Some(baked) = self.models.of_state(state, choice)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, Mat4::IDENTITY, None, &mut self.quads);
             for quad in &mut self.quads {
                 if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
                     continue;
@@ -368,7 +617,6 @@ impl DroppedItems {
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
             }
         }
-        self.key = key;
     }
 
     /// Draws an item display's model, centred on `pose`, with the item's transform for the display
@@ -384,60 +632,101 @@ impl DroppedItems {
     ) {
         // A glint drawn next must not cover the item before this one.
         self.quads.clear();
-        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
-            return;
-        };
-        let matrix = pose * context_matrix(sprite, context);
-        self.draw_sprite(name, matrix, brightness, mesh);
+        let (name, colour) = split_colour(name);
+        if let Some(baked) = self.models.named(name)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            let context = baked.contexts.get(usize::from(context));
+            let matrix = pose * *context.unwrap_or(&baked.contexts[0]);
+            if !baked.in_view(&matrix, self.viewer) {
+                return;
+            }
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
+            self.textures = Arc::clone(&sprite.textures);
+            push_item(&self.quads, sprite, colour, slot, brightness, mesh);
+        }
     }
 
-    /// Gives an item a texture cell. All colours of an item share one.
+    /// Gives the model `name` a texture cell, or keeps the one it has; `bake` loads it the first
+    /// time. All colours of an item share one.
     pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
         let (name, _) = split_colour(name);
-        if let Some(&slot) = self.resident.get(name) {
-            let index = usize::from(slot - item_ring_start());
-            if let Some((_, used)) = &mut self.ring[index] {
-                *used = self.frame;
-            }
-            return;
+        let id = self.bake(name, bake);
+        self.keep(id);
+    }
+
+    /// The number of the model `key`, which `bake` loads the first time.
+    fn bake(&mut self, key: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) -> usize {
+        if let Some(&id) = self.models.keys.get(key) {
+            return id;
         }
-        if !self.baked.contains_key(name) {
-            if self.baked.len() >= MAX_BAKED {
-                let resident = &self.resident;
-                self.baked.retain(|key, _| resident.contains_key(key));
-            }
-            self.baked.insert(name.to_string(), bake(name));
+        if self.models.baked.len() >= MAX_BAKED {
+            self.forget_absent();
         }
-        let Some(Some(sprite)) = self.baked.get(name) else {
-            return;
-        };
+        let id = self.models.baked.len();
+        self.models.baked.push(Baked::new(key, bake(key)));
+        self.models.keys.insert(key.into(), id);
+        id
+    }
+
+    /// Drops the models without a texture cell; the others get new numbers.
+    fn forget_absent(&mut self) {
+        let mut old: Vec<Option<Baked>> = std::mem::take(&mut self.models)
+            .baked
+            .into_iter()
+            .map(Some)
+            .collect();
+        for (id, _) in self.ring.iter_mut().flatten() {
+            if let Some(baked) = old[*id].take() {
+                *id = self.models.baked.len();
+                self.models.keys.insert(baked.key.clone(), *id);
+                self.models.baked.push(baked);
+            }
+        }
+    }
+
+    /// Notes that model `id` is wanted this frame and gives it the cell unused the longest.
+    fn keep(&mut self, id: usize) {
         let frame = self.frame;
-        let free =
-            |entry: &Option<(String, u64)>| entry.as_ref().is_none_or(|(_, used)| *used < frame);
-        let Some(index) = (0..ITEM_RING_SLOTS)
-            .filter(|&i| free(&self.ring[i]))
-            .min_by_key(|&i| self.ring[i].as_ref().map_or(0, |(_, used)| *used))
-        else {
+        let baked = &self.models.baked[id];
+        if let Some(slot) = baked.slot {
+            if let Some((_, used)) = &mut self.ring[usize::from(slot - item_ring_start())] {
+                *used = frame;
+            }
+            return;
+        }
+        let Some(sprite) = &baked.sprite else {
             return;
         };
-        if let Some((old, _)) = self.ring[index].take() {
-            self.resident.remove(&old);
+        if self.full == Some(frame) {
+            return;
         }
+        let Some(index) = (0..ITEM_RING_SLOTS)
+            .filter(|&i| self.ring[i].is_none_or(|(_, used)| used < frame))
+            .min_by_key(|&i| self.ring[i].map_or(0, |(_, used)| used))
+        else {
+            self.full = Some(frame);
+            return;
+        };
         let slot = item_ring_start() + index as u16;
-        self.ring[index] = Some((name.to_string(), frame));
-        self.resident.insert(name.to_string(), slot);
         self.uploads.push((slot, sprite.atlas.clone()));
+        if let Some((old, _)) = self.ring[index].replace((id, frame)) {
+            self.models.baked[old].slot = None;
+        }
+        self.models.baked[id].slot = Some(slot);
     }
 
     /// Whether an item has a texture cell.
     pub fn has(&self, name: &str) -> bool {
-        self.resident.contains_key(name)
+        self.models
+            .named(name)
+            .is_some_and(|baked| baked.slot.is_some())
     }
 
     /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
     /// puts that texture one pixel in from the cell's corner).
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
-        let slot = *self.resident.get(name)?;
+        let slot = self.models.named(name)?.slot?;
         let (x, y) = mako_render::entities::slot_origin(slot);
         Some((x + 1, y + 1))
     }
@@ -459,13 +748,15 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(baked) = self.models.named(name) else {
             return;
         };
-        let matrix = held_matrix(sprite, arm, left);
+        let Some((sprite, slot)) = baked.drawable() else {
+            return;
+        };
+        let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
-        push_quads(sprite, matrix, &mut self.quads);
+        push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
         self.textures = Arc::clone(&sprite.textures);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         if glint {
@@ -473,17 +764,15 @@ impl DroppedItems {
         }
     }
 
-    /// The skull a baked item draws, if it is a skull: its kind and its sprite.
-    pub fn skull(&self, name: &str) -> Option<(super::worn_head::HeadKind, &HeldSprite)> {
-        let sprite = self.baked.get(name)?.as_ref()?;
-        let kind = super::worn_head::HeadKind::of_special(&sprite.special.as_ref()?.kind)?;
-        Some((kind, sprite))
+    /// The skull a baked item draws, if it is one.
+    pub fn skull(&self, name: &str) -> Option<HeadKind> {
+        self.models.named(name)?.skull
     }
 
     /// Where a skull lying on the ground is, copy `copy` of a stack: the item's `ground` display
     /// under the bobbing and the turn.
     pub fn skull_ground(&self, name: &str, look: &ItemLook, copy: usize) -> Option<Mat4> {
-        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let special = self.models.named(name)?.sprite.as_ref()?.special.as_ref()?;
         let n = copies(look.count);
         let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
         let phase = phase_of(look.uuid);
@@ -498,7 +787,7 @@ impl DroppedItems {
     /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
     /// in place of the flat default (a half turn about the vertical axis).
     pub fn skull_framed(&self, name: &str, frame: Mat4) -> Option<Mat4> {
-        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let special = self.models.named(name)?.sprite.as_ref()?.special.as_ref()?;
         Some(
             frame
                 * Mat4::from_translation(Vec3::splat(0.5))
@@ -509,14 +798,14 @@ impl DroppedItems {
 
     /// Where a skull is in a hand with arm matrix `arm`.
     pub fn skull_held(&self, name: &str, arm: Mat4, left: bool) -> Option<Mat4> {
-        let sprite = self.baked.get(name)?.as_ref()?;
-        sprite.special.as_ref()?;
-        Some(held_matrix(sprite, arm, left))
+        let baked = self.models.named(name)?;
+        baked.sprite.as_ref()?.special.as_ref()?;
+        Some(arm * baked.held[usize::from(left)])
     }
 
     /// Where a skull is in an item display under `pose` for the display `context`.
     pub fn skull_displayed(&self, name: &str, context: u8, pose: Mat4) -> Option<Mat4> {
-        let sprite = self.baked.get(name)?.as_ref()?;
+        let sprite = self.models.named(name)?.sprite.as_ref()?;
         let special = sprite.special.as_ref()?;
         let display = match context {
             1 | 2 => &sprite.model.third_person,
@@ -547,8 +836,7 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some((sprite, slot)) = self.models.named(name).and_then(Baked::drawable) else {
             return;
         };
         let matrix = head
@@ -572,13 +860,13 @@ impl DroppedItems {
     ) {
         self.quads.clear();
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
-            return;
-        };
-        push_quads(sprite, matrix, &mut self.quads);
-        self.textures = Arc::clone(&sprite.textures);
-        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
+        if let Some(baked) = self.models.named(name)
+            && let Some((sprite, slot)) = baked.drawable()
+        {
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
+            self.textures = Arc::clone(&sprite.textures);
+            push_item(&self.quads, sprite, colour, slot, brightness, mesh);
+        }
     }
 
     /// The enchantment glint over what was drawn last.
@@ -598,8 +886,10 @@ impl DroppedItems {
         } = *look;
         self.quads.clear();
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(baked) = self.models.named(name) else {
+            return;
+        };
+        let Some((sprite, slot)) = baked.drawable() else {
             return;
         };
         let phase = phase_of(uuid);
@@ -608,30 +898,56 @@ impl DroppedItems {
         self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
-            held_quads(
-                matrix,
-                &sprite.model,
-                HELD_ATLAS as f32,
-                Mat3::IDENTITY,
-                &mut self.quads,
-            );
+            push_quads(baked, sprite, matrix, self.viewer, &mut self.quads);
         }
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 }
 
-/// An item's quads under `matrix`: its baked ones, or the trident's own model.
-fn push_quads(sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
-    if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
-        held_trident_quads(matrix, Mat3::IDENTITY, HELD_ATLAS as f32, out);
+/// An item's quads under `matrix`: its baked ones, or the trident's own model. The sides of a
+/// closed model that `viewer` is behind are left out, its other sides cover them.
+fn push_quads(
+    baked: &Baked,
+    sprite: &HeldSprite,
+    matrix: Mat4,
+    viewer: Option<Onlooker>,
+    out: &mut Vec<MobQuad>,
+) {
+    let (model, size) = (&sprite.model, HELD_ATLAS as f32);
+    if baked.trident {
+        held_trident_quads(matrix, Mat3::IDENTITY, size, out);
+    } else if let Some(viewer) =
+        viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
+    {
+        push_seen_quads(model, matrix, size, viewer.eye, out);
     } else {
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            out,
-        );
+        held_quads(matrix, model, size, Mat3::IDENTITY, out);
+    }
+}
+
+/// [`held_quads`] of the sides that `eye` is not behind.
+fn push_seen_quads(model: &HeldModel, matrix: Mat4, size: f32, eye: Vec3, out: &mut Vec<MobQuad>) {
+    let normals = Mat3::from_mat4(matrix).inverse().transpose();
+    for quad in &model.quads {
+        let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
+        let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
+        if normal.dot(eye - corner) < -SIDE_SWAY {
+            continue;
+        }
+        out.push(MobQuad {
+            corners: quad
+                .corners
+                .map(|corner| matrix.transform_point3(Vec3::from(corner))),
+            uvs: quad.uv.map(|[u, v]| [u / size, v / size]),
+            normal,
+            part: if quad.tint == TINT_STACK {
+                COLOURED_PART
+            } else {
+                "held_item"
+            },
+            overlay: false,
+            translucent: false,
+        });
     }
 }
 
@@ -693,8 +1009,6 @@ fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
 
 #[cfg(test)]
 mod tests {
-    use mako_assets::{HeldModel, HeldQuad};
-
     use super::*;
 
     fn sprite(block: bool) -> HeldSprite {
@@ -883,21 +1197,25 @@ mod tests {
         for n in 0..ITEM_RING_SLOTS {
             items.ensure(&format!("minecraft:item_{n}"), &mut bake);
         }
-        assert_eq!(items.resident.len(), ITEM_RING_SLOTS);
+        let slot_of = |items: &DroppedItems, name: &str| items.models.named(name)?.slot;
+        let resident = |items: &DroppedItems| {
+            let slots = items.models.baked.iter().filter_map(|baked| baked.slot);
+            slots.collect::<std::collections::HashSet<u16>>()
+        };
+        assert_eq!(resident(&items).len(), ITEM_RING_SLOTS);
         items.ensure("minecraft:extra", &mut bake);
         assert!(
-            !items.resident.contains_key("minecraft:extra"),
+            slot_of(&items, "minecraft:extra").is_none(),
             "every cell was used this frame"
         );
         assert_eq!(items.drain_uploads().count(), ITEM_RING_SLOTS);
         items.frame = 2;
         items.ensure("minecraft:item_3", &mut bake);
         items.ensure("minecraft:extra", &mut bake);
-        assert!(items.resident.contains_key("minecraft:extra"));
-        assert!(items.resident.contains_key("minecraft:item_3"));
-        assert_eq!(items.resident.len(), ITEM_RING_SLOTS);
+        assert!(slot_of(&items, "minecraft:extra").is_some());
+        assert!(slot_of(&items, "minecraft:item_3").is_some());
         assert_eq!(items.drain_uploads().count(), 1);
-        let slots: std::collections::HashSet<u16> = items.resident.values().copied().collect();
+        let slots = resident(&items);
         assert_eq!(slots.len(), ITEM_RING_SLOTS, "one cell per item");
         assert!(slots.iter().all(|s| *s >= item_ring_start()));
     }
@@ -935,5 +1253,145 @@ mod tests {
         let before = mesh.quad_count();
         items.draw_glint(&mut mesh);
         assert_eq!(mesh.quad_count(), before);
+    }
+
+    #[test]
+    fn a_full_store_keeps_the_models_that_have_a_cell() {
+        let mut items = DroppedItems::default();
+        let mut bakes = 0;
+        let mut bake = |_: &str| {
+            bakes += 1;
+            Some(sprite(false))
+        };
+        items.frame = 1;
+        items.ensure_state(7, 0, &mut bake);
+        items.ensure("minecraft:apple", &mut bake);
+        let slot = items.models.named("minecraft:apple").unwrap().slot;
+        items.frame = 2;
+        for n in 0..MAX_BAKED {
+            items.bake(&format!("minecraft:item_{n}"), &mut bake);
+        }
+        assert!(items.models.baked.len() < MAX_BAKED);
+        assert!(slot.is_some() && items.models.named("minecraft:apple").unwrap().slot == slot);
+        assert!(items.models.named("minecraft:item_0").is_none());
+        // The block state is found again by its key, not baked again.
+        items.ensure_state(7, 0, &mut bake);
+        assert_eq!(bakes, MAX_BAKED + 2);
+        assert!(items.models.of_state(7, 0).unwrap().slot.is_some());
+    }
+
+    #[test]
+    fn a_sheet_is_cut_to_the_texels_its_quads_show() {
+        let mut one = sprite(false);
+        one.atlas.rgba[4] = 9;
+        let row = HELD_ATLAS as usize * 4;
+        one.atlas.rgba[row] = 8;
+        crop_atlas(&mut one);
+        // The texture ends at 17; a texel of padding stays.
+        assert_eq!([one.atlas.width, one.atlas.height], [18, 18]);
+        assert_eq!(one.atlas.rgba.len(), 18 * 18 * 4);
+        assert_eq!((one.atlas.rgba[4], one.atlas.rgba[18 * 4]), (9, 8));
+    }
+
+    /// A box with all its sides, `texel` all over its texture.
+    fn boxed(high: [f32; 3], texel: u8) -> HeldSprite {
+        let mut out = sprite(true);
+        out.atlas.rgba.fill(texel);
+        out.model.quads.clear();
+        for axis in 0..3 {
+            for side in [0.0, 1.0] {
+                let mut normal = [0.0; 3];
+                normal[axis] = side * 2.0 - 1.0;
+                let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[s, t]| {
+                    let mut corner = [0.0; 3];
+                    corner[axis] = side;
+                    corner[(axis + 1) % 3] = s;
+                    corner[(axis + 2) % 3] = t;
+                    std::array::from_fn(|i| corner[i] * high[i])
+                });
+                out.model.quads.push(HeldQuad {
+                    corners,
+                    uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+                    normal,
+                    tint: 255,
+                });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn only_solid_boxes_and_cut_out_icons_are_closed() {
+        assert!(closed(&boxed([1.0; 3], 255)));
+        assert!(closed(&boxed([1.0, 0.5, 1.0], 255)), "a slab");
+        assert!(!closed(&boxed([1.0; 3], 200)), "stained glass");
+        assert!(!closed(&boxed([1.0; 3], 0)), "a hole");
+        assert!(!closed(&boxed([1.0, 0.0, 1.0], 255)), "flat");
+        let mut open = boxed([1.0; 3], 255);
+        open.model.quads.pop();
+        assert!(!closed(&open));
+        let mut narrow = boxed([1.0; 3], 255);
+        narrow.model.quads[0].corners[2][1] = 0.5;
+        assert!(!closed(&narrow));
+        assert!(!closed(&sprite(false)), "an icon without its edges");
+        let mut icon = boxed([1.0; 3], 0);
+        icon.model.block = false;
+        assert!(closed(&icon), "clear texels are cut out");
+        icon.atlas.rgba[(HELD_ATLAS as usize + 1) * 4 + 3] = 90;
+        assert!(!closed(&icon));
+    }
+
+    #[test]
+    fn the_sides_turned_away_from_the_eye_are_left_out() {
+        let baked = Baked::new("minecraft:stone", Some(boxed([1.0; 3], 255)));
+        let sprite = baked.sprite.as_ref().unwrap();
+        let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+        let view = crate::v774_displays::wide_view(&camera, 1.0);
+        let normals = |matrix: Mat4, viewer: Option<Onlooker>| {
+            let mut quads = Vec::new();
+            push_quads(&baked, sprite, matrix, viewer, &mut quads);
+            quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
+        };
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        assert_eq!(normals(at(0.0), None).len(), 6);
+        let Some(view) = view else {
+            return;
+        };
+        let viewer = |eye: Vec3| Some(Onlooker { eye, view });
+        let seen = normals(at(0.0), viewer(Vec3::new(5.0, 5.0, 5.0)));
+        assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
+        // Mirrored, as a left hand holds it, the outside stays outside.
+        let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let seen = normals(mirrored, viewer(Vec3::new(5.0, 5.0, 5.0)));
+        assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
+        // Level with the block, a little above its top: the bobbing view may see the top.
+        let seen = normals(at(0.0), viewer(Vec3::new(5.0, 0.9, 0.5)));
+        assert_eq!(seen, [Vec3::X, Vec3::Y]);
+        let inside = normals(at(0.0), viewer(Vec3::new(0.5, 0.5, 1.1)));
+        assert_eq!(inside.len(), 6, "the inside of a block around the eye");
+    }
+
+    #[test]
+    fn the_seen_sides_keep_the_colour_of_their_stack() {
+        let mut potion = boxed([1.0; 3], 255);
+        for quad in &mut potion.model.quads[..4] {
+            quad.tint = TINT_STACK;
+        }
+        let eye = Vec3::splat(5.0);
+        let (mut all, mut seen) = (Vec::new(), Vec::new());
+        let size = HELD_ATLAS as f32;
+        held_quads(
+            Mat4::IDENTITY,
+            &potion.model,
+            size,
+            Mat3::IDENTITY,
+            &mut all,
+        );
+        push_seen_quads(&potion.model, Mat4::IDENTITY, size, eye, &mut seen);
+        let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
+        all.retain(|quad| quad.normal.min_element() >= 0.0);
+        assert_eq!(parts(&seen), parts(&all));
+        assert!(parts(&seen).contains(&COLOURED_PART));
+        assert!(parts(&seen).contains(&"held_item"));
     }
 }

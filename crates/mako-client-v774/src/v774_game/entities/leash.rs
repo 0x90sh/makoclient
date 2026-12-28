@@ -313,7 +313,7 @@ impl EntitiesV774Client {
         let size = hand.pose.scaled_dimensions(hand.scale);
         let feet = DVec3::from_array(hand.feet);
         let light = light(scene, feet, size.eye_height, hand.burning);
-        let own = self.own.active.then(|| self.own.motions.sample(hand.id));
+        let own = self.own.shown.then(|| self.own.motions.sample(hand.id));
         let hold = if let Some(motion) = own.flatten() {
             let body = Body {
                 width: size.width,
@@ -427,7 +427,7 @@ impl EntitiesV774Client {
             ];
             let light = match last {
                 Some((known, light)) if known == levels => light,
-                _ => self.lighting.0.light(levels[0], levels[1]),
+                _ => self.lighting.lighting.light(levels[0], levels[1]),
             };
             last = Some((levels, light));
             let [r, g, b] = [0, 1, 2].map(|i| piece.color[i] * light[i]);

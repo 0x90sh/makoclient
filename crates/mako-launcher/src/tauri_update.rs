@@ -228,7 +228,7 @@ mod tests {
         let app = tauri::test::mock_builder()
             .plugin(tauri_plugin_updater::Builder::new().build())
             .build(context)?;
-        let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+        let platform = tauri_plugin_updater::target().ok_or("no updater target")?;
         let entry = serde_json::json!({
             "url": "https://updates.example.test/stable/9.9.9/setup.exe",
             "signature": "installer",
