@@ -63,8 +63,8 @@ const DROPS_SET: &str = "1.21.11-creative-drops";
 /// first throw the real client did not do there. Every later one has to follow from the count.
 fn ticks_before(scene: &str) -> u32 {
     match scene {
-        "b_limit_and_world" => 26,
-        "c_limit_and_clicks" => 23,
+        "b_limit_and_world" => 25,
+        "c_limit_and_clicks" => 22,
         _ => 0,
     }
 }
@@ -111,6 +111,19 @@ fn parse_bind(name: &str) -> Result<Bind> {
         "key.keyboard.z" => Bind::Key(KeyCode::KeyZ),
         other => return Err(format!("bind {other}").into()),
     })
+}
+
+/// When the scene presses the drop key without a screen.
+fn drop_key_ticks(scenario: &Value) -> Vec<i64> {
+    let mut at = 0;
+    let mut out = Vec::new();
+    for step in scenario["steps"].as_array().into_iter().flatten() {
+        if step["drop_key"] == true {
+            out.push(at);
+        }
+        at += step["ticks"].as_i64().unwrap_or(0);
+    }
+    out
 }
 
 #[derive(Default)]
@@ -723,9 +736,17 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         for _ in 0..ticks_before(name) {
             player.inventory.tick_creative_throws();
         }
+        let dropped = drop_key_ticks(&scenario);
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
             let number = tick["tick"].as_i64().ok_or("tick")?;
             player.inventory.tick_creative_throws();
+            if dropped.contains(&number) {
+                let held = &mut player.inventory.player_slots[36];
+                held.count -= 1;
+                if held.count <= 0 {
+                    *held = Slot::empty();
+                }
+            }
             let mut ours = std::mem::take(&mut player.later);
             for p in tick["packets"].as_array().ok_or("packets")? {
                 match p["type"].as_str().ok_or("type")? {
