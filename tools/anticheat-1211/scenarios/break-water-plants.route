@@ -1,0 +1,47 @@
+# Break seagrass and kelp under the own feet while walking, standing and jumping in shallow water,
+# and tall seagrass and kelp from the surface: the water stays, so nothing about the movement
+# changes. Own walled pool at x 560 to 580, z 540 to 546.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 556 536 588 552
+5
+chat /fill 559 64 539 581 64 547 stone
+3
+chat /fill 559 65 539 581 68 547 stone outline
+3
+chat /fill 560 65 540 580 68 546 air
+3
+chat /fill 560 65 540 573 65 546 water
+3
+chat /fill 574 65 540 580 66 546 water
+3
+chat /fill 560 65 540 566 65 546 seagrass
+3
+chat /fill 567 65 540 573 65 546 kelp[age=25]
+3
+chat /fill 574 65 540 580 65 546 kelp_plant
+3
+chat /fill 574 66 540 580 66 546 kelp[age=25]
+3
+chat /tp Bot 561.5 65 543.5 -90 90
+20
+1 slot=0
+10 lhold
+10
+60 forward lhold
+20
+60 yaw=90 forward lhold
+20
+60 yaw=-90 forward jump lhold
+40 forward jump
+60 yaw=-90 forward jump lhold
+40 jump lhold
+40
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 559 64 539 581 68 547 air
+10
+chat /forceload remove 556 536 588 552
+3

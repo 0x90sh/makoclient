@@ -46,11 +46,13 @@ pub fn facing_vector(direction: i32) -> Vec3 {
     }
 }
 
-/// Turns a shape built facing north (-Z) to face `direction`.
+/// Turns a shape built facing north (-Z) to face `direction`. What hangs from a ceiling has its top
+/// to the south, what lies on a floor to the north (`1.21.11-shots-frame-items/04_sides`).
 pub fn facing_rotation(direction: i32) -> Mat4 {
+    let half_turn = Mat4::from_rotation_z(std::f32::consts::PI);
     match direction {
-        0 => Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2),
-        1 => Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        0 => Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2) * half_turn,
+        1 => Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2) * half_turn,
         3 => Mat4::from_rotation_y(std::f32::consts::PI),
         4 => Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2),
         5 => Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2),
@@ -247,13 +249,20 @@ impl FrameModel {
 
 /// The matrix that places a unit-cube item model (0 to 1 on every axis) in a
 /// frame: half a block big, centred on the box, a little in front of it,
-/// turned about the facing axis by `rotation` eighths of a turn.
-pub fn frame_item_matrix(center: Vec3, direction: i32, rotation: i32, scale: f32) -> Mat4 {
-    let turn =
-        Mat4::from_rotation_z(-(rotation.rem_euclid(8) as f32) * std::f32::consts::FRAC_PI_4);
+/// turned about the facing axis by `rotation` eighths of a turn. Without the frame around it the
+/// middle of the item lies on the wall (`1.21.11-shots-frame-items/01_invisible`).
+pub fn frame_item_matrix(
+    center: Vec3,
+    direction: i32,
+    rotation: i32,
+    scale: f32,
+    framed: bool,
+) -> Mat4 {
+    let lift = if framed { FRAME_ITEM_LIFT } else { -HALF_DEPTH };
+    let turn = Mat4::from_rotation_z(rotation.rem_euclid(8) as f32 * std::f32::consts::FRAC_PI_4);
     Mat4::from_translation(center)
         * facing_rotation(direction)
-        * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_ITEM_LIFT))
+        * Mat4::from_translation(Vec3::new(0.0, 0.0, -lift))
         * turn
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::splat(scale))
@@ -266,12 +275,18 @@ const FRAME_MAP_LIFT: f32 = FRAME_ITEM_LIFT + 1.0 / 256.0;
 
 /// The matrix that takes a map's own space (128 x 128 pixels, x right, y up, z toward the viewer)
 /// to a frame: one block big, centred on the box, turned about the facing axis by `rotation`
-/// quarter turns (a map turns by `rotation % 4`, not in eighths).
-pub fn frame_map_matrix(center: Vec3, direction: i32, rotation: i32) -> Mat4 {
+/// quarter turns (a map turns by `rotation % 4`, not in eighths). Without the frame it is as much
+/// further back as an item is.
+pub fn frame_map_matrix(center: Vec3, direction: i32, rotation: i32, framed: bool) -> Mat4 {
+    let back = if framed {
+        0.0
+    } else {
+        FRAME_ITEM_LIFT + HALF_DEPTH
+    };
     let turn = Mat4::from_rotation_z((rotation.rem_euclid(4) as f32) * std::f32::consts::FRAC_PI_2);
     Mat4::from_translation(center)
         * facing_rotation(direction)
-        * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_MAP_LIFT))
+        * Mat4::from_translation(Vec3::new(0.0, 0.0, back - FRAME_MAP_LIFT))
         * turn
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::splat(1.0 / 128.0))
@@ -410,15 +425,38 @@ mod tests {
     }
 
     #[test]
+    fn frames_on_floors_and_ceilings_have_their_tops_north_and_south() {
+        for (direction, front, top) in [
+            (0, Vec3::NEG_Y, Vec3::Z),
+            (1, Vec3::Y, Vec3::NEG_Z),
+            (2, Vec3::NEG_Z, Vec3::Y),
+            (3, Vec3::Z, Vec3::Y),
+            (4, Vec3::NEG_X, Vec3::Y),
+            (5, Vec3::X, Vec3::Y),
+        ] {
+            let turn = facing_rotation(direction);
+            assert!((turn.transform_vector3(Vec3::NEG_Z) - front).length() < 1e-5);
+            assert!((turn.transform_vector3(Vec3::Y) - top).length() < 1e-5);
+        }
+    }
+
+    #[test]
     fn items_in_a_frame_sit_in_front_of_the_back_and_turn_by_eighths() {
-        let m = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5);
+        let m = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5, true);
         let c = m.transform_point3(Vec3::splat(0.5));
         assert!(c.x.abs() < 1e-5 && c.y.abs() < 1e-5 && c.z < 0.0, "{c}");
-        let turned = frame_item_matrix(Vec3::ZERO, 2, 2, 0.5);
+        let bare = frame_item_matrix(Vec3::ZERO, 2, 0, 0.5, false);
+        let on_the_wall = bare.transform_point3(Vec3::splat(0.5));
+        assert!((on_the_wall - Vec3::Z * HALF_DEPTH).length() < 1e-5);
+        let turned = frame_item_matrix(Vec3::ZERO, 2, 2, 0.5, true);
         let a = m.transform_vector3(Vec3::X);
         let b = turned.transform_vector3(Vec3::X);
         assert!((a.dot(b)).abs() < 1e-4, "two eighths is a quarter turn");
-        let wrapped = frame_item_matrix(Vec3::ZERO, 2, 8, 0.5);
+        // Seen from the front, the right side of the item comes to the bottom.
+        let right = Vec3::NEG_X;
+        let shown = turned.transform_vector3(Vec3::X).normalize();
+        assert!((a.normalize() - right).length() < 1e-4 && (shown - Vec3::NEG_Y).length() < 1e-4);
+        let wrapped = frame_item_matrix(Vec3::ZERO, 2, 8, 0.5, true);
         assert!((wrapped.transform_vector3(Vec3::X) - a).length() < 1e-5);
     }
 
