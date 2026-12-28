@@ -2715,9 +2715,10 @@ fn wrap_spans_with(
                 };
                 put(spans, row_start, end, &mut lines);
                 lines.push(Vec::new());
-                // The space in front does not count against the chat width (real frame `chat_size`).
+                // The space in front does not count against the chat width (real frame `chat_size`)
+                // and is a plain one in a bold word too (`chat3-bold`).
                 if indent && let Some(row) = lines.last_mut() {
-                    push_piece(" ", &style_of_span(&spans[next.0]), row);
+                    push_piece(" ", &BASE, row);
                 }
                 (row_start, width) = (next, left);
             }
@@ -3641,6 +3642,15 @@ mod tests {
                 vec![("Hi".to_string(), WHITE)],
                 vec![(" ".to_string(), WHITE), (a(43), RED), (a(10), WHITE)],
                 vec![(format!(" {}", a(20)), WHITE)],
+            ]
+        );
+        // The space in front does not take the style of the word.
+        assert_eq!(
+            rows(&[("Hi ", WHITE), (&a(78), RED)]),
+            [
+                vec![("Hi".to_string(), WHITE)],
+                vec![(" ".to_string(), WHITE), (a(53), RED)],
+                vec![(" ".to_string(), WHITE), (a(25), RED)],
             ]
         );
         assert_eq!(
