@@ -435,10 +435,19 @@ pub fn search(query: &str, game_version: &str, sort: Sort, offset: usize) -> Res
     parse_search(&read_capped(send(&client, url)?, MAX_JSON_BYTES)?)
 }
 
-pub fn fetch_icon(url: &str) -> Option<Vec<u8>> {
-    let url = Url::parse(url).ok().filter(allowed_url)?;
-    let client = client(Duration::from_secs(20)).ok()?;
-    read_capped(send(&client, url).ok()?, MAX_ICON_BYTES).ok()
+/// Fetches the icons of one page over one connection. Each client starts a thread and shakes hands
+/// with the server anew, so there is one for all of them.
+pub struct Icons(Option<Client>);
+
+impl Icons {
+    pub fn new() -> Self {
+        Self(client(Duration::from_secs(20)).ok())
+    }
+
+    pub fn fetch(&self, url: &str) -> Option<Vec<u8>> {
+        let url = Url::parse(url).ok().filter(allowed_url)?;
+        read_capped(send(self.0.as_ref()?, url).ok()?, MAX_ICON_BYTES).ok()
+    }
 }
 
 pub struct Progress {

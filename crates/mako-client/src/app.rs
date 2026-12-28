@@ -5,10 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image, MinecraftDir, ResourcePack, VersionJar};
 use mako_audio::{MusicContext, Volumes};
+use mako_client_base::auto_quality::Quality;
+use mako_client_base::hardware::{FirstStart, Machine};
+use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_integrated_server::{
     ChunkStore, GameMode, GameRules, PlayerData, SavedTiles, Saves, Terrain, now_ms, random_seed,
     read_player, read_tiles,
@@ -38,9 +41,9 @@ use mako_render::shadows::{
 use mako_render::{
     ARMOUR_SLOTS, Boxes, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, DayClock,
     Dimension, EarlyGpu, EntityMesh, FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE,
-    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance,
-    MobKind, MobLook, OriginFrustum, PlayerDraw, PlayerInstance, PlayerPose, Renderer, Shadows,
-    SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mesh_sections_with,
+    LabelStyle, Lighting, MapCard, MapCardIcon, MeshQueue, Mesher, MobBeam, MobCrowd, MobDraw,
+    MobInstance, MobKind, MobLook, OriginFrustum, PlayerDraw, PlayerInstance, PlayerPose, Renderer,
+    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas, mob_kind,
     name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
@@ -55,7 +58,6 @@ use mako_world::{
     mob_size, object_size,
 };
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
@@ -65,6 +67,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::ambient::{Ambient, AmbientSound};
 use crate::animation::{Animator, Sample};
+use crate::beside::Beside;
 use crate::block_ticks::{self, BlockTicks};
 use crate::book::{Book, BookAction};
 use crate::border_view;
@@ -91,7 +94,9 @@ use crate::importer::Importer;
 use crate::input::Input;
 use crate::items::ItemIcons;
 use crate::keybinds::{Action, Bind};
-use crate::limiter::{FrameLimiter, Pacing, WindowActivity, effective_limit, next_wake, pacing};
+use crate::limiter::{
+    FrameLimiter, Pace, Pacing, WindowActivity, effective_limit, next_wake, pacing,
+};
 use crate::links;
 use crate::local_windows::LocalWindows;
 use crate::lod_source::WorldSurface;
@@ -104,6 +109,7 @@ use crate::needles::{NeedleView, Needles};
 use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, parse_uuid};
 use crate::options_menu::OptionsMenu;
 use crate::pack_browser::{BrowserAction, PackBrowser};
+use crate::pack_change::{PackChange, PackChanges, ServerPack};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
 use crate::pack_sky::{PackSky, shows_pack};
 use crate::packs;
@@ -140,7 +146,7 @@ use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
-use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
+use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu};
 use crate::weather::{RainCache, rain_radius};
 pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
@@ -280,7 +286,8 @@ fn window_size_override() -> Option<(u32, u32)> {
 
 const MESH_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
 const DRAW_IN_ABOUT_TO_WAIT: bool = cfg!(windows);
-const LIMITER_SPIN: Duration = Duration::from_micros(1500);
+const LOCAL_LOGIC_HZ: u32 = 60;
+const PAUSED_LOGIC_HZ: u32 = 10;
 const PLAYER_LIGHT_HEIGHT: f32 = 1.62;
 const PLAYER_EYE_HEIGHT: f32 = 1.62;
 const SLEEPING_EYE_HEIGHT: f32 = 0.2;
@@ -295,6 +302,11 @@ const MOB_CULL_MIN: f32 = 3.0;
 const MOB_CULL_SCALE: f32 = 2.0;
 const MOB_CULL_BELOW: f32 = 2.0;
 const OBJECT_CULL: f32 = 2.5;
+const SHADOW_CULL_MARGIN: f32 = 1.0;
+const MAX_SHARED_WAYPOINTS: usize = 256;
+/// The sections a single block can touch, always meshed in the frame of the change.
+const MESH_NOW_MIN: usize = 8;
+const MESH_NOW_BUDGET: Duration = Duration::from_micros(1500);
 const PAINTING_CULL: f32 = 3.5;
 
 pub struct App {
@@ -303,6 +315,8 @@ pub struct App {
     world: World,
     net: Option<NetSession>,
     sandbox: Option<Practice>,
+    /// The far terrain of the open world while its saved chunks are read.
+    far_surface: Option<Receiver<Arc<WorldSurface>>>,
     survival: Option<Survival>,
     mobs: Mobs,
     block_ticks: Option<BlockTicks>,
@@ -324,6 +338,8 @@ pub struct App {
     vignette: f32,
     input: Input,
     grabbed: bool,
+    platform: mako_client_base::platform_input::PlatformInput,
+    exit_reported: bool,
     clicker: Clicker,
     hand: HandState,
     fov_ease: FovEase,
@@ -345,6 +361,7 @@ pub struct App {
     credits: bool,
     tile_view: TileView,
     broken: Vec<SectionPos>,
+    mesher: Option<Mesher>,
     mesh_queue: MeshQueue,
     #[cfg(feature = "frame-log")]
     frame_log: Option<crate::framelog::FrameLog>,
@@ -368,7 +385,6 @@ pub struct App {
     /// Where the mouse was last seen while the 1.21.11 game had the window,
     /// so the title screen does not show a stale hover when it comes back.
     hosted_cursor: Option<(f64, f64)>,
-    pub(crate) motion: mako_rawinput::Motion,
     launcher: Option<crate::launcher_link::LauncherLink>,
     in_game: bool,
     session_started_at: Instant,
@@ -441,6 +457,7 @@ pub struct App {
     block_info: crate::block_info::BlockInfo,
     f3_held: bool,
     last_frame: Instant,
+    late_input: crate::late_input::LateInput,
     last_logic: Instant,
     fps_since: Instant,
     frames: u32,
@@ -455,6 +472,7 @@ pub struct App {
     waypoint_menu: Option<WaypointMenu>,
     waypoints: mako_mods::WaypointStore,
     waypoints_file: Option<std::path::PathBuf>,
+    waypoint_place: Place,
     world_folder: Option<String>,
     pack_inventory: Vec<ResourcePack>,
     pack_icons_dirty: bool,
@@ -464,6 +482,7 @@ pub struct App {
     pack_prompt: Option<(ResourcePackSend, PackPrompt)>,
     pack_download: Option<PackDownload>,
     pack_requests: VecDeque<ResourcePackSend>,
+    pack_changes: PackChanges<Result<LoadedPacks>>,
     game_options: GameOptions,
     limiter: FrameLimiter,
     logic_limiter: FrameLimiter,
@@ -505,6 +524,8 @@ pub struct App {
     /// The tile tables were made before the block models were baked.
     block_models_pending: bool,
     early_gpu: Option<EarlyGpu>,
+    first_start: Option<FirstStart>,
+    quality: QualityControl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -629,9 +650,13 @@ pub fn load_panorama_textures(renderer: &mut Renderer) -> bool {
 }
 
 pub fn cloud_settings(options: &GameOptions) -> CloudSettings {
+    cloud_look(options.clouds)
+}
+
+fn cloud_look(clouds: Clouds) -> CloudSettings {
     CloudSettings {
-        enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy,
+        enabled: clouds != Clouds::Off,
+        fancy: clouds == Clouds::Fancy,
     }
 }
 
@@ -650,7 +675,7 @@ fn fullscreen_mode(window: &Window, mode: FullscreenMode) -> Fullscreen {
     let wayland = window
         .window_handle()
         .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
-    if wayland {
+    if wayland || !mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN {
         return Fullscreen::Borderless(None);
     }
     let Some(monitor) = window.current_monitor() else {
@@ -808,10 +833,22 @@ fn gui_assets(
 }
 
 struct ClientAssets {
+    packs: Vec<ResourcePack>,
+    blocks: BlockAssets,
+    pictures: Pictures,
+}
+
+/// The block textures and what is made from them.
+struct BlockAssets {
     atlas: BlockAtlas,
+    animations: Vec<mako_assets::TileAnimation>,
     tile_sheet: Option<mako_assets::TileSheet>,
     gui: Vec<u8>,
     icons: ItemIcons,
+}
+
+/// The translations and the pictures that need nothing but the jar.
+struct Pictures {
     skins: (Image, Image),
     sky: (Image, Image),
     armour: Vec<Option<Image>>,
@@ -821,9 +858,8 @@ struct ClientAssets {
     cloud: Option<Image>,
     underwater: Option<Image>,
     overlays: [Option<Image>; 4],
-    particles: Option<(Image, Vec<mako_assets::TileAnimation>)>,
+    particles: Option<Image>,
     footprint: Option<Image>,
-    packs: Vec<ResourcePack>,
     mobs: Vec<Option<Image>>,
     glint: Option<Image>,
     map_art: Option<[Image; 3]>,
@@ -831,27 +867,46 @@ struct ClientAssets {
     panorama: Option<[Image; 6]>,
 }
 
-impl ClientAssets {
+/// Installs the biome colours and returns the maps they came from.
+fn load_biome_colours(jar: &mut VersionJar) -> Option<(Image, Image)> {
+    match jar.biome_colormaps() {
+        Ok((grass, foliage)) => {
+            mako_render::biome_colors::install_from_images(&grass, &foliage);
+            Some((grass, foliage))
+        }
+        Err(error) => {
+            log::warn!("cannot load the biome colour maps, plains colours are used: {error}");
+            None
+        }
+    }
+}
+
+/// The moving block textures and the tile entity textures.
+fn load_block_extras(
+    packs: &[ResourcePack],
+    atlas: &BlockAtlas,
+    decoded: Option<&mako_assets::DecodedBlocks>,
+    checker: bool,
+) -> mako_assets::Result<(
+    Vec<mako_assets::TileAnimation>,
+    Option<mako_assets::TileSheet>,
+)> {
+    let animations = if checker {
+        Vec::new()
+    } else {
+        version(packs.to_vec())?.block_animations_from(atlas, decoded)
+    };
+    Ok((animations, crate::tile_view::load_sheet(atlas)))
+}
+
+impl BlockAssets {
     /// The block models are not among these: only a world needs them, so they are baked after.
-    fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
-        let mut jar = version(packs.clone())?;
-        let unicode = crate::unicode_font::UnicodeFont::open(packs.clone());
-        crate::startup::mark("assets: jar and fonts opened");
-        let (decoded_blocks, atlas, colormaps) = if checker {
+    fn load(packs: &[ResourcePack], checker: bool, split: bool) -> mako_assets::Result<Self> {
+        let mut jar = version(packs.to_vec())?;
+        let (decoded, atlas, colormaps) = if checker {
             (None, checker_atlas(), None)
         } else {
-            let colormaps = match jar.biome_colormaps() {
-                Ok((grass, foliage)) => {
-                    mako_render::biome_colors::install_from_images(&grass, &foliage);
-                    Some((grass, foliage))
-                }
-                Err(error) => {
-                    log::warn!(
-                        "cannot load the biome colour maps, plains colours are used: {error}"
-                    );
-                    None
-                }
-            };
+            let colormaps = load_biome_colours(&mut jar);
             let decoded = jar.decode_block_textures()?;
             let atlas = jar.block_atlas_from(&decoded)?;
             (Some(decoded), atlas, colormaps)
@@ -861,16 +916,36 @@ impl ClientAssets {
             Some((grass, foliage)) => (Some(grass), Some(foliage)),
             None => (None, None),
         };
-        let (mut gui, icons) =
-            gui_assets(&mut jar, decoded_blocks.as_ref(), grass_map, foliage_map)?;
-        crate::startup::mark("assets: gui atlas and item models built");
+        let (gui, extras) = std::thread::scope(|scope| {
+            let extras = Beside::start(scope, split, || {
+                load_block_extras(packs, &atlas, decoded.as_ref(), checker)
+            });
+            let gui = gui_assets(&mut jar, decoded.as_ref(), grass_map, foliage_map);
+            crate::startup::mark("assets: gui atlas and item models built");
+            (gui, extras.finish())
+        });
+        let (gui, icons) = gui?;
+        let (animations, tile_sheet) = extras?;
+        Ok(Self {
+            atlas,
+            animations,
+            tile_sheet,
+            gui,
+            icons,
+        })
+    }
+}
+
+impl Pictures {
+    fn load(packs: &[ResourcePack], checker: bool, code: &str) -> mako_assets::Result<Self> {
+        let mut jar = version(packs.to_vec())?;
         let skins = jar.default_skins()?;
-        heads::paste(&mut gui, &skins.0, &skins.1);
         let sky = jar.sky_textures()?;
         let armour = jar.armour_textures();
         crate::startup::mark("assets: skins, sky and armour read");
         let lang = localized(&mut jar, code)?;
-        crate::startup::mark("assets: translations read");
+        let unicode = crate::unicode_font::UnicodeFont::open(packs.to_vec());
+        crate::startup::mark("assets: translations and fonts read");
         let weather = jar
             .weather_textures()
             .map_err(|e| {
@@ -892,12 +967,6 @@ impl ClientAssets {
             None
         } else {
             jar.particle_sheet()
-                .map(|sheet| {
-                    (
-                        sheet,
-                        jar.block_animations_from(&atlas, decoded_blocks.as_ref()),
-                    )
-                })
                 .map_err(|e| log::warn!("cannot load 1.8.9 particle and animation data: {e}"))
                 .ok()
         };
@@ -923,13 +992,8 @@ impl ClientAssets {
                 log::warn!("cannot load 1.8.9 panorama textures, the theme wallpaper is used: {e}")
             })
             .ok();
-        let tile_sheet = crate::tile_view::load_sheet(&atlas);
-        crate::startup::mark("assets: particles, animations and extra textures read");
+        crate::startup::mark("assets: particles and extra textures read");
         Ok(Self {
-            atlas,
-            tile_sheet,
-            gui,
-            icons,
             skins,
             sky,
             armour,
@@ -941,12 +1005,33 @@ impl ClientAssets {
             overlays,
             particles,
             footprint,
-            packs,
             mobs,
             glint,
             map_art,
             shadow,
             panorama,
+        })
+    }
+}
+
+impl ClientAssets {
+    fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
+        // Side by side the parts need more memory at once, so a small machine loads them in turn.
+        let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
+            && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
+        let (blocks, pictures) = std::thread::scope(|scope| {
+            let pictures = Beside::start(scope, split, || Pictures::load(&packs, checker, code));
+            let blocks = BlockAssets::load(&packs, checker, split);
+            (blocks, pictures.finish())
+        });
+        // When both fail, the blocks are the ones to name.
+        let mut blocks = blocks?;
+        let pictures = pictures?;
+        heads::paste(&mut blocks.gui, &pictures.skins.0, &pictures.skins.1);
+        Ok(Self {
+            packs,
+            blocks,
+            pictures,
         })
     }
 
@@ -962,52 +1047,55 @@ impl ClientAssets {
         bool,
         bool,
     ) {
-        renderer.set_gui_atlas(&self.gui);
-        let skins = renderer.set_player_skins(&self.skins.0, &self.skins.1);
-        renderer.set_sky_textures(&self.sky.0, &self.sky.1);
+        let Self {
+            blocks, pictures, ..
+        } = self;
+        renderer.set_gui_atlas(&blocks.gui);
+        let skins = renderer.set_player_skins(&pictures.skins.0, &pictures.skins.1);
+        renderer.set_sky_textures(&pictures.sky.0, &pictures.sky.1);
         renderer.set_pack_sky(&[]);
-        renderer.set_armour_textures(&self.armour);
-        if let Some((rain, snow)) = &self.weather {
+        renderer.set_armour_textures(&pictures.armour);
+        if let Some((rain, snow)) = &pictures.weather {
             renderer.set_weather_textures(rain, snow);
         }
-        if let Some(underwater) = &self.underwater
+        if let Some(underwater) = &pictures.underwater
             && !renderer.set_water_overlay_texture(underwater)
         {
             log::warn!("the 1.8.9 underwater overlay texture is empty, it is not drawn");
         }
-        renderer.set_screen_overlay_textures(&self.overlays);
-        if let Some(cloud) = &self.cloud
+        renderer.set_screen_overlay_textures(&pictures.overlays);
+        if let Some(cloud) = &pictures.cloud
             && !renderer.set_cloud_texture(cloud)
         {
             log::warn!("the 1.8.9 cloud texture is not 256x256, clouds are not drawn");
         }
-        if let Some((sheet, animations)) = self.particles {
-            if !renderer.set_particle_sheet(&sheet) {
+        if let Some(sheet) = &pictures.particles {
+            if !renderer.set_particle_sheet(sheet) {
                 log::warn!("the particle sheet has an invalid size, particles are hidden");
             }
-            log::info!("{} animated block textures", animations.len());
-            renderer.set_block_animations(mako_assets::Animator::new(animations));
+            log::info!("{} animated block textures", blocks.animations.len());
+            renderer.set_block_animations(mako_assets::Animator::new(blocks.animations));
         }
-        set_footprint(renderer, self.footprint.as_ref());
-        if let Some(glint) = &self.glint {
+        set_footprint(renderer, pictures.footprint.as_ref());
+        if let Some(glint) = &pictures.glint {
             renderer.set_glint_texture(glint);
         }
-        if let Some(art) = &self.map_art {
+        if let Some(art) = &pictures.map_art {
             renderer.set_map_art(art);
         }
-        renderer.set_mob_textures(&self.mobs);
-        let mobs_loaded = self.mobs.iter().any(Option::is_some);
-        if let Some(shadow) = &self.shadow {
+        renderer.set_mob_textures(&pictures.mobs);
+        let mobs_loaded = pictures.mobs.iter().any(Option::is_some);
+        if let Some(shadow) = &pictures.shadow {
             renderer.set_shadow_texture(shadow);
         }
-        let panorama_loaded = self
+        let panorama_loaded = pictures
             .panorama
             .as_ref()
             .is_some_and(|faces| renderer.set_panorama_textures(faces));
         (
-            BitmapFont::from_atlas(&self.gui).with_unicode(self.unicode),
-            Arc::new(self.icons.with_skins(skin_cache)),
-            Arc::new(self.lang),
+            BitmapFont::from_atlas(&blocks.gui).with_unicode(pictures.unicode),
+            Arc::new(blocks.icons.with_skins(skin_cache)),
+            Arc::new(pictures.lang),
             skins,
             mobs_loaded,
             panorama_loaded,
@@ -1073,12 +1161,33 @@ fn load_waypoints_from(
     (store, path)
 }
 
+/// What the waypoints of the open singleplayer world are kept under: its id, or its folder when it has none.
+fn own_world_name<'a>(save: Option<&'a WorldSave>, folder: Option<&'a str>) -> Option<&'a str> {
+    let id = save?.meta().id.as_str();
+    (!id.is_empty()).then_some(id).or(folder)
+}
+
 fn dimension_id(dimension: Dimension) -> i32 {
     match dimension {
         Dimension::Overworld => 0,
         Dimension::Nether => -1,
         Dimension::End => 1,
     }
+}
+
+/// How often the game steps while the window is not drawn. A server gets the packet timing of a
+/// focused game; a world of our own only has to keep up with its 20 ticks a second.
+fn background_rate(logic: u32, local: bool, paused: bool) -> u32 {
+    match (local, paused) {
+        (false, _) => logic,
+        (true, false) => logic.min(LOCAL_LOGIC_HZ),
+        (true, true) => logic.min(PAUSED_LOGIC_HZ),
+    }
+}
+
+fn section_distance(center: [i32; 3], at: SectionPos) -> i64 {
+    let [dx, dy, dz] = [at.x - center[0], at.y - center[1], at.z - center[2]].map(i64::from);
+    dx * dx + dy * dy + dz * dz
 }
 
 fn pack_names(local: &[ResourcePack]) -> Vec<String> {
@@ -1486,6 +1595,55 @@ struct LoadedAssets {
     fallback: Option<BlockAtlas>,
 }
 
+/// What a change of the resource packs puts to use.
+struct LoadedPacks {
+    local: Vec<ResourcePack>,
+    server: Option<ResourcePack>,
+    code: String,
+    assets: ClientAssets,
+}
+
+impl LoadedPacks {
+    fn load(
+        local: Vec<ResourcePack>,
+        server: Option<ResourcePack>,
+        checker: bool,
+        code: String,
+    ) -> Result<Self> {
+        let assets = ClientAssets::load(pack_stack(&local, server.as_ref()), checker, &code)?;
+        Ok(Self {
+            local,
+            server,
+            code,
+            assets,
+        })
+    }
+
+    /// Loads what `change` asks for on top of the packs in use now.
+    fn for_change(
+        change: PackChange,
+        local: Vec<ResourcePack>,
+        server: Option<ResourcePack>,
+        checker: bool,
+        code: String,
+    ) -> Result<Self> {
+        let (local, server) = match change {
+            PackChange::Selected(names) => (selected_packs(&pack_inventory(), &names), server),
+            PackChange::Menu { packs, .. } => (packs, server),
+            PackChange::Server { pack, .. } => {
+                let pack = match pack {
+                    ServerPack::Downloaded(pack) => pack,
+                    ServerPack::Level(path) => packs::load_level(&path)?,
+                };
+                (local, Some(pack))
+            }
+            PackChange::LeaveServer => (local, server),
+            PackChange::Defaults => (Vec::new(), None),
+        };
+        Self::load(local, server, checker, code)
+    }
+}
+
 fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets {
     let mut local_packs = if names.is_empty() {
         Vec::new()
@@ -1526,7 +1684,8 @@ impl App {
         let publish_endpoint = crate::screenshot_upload::endpoint(settings.screenshot_publish);
         let cosmetics_sync = if options.benchmark.is_none() && !options.smoke {
             crate::cape_catalog::start();
-            crate::cosmetics_sync::CosmeticsSync::start(
+            crate::cosmetics_sync::CosmeticsSync::start_after(
+                crate::startup::wait_for_first_frame,
                 mako_auth::Endpoints::default(),
                 options.session.clone(),
             )
@@ -1539,6 +1698,7 @@ impl App {
         let sounds = Sounds::new(volumes, !options.smoke, Vec::new());
         crate::startup::mark("sounds created");
         let (waypoints, waypoints_file) = load_waypoints_from(waypoints_path());
+        let first_start = FirstStart::probe(options_path().as_deref());
         if options.modern && !options.smoke && !crate::safe_mode::active() {
             GameOptions::take_over_video(options_path().as_deref());
         }
@@ -1565,6 +1725,8 @@ impl App {
                 )
             })
             .or_else(crate::framestats::FrameStats::from_env);
+        let measured = frame_stats.is_some() || measured_run(&options);
+        let first_start = first_start.filter(|_| !measured && !crate::safe_mode::active());
         let perf_env = crate::perfrec::env_enabled();
         mako_render::request_gpu_timing(
             frame_stats.is_some() || game_options.perf_record || perf_env,
@@ -1627,6 +1789,7 @@ impl App {
             world: World::new(),
             net: None,
             sandbox: None,
+            far_surface: None,
             survival: None,
             mobs: Mobs::default(),
             block_ticks: None,
@@ -1648,6 +1811,8 @@ impl App {
             vignette: VIGNETTE_START,
             input: Input::default(),
             grabbed: false,
+            platform: Default::default(),
+            exit_reported: false,
             clicker: Clicker::default(),
             hand: HandState::default(),
             fov_ease: FovEase::default(),
@@ -1669,6 +1834,7 @@ impl App {
             credits: false,
             tile_view: TileView::default(),
             broken: Vec::new(),
+            mesher: None,
             mesh_queue: MeshQueue::default(),
             #[cfg(feature = "frame-log")]
             frame_log: crate::framelog::FrameLog::from_env(),
@@ -1702,7 +1868,6 @@ impl App {
             modern: options.modern.then(crate::v774_shell::Shell::default),
             hosted: None,
             hosted_cursor: None,
-            motion: mako_rawinput::Motion::default(),
             in_game: false,
             session_started_at: now,
             connecting: None,
@@ -1772,6 +1937,7 @@ impl App {
             fps_frames: 0,
             fps_presented: 0,
             last_frame: now,
+            late_input: crate::late_input::LateInput::from_env(),
             last_logic: now,
             fps_since: now,
             frames: 0,
@@ -1786,6 +1952,7 @@ impl App {
             waypoint_menu: None,
             waypoints,
             waypoints_file,
+            waypoint_place: Place::default(),
             world_folder: None,
             pack_inventory: Vec::new(),
             pack_icons_dirty: false,
@@ -1795,6 +1962,7 @@ impl App {
             pack_prompt: None,
             pack_download: None,
             pack_requests: VecDeque::new(),
+            pack_changes: PackChanges::default(),
             game_options,
             limiter: FrameLimiter::default(),
             logic_limiter: FrameLimiter::default(),
@@ -1839,6 +2007,8 @@ impl App {
             hd_capes,
             block_models_pending: false,
             early_gpu: None,
+            first_start,
+            quality: QualityControl::new(measured),
         }
     }
 
@@ -1848,7 +2018,12 @@ impl App {
         self.early_gpu = first.and_then(EarlyGpu::start);
     }
 
-    pub fn finish(self) -> Result<()> {
+    /// Notes once that the game ended on purpose. On macOS quitting from the menu, the Dock or with Command + Q
+    /// ends the process right after `exiting`, so `finish` never runs.
+    fn report_exit(&mut self) {
+        if std::mem::replace(&mut self.exit_reported, true) {
+            return;
+        }
         let (width, height) = self.gfx.as_ref().map_or((0, 0), |gfx| gfx.renderer.size());
         let options = &self.game_options;
         crate::telemetry::clean_exit(
@@ -1870,6 +2045,10 @@ impl App {
                 }),
             },
         );
+    }
+
+    pub fn finish(mut self) -> Result<()> {
+        self.report_exit();
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -1906,19 +2085,14 @@ impl App {
         let window = Arc::new(
             event_loop
                 .create_window(
-                    Window::default_attributes()
-                        .with_title(TITLE)
-                        .with_window_icon(mako_client_base::window_icon::mako_icon())
-                        .with_visible(!self.options.smoke)
-                        .with_inner_size({
-                            let (w, h) = self
-                                .frame_stats
-                                .as_ref()
-                                .and_then(|s| s.window)
-                                .or_else(window_size_override)
-                                .unwrap_or((1280, 720));
-                            PhysicalSize::new(w, h)
-                        }),
+                    mako_client_base::platform_input::window_attributes(
+                        TITLE,
+                        self.frame_stats
+                            .as_ref()
+                            .and_then(|s| s.window)
+                            .or_else(window_size_override),
+                    )
+                    .with_visible(!self.options.smoke),
                 )
                 .context("cannot create window")?,
         );
@@ -2018,7 +2192,7 @@ impl App {
         crate::telemetry::reached(crate::telemetry::Phase::Assets);
         self.local_packs = local_packs;
         let atlas = match (&assets, &fallback) {
-            (Ok(assets), _) => &assets.atlas,
+            (Ok(assets), _) => &assets.blocks.atlas,
             (Err(error), Some(fallback)) => {
                 log::warn!("cannot load 1.8.9 resources: {error}");
                 fallback
@@ -2057,9 +2231,14 @@ impl App {
             crate::crash::note_software_renderer();
             self.menu.show_notice(&crate::software_renderer::NOTICE);
         }
+        if let Some(first) = self.first_start.take() {
+            let machine = Machine::detect(info, monitor_size(&window));
+            let tier = first.apply(&mut self.game_options, &machine);
+            log::info!("first start: {tier:?} settings for {machine:?}");
+        }
         match assets {
             Ok(mut assets) => {
-                self.tile_view = TileView::new(assets.tile_sheet.take(), &renderer);
+                self.tile_view = TileView::new(assets.blocks.tile_sheet.take(), &renderer);
                 self.apply_assets(assets, &mut renderer);
                 if !self.local_packs.is_empty() {
                     self.reload_pack_audio(self.local_packs.clone());
@@ -2115,7 +2294,7 @@ impl App {
         let world = gfx.renderer.world_mut();
         world.refresh_tiles();
         self.particles
-            .set_tiles(mako_render::BlockTiles::new(world.atlas()));
+            .set_tiles(mako_render::BlockTiles::from_tiles(world.atlas_tiles()));
         self.block_models_pending = false;
     }
 
@@ -2156,6 +2335,10 @@ impl App {
 
     /// Hands the window to a 1.21.11 game once its assets and join are ready.
     fn poll_modern(&mut self) {
+        // A pack that is still loading needs the renderer, which the other game takes along.
+        if self.pack_changes.busy() {
+            return;
+        }
         let Some(polled) = self
             .modern
             .as_mut()
@@ -2238,7 +2421,14 @@ impl App {
             if !crate::safe_mode::active() {
                 self.game_options.reload_video(options_path().as_deref());
             }
-            if let Err(error) = self.reload_packs(self.local_packs.clone()) {
+            // The renderer has the textures of the other game, so there is nothing to show until these are there.
+            let loaded = LoadedPacks::load(
+                self.local_packs.clone(),
+                None,
+                self.options.checker,
+                self.game_options.lang.clone(),
+            );
+            if let Err(error) = loaded.and_then(|loaded| self.use_packs(loaded)) {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
             self.apply_options();
@@ -2282,33 +2472,111 @@ impl App {
         }
     }
 
-    fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
-        let mut assets =
-            ClientAssets::load(packs.clone(), self.options.checker, &self.game_options.lang)?;
+    fn change_packs(&mut self, change: PackChange) {
+        self.pack_changes.push(change);
+        self.start_pack_change();
+    }
+
+    fn start_pack_change(&mut self) {
+        self.pack_changes.start(|change| {
+            let change = change.clone();
+            let (local, server) = (self.local_packs.clone(), self.server_pack.clone());
+            let (checker, code) = (self.options.checker, self.game_options.lang.clone());
+            move || LoadedPacks::for_change(change, local, server, checker, code)
+        });
+    }
+
+    /// Puts the packs that have finished loading to use, and starts the next change.
+    fn poll_pack_change(&mut self) {
+        if let Some((change, loaded)) = self.pack_changes.poll() {
+            let result = loaded
+                .unwrap_or_else(|| Err(anyhow!("the resource pack loader broke off")))
+                .and_then(|loaded| self.use_packs(loaded));
+            self.finish_pack_change(change, result);
+        }
+        self.start_pack_change();
+    }
+
+    fn finish_pack_change(&mut self, change: PackChange, result: Result<Option<ResourcePack>>) {
+        match (change, result) {
+            (PackChange::Menu { names, .. }, Ok(_)) => self.close_pack_menu(names),
+            (PackChange::Menu { .. }, Err(error)) => {
+                log::warn!("cannot apply resource packs: {error:#}");
+                if let Some(menu) = &mut self.pack_menu {
+                    menu.set_error("Could not load the selected resource packs.".into());
+                }
+            }
+            (PackChange::Server { hash, pack }, result) => {
+                let downloaded = matches!(pack, ServerPack::Downloaded(_));
+                let status = match result {
+                    Ok(server) => {
+                        self.server_pack = server;
+                        ResourcePackResult::SuccessfullyLoaded
+                    }
+                    Err(error) => {
+                        let from = if downloaded { "server" } else { "world" };
+                        log::warn!("{from} resource pack failed: {error:#}");
+                        ResourcePackResult::FailedDownload
+                    }
+                };
+                self.send_pack_status(hash, status);
+                self.next_pack_request(downloaded);
+            }
+            (_, Ok(_)) => {}
+            (PackChange::Selected(_), Err(error)) => {
+                log::warn!("cannot apply resource packs: {error:#}");
+            }
+            (PackChange::LeaveServer, Err(error)) => {
+                log::warn!("cannot restore local resource packs: {error:#}");
+                self.pack_changes.push_first(PackChange::Defaults);
+            }
+            (PackChange::Defaults, Err(error)) => {
+                log::warn!("cannot restore default resources: {error:#}");
+            }
+        }
+    }
+
+    /// Hands loaded packs to the renderer and the sounds, and returns the server's one of them.
+    fn use_packs(&mut self, loaded: LoadedPacks) -> Result<Option<ResourcePack>> {
+        let LoadedPacks {
+            local,
+            server,
+            code,
+            mut assets,
+        } = loaded;
         let Some(mut gfx) = self.gfx.take() else {
             bail!("graphics are unavailable");
         };
-        let upload = gfx.renderer.set_block_atlas(&assets.atlas);
+        let upload = gfx.renderer.set_block_atlas(&assets.blocks.atlas);
         if upload.is_ok() {
             self.particles
-                .set_tiles(mako_render::BlockTiles::new(&assets.atlas));
-            self.tile_view = TileView::new(assets.tile_sheet.take(), &gfx.renderer);
+                .set_tiles(mako_render::BlockTiles::new(&assets.blocks.atlas));
+            self.tile_view = TileView::new(assets.blocks.tile_sheet.take(), &gfx.renderer);
             self.apply_assets(assets, &mut gfx.renderer);
-            self.reload_pack_audio(packs);
+            self.reload_pack_audio(pack_stack(&local, server.as_ref()));
         }
         self.gfx = Some(gfx);
         upload?;
-        Ok(())
+        // The language can have changed while the packs were loading.
+        if code != self.game_options.lang {
+            self.reload_language(pack_stack(&local, server.as_ref()));
+        }
+        self.local_packs = local;
+        Ok(server)
     }
 
     fn apply_options_to(&self, gfx: &mut Gfx) {
         let options = &self.game_options;
         gfx.renderer.set_vsync(self.options.vsync && options.vsync);
         gfx.renderer.set_low_latency(options.low_latency);
+        let quality = self.drawn_quality();
         gfx.renderer
-            .set_render_distance(Some(u32::from(self.view_chunks())));
+            .set_render_distance(Some(u32::from(quality.render_distance)));
         gfx.renderer.set_brightness(options.gamma);
-        apply_video_options(&mut gfx.renderer, options);
+        let mut drawn = options.clone();
+        drawn.render_scale = quality.render_scale;
+        drawn.clouds = quality.clouds;
+        apply_video_options(&mut gfx.renderer, &drawn);
         let want_fs = options.fullscreen || self.frame_stats.as_ref().is_some_and(|s| s.fullscreen);
         let wanted = want_fs.then(|| fullscreen_mode(&gfx.window, options.fullscreen_mode));
         let changed =
@@ -2630,13 +2898,17 @@ impl App {
         };
         let resume = meta.player.filter(|_| !player_data.dead);
         let terrain = meta.terrain();
-        let surface = Arc::new(WorldSurface::new(terrain, &store));
         let view = self.options.benchmark.as_ref().and_then(|b| b.view);
         let start = match view {
             Some(view) => Some(benchmark_start(&terrain, view)),
             None => resume.map(|player| [player.x, player.y, player.z]),
         };
-        let (session, world, spawn) = sandbox::open(terrain, store, start);
+        let (mut session, world, spawn) = sandbox::open(terrain, store, start);
+        let surface = self
+            .game_options
+            .far_chunks()
+            .and_then(|_| session.take_opened())
+            .map(|(terrain, saved)| Arc::new(WorldSurface::new(terrain, &saved)));
         self.reset_world();
         self.difficulty = Some(meta.difficulty.id());
         self.flat_world = meta.world_type == mako_integrated_server::WorldType::Flat;
@@ -2646,7 +2918,9 @@ impl App {
                 self.mobs.set_spawning(false);
             }
         }
-        if let Some(gfx) = &mut self.gfx {
+        if let Some(surface) = surface
+            && let Some(gfx) = &mut self.gfx
+        {
             gfx.renderer.set_lod_source(Some(surface));
         }
         self.server = None;
@@ -2871,6 +3145,7 @@ impl App {
             teardown::drop_later(sandbox);
         }
         self.world_start = None;
+        self.far_surface = None;
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_lod_source(None);
         }
@@ -2888,15 +3163,9 @@ impl App {
         self.waypoint_menu = None;
         self.pack_inventory.clear();
         self.options_menu = OptionsMenu::new();
-        if self.server_pack.take().is_some()
-            && let Err(error) = self.reload_packs(self.local_packs.clone())
-        {
-            log::warn!("cannot restore local resource packs: {error:#}");
-            if let Err(error) = self.reload_packs(Vec::new()) {
-                log::warn!("cannot restore default resources: {error:#}");
-            } else {
-                self.local_packs.clear();
-            }
+        self.pack_changes.forget_server();
+        if self.server_pack.take().is_some() {
+            self.change_packs(PackChange::LeaveServer);
         }
         self.waiting_for_spawn = None;
         self.difficulty = None;
@@ -3103,7 +3372,6 @@ impl App {
         {
             return;
         }
-        let options = self.game_options.to_text();
         let Some(importer) = self.mod_menu.importer_mut() else {
             return;
         };
@@ -3111,6 +3379,7 @@ impl App {
             return;
         }
         self.import_offered = true;
+        let options = self.game_options.to_text();
         let Some(source) = importer.offer(&options, &self.mods.config) else {
             return;
         };
@@ -3127,6 +3396,9 @@ impl App {
         };
         net.set_pose(&self.sim.player);
         let mut changes = net.poll(&mut self.world)?;
+        // Without a packet the entities are the ones tracked last time.
+        let track =
+            net.packets_mut().take_arrived() || !self.animator.in_step(&self.world.entities);
         let now = Instant::now();
         for entries in std::mem::take(&mut changes.statistics) {
             self.hud.stats.apply(entries, now);
@@ -3151,7 +3423,9 @@ impl App {
         if let Some(reason) = changes.disconnected {
             return Err(anyhow::anyhow!(reason));
         }
-        animate_batch(&mut self.animator, &self.world.entities, &changes);
+        if track {
+            animate_batch(&mut self.animator, &self.world.entities, &changes);
+        }
         for event in &mut changes.particles {
             if let ParticleEvent::Firework { entity, at, .. } = event
                 && let Some(flown) = self.projectiles.position(*entity)
@@ -3159,7 +3433,9 @@ impl App {
                 *at = flown;
             }
         }
-        self.projectiles.sync(&self.world.entities);
+        if track {
+            self.projectiles.sync(&self.world.entities);
+        }
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
             if is_own_swing(id, event, own) {
@@ -3401,7 +3677,7 @@ impl App {
                 packs::Source::Invalid => {
                     self.send_pack_status(request.hash, ResourcePackResult::FailedDownload);
                 }
-                packs::Source::Level(path) => self.load_level_pack(request.hash, &path),
+                packs::Source::Level(path) => self.load_level_pack(request.hash, path),
                 packs::Source::Remote if self.pack_requests.len() < packs::MAX_PENDING => {
                     self.pack_requests.push_back(request);
                 }
@@ -3860,11 +4136,16 @@ impl App {
             && !self.mod_menu.is_open()
             && !self.options_menu.is_open()
             && self.pack_prompt.is_none()
-            && self.pack_download.is_none()
+            && !self.fetching_pack()
             && self.pack_menu.is_none()
             && self.pack_browser.is_none()
             && self.waypoint_menu.is_none()
             && !self.containers.is_open()
+    }
+
+    /// `true` from accepting a server's pack until it is in use or has failed.
+    fn fetching_pack(&self) -> bool {
+        self.pack_download.is_some() || self.pack_changes.downloaded_pack()
     }
 
     fn run_physics(&mut self, dt: f32) -> Result<()> {
@@ -4448,24 +4729,47 @@ impl App {
                 self.sounds
                     .named(sound.event, sound.at, sound.volume, sound.pitch);
             }
-            self.animator.track(&self.world.entities);
-            self.projectiles.sync(&self.world.entities);
+            if peakstone_ticks > 0 || !self.animator.in_step(&self.world.entities) {
+                self.animator.track(&self.world.entities);
+                self.projectiles.sync(&self.world.entities);
+            }
             self.sync_local_vitals();
         }
-        if !self.broken.is_empty() {
-            self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
-            self.broken.dedup();
-            self.mesh_queue.supersede(&self.broken);
-            if let Some(gfx) = &mut self.gfx {
-                let settings = gfx.renderer.world().terrain_settings();
-                for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
-                    gfx.renderer.world_mut().update_section(pos, mesh);
-                }
-            }
-            self.broken.clear();
-        }
+        self.remesh_broken();
         self.sim.sync_camera(&mut self.camera);
         Ok(())
+    }
+
+    /// Shows the player's own block changes in this frame: the nearest sections are meshed here,
+    /// what does not fit in the budget (an explosion, a long light change) by the mesh threads.
+    fn remesh_broken(&mut self) {
+        if self.broken.is_empty() {
+            return;
+        }
+        let p = &self.sim.player;
+        let section = |at: f64| (at.floor() as i32) >> 4;
+        let center = [section(p.x), section(p.y), section(p.z)];
+        self.broken
+            .sort_unstable_by_key(|at| (section_distance(center, *at), at.x, at.z, at.y));
+        self.broken.dedup();
+        if let Some(gfx) = &mut self.gfx {
+            let mesher = self.mesher.get_or_insert_with(Mesher::new);
+            mesher.set_settings(gfx.renderer.world().terrain_settings());
+            let started = Instant::now();
+            let mut done = 0;
+            for &pos in &self.broken {
+                if done >= MESH_NOW_MIN && started.elapsed() >= MESH_NOW_BUDGET {
+                    break;
+                }
+                let mesh = mesher.mesh_section(&self.world, pos);
+                gfx.renderer.world_mut().update_section(pos, mesh);
+                done += 1;
+            }
+            let (now, later) = self.broken.split_at(done);
+            self.mesh_queue.supersede(now);
+            self.mesh_queue.push(later);
+        }
+        self.broken.clear();
     }
 
     fn view_chunks(&self) -> u8 {
@@ -4476,22 +4780,87 @@ impl App {
         }
     }
 
+    /// The settings the world is drawn with: the player's, lowered by the automatic quality mode.
+    /// The simulation, the server and the options file only ever see the player's.
+    fn drawn_quality(&self) -> Quality {
+        self.quality.drawn(self.base_quality())
+    }
+
+    fn base_quality(&self) -> Quality {
+        Quality::of(&self.game_options, self.view_chunks())
+    }
+
+    /// Tells the automatic quality mode about the frame that begins now.
+    fn judge_quality(&mut self, now: Instant, interval: Duration) {
+        let window = self.window_activity.state();
+        let frame = GameFrame {
+            now,
+            interval,
+            setting_fps: self.game_options.auto_quality_fps,
+            fps_limit: self.game_options.fps_limit(),
+            vsync: self.gfx.as_ref().is_some_and(|gfx| gfx.renderer.vsync()),
+            in_world: self.in_game,
+            playing: self.grabbed && self.game_focused() && !window.unfocused && !window.hidden,
+            meshes_done: self.mesh_queue.is_empty(),
+        };
+        let base = self.base_quality();
+        let gfx = self.gfx.as_ref();
+        self.quality.frame(base, frame, || {
+            gfx.and_then(|gfx| refresh_millihertz(&gfx.window))
+        });
+    }
+
+    /// Reads the saved chunks for far terrain that is turned on while a world is open, on a thread of its own.
+    /// It shows them as they were when the world was opened, like far terrain that was on from the start.
+    fn prepare_far_surface(&mut self) {
+        if let Some(reading) = &self.far_surface {
+            match reading.try_recv() {
+                Ok(surface) => {
+                    self.far_surface = None;
+                    if let Some(gfx) = &mut self.gfx {
+                        gfx.renderer.set_lod_source(Some(surface));
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.far_surface = None,
+            }
+        }
+        if self.game_options.far_chunks().is_none() {
+            return;
+        }
+        let Some((terrain, saved)) = self.sandbox.as_mut().and_then(Practice::take_opened) else {
+            return;
+        };
+        let (sender, receiver) = channel();
+        let reader = std::thread::Builder::new()
+            .name("mako-far-surface".into())
+            .spawn(move || {
+                let _ = sender.send(Arc::new(WorldSurface::beside_the_game(terrain, &saved)));
+            });
+        match reader {
+            Ok(_) => self.far_surface = Some(receiver),
+            Err(error) => log::warn!("cannot read the saved chunks for far terrain: {error}"),
+        }
+    }
+
     fn sync_far_distance(&mut self) {
-        let view = self.view_chunks();
+        self.prepare_far_surface();
+        let quality = self.drawn_quality();
+        let view = u32::from(quality.render_distance);
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        gfx.renderer.set_render_distance(Some(u32::from(view)));
+        gfx.renderer.set_render_distance(Some(view));
         let far = self
             .sandbox
             .as_ref()
-            .zip(self.game_options.far_chunks())
-            .map(|(session, chunks)| (chunks, session.lod_near_chunks()));
+            .filter(|_| quality.far_distance > 0)
+            .map(|session| (u32::from(quality.far_distance), session.lod_near_chunks()));
         match far {
             Some((chunks, near)) => gfx.renderer.set_far_distance(
                 Some(chunks),
                 near,
-                u32::from(view),
+                view,
                 self.game_options.far_detail,
             ),
             None => gfx
@@ -4997,7 +5366,7 @@ impl App {
             );
         }
         if outcome.language {
-            self.reload_language();
+            self.reload_language(pack_stack(&self.local_packs, self.server_pack.as_ref()));
         }
         if outcome.save {
             self.save_options();
@@ -5035,27 +5404,22 @@ impl App {
         self.pack_browser = Some(PackBrowser::new(mako_assets::GAME_VERSION, dir));
     }
 
-    fn apply_selected_packs(&mut self) {
-        let local = selected_packs(&pack_inventory(), &self.game_options.resource_packs);
-        match self.reload_packs(pack_stack(&local, self.server_pack.as_ref())) {
-            Ok(()) => self.local_packs = local,
-            Err(error) => log::warn!("cannot apply resource packs: {error:#}"),
-        }
-    }
-
+    /// "Done": the menu stays open until the packs are in use, and shows when they cannot be loaded.
     fn finish_pack_menu(&mut self) {
         let Some(menu) = &self.pack_menu else { return };
         let names = menu.selected();
-        if !names.is_empty() || names != self.game_options.resource_packs {
-            let local = selected_packs(&self.pack_inventory, &names);
-            if let Err(error) = self.reload_packs(pack_stack(&local, self.server_pack.as_ref())) {
-                log::warn!("cannot apply resource packs: {error:#}");
-                if let Some(menu) = &mut self.pack_menu {
-                    menu.set_error("Could not load the selected resource packs.".into());
-                }
-                return;
-            }
-            self.local_packs = local;
+        if names.is_empty() && self.game_options.resource_packs.is_empty() {
+            self.pack_menu = None;
+            self.pack_inventory.clear();
+            return;
+        }
+        let packs = selected_packs(&self.pack_inventory, &names);
+        self.change_packs(PackChange::Menu { names, packs });
+    }
+
+    /// Keeps the choice of the pack menu, whose packs are in use now.
+    fn close_pack_menu(&mut self, names: Vec<String>) {
+        if !self.pack_changes.choice_waits() {
             self.game_options.resource_packs = names;
             if let Err(error) = self
                 .game_options
@@ -5066,6 +5430,9 @@ impl App {
         }
         self.pack_menu = None;
         self.pack_inventory.clear();
+        if self.in_game && self.game_focused() {
+            self.set_grab(true);
+        }
     }
 
     fn send_pack_status(&mut self, hash: String, status: ResourcePackResult) -> bool {
@@ -5094,26 +5461,17 @@ impl App {
         }
     }
 
-    fn load_level_pack(&mut self, hash: String, path: &std::path::Path) {
+    fn load_level_pack(&mut self, hash: String, path: std::path::PathBuf) {
         if !path.is_file() {
             self.send_pack_status(hash, ResourcePackResult::FailedDownload);
-            return;
+        } else if self.pack_changes.server_packs() >= packs::MAX_PENDING {
+            self.send_pack_status(hash, ResourcePackResult::Declined);
+        } else if self.send_pack_status(hash.clone(), ResourcePackResult::Accepted) {
+            self.change_packs(PackChange::Server {
+                hash,
+                pack: ServerPack::Level(path),
+            });
         }
-        if !self.send_pack_status(hash.clone(), ResourcePackResult::Accepted) {
-            return;
-        }
-        let status = match packs::load_level(path).and_then(|pack| {
-            self.reload_packs(pack_stack(&self.local_packs, Some(&pack)))?;
-            self.server_pack = Some(pack);
-            Ok(())
-        }) {
-            Ok(()) => ResourcePackResult::SuccessfullyLoaded,
-            Err(error) => {
-                log::warn!("world resource pack failed: {error:#}");
-                ResourcePackResult::FailedDownload
-            }
-        };
-        self.send_pack_status(hash, status);
     }
 
     fn begin_pack(&mut self, request: ResourcePackSend, accept: bool) {
@@ -5153,7 +5511,7 @@ impl App {
     }
 
     fn poll_resource_packs(&mut self) {
-        let finished = self.pack_download.is_some();
+        let mut finished = false;
         if let Some(download) = &self.pack_download {
             let pack = match download.receiver.try_recv() {
                 Ok(pack) => pack,
@@ -5162,27 +5520,34 @@ impl App {
             };
             let hash = download.hash.clone();
             self.pack_download = None;
-            let status = match pack.and_then(|pack| {
-                self.reload_packs(pack_stack(&self.local_packs, Some(&pack)))?;
-                self.server_pack = Some(pack);
-                Ok(())
-            }) {
-                Ok(()) => ResourcePackResult::SuccessfullyLoaded,
+            match pack {
+                Ok(pack) => self.change_packs(PackChange::Server {
+                    hash,
+                    pack: ServerPack::Downloaded(pack),
+                }),
                 Err(error) => {
                     log::warn!("server resource pack failed: {error:#}");
-                    ResourcePackResult::FailedDownload
+                    self.send_pack_status(hash, ResourcePackResult::FailedDownload);
+                    finished = true;
                 }
-            };
-            self.send_pack_status(hash, status);
+            }
         }
+        self.next_pack_request(finished);
+    }
+
+    /// Takes the next pack a server asked for, once the ones before it are in use. `finished` when a download has
+    /// just ended.
+    fn next_pack_request(&mut self, finished: bool) {
         let mode = self.menu.pack_mode();
-        if self.pack_prompt.is_none()
-            && mode != PackMode::Prompt
+        let free = self.pack_prompt.is_none()
             && self.pack_download.is_none()
+            && self.pack_changes.server_packs() == 0;
+        if free
+            && mode != PackMode::Prompt
             && let Some(request) = self.pack_requests.pop_front()
         {
             self.begin_pack(request, mode == PackMode::Enabled);
-        } else if self.pack_prompt.is_none()
+        } else if free
             && mode == PackMode::Prompt
             && let Some(request) = self.pack_requests.pop_front()
         {
@@ -5231,7 +5596,7 @@ impl App {
             }
             return input;
         }
-        if self.pack_download.is_some() {
+        if self.fetching_pack() {
             return input;
         }
         if let Some(browser) = &mut self.pack_browser {
@@ -5286,6 +5651,9 @@ impl App {
         let Some(menu) = &mut self.pack_menu else {
             return false;
         };
+        if self.pack_changes.menu_waits() && !matches!(event, WindowEvent::CursorMoved { .. }) {
+            return input;
+        }
         if escape {
             if !menu.cancel_confirmation() {
                 self.pack_menu = None;
@@ -5334,8 +5702,7 @@ impl App {
         input
     }
 
-    fn reload_language(&mut self) {
-        let packs = pack_stack(&self.local_packs, self.server_pack.as_ref());
+    fn reload_language(&mut self, packs: Vec<ResourcePack>) {
         let code = &self.game_options.lang;
         let lang = version(packs)
             .and_then(|mut jar| localized(&mut jar, code))
@@ -5357,14 +5724,37 @@ impl App {
         }
         match Bind::key(code).and_then(|b| self.game_options.keys.action_for(b)) {
             Some(Action::Screenshot) if self.in_game => self.request_screenshot(),
-            Some(Action::Fullscreen) => {
-                self.game_options.fullscreen = !self.game_options.fullscreen;
-                self.apply_options();
-                self.save_options();
-            }
+            Some(Action::Fullscreen) => self.toggle_fullscreen(),
             _ => return false,
         }
         true
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        self.game_options.fullscreen = !self.game_options.fullscreen;
+        self.apply_options();
+        self.save_options();
+    }
+
+    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    fn sync_platform(&mut self) {
+        let Some(gfx) = &mut self.gfx else {
+            return;
+        };
+        let typing = !self.in_game
+            || matches!(
+                self.hud.screen,
+                Screen::Chat(_) | Screen::Sign(_) | Screen::Book(_)
+            );
+        self.platform.typing(&gfx.window, typing);
+        if let Some(on) = self.platform.fullscreen_change(&gfx.window)
+            && on != self.game_options.fullscreen
+            && self.frame_stats.is_none()
+        {
+            self.game_options.fullscreen = on;
+            gfx.renderer.set_fullscreen(on);
+            self.save_options();
+        }
     }
 
     fn bind_event(&mut self, bind: Bind, pressed: bool, repeat: bool) -> bool {
@@ -5790,33 +6180,41 @@ impl App {
                 self.world.biome_at(x, z),
             )
         });
-        shared.world_info = peakstone_host::WorldInfo {
-            dimension: dimension_id(self.dimension),
-            time_of_day: self.gameplay_day_time().rem_euclid(24_000) as u32,
-            under_roof,
-            biome,
-            biome_name: feet
-                .map(|_| crate::debug_screen::biome_name(biome).to_owned())
-                .unwrap_or_default(),
-        };
-        shared.waypoints = self
-            .waypoint_scope()
-            .map(|(server, world)| {
-                self.waypoints
-                    .list(&server, world)
-                    .iter()
-                    .take(256)
-                    .map(|w| peakstone_host::WaypointInfo {
-                        name: w.name.clone(),
-                        x: w.x,
-                        y: w.y,
-                        z: w.z,
-                        color: (w.color << 8) | 0xff,
-                        enabled: w.visible,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let biome_name = feet.map_or("", |_| crate::debug_screen::biome_name(biome));
+        let info = &mut shared.world_info;
+        info.dimension = dimension_id(self.dimension);
+        info.time_of_day = self.gameplay_day_time().rem_euclid(24_000) as u32;
+        info.under_roof = under_roof;
+        info.biome = biome;
+        if info.biome_name != biome_name {
+            info.biome_name = biome_name.to_owned();
+        }
+        let saved = self
+            .waypoint_place
+            .scope()
+            .map_or(&[][..], |scope| self.waypoints.list_in(scope));
+        let saved = &saved[..saved.len().min(MAX_SHARED_WAYPOINTS)];
+        let color = |w: &mako_mods::Waypoint| (w.color << 8) | 0xff;
+        let same = shared.waypoints.len() == saved.len()
+            && shared.waypoints.iter().zip(saved).all(|(shown, w)| {
+                (shown.x, shown.y, shown.z) == (w.x, w.y, w.z)
+                    && shown.color == color(w)
+                    && shown.enabled == w.visible
+                    && shown.name == w.name
+            });
+        if !same {
+            shared.waypoints = saved
+                .iter()
+                .map(|w| peakstone_host::WaypointInfo {
+                    name: w.name.clone(),
+                    x: w.x,
+                    y: w.y,
+                    z: w.z,
+                    color: color(w),
+                    enabled: w.visible,
+                })
+                .collect();
+        }
     }
 
     fn peakstone_camera(&self) -> Option<peakstone_host::CameraOverride> {
@@ -5836,10 +6234,13 @@ impl App {
         if self.peakstone_camera().is_some() {
             return Perspective::Back;
         }
+        if !self.mods.freelook.is_active() {
+            return self.perspective;
+        }
         let snap = self.mods.config.choice(mako_mods::FREELOOK, "mode") == FREELOOK_SNAP;
         let third = snap || self.mods.config.flag(mako_mods::FREELOOK, "third_person");
         let first = snap || self.perspective == Perspective::First;
-        if first && third && self.mods.freelook.is_active() {
+        if first && third {
             Perspective::Back
         } else {
             self.perspective
@@ -6201,7 +6602,9 @@ impl App {
             self.game_options = options;
             crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
             if packs_changed {
-                self.apply_selected_packs();
+                self.change_packs(PackChange::Selected(
+                    self.game_options.resource_packs.clone(),
+                ));
             }
             if toggled
                 && let Some(note) = self.net.as_mut().and_then(|net| net.set_recording(record))
@@ -6279,16 +6682,22 @@ impl App {
         render_camera.relative_view_proj_with(aspect, eye)
     }
 
+    /// Works out for this frame whose waypoints to show.
+    fn update_waypoint_place(&mut self) {
+        let world = own_world_name(self.world_save.as_ref(), self.world_folder.as_deref());
+        let dimension = mako_mods::waypoint_world_key(dimension_id(self.dimension));
+        self.waypoint_place.update(
+            self.server.as_deref(),
+            world,
+            self.in_game.then_some(dimension),
+        );
+    }
+
     fn waypoint_scope(&self) -> Option<(String, &'static str)> {
         if !self.in_game {
             return None;
         }
-        let world = self.world_save.as_ref().and_then(|save| {
-            let id = save.meta().id.as_str();
-            (!id.is_empty())
-                .then_some(id)
-                .or(self.world_folder.as_deref())
-        });
+        let world = own_world_name(self.world_save.as_ref(), self.world_folder.as_deref());
         let server = mako_mods::waypoint_server_key(self.server.as_deref(), world)?;
         Some((
             server,
@@ -6823,9 +7232,10 @@ impl App {
                 }
             }
             if self.mobs_loaded
-                && ((matches!(entity.kind, EntityKind::Mob { .. })
-                    && MobLook::from_entity(entity).is_some())
-                    || object_drawn(entity.kind))
+                && match entity.kind {
+                    EntityKind::Mob { kind } => mob_kind(kind).is_some(),
+                    other => object_drawn(other),
+                }
             {
                 continue;
             }
@@ -6959,7 +7369,7 @@ impl App {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
             };
-            let Some((kind, look)) = MobLook::from_entity(entity) else {
+            let EntityKind::Mob { kind: mob } = entity.kind else {
                 continue;
             };
             if Some(id) == self.camera_entity {
@@ -6968,39 +7378,34 @@ impl App {
             let Some(motion) = self.animator.get(id) else {
                 continue;
             };
-            let sample = motion.sample(t);
-            if cap.is_some_and(|cap| sample.position.distance_squared(camera.position) >= cap) {
-                continue;
-            }
-            if let Some(range) = entity.render_range()
-                && sample.position.distance_squared(camera.position) >= range * range
+            let exact = motion.exact(t);
+            let distance = exact.as_vec3().distance_squared(camera.position);
+            if cap.is_some_and(|cap| distance >= cap)
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
             {
                 continue;
             }
-            let size = mob_size(match entity.kind {
-                EntityKind::Mob { kind } => kind,
-                _ => 0,
-            });
+            let size = mob_size(mob);
             let height = size.map_or(1.0, |size| size.height);
             let reach = size.map_or(0.0, |size| size.width.max(size.height) * MOB_CULL_SCALE);
             let margin =
                 Vec3::new(MOB_CULL_MIN, 0.0, MOB_CULL_MIN).max(Vec3::new(reach, 0.0, reach));
             let above = Vec3::Y * MOB_CULL_MIN.max(reach);
-            let always_drawn = matches!(
-                entity.kind,
-                EntityKind::Mob {
-                    kind: MOB_ENDER_DRAGON
-                }
-            );
-            if !always_drawn
+            if mob != MOB_ENDER_DRAGON
                 && !view.frustum.intersects_around(
-                    sample.exact,
+                    exact,
                     -margin - Vec3::Y * MOB_CULL_BELOW,
                     margin + above,
                 )
             {
                 continue;
             }
+            let Some((kind, look)) = MobLook::from_entity(entity) else {
+                continue;
+            };
+            let sample = motion.sample(t);
             let light = lighting.at(&self.world, sample.position + Vec3::Y * (height * 0.66));
             let at = view.rel(sample.exact);
             let mut instance = MobInstance::new(kind, look, at);
@@ -7192,7 +7597,7 @@ impl App {
     fn beam_target(&self, guardian: &Entity, t: f32) -> Option<(DVec3, f32)> {
         let id = guardian.meta_int(GUARDIAN_TARGET_INDEX);
         let target = self.world.entities.get(id)?;
-        let at = self.animator.get(id)?.sample(t).exact;
+        let at = self.animator.get(id)?.exact(t);
         let height = match target.kind {
             EntityKind::Mob { kind } => mob_size(kind).map_or(1.0, |size| size.height),
             _ => PLAYER_HEIGHT,
@@ -7234,13 +7639,6 @@ impl App {
             if self.projectiles.hidden(id) {
                 continue;
             }
-            let sample = motion.sample(t);
-            let (bx, by, bz) = entity.pos.to_blocks();
-            let block_exact = DVec3::new(bx, by, bz).floor();
-            // World positions (`block`, `pos`) for culling and light; the
-            // mesh gets them relative to the render origin (`block_at`, `at`).
-            let block = block_exact.as_vec3();
-            let block_at = view.rel(block_exact);
             let riding = entity
                 .vehicle
                 .is_some_and(|vehicle| self.world.entities.get(vehicle).is_some());
@@ -7249,14 +7647,14 @@ impl App {
             } else {
                 self.projectiles.sample(id)
             };
-            let exact = simulated.map_or(sample.exact, |s| DVec3::from_array(s.position));
+            let exact =
+                simulated.map_or_else(|| motion.exact(t), |s| DVec3::from_array(s.position));
             let pos = exact.as_vec3();
-            let at = view.rel(exact);
-            if cap.is_some_and(|cap| pos.distance_squared(camera.position) >= cap) {
-                continue;
-            }
-            if let Some(range) = entity.render_range()
-                && pos.distance_squared(camera.position) >= range * range
+            let distance = pos.distance_squared(camera.position);
+            if cap.is_some_and(|cap| distance >= cap)
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
             {
                 continue;
             }
@@ -7273,6 +7671,14 @@ impl App {
             {
                 continue;
             }
+            let sample = motion.sample(t);
+            let (bx, by, bz) = entity.pos.to_blocks();
+            let block_exact = DVec3::new(bx, by, bz).floor();
+            // World positions (`block`, `pos`) for culling and light; the
+            // mesh gets them relative to the render origin (`block_at`, `at`).
+            let block = block_exact.as_vec3();
+            let block_at = view.rel(block_exact);
+            let at = view.rel(exact);
             let lamp_at = |at: Vec3| lighting.at(&self.world, at);
             let held = entity.equipment[SLOT_HELD]
                 .as_ref()
@@ -7441,8 +7847,15 @@ impl App {
                         let content = if framed_map {
                             FrameContent::Map(card.as_ref())
                         } else {
-                            held.as_ref()
-                                .map_or(FrameContent::Empty, FrameContent::Item)
+                            let skull = entity.equipment[SLOT_HELD]
+                                .as_ref()
+                                .is_some_and(|worn| worn.item == mako_world::item_data::ITEM_SKULL);
+                            let content = if skull {
+                                FrameContent::Skull
+                            } else {
+                                FrameContent::Item
+                            };
+                            held.as_ref().map_or(FrameContent::Empty, content)
                         };
                         mesh.item_frame(block_at, (data & 3) as u8, content, rotation, lamp);
                     }
@@ -7482,7 +7895,7 @@ impl App {
             if own_id == Some(id) {
                 return Some([player.x, player.y, player.z]);
             }
-            Some(self.animator.get(id)?.sample(t).exact.to_array())
+            Some(self.animator.get(id)?.exact(t).to_array())
         };
         for frame in self
             .flights
@@ -7572,14 +7985,9 @@ impl App {
             EntityKind::Mob { kind } => {
                 let motion = self.animator.get(id)?;
                 let height = mob_size(kind).map_or(1.0, |s| s.height);
-                motion.sample(partial).exact + DVec3::Y * f64::from(height * 0.5)
+                motion.exact(partial) + DVec3::Y * f64::from(height * 0.5)
             }
-            _ => {
-                self.animator
-                    .get(id)
-                    .map_or(at, |m| m.sample(partial).exact)
-                    + DVec3::Y
-            }
+            _ => self.animator.get(id).map_or(at, |m| m.exact(partial)) + DVec3::Y,
         })
     }
 
@@ -7600,13 +8008,17 @@ impl App {
         });
     }
 
-    fn push_tile_models(&self, mesh: &mut EntityMesh, lighting: Lighting, camera: &Camera) {
+    fn push_tile_models(&self, mesh: &mut EntityMesh, lighting: Lighting, view: EntityView<'_>) {
         let skins = &self.skins;
-        self.tile_view.push_models(
+        self.tile_view.push_models_in_view(
             mesh,
             &self.world,
-            camera.position.to_array(),
+            view.camera.position.to_array(),
             self.mobs_loaded,
+            |at, min, max| {
+                view.frustum
+                    .intersects_around(IVec3::from_array(at).as_dvec3(), min, max)
+            },
             |owner| skins.skull(owner),
             |at| lighting.at(&self.world, at),
         );
@@ -7665,9 +8077,8 @@ impl App {
                 }
                 _ => continue,
             };
-            let sample = motion.sample(t);
             mesh.fire(
-                view.rel(sample.exact),
+                view.rel(motion.exact(t)),
                 width,
                 height,
                 view.right,
@@ -7703,12 +8114,12 @@ impl App {
         let board = &self.world.scoreboard;
         let local = self.hud.server_ui.local_name();
         let tags = &self.hud.server_ui.tags;
-        let health_on = self.mods.active(mako_mods::HEALTH_INDICATOR)
+        let health_style = (self.mods.active(mako_mods::HEALTH_INDICATOR)
             && self
                 .mods
                 .config
-                .flag(mako_mods::HEALTH_INDICATOR, "players");
-        let health_style = health_tag::Style::read(&self.mods.config);
+                .flag(mako_mods::HEALTH_INDICATOR, "players"))
+        .then(|| health_tag::Style::read(&self.mods.config));
         let style = self.name_tag_style();
         // The bodies are built after the loop, as the mobs are; labels have layers of their own.
         let mut draws = crowd.player_list();
@@ -7722,23 +8133,24 @@ impl App {
             if Some(id) == self.camera_entity {
                 continue;
             }
+            let Some(motion) = self.animator.get(id) else {
+                continue;
+            };
+            let exact = motion.exact(t);
+            let from_camera = exact.as_vec3().distance_squared(camera.position);
+            if entity
+                .render_range()
+                .is_some_and(|range| from_camera >= range * range)
+                || !player_in_view(frustum, exact)
+            {
+                continue;
+            }
+            let sample = motion.sample(t);
             let info = self.world.players.get(uuid);
             let hidden_model = match info {
                 Some(info) => invisible_to_viewer(board, local, &info.name, entity.is_invisible()),
                 None => entity.is_invisible(),
             };
-            let Some(motion) = self.animator.get(id) else {
-                continue;
-            };
-            let sample = motion.sample(t);
-            if entity.render_range().is_some_and(|range| {
-                sample.position.distance_squared(camera.position) >= range * range
-            }) {
-                continue;
-            }
-            if !player_in_view(frustum, sample.exact) {
-                continue;
-            }
             let sneaking = entity.is_sneaking();
             if !hidden_model {
                 let hide_skin =
@@ -7841,15 +8253,17 @@ impl App {
                 .zip(tag.below_layout.as_ref())
                 .filter(|_| !sneaking && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE);
             let mut line = anchor;
-            if health_on
+            if let Some(style) = health_style
                 && !entity.is_invisible()
                 && let Some(vitals) = health_tag::Vitals::reported(entity)
             {
-                let rise = health_tag::HealthTag {
-                    vitals,
-                    style: health_style,
-                }
-                .draw_world(mesh, &self.font, line, (right, up), sneaking);
+                let rise = health_tag::HealthTag { vitals, style }.draw_world(
+                    mesh,
+                    &self.font,
+                    line,
+                    (right, up),
+                    sneaking,
+                );
                 line += up * (BELOW_NAME_LIFT + rise);
             }
             if let Some((below, layout)) = below {
@@ -8030,13 +8444,14 @@ impl App {
         }
     }
 
-    fn push_shadows(&self, shadows: &mut Shadows, viewer: Vec3) {
+    fn push_shadows(&self, shadows: &mut Shadows, view: EntityView<'_>) {
         shadows.clear();
         let options = &self.game_options;
         if !self.in_game || !options.entity_shadows {
             return;
         }
         let light = self.shadow_light();
+        let viewer = view.camera.position;
         let t = self.animator.partial();
         let own_id = self.net.as_ref().map(NetSession::entity_id);
         let board = &self.world.scoreboard;
@@ -8052,6 +8467,23 @@ impl App {
                 continue;
             };
             if Some(id) == own_id {
+                continue;
+            }
+            let exact = self
+                .animator
+                .get(id)
+                .map(|motion| motion.exact(t))
+                .unwrap_or_else(|| {
+                    let (x, y, z) = entity.pos.to_blocks();
+                    DVec3::new(x, y, z)
+                });
+            let distance = exact.as_vec3().distance_squared(viewer);
+            let fade = distance_strength(distance);
+            if fade <= 0.0
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
+            {
                 continue;
             }
             let (hidden, radius, strength) = match entity.kind {
@@ -8077,25 +8509,16 @@ impl App {
                 EntityKind::XpOrb { .. } => (false, XP_ORB_SHADOW.0, XP_ORB_SHADOW.1),
                 EntityKind::Painting { .. } => continue,
             };
-            if hidden {
-                continue;
-            }
-            let exact = self
-                .animator
-                .get(id)
-                .map(|motion| motion.sample(t).exact)
-                .unwrap_or_else(|| {
-                    let (x, y, z) = entity.pos.to_blocks();
-                    DVec3::new(x, y, z)
-                });
-            let position = exact.as_vec3();
-            if entity
-                .render_range()
-                .is_some_and(|range| position.distance_squared(viewer) >= range * range)
+            let reach = Vec3::new(radius, 0.0, radius) + Vec3::splat(SHADOW_CULL_MARGIN);
+            if hidden
+                || !view.frustum.intersects_around(
+                    exact,
+                    -reach - Vec3::Y * mako_render::shadows::SHADOW_MAX_HEIGHT,
+                    reach,
+                )
             {
                 continue;
             }
-            let fade = distance_strength(position.distance_squared(viewer));
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
@@ -8549,7 +8972,10 @@ impl App {
                 .ride
                 .filter(|mount| mount.horse)
                 .map(|_| player.horse_jump.power()),
-            server: self.net.as_ref().and(self.server.clone()),
+            // Only the debug screen shows it.
+            server: (self.hud.debug && self.net.is_some())
+                .then(|| self.server.clone())
+                .flatten(),
             flying: player.abilities.flying,
             score: self.score,
             saturation: self.saturation,
@@ -8597,11 +9023,7 @@ impl App {
             return;
         }
         if grab {
-            let result = gfx
-                .window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined));
-            match result {
+            match self.platform.grab(&gfx.window, true) {
                 Ok(()) => {
                     gfx.window.set_cursor_visible(false);
                     self.grabbed = true;
@@ -8776,19 +9198,6 @@ impl App {
     fn mark_input_now(&mut self) {
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.mark_input_now();
-        }
-    }
-
-    fn take_motion(&mut self) {
-        self.motion.clone().drain(|delta| self.mouse_moved(delta));
-    }
-
-    fn mouse_moved(&mut self, delta: (f64, f64)) {
-        if let Some(game) = &mut self.hosted {
-            game.mouse_moved(delta);
-        } else if self.grabbed && self.in_game {
-            self.mark_input_now();
-            self.mouse_motion(delta);
         }
     }
 
@@ -8995,6 +9404,7 @@ impl App {
             self.poll_connect();
             self.reap_saves();
         }
+        self.poll_pack_change();
         if self.mod_menu.poll_import(&mut self.mods) {
             self.menu.reload_servers();
         }
@@ -9087,6 +9497,8 @@ impl App {
                 Some(now + Duration::from_secs(1))
             }
         };
+        let local = self.in_game && self.net.is_none();
+        let logic = background_rate(logic, local, self.world_paused());
         let logic_wait = self.logic_limiter.wait_until(now, Some(logic));
         if frame_wait.is_none() {
             self.skip_logic = logic_wait.is_some();
@@ -9109,9 +9521,12 @@ impl App {
         profiling::scope!("frame");
         let now = Instant::now();
         self.finish_block_models();
+        self.late_input.begin(now);
         self.peakstone_page();
         self.map_slots.begin_frame();
-        let elapsed = now.duration_since(self.last_frame).as_secs_f32();
+        let interval = now.duration_since(self.last_frame);
+        self.judge_quality(now, interval);
+        let elapsed = interval.as_secs_f32();
         self.session_stats.frame(elapsed, self.activity());
         self.hud.frames.push(elapsed);
         let dt = elapsed.min(0.1);
@@ -9179,6 +9594,7 @@ impl App {
         let sky_state = self.sky_state();
         let water_view = self.water_view(&sky_state);
         let overlay_view = self.overlay_view(dt);
+        let quality = self.drawn_quality();
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer
                 .advance_block_animations(f64::from(dt), self.game_options.animated_textures);
@@ -9187,9 +9603,10 @@ impl App {
             gfx.renderer.set_screen_overlay(overlay_view);
             gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_cloud_ticks(self.cloud_ticks);
-            let mut clouds = cloud_settings(&self.game_options);
+            let mut clouds = cloud_look(quality.clouds);
             clouds.enabled &= !crate::environment::Look::read(&self.mods).hide_clouds;
             gfx.renderer.set_cloud_settings(clouds);
+            gfx.renderer.set_render_scale(quality.render_scale);
             let sky = self.mods.visual.custom_sky;
             let preview = self.mod_menu.sky_preview().map(|preview| preview.look);
             if let Some(layers) = self
@@ -9306,6 +9723,7 @@ impl App {
             self.hud
                 .set_chat_settings(ChatSettings::new(&self.game_options, self.chat_style));
         }
+        self.update_waypoint_place();
         if self.in_game {
             let raw = self.input.physics();
             let axis = |plus: bool, minus: bool| f32::from(i8::from(plus) - i8::from(minus));
@@ -9436,7 +9854,7 @@ impl App {
             &mut label_scratch,
         );
         self.push_leashes(&mut figures, lighting, -view.forward, &buckets.leashed);
-        self.push_tile_models(&mut figures, lighting, &render_camera);
+        self.push_tile_models(&mut figures, lighting, view);
         self.push_fire(&mut figures, view, &buckets.burning);
         self.push_border(&mut figures, &render_camera);
         self.entity_buckets = buckets;
@@ -9444,7 +9862,7 @@ impl App {
         self.label_scratch = label_scratch;
         self.mob_crowd = mob_crowd;
         self.push_hand(&mut hand, lighting);
-        self.push_shadows(&mut shadows, render_camera.position);
+        self.push_shadows(&mut shadows, view);
         let bobbing = self.view_bob_sample();
         let roll = self.view_roll_sample();
         let warp = self.view_warp_sample();
@@ -9470,7 +9888,7 @@ impl App {
         let marker_style = (!self.hud.hidden)
             .then(|| self.marker_style())
             .flatten()
-            .and_then(|style| self.waypoint_scope().map(|scope| (style, scope)));
+            .filter(|_| self.waypoint_place.scope().is_some());
         let waypoint_view = marker_style
             .as_ref()
             .map(|_| (self.marker_view(&render_camera), origin));
@@ -9479,6 +9897,7 @@ impl App {
         let physics_active = self.physics_active();
         let third_person = self.view_perspective() != Perspective::First;
         let peakstone_typing = !self.game_focused();
+        let fetching_pack = self.fetching_pack();
         let player_look = self.own_skin_look();
         self.mod_menu
             .set_player(&self.player_name, player_look.skin, player_look.model);
@@ -9496,7 +9915,7 @@ impl App {
                 .filter(|_| self.in_game)
                 .map(|strength| mako_mods::blend_weight(strength, dt)),
         );
-        self.particles.set_option(self.game_options.particles as u8);
+        self.particles.set_option(quality.particles as u8);
         gfx.renderer.particle_batch_mut().origin = origin;
         self.particles
             .system
@@ -9507,7 +9926,8 @@ impl App {
             &mut gfx.renderer,
             self.animator.partial(),
             (self.camera.position.to_array(), origin),
-            self.font.unicode().map(|u| &**u),
+            self.font.unicode(),
+            Some(&frustum),
         );
         *gfx.renderer.boxes_mut() = boxes;
         *gfx.renderer.entities_mut() = figures;
@@ -9673,15 +10093,15 @@ impl App {
                 };
                 self.hud.editing_layout = self.mod_menu.is_open();
                 self.hud.tick_alpha = self.sim.alpha() as f32;
-                if let (Some((style, (server, world))), Some(waypoint_view)) =
-                    (&marker_style, waypoint_view)
+                if let (Some(style), Some(scope), Some(waypoint_view)) =
+                    (&marker_style, self.waypoint_place.scope(), waypoint_view)
                 {
                     crate::waypoints::draw_markers(
                         ui,
                         &self.font,
                         waypoint_view,
                         self.camera.eye(),
-                        self.waypoints.list(server, world),
+                        self.waypoints.list_in(scope),
                         style,
                     );
                 }
@@ -9787,7 +10207,7 @@ impl App {
         }
         if let Some((_, prompt)) = &self.pack_prompt {
             prompt.draw(ui, &self.font, &self.lang);
-        } else if self.pack_download.is_some() {
+        } else if fetching_pack {
             PackPrompt::draw_downloading(ui, &self.font, &self.lang);
         }
         let legacy_menu = self.mod_menu.is_open()
@@ -9825,14 +10245,17 @@ impl App {
         }
         let glass = self.in_game
             && self.waiting_for_spawn.is_none()
-            && hud_mods::hud_ids()
-                .any(|id| self.mods.active(id) && self.mods.config.flag(id, "blur"));
+            && self
+                .mods
+                .config
+                .hud_with("blur")
+                .any(|id| self.mods.policy.allows(id));
         gfx.renderer.set_region_blur(glass);
         let mut gui_models = std::mem::take(gfx.renderer.gui_entities_mut());
         let overlaid = self.pack_browser.is_some()
             || self.pack_menu.is_some()
             || self.pack_prompt.is_some()
-            || self.pack_download.is_some()
+            || fetching_pack
             || self.waypoint_menu.is_some();
         let dolls = self.menu_dolls(hud_sampled && !overlaid);
         if let Some(preview) = health_preview {
@@ -9980,6 +10403,9 @@ impl App {
             return;
         }
         let timings = gfx.renderer.last_timings();
+        self.late_input.drawn(gfx.renderer.wait_behind_input());
+        self.quality
+            .worked(now.elapsed().saturating_sub(timings.acquire + timings.wait));
         self.session_stats.parts(crate::telemetry::FrameParts {
             acquire: timings.acquire,
             gpu_wait: timings.wait,
@@ -10155,11 +10581,7 @@ impl App {
                     (true, crate::game_options::FullscreenMode::Borderless) => 1,
                     (true, crate::game_options::FullscreenMode::Exclusive) => 2,
                 },
-                render_distance: if self.sandbox.is_some() {
-                    options.singleplayer_view()
-                } else {
-                    options.render_distance
-                },
+                render_distance: quality.render_distance,
                 fps_limit: options.fps_limit().unwrap_or(0),
                 entities: count(self.world.entities.len()),
                 players: 0,
@@ -10236,6 +10658,7 @@ impl ApplicationHandler for App {
         self.close_world_save();
         self.wait_for_saves();
         self.cosmetics_sync.finish();
+        self.report_exit();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -10268,7 +10691,6 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        self.take_motion();
         if self.hosted.is_some() {
             self.window_activity.event(&event);
             if let WindowEvent::CursorMoved { position, .. } = event {
@@ -10287,8 +10709,15 @@ impl ApplicationHandler for App {
             self.after_hosted(event_loop);
             return;
         }
+        let event = self.platform.event(event, self.grabbed);
+        if let Some(delta) = self.platform.slow_motion()
+            && self.options.benchmark.is_none()
+        {
+            self.mark_input_now();
+            self.mouse_motion(delta);
+        }
         self.window_activity.event(&event);
-        if self.quick_setup() {
+        if self.options.benchmark.is_some() {
             match crate::benchmark::gate(&event) {
                 crate::benchmark::Gate::Cancel => {
                     crate::telemetry::deliberate_exit();
@@ -10319,6 +10748,10 @@ impl ApplicationHandler for App {
                 self.track_screen_key(&event);
             }
         }
+        if self.platform.fullscreen_key(&event) {
+            self.toggle_fullscreen();
+            return;
+        }
         if self.global_key(&event) {
             return;
         }
@@ -10347,6 +10780,7 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 self.pack_icons_dirty = true;
+                self.quality.interrupt();
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);
                 }
@@ -10673,19 +11107,25 @@ impl ApplicationHandler for App {
             game.device_event(event_loop, device, event);
             return;
         }
-        if let DeviceEvent::MouseMotion { delta } = event {
-            self.mouse_moved(delta);
+        if let DeviceEvent::MouseMotion { delta } = event
+            && self.grabbed
+            && self.in_game
+            && self.options.benchmark.is_none()
+            && let Some(delta) = self.platform.motion(delta)
+        {
+            self.mark_input_now();
+            self.mouse_motion(delta);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.take_motion();
         if let Some(game) = &mut self.hosted {
             game.about_to_wait(event_loop);
             self.after_hosted(event_loop);
             return;
         }
         self.poll_modern();
+        self.sync_platform();
         // Here and not in `redraw`, which stops while a minimized window draws nothing.
         crate::telemetry::heartbeat(self.activity());
         if self.options.smoke {
@@ -10735,12 +11175,16 @@ impl ApplicationHandler for App {
             self.limiter.reset();
             self.logic_limiter.reset();
         }
-        match self.limiter.wait_until(now, limit) {
-            Some(wake) => match wake.checked_sub(LIMITER_SPIN).filter(|&at| at > now) {
-                Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
-                None => event_loop.set_control_flow(ControlFlow::Poll),
-            },
-            None => {
+        if self.background_pacing_allowed()
+            && let Some(start) = self.late_input.wait_until(now)
+        {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(start));
+            return;
+        }
+        match self.limiter.pace(now, limit) {
+            Pace::Sleep(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            Pace::Spin => event_loop.set_control_flow(ControlFlow::Poll),
+            Pace::Draw => {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 if limit.is_none()
                     && self
@@ -10853,6 +11297,27 @@ fn music_context(
         Dimension::Overworld if gamemode == 1 => MusicContext::Creative,
         Dimension::Overworld => MusicContext::Game,
     }
+}
+
+/// Whether this run measures the game or takes pictures of it. Such a run keeps the settings it was
+/// given.
+fn measured_run(options: &Options) -> bool {
+    let logs = cfg!(feature = "frame-log")
+        && ["MAKO_BENCH_OUT", "MAKO_LATENCY_OUT"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some());
+    logs || options.smoke
+        || options.benchmark.is_some()
+        || options.capture.is_some()
+        || window_size_override().is_some()
+}
+
+fn monitor_size(window: &Window) -> Option<(u32, u32)> {
+    let size = window
+        .current_monitor()
+        .or_else(|| window.available_monitors().next())?
+        .size();
+    Some((size.width, size.height))
 }
 
 fn refresh_millihertz(window: &Window) -> Option<u32> {
@@ -11626,6 +12091,17 @@ mod tests {
         assert!(mako_import::list_backups(dir.path()).unwrap().is_empty());
         app.poll_launcher();
         assert_eq!(app.options.session, Some(session));
+    }
+
+    #[test]
+    fn only_a_local_world_steps_less_often_in_the_background() {
+        for paused in [false, true] {
+            assert_eq!(background_rate(1000, false, paused), 1000);
+            assert_eq!(background_rate(30, false, paused), 30);
+        }
+        assert_eq!(background_rate(1000, true, false), LOCAL_LOGIC_HZ);
+        assert_eq!(background_rate(30, true, false), 30);
+        assert_eq!(background_rate(120, true, true), PAUSED_LOGIC_HZ);
     }
 
     #[test]
@@ -13301,6 +13777,34 @@ mod tests {
         assert_eq!(settings.chat_mode, 1);
         assert!(!settings.chat_colors);
         assert_eq!(settings.skin_parts, 0x7f & !0x40);
+    }
+
+    #[test]
+    fn automatic_quality_lowers_the_picture_but_not_what_the_server_is_told() {
+        let slow_play = |app: &mut App| {
+            app.game_options.auto_quality_fps = 60;
+            let interval = Duration::from_millis(40);
+            let mut now = Instant::now();
+            for _ in 0..3000 {
+                now += interval;
+                app.judge_quality(now, interval);
+            }
+        };
+        let mut app = zoom_app();
+        app.quality = QualityControl::new(false);
+        slow_play(&mut app);
+        let distance = app.game_options.render_distance;
+        assert!(app.drawn_quality().render_distance < distance);
+        assert_eq!(app.view_chunks(), distance);
+        assert_eq!(
+            app.client_settings().view_distance,
+            crate::net::protocol_view_distance(distance)
+        );
+
+        // The app of these tests is a smoke run.
+        let mut measured = zoom_app();
+        slow_play(&mut measured);
+        assert_eq!(measured.drawn_quality(), measured.base_quality());
     }
 
     #[test]

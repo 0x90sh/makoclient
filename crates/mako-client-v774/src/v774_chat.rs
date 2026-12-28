@@ -400,10 +400,20 @@ fn walk(
     }
     match tag {
         Nbt::String(text) => push_legacy(text, inherited, out),
+        Nbt::Byte(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Short(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Int(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Long(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Float(number) => push_legacy(&format!("{number:?}"), inherited, out),
+        Nbt::Double(number) => push_legacy(&format!("{number:?}"), inherited, out),
         Nbt::List(items) => {
             for item in items {
                 walk(item, inherited, lang, depth + 1, out);
             }
+        }
+        // A list of mixed kinds arrives with each plain value wrapped under an empty name.
+        Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) => {
+            walk(&entries[0].1, inherited, lang, depth + 1, out);
         }
         Nbt::Compound(_) => {
             let mut style = style_of(tag, inherited);
@@ -2550,7 +2560,7 @@ fn wrap_spans_with(
                 at_line_start = true;
                 continue;
             }
-            let advance = ui.text_width(c.to_string().as_str(), TEXT_SIZE, weight);
+            let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
             if c == ' ' {
                 flush_word(
                     &mut word,
@@ -2570,7 +2580,7 @@ fn wrap_spans_with(
             word_width += advance;
             if word_width > wrap_width {
                 for wc in word.drain(..) {
-                    let advance = ui.text_width(wc.to_string().as_str(), TEXT_SIZE, weight);
+                    let advance = ui.text_width(wc.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
                     if width + advance > wrap_width && !at_line_start {
                         push_wrapped(&mut piece, span, &mut lines);
                         lines.push(Vec::new());
@@ -2723,6 +2733,31 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn flatten_keeps_wrapped_strings_and_numbers() {
+        let wrapped = |value: Nbt| compound(vec![("", value)]);
+        let component = compound(vec![
+            ("translate", text("swap")),
+            (
+                "with",
+                Nbt::List(vec![wrapped(text("a")), wrapped(Nbt::Int(6000))]),
+            ),
+            (
+                "extra",
+                Nbt::List(vec![
+                    wrapped(text("!")),
+                    compound(vec![("text", text("?"))]),
+                    wrapped(Nbt::Double(1.0)),
+                ]),
+            ),
+        ]);
+        let plain: String = flatten(&component, &lang())
+            .iter()
+            .map(|span| span.text.as_str())
+            .collect();
+        assert_eq!(plain, "6000 then a!?1.0");
     }
 
     #[test]
@@ -3628,8 +3663,8 @@ mod tests {
         options.chat_scale = 0.75;
         let three_quarters = draw_text(&options, " ");
         assert!(
-            // 266 chat pixels are screen pixel 598.5, snapped to 599, plus the soft edge.
-            (three_quarters[1] + three_quarters[3] - 200.0).abs() < 0.1,
+            // 266 chat pixels are screen pixel 598.5, snapped to 599.
+            (three_quarters[1] + three_quarters[3] - 599.0 / 3.0).abs() < 0.01,
             "{three_quarters:?}"
         );
         options.chat_scale = 0.0;
