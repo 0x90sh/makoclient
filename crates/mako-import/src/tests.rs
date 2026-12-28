@@ -510,7 +510,7 @@ fn dawn_auto_sync_profiles_read_the_shared_group_folder() {
     );
     tmp.write_bytes(&format!("{DAWN_GROUP}/servers.dat"), &hypixel_servers());
     let install = find(&tmp, Client::Dawn);
-    assert_eq!(install.game_dir, tmp.0.join(DAWN_GROUP));
+    assert_eq!(install.game_dir, tmp.path(DAWN_GROUP));
     let report = import(&install);
     assert_eq!(report.profile.as_deref(), Some("dawn-performance"));
     assert_eq!(report.option_lines, ["fov:90"]);
@@ -558,7 +558,7 @@ fn dawn_uses_the_profile_folder_without_a_usable_group() {
         dawn_synced_profile(&tmp, "p1", "1.8.9", membership.clone());
         assert_eq!(
             find(&tmp, Client::Dawn).game_dir,
-            tmp.0.join(".dawn/profiles/p1/.minecraft"),
+            tmp.path(".dawn/profiles/p1/.minecraft"),
             "{membership}"
         );
     }
