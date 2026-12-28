@@ -4426,7 +4426,15 @@ impl Game {
                     self.chat.system(&Nbt::String(line), false, Instant::now());
                 }
                 if v774_demo::opens(&event) {
-                    let screen = v774_demo::DemoScreen::new(self.chat.lang(), &self.options.keys);
+                    let picture = self.assets.files.packed(|jar| {
+                        let path = "assets/minecraft/textures/gui/demo_background.png";
+                        mako_assets::decode_png(&jar.read(path).ok()?).ok()
+                    });
+                    let screen = v774_demo::DemoScreen::new(
+                        self.chat.lang(),
+                        &self.options.keys,
+                        picture.as_ref(),
+                    );
                     self.server_screens.open_demo(screen);
                     self.dialog_opened();
                 }
@@ -7193,6 +7201,14 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 worlds.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
+            if let Some(demo) = self.server_screens.demo() {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                demo.resolve_icons(&mut |key, image| {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
