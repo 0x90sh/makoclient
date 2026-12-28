@@ -4,6 +4,7 @@
 //! the same, and babies, scaled ones and large phantoms make them in their own size (run 52304325572).
 
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_render::v774::phantom_beat;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
 use mako_world_v774::{Entity, World};
 
@@ -32,15 +33,11 @@ const ID_SMOKE: i32 = 60;
 const WITHER_HEADS: [[f64; 2]; 3] = [[0.0, 3.0], [1.3, 2.2], [-1.3, 2.2]];
 const WITHER_SPREAD: f64 = 0.3;
 
-/// The phantom's wing tips: how far to the side, their middle height, how far they swing, and how
-/// far their beat gets in a tick. Every phantom is `WING_AHEAD` ticks further than the one before it:
-/// five that came at different ticks, and the wings of three with known numbers (runs 52115108719 and
-/// 52117287179) fit to 0.0001.
+/// The phantom's wing tips: how far to the side, their middle height and how far they swing with the
+/// beat its model has (`phantom_beat`).
 const WING_SIDE: f64 = 1.332;
 const WING_HEIGHT: f64 = 0.375;
 const WING_SWING: f64 = 0.5625;
-const WING_RATE: f64 = 0.13;
-const WING_AHEAD: f64 = 3.0;
 
 /// The body the particles come from.
 struct Body {
@@ -63,7 +60,7 @@ pub fn tick(world: &World, entities: &EntitiesV774Client, effects: &mut Effects)
             continue;
         };
         let pose = entities.motions.sample(entity.id);
-        let age = pose.as_ref().map_or(0.0, |pose| f64::from(pose.age));
+        let age = pose.as_ref().map_or(0.0, |pose| pose.age);
         let (feet, yaw) = pose.map_or((entity.position, entity.yaw), |pose| {
             (pose.position, pose.body_yaw)
         });
@@ -71,7 +68,7 @@ pub fn tick(world: &World, entities: &EntitiesV774Client, effects: &mut Effects)
             feet,
             yaw,
             grown: f64::from(entities.attribute_scale(entity) * own_size(name, entity)),
-            beat: (age + f64::from(entity.id) * WING_AHEAD) * WING_RATE,
+            beat: f64::from(phantom_beat(entity.id, age)),
         };
         make(name.trim_start_matches("minecraft:"), &body, effects);
     }
@@ -166,13 +163,13 @@ mod tests {
     fn seen(name: &str, grown: f64) -> (usize, [f64; 3], [f64; 3]) {
         let mut effects = Effects::new(7);
         let (mut count, mut low, mut high) = (0, [f64::MAX; 3], [f64::MIN; 3]);
-        for tick in 0..399 {
+        for tick in 0..399u16 {
             effects.clear();
             let body = Body {
                 feet: [0.0; 3],
                 yaw: 0.0,
                 grown,
-                beat: f64::from(tick) * WING_RATE,
+                beat: f64::from(phantom_beat(0, f32::from(tick))),
             };
             make(name, &body, &mut effects);
             count += effects.particles().len();
