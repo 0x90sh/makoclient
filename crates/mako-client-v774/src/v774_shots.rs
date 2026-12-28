@@ -5379,7 +5379,11 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
-                if let Some(at) = line.find("Size:") {
+                // A phantom saves it in small letters.
+                if let Some(at) = line
+                    .find("Size:")
+                    .or_else(|| line.find(",size:").map(|at| at + 1))
+                {
                     let rest_nbt = &line[at + 5..];
                     let digits: String = rest_nbt
                         .chars()
@@ -5388,7 +5392,12 @@ impl Shots {
                     if let Ok(nbt_size) = digits.parse::<i32>() {
                         meta.push(EntityDataEntry {
                             index: 16,
-                            value: EntityDataValue::Int((nbt_size + 1).max(1)),
+                            // A slime saves one less than its size, a phantom the size itself.
+                            value: EntityDataValue::Int(if raw_type == "minecraft:phantom" {
+                                nbt_size
+                            } else {
+                                (nbt_size + 1).max(1)
+                            }),
                         });
                     }
                 }
@@ -6950,11 +6959,25 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             if let Some(colour) = nbt_number(line, "Color:") {
                 out.push(entry(18, EntityDataValue::Byte(colour as i8)));
             }
+            if let Some(side) = nbt_number(line, "AttachFace:") {
+                out.push(entry(16, EntityDataValue::Direction(side)));
+            }
+            if let Some(open) = nbt_number(line, "Peek:") {
+                out.push(entry(17, EntityDataValue::Byte(open as i8)));
+            }
         }
         "minecraft:axolotl" | "minecraft:tropical_fish" => {
             if let Some(v) = nbt_number(line, "Variant:") {
                 out.push(entry(17, EntityDataValue::Int(v)));
             }
+        }
+        "minecraft:salmon" => {
+            let size = match nbt_text(line, "type:") {
+                Some("small") => 0,
+                Some("large") => 2,
+                _ => 1,
+            };
+            out.push(entry(17, EntityDataValue::Int(size)));
         }
         "minecraft:pufferfish" => {
             if let Some(v) = nbt_number(line, "PuffState:") {

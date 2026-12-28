@@ -128,11 +128,18 @@ impl Kind {
         } else {
             Role::Other
         };
-        let posed = matches!(
+        let varies = matches!(
             name,
-            "minecraft:player" | "minecraft:mannequin" | "minecraft:armor_stand"
+            "minecraft:player"
+                | "minecraft:mannequin"
+                | "minecraft:armor_stand"
+                | "minecraft:slime"
+                | "minecraft:magma_cube"
+                | "minecraft:phantom"
+                | "minecraft:pufferfish"
+                | "minecraft:salmon"
         );
-        let heights = (!posed).then(|| {
+        let heights = (!varies).then(|| {
             let height = entity_size(name).map_or(1.8, |size| {
                 (f64::from(size.height) * 1000.0).round() / 1000.0
             });
@@ -255,6 +262,8 @@ mod tests {
                 "minecraft:zombie",
                 "minecraft:piglin",
                 "minecraft:chicken",
+                "minecraft:phantom",
+                "minecraft:slime",
                 "minecraft:turtle",
                 "minecraft:frog",
                 "minecraft:skeleton",

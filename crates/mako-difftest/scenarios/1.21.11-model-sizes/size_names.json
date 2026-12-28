@@ -1,0 +1,66 @@
+{
+ "name": "size_names",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -6.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombie -9 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],CustomName:\"zombie\",CustomNameVisible:1b}",
+    "summon minecraft:zombie -6 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:2}],CustomName:\"zombie\",CustomNameVisible:1b}",
+    "summon minecraft:pig -2 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:3}],CustomName:\"pig\",CustomNameVisible:1b}",
+    "summon minecraft:phantom 1.5 6 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],size:1,CustomName:\"phantom\",CustomNameVisible:1b}",
+    "summon minecraft:phantom 6 6 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],size:10,CustomName:\"phantom\",CustomNameVisible:1b}",
+    "summon minecraft:slime 10 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Size:3,CustomName:\"slime\",CustomNameVisible:1b}",
+    "summon minecraft:pufferfish 13 5 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],PuffState:2,CustomName:\"pufferfish\",CustomNameVisible:1b}",
+    "summon minecraft:cow 2.5 3 3 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}],CustomName:\"cow\",CustomNameVisible:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

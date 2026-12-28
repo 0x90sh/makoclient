@@ -1,0 +1,73 @@
+{
+ "name": "size_scale",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -4.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -8
+   ],
+   "to": [
+    22,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombie -9.0 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:pig -4.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:phantom 0.0 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],size:4,Size:4,attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:slime 4.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Size:1,attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin 9.0 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie -9.0 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:1.5}]}",
+    "summon minecraft:pig -4.5 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:1.5}]}",
+    "summon minecraft:phantom 0.0 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],size:4,Size:4,attributes:[{id:\"minecraft:scale\",base:1.5}]}",
+    "summon minecraft:slime 4.5 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Size:1,attributes:[{id:\"minecraft:scale\",base:1.5}]}",
+    "summon minecraft:mannequin 9.0 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,attributes:[{id:\"minecraft:scale\",base:1.5}]}",
+    "summon minecraft:zombie -9.0 4 16 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:3.0}]}",
+    "summon minecraft:pig -4.5 4 16 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:scale\",base:3.0}]}",
+    "summon minecraft:phantom 0.0 4 16 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],size:4,Size:4,attributes:[{id:\"minecraft:scale\",base:3.0}]}",
+    "summon minecraft:slime 4.5 4 16 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Size:1,attributes:[{id:\"minecraft:scale\",base:3.0}]}",
+    "summon minecraft:mannequin 9.0 4 16 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],hide_description:1b,attributes:[{id:\"minecraft:scale\",base:3.0}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
