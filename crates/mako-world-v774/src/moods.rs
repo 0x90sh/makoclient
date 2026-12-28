@@ -3,6 +3,8 @@
 //! that it begins or ends. Every step is read off the recorded render states of `1.21.11-model-mobs`
 //! (oracle run 52117287179), where each value is named.
 
+use std::f32::consts::PI;
+
 use mako_protocol::v774::metadata::EntityDataValue;
 
 use crate::entities::Entity;
@@ -16,6 +18,9 @@ const CREEP_FULL: f32 = 3.0;
 const ASK_EASE: f32 = 0.4;
 
 const HOP: i8 = 1;
+/// A sheep eats grass, for this many ticks.
+const SHEEP_EATS: i8 = 10;
+const EATING_TICKS: u8 = 40;
 const HOP_TICKS: u8 = 10;
 
 const GOAT_LOWERS: i8 = 58;
@@ -77,6 +82,7 @@ pub enum MoodKind {
     Fox,
     Rabbit,
     Goat,
+    Sheep,
     Parrot,
     Cat,
     Guardian,
@@ -92,6 +98,7 @@ impl MoodKind {
             "minecraft:fox" => Self::Fox,
             "minecraft:rabbit" => Self::Rabbit,
             "minecraft:goat" => Self::Goat,
+            "minecraft:sheep" => Self::Sheep,
             "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
@@ -116,6 +123,7 @@ pub struct Moods {
     ram: Eased,
     lowers: bool,
     hop: Option<u8>,
+    eats: Option<u8>,
     flap: Eased,
     flap_speed: Eased,
     flapping: f32,
@@ -158,6 +166,8 @@ pub struct Mood {
     /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
     pub rears: f32,
     pub grazes: f32,
+    /// The angle of the head of a sheep that eats grass, in radians.
+    pub chews: f32,
     /// Whether a horse wags its tail.
     pub wags: bool,
     /// How far a shulker is open, 0 to 1.
@@ -184,6 +194,7 @@ impl Moods {
             ram: Eased::default(),
             lowers: false,
             hop: None,
+            eats: None,
             flap: Eased::default(),
             flap_speed: Eased::default(),
             flapping: 1.0,
@@ -211,6 +222,7 @@ impl Moods {
     pub fn event(&mut self, status: i8) {
         match (self.kind, status) {
             (MoodKind::Rabbit, HOP) => self.hop = Some(0),
+            (MoodKind::Sheep, SHEEP_EATS) => self.eats = Some(0),
             (MoodKind::Goat, GOAT_LOWERS) => self.lowers = true,
             (MoodKind::Goat, GOAT_LIFTS) => self.lowers = false,
             (MoodKind::Squid, STROKES) => {
@@ -239,6 +251,9 @@ impl Moods {
                     .walk(flags & FOX_CREEPS != 0, CREEP_STEP, CREEP_FULL, CREEP_FULL);
                 let ask = f32::from(u8::from(flags & FOX_ASKS != 0));
                 self.ask.set(self.ask.now + (ask - self.ask.now) * ASK_EASE);
+            }
+            MoodKind::Sheep => {
+                self.eats = self.eats.map(|t| t + 1).filter(|&t| t < EATING_TICKS);
             }
             MoodKind::Rabbit => {
                 self.hop = self.hop.filter(|&t| t < HOP_TICKS).map(|t| t + 1);
@@ -358,6 +373,7 @@ impl Moods {
     pub fn sample(&self, t: f32) -> Mood {
         let swim = self.swim.as_ref().map(|swim| swim.at(t));
         let swim = swim.unwrap_or_default();
+        let eaten = self.eats.map(|eats| eating(f32::from(eats) + t));
         Mood {
             arms: swim.arms,
             tilt: swim.tilt,
@@ -375,13 +391,28 @@ impl Moods {
             relax: self.relax.at(t),
             holds: self.holds.at(t),
             rears: self.rears.at(t),
-            grazes: self.grazes.at(t),
+            grazes: eaten.map_or(self.grazes.at(t), |[down, _]| down),
+            chews: eaten.map_or(0.0, |[_, angle]| angle),
             wags: self.wag > 0,
             lid: self.lid.at(t),
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
         }
     }
+}
+
+/// How far the head of a sheep is down, 0 to 1, and its angle, `at` ticks after it began to eat grass. From
+/// 16 meals of `1.21.11-shots-kinds4/sheep_graze` (oracle run 52212233401), within 0.0001.
+fn eating(at: f32) -> [f32; 2] {
+    const DOWN: f32 = 4.0;
+    let left = f32::from(EATING_TICKS) - at;
+    let down = (at.min(left) / DOWN).clamp(0.0, 1.0);
+    let chewing = if at >= DOWN && left >= DOWN {
+        0.07 * PI * ((left - DOWN) * 28.7 / 32.0).sin()
+    } else {
+        0.0
+    };
+    [down, PI / 5.0 + chewing]
 }
 
 /// 0 to 1, from the xorshift generator.
@@ -433,6 +464,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_sheep_eats_like_the_recorded_one() {
+        for (at, down, angle) in [
+            (1.70, 0.4250, 0.6283),
+            (3.32, 0.8300, 0.6283),
+            (4.68, 1.0000, 0.6686),
+            (6.82, 1.0000, 0.8178),
+            (9.50, 1.0000, 0.4130),
+            (12.34, 1.0000, 0.7816),
+            (16.76, 1.0000, 0.4085),
+            (21.24, 1.0000, 0.7651),
+            (25.72, 1.0000, 0.6731),
+            (31.30, 1.0000, 0.4350),
+            (37.60, 0.6000, 0.6283),
+            (38.30, 0.4250, 0.6283),
+            (39.00, 0.2500, 0.6283),
+            (39.74, 0.0650, 0.6283),
+        ] {
+            let ours = eating(at);
+            assert!((ours[0] - down).abs() < 0.002, "{at}: {ours:?}, {down}");
+            assert!((ours[1] - angle).abs() < 0.002, "{at}: {ours:?}, {angle}");
+        }
+        let mut moods = Moods::new(MoodKind::Sheep, 1);
+        moods.event(SHEEP_EATS);
+        assert!((moods.sample(0.5).grazes - 0.125).abs() < 1e-6);
     }
 
     /// The recorded amounts at 11 moments of `1.21.11-model-horses/z3_horses`.

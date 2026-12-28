@@ -189,6 +189,17 @@ fn sheep_layers(look: &Look, out: &mut Layers) {
     }
 }
 
+/// The head goes down 9 pixels to the grass, that of a baby half as far.
+fn sheep(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    if look.grazes > 0.0 {
+        let deep = if pose.baby { 4.5 } else { 9.0 };
+        rig.with("head", |j| {
+            j.pivot.y += deep * look.grazes;
+            j.angles.x = look.chews;
+        });
+    }
+}
+
 const SHULKER_LID: [Cube; 1] = [c([0.0, 0.0], [-8.0, -16.0, -8.0], [16.0, 12.0, 16.0])];
 const SHULKER_BASE: [Cube; 1] = [c([0.0, 28.0], [-8.0, -8.0, -8.0], [16.0, 8.0, 16.0])];
 const SHULKER_HEAD: [Cube; 1] = [c([0.0, 52.0], [-3.0, 0.0, -3.0], [6.0, 6.0, 6.0])];
@@ -277,7 +288,9 @@ pub static FARM_MODELS: &[PModel] = &[
     )
     .with_young(&young::CHICKEN)
     .acting(chicken),
-    model("minecraft:sheep", 1.0, &SHEEP_PARTS, sheep_layers, 0.7).with_young(&young::SHEEP),
+    model("minecraft:sheep", 1.0, &SHEEP_PARTS, sheep_layers, 0.7)
+        .with_young(&young::SHEEP)
+        .acting(sheep),
     model(
         "minecraft:shulker",
         1.0,
