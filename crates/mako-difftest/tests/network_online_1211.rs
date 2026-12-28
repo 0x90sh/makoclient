@@ -164,12 +164,14 @@ fn replay(
     count
 }
 
+/// The key is missing if the services did not give one.
 fn account(recorded: &Value) -> Account {
     let account = &recorded["accounts"];
+    let key = |half: &str| unhex(account["key"][half].as_str().unwrap_or_default());
     Account {
         uuid: u128::from_str_radix(account["uuid"].as_str().unwrap(), 16).unwrap(),
-        private: unhex(account["key"]["private"].as_str().unwrap()),
-        public: unhex(account["key"]["public"].as_str().unwrap()),
+        private: key("private"),
+        public: key("public"),
     }
 }
 
