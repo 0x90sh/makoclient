@@ -95,8 +95,10 @@ pub(super) struct QuadShape {
 
 impl QuadShape {
     fn of(quad: &V774Quad) -> Self {
-        let culled = quad.cull < NO_CULL;
-        let face = usize::from(if culled { quad.cull } else { quad.normal }).min(5);
+        // The inner sides of powder snow, hoppers and grates are hidden with the side behind them,
+        // but look away from it and are lit from where they look (oracle run 52337471120).
+        let culled = quad.cull < NO_CULL && quad.cull == quad.normal;
+        let face = usize::from(quad.normal).min(5);
         // A block entity takes the light of its own cell everywhere.
         let flush = quad.entity_shade == 0 && (culled || on_cell_side(&quad.corners, face));
         let at = quad.corners.map(|corner| side_position(face, corner));
@@ -1660,6 +1662,27 @@ mod tests {
 
     /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
     /// colour, those toward east and west about half (`1.21.11-shots-be-close`).
+    /// The wall of powder snow as it is seen from inside (oracle run 52337471120): hidden with the
+    /// south side, but it looks north and is not on the north side of its cell.
+    #[test]
+    fn a_face_is_lit_from_where_it_looks_not_from_the_side_that_hides_it() {
+        let wall = |normal: u8| V774Quad {
+            corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]
+                .map(|corner| corner.map(|v| (MODEL_BIAS + v * BLOCK_SIDE) as u16)),
+            uvs: [[0; 2]; 4],
+            tile: 0,
+            tinted: false,
+            cull: 3,
+            shade: 0,
+            normal,
+            entity_shade: 0,
+        };
+        let [outer, inner] = [3, 2].map(|normal| QuadShape::of(&wall(normal)));
+        assert_eq!((outer.side, outer.cull), (3 * 2 + 1, 3));
+        assert_eq!((inner.side, inner.cull), (2 * 2, 3));
+        assert_ne!(outer.list(), inner.list());
+    }
+
     #[test]
     fn block_entities_are_shaded_by_the_two_lamps() {
         let shade = |corners| f32::from(quad_shade(&corners)) / ENTITY_SHADE_STEPS;
