@@ -1867,6 +1867,7 @@ fn pusher(name: &str, feet: [f64; 3]) -> Result<Option<Pusher>> {
         mako_world_v774::sizes::entity_size(name).ok_or_else(|| format!("no size for {name}"))?;
     let [x, y, z] = feet;
     Ok(Some(Pusher {
+        id: 0,
         x,
         z,
         bounds: Aabb::from_feet(x, y, z, size.width, size.height),
