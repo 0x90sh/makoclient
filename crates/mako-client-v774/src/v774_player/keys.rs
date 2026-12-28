@@ -247,7 +247,7 @@ impl LocalPlayer {
         )));
         if self.active_use().spyglass {
             self.click_sounds
-                .push(v774_click_sounds::lowered(self.player.position));
+                .push(crate::v774_click_sounds::lowered(self.player.position));
         }
         let wet = UseContext {
             wet: self.is_wet(),
