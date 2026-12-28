@@ -52,6 +52,7 @@ impl Game {
             world: &self.world,
             motions: &self.entities.motions,
             registry: &self.assets.registry,
+            world_age: self.game_ticks as i64,
             ear: eye,
             seat: self.local.vehicle_id().map(|vehicle| Seat {
                 vehicle,
