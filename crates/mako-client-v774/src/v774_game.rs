@@ -8488,7 +8488,7 @@ impl Game {
                 screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
             }
             if let Some(consent) = &self.consent {
-                consent.draw(ui, cursor);
+                consent.draw(ui, cursor, !self.loading.is_open());
             }
             // A screen the server or a death opened takes the menu's place.
             if (self.death.screen_open() || self.inventory_open || self.server_screens.is_open())
@@ -8613,6 +8613,7 @@ impl Game {
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
+                                || self.consent.is_some()
                                 || self.pack_screen.is_some()
                                 || self.debug_options.is_some()
                                 || self.server_screens.wants_blur()
@@ -8861,7 +8862,6 @@ impl Game {
         self.world_day = None;
         self.day = DayClock::default();
         self.chat.leave_server();
-        self.server_packs.enter_configuration();
         self.wait_for_server(label);
     }
 
