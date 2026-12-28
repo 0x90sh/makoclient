@@ -5,7 +5,10 @@
 //! runs 52216232813 (glides, carts, dives) and 52216244073 (places), next to the speed of the
 //! glider or the cart and whether the eyes were under water.
 
-use mako_client_v774::v774_loop_sounds::{Fade, PLACE_FALL, WATER_FALL, cart_pitch, rolling, wind};
+use mako_client_v774::v774_loop_sounds::{
+    Fade, PLACE_FALL, WATER_FALL, cart_pitch, column_at, rolling, wind,
+};
+use mako_physics_v774::{Aabb, BlockKind, BlockPhysics, CollisionWorld};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -13,6 +16,7 @@ use std::path::PathBuf;
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const CLOSE: f32 = 2e-5;
+const COLUMN: std::ops::RangeInclusive<i32> = -8..=3;
 
 fn table() -> Result<Value> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -119,5 +123,40 @@ fn the_loops_under_water_come_and_go_as_in_the_real_game() -> Result {
 #[test]
 fn the_loops_of_the_biomes_come_and_go_as_in_the_real_game() -> Result {
     assert_eq!(fades(&table()?["places"], "here", PLACE_FALL)?, 976);
+    Ok(())
+}
+
+/// The pool of the recording: a column that goes up at x 2 and one that goes down at x -2.
+struct Pool;
+
+impl CollisionWorld for Pool {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        let kind = match (x, z) {
+            (2, 0) if COLUMN.contains(&y) => BlockKind::BubbleColumnUp,
+            (-2, 0) if COLUMN.contains(&y) => BlockKind::BubbleColumnDown,
+            _ => BlockKind::Air,
+        };
+        BlockPhysics {
+            kind,
+            ..BlockPhysics::AIR
+        }
+    }
+
+    fn block_boxes(&self, _: i32, _: i32, _: i32, _: &mut Vec<Aabb>) {}
+}
+
+#[test]
+fn a_bubble_column_is_entered_in_the_tick_it_sounds() -> Result {
+    let table = table()?;
+    let entries = list(&table["columns"])?;
+    let column = |place: &Value| -> Result<Option<bool>> {
+        let place = numbers(place)?;
+        Ok(column_at(&Pool, [place[0], place[1], place[2]], place[3]))
+    };
+    for entry in entries {
+        assert_eq!(column(&entry["before"])?, None, "{entry}");
+        assert_eq!(column(&entry["at"])?, entry["up"].as_bool(), "{entry}");
+    }
+    assert_eq!(entries.len(), 42);
     Ok(())
 }
