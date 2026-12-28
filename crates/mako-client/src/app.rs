@@ -446,6 +446,8 @@ pub struct App {
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
     /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
     hud_theme_generation: u64,
+    shader_name: Option<String>,
+    shader_packs: crate::shader_packs::ShaderPacks,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1285,6 +1287,8 @@ struct EntityView<'a> {
     /// Culls with the camera-relative view around `origin`; give it exact
     /// (f64) world positions.
     frustum: &'a OriginFrustum,
+    /// Which way and how far entities cast shadows, if a shader pack draws them.
+    shadows: Option<Vec3>,
     forward: Vec3,
     right: Vec3,
     up: Vec3,
@@ -1296,6 +1300,14 @@ struct EntityView<'a> {
 impl EntityView<'_> {
     fn rel(&self, at: DVec3) -> Vec3 {
         rel(at, self.origin)
+    }
+
+    /// Whether the box around `at` or its shadow may be in view.
+    fn shows(&self, at: DVec3, min: Vec3, max: Vec3) -> bool {
+        match self.shadows {
+            Some(sweep) => self.frustum.intersects_swept(at, min, max, sweep),
+            None => self.frustum.intersects_around(at, min, max),
+        }
     }
 }
 
@@ -1317,6 +1329,7 @@ fn animate_batch(
 }
 
 /// Whether a player whose feet are at `feet` (world, f64) may be in view.
+#[cfg(test)]
 fn player_in_view(frustum: &OriginFrustum, feet: DVec3) -> bool {
     frustum.intersects_around(feet, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
 }
@@ -1926,6 +1939,11 @@ impl App {
             system_dark: None,
             theme_file_path: None,
             hud_theme_generation: 0,
+            // Opt-in for renderer testing without a dependency on the mod/menu.
+            shader_name: std::env::var("MAKO_SHADER_PACK")
+                .ok()
+                .filter(|name| !name.is_empty()),
+            shader_packs: crate::shader_packs::ShaderPacks::default(),
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -4224,7 +4242,7 @@ impl App {
         let kills = &mut self.mods.kills;
         let cooldowns = &mut self.mods.cooldowns;
         let particles = &mut self.particles;
-        let visual = self.mods.visual;
+        let visual = &self.mods.visual;
         particles.hit_style = visual.hit_particles;
         let fov_ease = &mut self.fov_ease;
         let hand = &mut self.hand;
@@ -4258,7 +4276,7 @@ impl App {
                         .use_ticks()
                         .filter(|_| world.inventory.held().is_some_and(|s| s.item == ITEM_BOW))
                         .map(|ticks| ticks.max - ticks.remaining);
-                    fov_ease.tick(fov::player_target(player, bow_ticks, &visual));
+                    fov_ease.tick(fov::player_target(player, bow_ticks, visual));
                     world.effects.tick();
                     portal.tick(
                         touches_portal([player.x, player.y, player.z], |x, y, z| {
@@ -4755,6 +4773,7 @@ impl App {
         if let Some(gfx) = &mut self.gfx {
             let mesher = self.mesher.get_or_insert_with(Mesher::new);
             mesher.set_settings(gfx.renderer.world().terrain_settings());
+            mesher.set_block_ids(gfx.renderer.world().needs_block_ids());
             let started = Instant::now();
             let mut done = 0;
             for &pos in &self.broken {
@@ -7394,11 +7413,7 @@ impl App {
                 Vec3::new(MOB_CULL_MIN, 0.0, MOB_CULL_MIN).max(Vec3::new(reach, 0.0, reach));
             let above = Vec3::Y * MOB_CULL_MIN.max(reach);
             if mob != MOB_ENDER_DRAGON
-                && !view.frustum.intersects_around(
-                    exact,
-                    -margin - Vec3::Y * MOB_CULL_BELOW,
-                    margin + above,
-                )
+                && !view.shows(exact, -margin - Vec3::Y * MOB_CULL_BELOW, margin + above)
             {
                 continue;
             }
@@ -7623,7 +7638,6 @@ impl App {
         let t = self.animator.partial();
         let (forward, right, up) = (view.forward, view.right, view.up);
         let cap = self.entity_distance_squared();
-        let frustum = view.frustum;
         let tnt_countdown = self.mods.active(mako_mods::TNT_COUNTDOWN) && !self.hud.hidden;
         let item_physics = self.mods.active(mako_mods::ITEM_PHYSICS);
         let items_2d = self.mods.active(mako_mods::ITEMS_2D);
@@ -7667,7 +7681,7 @@ impl App {
                 _ => Some(OBJECT_CULL),
             };
             if let Some(reach) = reach
-                && !frustum.intersects_around(exact, Vec3::splat(-reach), Vec3::splat(reach))
+                && !view.shows(exact, Vec3::splat(-reach), Vec3::splat(reach))
             {
                 continue;
             }
@@ -8100,7 +8114,11 @@ impl App {
         buckets: &EntityBuckets,
         crowd: &mut MobCrowd,
     ) {
-        mesh.clear();
+        mesh.clear_for_pack(
+            self.gfx
+                .as_ref()
+                .is_some_and(|gfx| gfx.renderer.needs_entity_attributes()),
+        );
         let camera = view.camera;
         let t = self.animator.partial();
         let viewer = if self.sim.is_active() {
@@ -8110,7 +8128,6 @@ impl App {
             camera.position
         };
         let (right, up) = (view.right, view.up);
-        let frustum = view.frustum;
         let board = &self.world.scoreboard;
         let local = self.hud.server_ui.local_name();
         let tags = &self.hud.server_ui.tags;
@@ -8141,7 +8158,7 @@ impl App {
             if entity
                 .render_range()
                 .is_some_and(|range| from_camera >= range * range)
-                || !player_in_view(frustum, exact)
+                || !view.shows(exact, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
             {
                 continue;
             }
@@ -8614,7 +8631,11 @@ impl App {
     }
 
     fn push_hand(&mut self, mesh: &mut EntityMesh, lighting: Lighting) {
-        mesh.clear();
+        mesh.clear_for_pack(
+            self.gfx
+                .as_ref()
+                .is_some_and(|gfx| gfx.renderer.needs_entity_attributes()),
+        );
         if !self.in_game || !self.sim.is_active() {
             self.hand.reset();
             return;
@@ -8766,7 +8787,7 @@ impl App {
         if upload && let Some(gfx) = &self.gfx {
             gfx.renderer.set_map_texture(slot, self.map_slots.rgba(map));
         }
-        let lamp = mesh.lamp_rgb();
+        let lamp = mesh.lamp();
         let icons = self.map_slots.take_icons(map);
         mesh.map_card(
             matrix,
@@ -9744,6 +9765,45 @@ impl App {
             }
         }
         let render_camera = self.render_camera(dt);
+        if self.shader_name.is_some() {
+            let name = self
+                .shader_name
+                .as_deref()
+                .filter(|_| self.in_game && self.modern.is_none());
+            let programs = self
+                .shader_packs
+                .select(name, dimension_id(self.dimension), || {
+                    std::env::var_os("MAKO_SHADER_PACKS_DIR")
+                        .map(std::path::PathBuf::from)
+                        .or_else(|| {
+                            Some(
+                                self.mods
+                                    .path()?
+                                    .parent()?
+                                    .parent()?
+                                    .join(mako_render::shader_pack::SHADER_PACKS_DIR),
+                            )
+                        })
+                })
+                .cloned();
+            let frame = programs.map(|programs| {
+                let feet = if self.physics_active() && self.camera_entity.is_none() {
+                    DVec3::from(self.sim.player.interpolated_position(self.sim.alpha()))
+                } else {
+                    render_camera.eye() - DVec3::Y * f64::from(PLAYER_EYE_HEIGHT)
+                };
+                mako_render::ShaderFrame {
+                    programs,
+                    strength: 1.0,
+                    debug_view: false,
+                    feet,
+                    player: shader_player(&self.world, render_camera.eye(), self.hud.hidden),
+                }
+            });
+            if let Some(gfx) = &mut self.gfx {
+                gfx.renderer.set_shaders(frame);
+            }
+        }
         #[cfg(feature = "frame-log")]
         let camera_read = Instant::now();
         let cps = (
@@ -9814,9 +9874,14 @@ impl App {
         let forward = render_camera.forward();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
+        let entity_shadow_sweep = self
+            .gfx
+            .as_ref()
+            .and_then(|gfx| gfx.renderer.entity_shadow_sweep());
         let view = EntityView {
             camera: &render_camera,
             frustum: &frustum,
+            shadows: entity_shadow_sweep,
             forward,
             right,
             up,
@@ -11370,6 +11435,25 @@ const SHADOW_MIN_LIGHT: u8 = 4;
 struct ShadowLight {
     sky: bool,
     ambient: f32,
+}
+
+/// What OptiFine shader packs are told about the player.
+fn shader_player(world: &World, eye: DVec3, hide_gui: bool) -> mako_render::ShaderPlayer {
+    let [x, y, z] = eye.floor().as_ivec3().to_array();
+    let (sky, block) = world.entity_light(x, y, z);
+    let item = world.inventory.held().map(|stack| stack.item);
+    // Only the first 256 item ids are blocks; a block without a light level gives none.
+    let held = item.filter(|item| *item < 256);
+    let held_light = held.map_or(0, |item| {
+        mako_world::light::light_tables().emission(mako_world::BlockState::new(item, 0))
+    });
+    mako_render::ShaderPlayer {
+        held_item: item.map_or(-1, i32::from),
+        held_light,
+        eye_light: [block, sky],
+        biome: world.biome_at(x, z),
+        hide_gui,
+    }
 }
 
 /// Adds the shadow of something standing at `exact`, relative to the
@@ -13101,6 +13185,7 @@ mod tests {
             let view = EntityView {
                 camera: &camera,
                 frustum: &frustum,
+                shadows: None,
                 forward,
                 right,
                 up,
@@ -13220,6 +13305,10 @@ mod tests {
     }
 
     fn players_drawn(app: &mut App, camera: &Camera) -> bool {
+        players_drawn_with(app, camera, None)
+    }
+
+    fn players_drawn_with(app: &mut App, camera: &Camera, shadows: Option<Vec3>) -> bool {
         let frustum = app.view_frustum(camera);
         let forward = camera.forward();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
@@ -13227,6 +13316,7 @@ mod tests {
         let view = EntityView {
             camera,
             frustum: &frustum,
+            shadows,
             forward,
             right,
             up,
@@ -13308,6 +13398,37 @@ mod tests {
     }
 
     #[test]
+    fn a_player_out_of_view_is_drawn_for_a_shadow_in_view() {
+        let mut app = zoom_app();
+        let camera = cull_camera(DVec3::new(0.5, 70.62, 0.5), 0.0, 0.0);
+        let feet = player_feet_along(&camera, -8.0);
+        let at = mako_world::FixedPos {
+            x: (feet.x * 32.0).round() as i32,
+            y: (feet.y * 32.0).round() as i32,
+            z: (feet.z * 32.0).round() as i32,
+        };
+        app.world = World::new();
+        app.world
+            .entities
+            .spawn(7, Entity::new(EntityKind::Player { uuid: 7 }, at, 0, 0));
+        app.animator.track(&app.world.entities);
+        let forward = camera.forward();
+        for (shadows, drawn) in [
+            (None, false),
+            (Some(forward * 64.0), true),
+            (Some(forward * 4.0), false),
+            (Some(forward * -64.0), false),
+            (Some(Vec3::NEG_Y * 64.0), false),
+        ] {
+            assert_eq!(
+                players_drawn_with(&mut app, &camera, shadows),
+                drawn,
+                "{shadows:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_player_far_from_the_origin_is_drawn() {
         let mut app = zoom_app();
         let eye = DVec3::new(900_000.37, 70.62, 900_000.71);
@@ -13336,6 +13457,7 @@ mod tests {
             let view = EntityView {
                 camera: &camera,
                 frustum: &frustum,
+                shadows: None,
                 forward,
                 right,
                 up,
