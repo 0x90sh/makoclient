@@ -1,0 +1,44 @@
+{
+ "name": "a9_shield_enters",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "record_model": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "server_fake_player": {"name": "S0", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S1", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S2", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S3", "listed": false}},
+  {"tick": 4, "commands": ["tp S0 40 4 420 180 0", "tp S1 42 4 420 180 0", "tp S2 44 4 420 180 0", "tp S3 46 4 420 180 0", "item replace entity S0 weapon.mainhand with minecraft:shield", "item replace entity S1 weapon.offhand with minecraft:shield", "item replace entity S2 weapon.mainhand with minecraft:bow", "item replace entity S3 weapon.mainhand with minecraft:spyglass", "give S0 arrow 8", "give S1 arrow 8", "give S2 arrow 8", "give S3 arrow 8"]},
+  {"tick": 20, "ui": {"open": "hide_gui"}},
+  {"tick": 30, "server_fake_player": {"name": "S0", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S1", "update": true, "use": "off"}},
+  {"tick": 30, "server_fake_player": {"name": "S2", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S3", "update": true, "use": "main"}},
+  {"tick": 60, "commands": ["tp S0 4.5 4 6.5 180 0", "tp S1 2.0 4 6.5 180 0", "tp S2 -0.5 4 6.5 180 0", "tp S3 -3.0 4 6.5 180 0"]},
+  {"tick": 100, "server_fake_player": {"name": "S0", "update": true, "use": "stop"}},
+  {"tick": 100, "server_fake_player": {"name": "S1", "update": true, "use": "stop"}},
+  {"tick": 100, "server_fake_player": {"name": "S2", "update": true, "use": "stop"}},
+  {"tick": 100, "server_fake_player": {"name": "S3", "update": true, "use": "stop"}},
+  {"tick": 112, "server_fake_player": {"name": "S0", "update": true, "use": "main"}},
+  {"tick": 112, "server_fake_player": {"name": "S1", "update": true, "use": "off"}},
+  {"tick": 112, "server_fake_player": {"name": "S2", "update": true, "use": "main"}},
+  {"tick": 112, "server_fake_player": {"name": "S3", "update": true, "use": "main"}}
+ ],
+ "steps": [
+  {"ticks": 56, "keys": "", "screenshot": "before"},
+  {"ticks": 8, "keys": "", "screenshot": "t4"},
+  {"ticks": 8, "keys": "", "screenshot": "t12"},
+  {"ticks": 24, "keys": "", "screenshot": "t36"},
+  {"ticks": 14, "keys": "", "screenshot": "stopped"},
+  {"ticks": 20, "keys": "", "screenshot": "again"}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}

@@ -1,0 +1,58 @@
+{
+ "name": "merging",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond",
+   "count": 33
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:item 0.5 4.5 5 {Item:{id:'minecraft:dirt',count:10},Motion:[0d,0d,0d],PickupDelay:200s}",
+    "summon minecraft:item 1.0 4.5 5 {Item:{id:'minecraft:dirt',count:20},Motion:[0.02d,0d,0d],PickupDelay:200s}",
+    "summon minecraft:item -3 7 5 {Item:{id:'minecraft:sand',count:3},Motion:[0.1d,0.1d,0d],PickupDelay:200s}",
+    "summon minecraft:item -1 7 5 {Item:{id:'minecraft:sand',count:4},Motion:[-0.1d,0.1d,0d],PickupDelay:200s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 110,
+   "keys": ""
+  }
+ ]
+}
