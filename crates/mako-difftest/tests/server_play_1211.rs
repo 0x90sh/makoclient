@@ -487,6 +487,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
         "pack_prompts",
         "pack_answers",
         "unloadable_packs",
+        "packs_after_unloadable",
     ] {
         let recording = json(&format!("traces/1.21.11-server-play/{file}.json"));
         let scripts = json(&format!("scenarios/1.21.11-server-play/{file}.json"));
@@ -522,8 +523,12 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             }
             // The real client lost its connection here before the first pack ("Pipeline has no outbound
             // protocol configured"), so the session says nothing about packs.
-            if name == "declined_then_optional_then_required" || name == "good_after_required_text"
-            {
+            let lost_ones = [
+                "declined_then_optional_then_required",
+                "good_after_required_text",
+                "good_and_text_then_good",
+            ];
+            if lost_ones.contains(&name) {
                 assert!(statuses.is_empty(), "{name}");
                 lost += 1;
                 continue;
@@ -538,7 +543,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             seen += 1;
         }
     }
-    assert_eq!((seen, stuck, lost, asked), (70, 4, 2, 27));
+    assert_eq!((seen, stuck, lost, asked), (79, 4, 3, 27));
 }
 
 const ACCEPTED: i64 = 3;
