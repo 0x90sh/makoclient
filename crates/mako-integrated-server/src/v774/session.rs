@@ -3058,6 +3058,7 @@ mod tests {
                 cfg_cb::RegistryData::ID,
                 cfg_cb::RegistryData::ID,
                 cfg_cb::RegistryData::ID,
+                cfg_cb::RegistryData::ID,
                 cfg_cb::UpdateTags::ID,
                 cfg_cb::FinishConfiguration::ID
             ]

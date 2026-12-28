@@ -1,5 +1,6 @@
 //! What a block keeps of the item it was placed from, what the players see of that, and what goes
-//! back into the item when it breaks (`1.21.11-item-data`, run 52207784931).
+//! back into the item when it breaks (`1.21.11-item-data`, run 52207784931;
+//! `1.21.11-item-names`, run 52210858092).
 
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
@@ -30,7 +31,21 @@ fn keeps(block: &str) -> Option<Keeps> {
         Some(Keeps::Banner)
     } else if block == "decorated_pot" {
         Some(Keeps::Pot)
-    } else if is_chest(block) || matches!(block, "barrel" | "furnace") {
+    } else if is_chest(block)
+        || matches!(
+            block,
+            "barrel"
+                | "beacon"
+                | "blast_furnace"
+                | "brewing_stand"
+                | "dispenser"
+                | "dropper"
+                | "enchanting_table"
+                | "furnace"
+                | "hopper"
+                | "smoker"
+        )
+    {
         Some(Keeps::Name)
     } else {
         None
