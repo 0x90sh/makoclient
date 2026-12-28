@@ -350,13 +350,18 @@ fn body<P: Packet>(packet: &Value) -> Result<P> {
     Ok(P::decode_body(&mut rest)?)
 }
 
-fn static_names(registry: &str) -> Result<ReportNames> {
+/// The names of a registry no server sends, by network id.
+fn static_list(registry: &str) -> Result<Vec<String>> {
     let path = dir("traces", "1.21.11-tooltips").join("static-registries.json");
     let all: Value = serde_json::from_slice(&fs::read(path)?)?;
     let names = all[registry].as_array().ok_or("registry")?;
-    Ok(ReportNames::from_names(
-        names.iter().filter_map(Value::as_str),
-    ))
+    let names = names.iter().filter_map(Value::as_str);
+    Ok(names.map(str::to_string).collect())
+}
+
+fn static_names(registry: &str) -> Result<ReportNames> {
+    let names = static_list(registry)?;
+    Ok(ReportNames::from_names(names.iter().map(String::as_str)))
 }
 
 /// The state a scenario names: the default one with the properties it gives.
@@ -423,6 +428,7 @@ impl Game {
             &[
                 registry("minecraft:item", names),
                 registry("minecraft:entity_type", entity_types(ticks)?),
+                registry("minecraft:potion", static_list("minecraft:potion")?),
             ],
             &[],
         )?;
