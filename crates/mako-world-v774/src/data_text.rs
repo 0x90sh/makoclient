@@ -1,6 +1,6 @@
 //! Data written as text, the way commands take it (Minecraft Wiki, "NBT format"). The hash of a
 //! block predicate's `nbt` is made of this text, so it has to be the real client's letter for letter:
-//! `h6_predicate_texts` in `mako-difftest`.
+//! `h6_predicate_texts` and `h7_predicate_kinds` in `mako-difftest`.
 
 use std::fmt::{Display, LowerExp};
 
@@ -64,15 +64,14 @@ fn write(value: &Nbt, out: &mut String, depth: usize) -> Option<()> {
     Some(())
 }
 
-/// Whether a name stands without quotes. Seen: letters, digits, `_`, `-`, `.` and `+`, but no digit at
-/// the start; that no sign may stand there either is from the Wiki.
+/// Whether a name stands without quotes. A point may stand at its start, unlike the Wiki says.
 fn is_plain(name: &str) -> bool {
-    let sign = |c: char| matches!(c, '-' | '.' | '+');
     !name.is_empty()
-        && !name.starts_with(|c: char| c.is_ascii_digit() || sign(c))
+        && !matches!(name, "true" | "false")
+        && !name.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+'))
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || sign(c))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'))
 }
 
 /// In the quote that does not come first in the text.
@@ -87,8 +86,13 @@ fn quoted(text: &str, out: &mut String) -> Option<()> {
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
             _ if c == quote => out.extend(['\\', c]),
-            _ if c.is_control() => return None,
+            // How the game writes the letters of such a code is not recorded.
+            _ if c < ' ' && u32::from(c) % 16 > 9 => return None,
+            _ if c < ' ' => out.push_str(&format!("\\x{:02x}", u32::from(c))),
             _ => out.push(c),
         }
     }
