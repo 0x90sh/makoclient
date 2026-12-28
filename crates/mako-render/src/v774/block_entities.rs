@@ -1181,9 +1181,10 @@ fn tilt_z(mut quad: ShapeQuad, pivot: [f32; 3], degrees: f32) -> ShapeQuad {
     quad
 }
 
-/// Where a wall banner's root sits: its bar tops out at the block's top edge and its middle
-/// plane is one pixel from the wall (an estimate calibrated on real frames, scenario 35).
-const WALL_BANNER_Y: f32 = 16.0 - 44.0 * SIGN_SCALE;
+/// Where a wall banner's root sits: the top of its bar is 13.67 sixteenths up in the block and its
+/// middle plane one from the wall. Read off a frame from 1.3 blocks away, where a sixteenth is 17
+/// pixels (`1.21.11-shots-wall-banner`, run 52204905982: the top at 13.66 to 13.68).
+const WALL_BANNER_Y: f32 = 41.0 / 3.0 - 44.0 * SIGN_SCALE;
 const WALL_BANNER_Z: f32 = 1.0;
 
 /// The faces of a standing (`wall` false) or wall banner, in block pixels with texture
@@ -1384,6 +1385,14 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect()
+    }
+
+    #[test]
+    fn a_wall_banner_hangs_as_high_as_in_the_real_client() {
+        let quads = banner_quads(true, &props(&[("facing", "south")]));
+        let (low, high) = bounds(&quads[..6]);
+        assert!((high[1] - 13.67).abs() < 0.01 && (low[1] - 12.33).abs() < 0.01);
+        assert!((low[2] - 0.33).abs() < 0.01 && (high[2] - 1.67).abs() < 0.01);
     }
 
     fn bounds(quads: &[ShapeQuad]) -> ([f32; 3], [f32; 3]) {
