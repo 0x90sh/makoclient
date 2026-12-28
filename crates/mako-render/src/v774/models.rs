@@ -95,10 +95,12 @@ pub(super) struct QuadShape {
 
 impl QuadShape {
     fn of(quad: &V774Quad) -> Self {
-        // The inner sides of powder snow, hoppers and grates are hidden with the side behind them,
-        // but look away from it and are lit from where they look (oracle run 52337471120).
-        let culled = quad.cull < NO_CULL && quad.cull == quad.normal;
-        let face = usize::from(quad.normal).min(5);
+        // The inner sides of powder snow, grates and roots are hidden with the side behind them, but
+        // look away from it and are lit from their own cell (oracle run 52337471120). Those of a
+        // hopper are hidden with its open top and take the light from there (52368845847).
+        let looks_back = quad.cull < NO_CULL && quad.cull ^ 1 == quad.normal;
+        let culled = quad.cull < NO_CULL && !looks_back;
+        let face = usize::from(if culled { quad.cull } else { quad.normal }).min(5);
         // A block entity takes the light of its own cell everywhere.
         let flush = quad.entity_shade == 0 && (culled || on_cell_side(&quad.corners, face));
         let at = quad.corners.map(|corner| side_position(face, corner));
@@ -1660,25 +1662,42 @@ mod tests {
         files
     }
 
-    /// The wall of powder snow as it is seen from inside (oracle run 52337471120): hidden with the
-    /// south side, but it looks north and is not on the north side of its cell.
-    #[test]
-    fn a_face_is_lit_from_where_it_looks_not_from_the_side_that_hides_it() {
-        let wall = |normal: u8| V774Quad {
+    fn wall_beside_the_south_side(cull: u8, normal: u8) -> QuadShape {
+        QuadShape::of(&V774Quad {
             corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]
                 .map(|corner| corner.map(|v| (MODEL_BIAS + v * BLOCK_SIDE) as u16)),
             uvs: [[0; 2]; 4],
             tile: 0,
             tinted: false,
-            cull: 3,
+            cull,
             shade: 0,
             normal,
             entity_shade: 0,
-        };
-        let [outer, inner] = [3, 2].map(|normal| QuadShape::of(&wall(normal)));
-        assert_eq!((outer.side, outer.cull), (3 * 2 + 1, 3));
-        assert_eq!((inner.side, inner.cull), (2 * 2, 3));
-        assert_ne!(outer.list(), inner.list());
+        })
+    }
+
+    /// The wall of powder snow as it is seen from inside (oracle run 52337471120): hidden with the
+    /// south side, but it looks north and is not on the north side of its cell.
+    #[test]
+    fn the_inner_wall_of_powder_snow_takes_the_light_of_its_own_cell() {
+        let wall = wall_beside_the_south_side(3, 2);
+        assert_eq!((wall.side, wall.cull), (2 * 2, 3));
+    }
+
+    /// The inner wall of a hopper beside a black wall (oracle run 52368845847): hidden with the top
+    /// and as bright as the cell above, whichever way it looks.
+    #[test]
+    fn the_inner_wall_of_a_hopper_takes_the_light_from_above() {
+        for normal in 2..6 {
+            let wall = wall_beside_the_south_side(1, normal);
+            assert_eq!((wall.side, wall.cull), (2 + 1, 1));
+        }
+    }
+
+    #[test]
+    fn the_outer_side_of_a_full_block_takes_the_light_in_front_of_it() {
+        let side = wall_beside_the_south_side(3, 3);
+        assert_eq!((side.side, side.cull), (3 * 2 + 1, 3));
     }
 
     /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
