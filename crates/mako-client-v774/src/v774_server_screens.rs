@@ -885,6 +885,13 @@ impl ServerScreens {
         self.screen = Some(Screen::Demo(Box::new(screen)));
     }
 
+    pub fn demo(&mut self) -> Option<&mut DemoScreen> {
+        match &mut self.screen {
+            Some(Screen::Demo(demo)) => Some(demo),
+            _ => None,
+        }
+    }
+
     pub fn is_open(&self) -> bool {
         self.screen.is_some() || self.prompt.is_some() || self.question.is_some()
     }
@@ -1819,7 +1826,7 @@ impl ServerScreens {
             None => {}
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
-            Some(Screen::Demo(demo)) => demo.draw(ui, cursor, textures),
+            Some(Screen::Demo(demo)) => demo.draw(ui, cursor),
             Some(Screen::Dialog(top)) => match top.waiting {
                 Some(since) => draw_waiting(ui, top, since, (size, cursor), lang, now),
                 None => draw_dialog(ui, top, size, cursor, now),

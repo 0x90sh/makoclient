@@ -6,12 +6,13 @@
 
 use std::collections::HashMap;
 
+use mako_assets::Image;
 use mako_protocol::v774::play::clientbound::GameEvent;
 use mako_render::{Ui, Weight, rgb};
 
 use crate::keybinds::{Action, KeyBinds};
 use crate::v774_chat::{FlatSpan, coded_spans, wrap_spans};
-use crate::v774_containers::{Background, ContainerTextures};
+use crate::v774_credits::{Tile, tiles};
 use crate::v774_options::{bind_name, compose, draw_button};
 use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
@@ -20,6 +21,9 @@ type Lang = HashMap<String, String>;
 
 const DEMO: u8 = 5;
 const WINDOW: (f32, f32) = (248.0, 166.0);
+/// The picture is this wide and the window a part of it, drawn in pieces of an icon's size.
+const PICTURE: u32 = 256;
+const PIECE: u32 = 128;
 /// The first text's place in the window, and the lines under it.
 const TITLE: (f32, f32) = (10.0, 8.0);
 const FIRST_LINE: f32 = 20.0;
@@ -84,7 +88,17 @@ pub fn hint(event: &GameEvent, lang: &Lang, binds: &KeyBinds) -> Option<String> 
     Some(line(lang, key, english, binds, keys))
 }
 
+fn window(picture: &Image) -> Vec<Tile> {
+    let finer = picture.width / PICTURE;
+    if !matches!(finer, 1 | 2) || picture.width != picture.height {
+        return Vec::new();
+    }
+    let rows = WINDOW.1 as u32 * finer;
+    tiles(picture, "demo", PIECE, rows, (PIECE / finer) as f32)
+}
+
 pub struct DemoScreen {
+    window: Vec<Tile>,
     lines: [String; 5],
     about: String,
     wrapped: Vec<Vec<FlatSpan>>,
@@ -92,9 +106,11 @@ pub struct DemoScreen {
 }
 
 impl DemoScreen {
-    pub fn new(lang: &Lang, binds: &KeyBinds) -> Self {
+    /// `picture` is `gui/demo_background.png`.
+    pub fn new(lang: &Lang, binds: &KeyBinds, picture: Option<&Image>) -> Self {
         let text = |key, english, keys| line(lang, key, english, binds, keys);
         Self {
+            window: picture.map_or_else(Vec::new, window),
             lines: [
                 text("demo.help.title", "Minecraft Demo Mode", &[]),
                 text(
@@ -132,6 +148,12 @@ impl DemoScreen {
         }
     }
 
+    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
+        for tile in &mut self.window {
+            tile.resolve(resolve);
+        }
+    }
+
     /// Purchase Now! and Continue Playing!
     fn buttons((w, h): (f32, f32)) -> [Rect; 2] {
         let middle = (w / 2.0).floor();
@@ -145,17 +167,19 @@ impl DemoScreen {
         Self::buttons(size)[1].contains(cursor)
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), textures: &ContainerTextures) {
+    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
         let (w, h) = ui.size();
         crate::v774_pause::Pause::draw_shade(ui);
         let x = ((w - WINDOW.0) / 2.0).floor();
         let y = ((h - WINDOW.1) / 2.0).floor();
-        match textures.sheet(Background::Demo) {
-            Some([u, v, _, _]) => {
-                let part = [u, v, WINDOW.0, WINDOW.1];
-                ui.sprite(x, y, WINDOW.0, WINDOW.1, part, rgb(WHITE));
+        if self.window.is_empty() {
+            ui.rect(x, y, WINDOW.0, WINDOW.1, rgb(0xc6c6c6), 0.0);
+        }
+        for tile in &self.window {
+            if let Some(slot) = tile.slot {
+                let at = (x + tile.at.0, y + tile.at.1);
+                ui.icon(at.0, at.1, tile.size, tile.size, slot, rgb(WHITE));
             }
-            None => ui.rect(x, y, WINDOW.0, WINDOW.1, rgb(0xc6c6c6), 0.0),
         }
         let left = x + TITLE.0;
         for (row, line) in self.lines.iter().enumerate() {
@@ -212,6 +236,26 @@ mod tests {
             value: 101.0,
         };
         assert_eq!(hint(&other, &lang, &binds), None);
+    }
+
+    #[test]
+    fn the_window_is_cut_from_pictures_of_both_sizes() {
+        for (size, pieces, last) in [(256, 4, 128.0), (512, 16, 192.0)] {
+            let picture = Image {
+                width: size,
+                height: size,
+                rgba: vec![255; (size * size * 4) as usize],
+            };
+            let cut = window(&picture);
+            assert_eq!(cut.len(), pieces);
+            assert_eq!(cut.last().map(|tile| tile.at), Some((last, last)));
+        }
+        let odd = Image {
+            width: 300,
+            height: 256,
+            rgba: vec![255; 300 * 256 * 4],
+        };
+        assert!(window(&odd).is_empty());
     }
 
     #[test]
