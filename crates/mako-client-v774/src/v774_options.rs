@@ -1302,6 +1302,13 @@ fn clash(which: BindRef, other: BindRef, options: &GameOptions) -> bool {
         && (changed(which) || changed(other))
 }
 
+/// The name of a bound key in the player's language, as the controls list shows it.
+pub fn bind_name(bind: Bind, lang: &Lang) -> String {
+    let mut name = String::new();
+    write_bind(bind, lang, &mut name, &mut String::new());
+    name
+}
+
 fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
     match bind {
         Bind::None => out.push_str(tr(lang, "key.keyboard.unknown", "Not Bound")),
@@ -2892,6 +2899,39 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
         (true, true) => rgba(0x4a4a4a, 0.9),
     };
     ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
+}
+
+/// The frame of a button of another height than 20: the sprite is cut three pixels from its right
+/// and bottom edges, as its nine-slice border says and the real Debug Options screen shows.
+pub fn draw_low_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
+    let sprites = BUTTON_SPRITES.with(std::cell::Cell::get);
+    let Some([x, y, w, h]) = sprites.map(|sprites| {
+        sprites.button[if !enabled {
+            2
+        } else if hover {
+            1
+        } else {
+            0
+        }]
+    }) else {
+        draw_frame(ui, rect, hover, enabled);
+        return;
+    };
+    const BORDER: f32 = 3.0;
+    let columns = [
+        (0.0, x, rect.w - BORDER),
+        (rect.w - BORDER, x + w - BORDER, BORDER),
+    ];
+    let rows = [
+        (0.0, y, rect.h - BORDER),
+        (rect.h - BORDER, y + h - BORDER, BORDER),
+    ];
+    for (dx, u, width) in columns {
+        for (dy, v, height) in rows {
+            let src = [u, v, width, height];
+            ui.sprite(rect.x + dx, rect.y + dy, width, height, src, rgb(WHITE));
+        }
+    }
 }
 
 /// Where a label too wide for its button stands: it swings between its two ends, resting at each,

@@ -148,7 +148,7 @@ fn texels([width, height]: [u32; 2]) -> u64 {
 }
 
 pub struct Textures {
-    pool: SheetPool,
+    pub(super) pool: SheetPool,
     known: FxHashMap<Box<str>, Known>,
     dissolving: Option<Dissolving>,
     /// How much of the dragon that lies on the sheet is gone, of 255.

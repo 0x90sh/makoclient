@@ -1,0 +1,189 @@
+{
+ "name": "wb",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    8
+   ],
+   "to": [
+    10,
+    11,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    6,
+    7
+   ],
+   "to": [
+    0,
+    6,
+    7
+   ],
+   "state": "minecraft:red_wall_banner[facing=north]"
+  },
+  {
+   "from": [
+    -6,
+    6,
+    7
+   ],
+   "to": [
+    -6,
+    6,
+    7
+   ],
+   "state": "minecraft:lime_wall_banner[facing=north]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "fill -8 4 3 6 4 7 minecraft:air replace minecraft:barrier",
+    "setblock 0 4 6 minecraft:barrier",
+    "tp @p 0.5 5 6.3 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "fill -8 4 3 6 4 7 minecraft:air replace minecraft:barrier",
+    "setblock 0 4 6 minecraft:barrier",
+    "tp @p 0.5 5 6.3 0.0 40.0"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "fill -8 4 3 6 4 7 minecraft:air replace minecraft:barrier",
+    "setblock 2 4 7 minecraft:barrier",
+    "tp @p 2.2 5 7.75 90.0 0.0"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "fill -8 4 3 6 4 7 minecraft:air replace minecraft:barrier",
+    "setblock 2 4 7 minecraft:barrier",
+    "tp @p 2.2 5 7.75 90.0 35.0"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "fill -8 4 3 6 4 7 minecraft:air replace minecraft:barrier",
+    "setblock -6 4 6 minecraft:barrier",
+    "tp @p -5.5 5 6.3 0.0 0.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 110,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "front",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "side",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "side_low",
+   "yaw": 90.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "front2",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

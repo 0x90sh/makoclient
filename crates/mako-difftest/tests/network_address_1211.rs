@@ -1,32 +1,45 @@
 //! Addresses and server list pings on 1.21.11 against the real client: SRV records, the name in
 //! the handshake, the id of a player without an account, odd status answers and the ping of
-//! clients before 1.7. Recorded by Oracle traces runs 52112146328 and 52112143183 from
-//! `scenarios/1.21.11-network/dns.json` and `list.json`.
+//! clients before 1.7. Recorded by Oracle traces runs 52112146328, 52112143183 and 52174349774
+//! (reverse names, two SRV records) from `scenarios/1.21.11-network/dns.json` and `list.json`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod network_fixture;
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener};
+use std::net::{IpAddr, Shutdown, TcpListener};
 use std::time::Duration;
 
 use mako_protocol::Packet;
 use mako_protocol::packet::Handshake;
 use mako_protocol::resolve::{Endpoint, split_address};
-use mako_protocol::v774::address::{find_with, offline_uuid};
+use mako_protocol::v774::address::{find_with, named, offline_uuid};
 use mako_protocol::v774::login::LoginStart;
 use mako_protocol::v774::server_list::ping;
 use network_fixture::{connections, hex, json, unhex};
 use serde_json::Value;
 
-/// The zone of `tools/fixture-dns.py`.
+/// The zone of `tools/fixture-dns.py`: the first record of each answer.
 fn record(name: &str) -> Option<Endpoint> {
-    name.eq_ignore_ascii_case("_minecraft._tcp.srv.mako.test")
-        .then(|| Endpoint {
-            host: "host.mako.test.".into(),
-            port: 25599,
-        })
+    let port = match name.to_ascii_lowercase().as_str() {
+        "_minecraft._tcp.srv.mako.test" | "_minecraft._tcp.owt.mako.test" => 25599,
+        "_minecraft._tcp.two.mako.test" => 25565,
+        _ => return None,
+    };
+    Some(Endpoint {
+        host: "host.mako.test.".into(),
+        port,
+    })
+}
+
+/// The reverse names of that zone and of the recording machine, those that lead back.
+fn pointer(address: IpAddr) -> Option<String> {
+    match address.to_string().as_str() {
+        "127.0.0.1" => Some("localhost".into()),
+        "127.0.0.2" => Some("ptr.mako.test".into()),
+        _ => None,
+    }
 }
 
 fn scenario(file: &str, name: &str) -> Value {
@@ -48,13 +61,18 @@ fn joins_look_up_and_announce_the_address_like_the_real_client() {
         "no_srv",
         "srv_upper_case",
         "trailing_dot",
+        "warmup",
+        "by_reverse_name",
+        "by_false_reverse_name",
+        "srv_two",
+        "srv_two_reversed",
     ] {
         let typed = scenario("dns", name)["address"]
             .as_str()
             .unwrap()
             .to_owned();
         let (host, port) = split_address(&typed).unwrap();
-        let address = find_with(&record, &host, port);
+        let address = named(find_with(&record, &host, port), pointer);
         let real = connections("dns", name).remove(0);
         assert_eq!(address.endpoint.port, real["port"], "{name}");
         assert_eq!(address.endpoint.port, real["handshake"]["port"], "{name}");
