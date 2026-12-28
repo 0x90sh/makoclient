@@ -70,5 +70,8 @@
    "ticks": 80,
    "keys": ""
   }
- ]
+ ],
+ "combat": true,
+ "settle": 20,
+ "fall": true
 }
