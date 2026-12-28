@@ -341,8 +341,8 @@ impl Music {
         self.pending_toast = false;
     }
 
-    /// A respawn into another dimension.
-    pub fn dimension_changed(&mut self, sounds: &Sounds) {
+    /// A respawn into another dimension, and the end of the credits before it.
+    pub fn stop_for_now(&mut self, sounds: &Sounds) {
         if self.manager.dimension_changed().stop {
             sounds.stop_track();
             self.toast = None;
@@ -575,6 +575,29 @@ mod tests {
     fn outside_a_world_the_menu_track_plays() {
         assert_eq!(event(&Situation::default()), Some("music.menu"));
         assert_eq!(choose(&Situation::default()).unwrap().track.min_delay, 20);
+    }
+
+    /// Oracle run 52304336075, scene `end_first`, with the "constant" frequency: the wait in the tick
+    /// the roll closes, in the tick of the Respawn, and one later.
+    #[test]
+    fn the_credits_music_ends_with_the_roll() {
+        let mut manager = TrackMusic::new();
+        let mut roll = |min: i32, _: i32| min;
+        manager.set_frequency(Frequency::Constant, None, &mut roll);
+        let mut tick = |manager: &mut TrackMusic, track: Track| {
+            manager.tick(Some(&track), 1.0, true, &mut roll);
+            (manager.playing(), manager.wait())
+        };
+        while tick(&mut manager, Track::CREDITS).0.is_none() {}
+        assert_eq!(
+            tick(&mut manager, Track::CREDITS),
+            (Some("music.credits"), 100)
+        );
+        assert!(manager.dimension_changed().stop);
+        assert_eq!(tick(&mut manager, Track::GAME), (None, 99));
+        assert!(!manager.dimension_changed().stop);
+        assert_eq!(tick(&mut manager, Track::GAME), (None, 99));
+        assert_eq!(tick(&mut manager, Track::GAME), (None, 98));
     }
 
     #[test]

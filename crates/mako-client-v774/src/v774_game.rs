@@ -4264,7 +4264,7 @@ impl Game {
                 self.effects.clear();
                 self.level_events.clear();
                 self.sounds.stop_all_records();
-                self.music.dimension_changed(&self.sounds);
+                self.music.stop_for_now(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -11425,6 +11425,7 @@ impl Game {
             let action = CLIENT_COMMAND_RESPAWN;
             self.outgoing
                 .push(Outgoing::Command(ClientCommand { action }));
+            self.music.stop_for_now(&self.sounds);
             self.take_mouse_after_loading();
         }
     }
