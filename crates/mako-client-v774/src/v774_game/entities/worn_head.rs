@@ -26,10 +26,10 @@ const DRAGON_JAW: f32 = 0.2;
 /// part: the real client's dragon head box is 15 px lower than ours without it (rows 115 to 243
 /// against 100 to 228 in `worn_close-c`, 7.8 px to a unit), 1.9 units.
 const DRAGON_DROP: f32 = 1.9;
-/// The same in the pixels of the block model, for a dragon head as an item: in a hand the front of
-/// a horn, 2 pixels wide, is 45 px wide on screen and ours stood 36 px too high without it
-/// (`special_main-dragon`, oracle run 52185731957).
-const DRAGON_SINK: f32 = DRAGON_DROP / SKULL_SCALE;
+/// How far a dragon head sits lower as an item, in pixels of the block model. The front of a horn
+/// ends in row 413 of the real picture `special_main-dragon` (oracle run 52185731957); ours ended in
+/// row 360 without this and in 425 with 1.6.
+const DRAGON_SINK: f32 = 1.31;
 
 /// The middle of a skull in its block model.
 const CENTRE: [f32; 3] = [8.0, 4.0, 8.0];
