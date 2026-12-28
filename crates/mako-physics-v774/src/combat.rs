@@ -206,6 +206,17 @@ pub fn attack_knocks_back(attack_knockback: f64, sprinting: bool, strength: f32)
 pub struct PickTarget {
     pub id: i32,
     pub bounds: Aabb,
+    /// Its place in the order the real client goes through its entities.
+    pub order: (i64, u64, u64),
+}
+
+/// How far beside its body the crosshair still hits an entity (`1.21.11-pick-edge`,
+/// `1.21.11-pick-edge-fine`: 0.999 does, 1.001 does not).
+fn pick_margin(short_name: &str) -> f64 {
+    match short_name {
+        "fireball" | "shulker_bullet" | "wind_charge" | "breeze_wind_charge" => 1.0,
+        _ => 0.0,
+    }
 }
 
 /// Whether the entity is a baby (or a small armor stand) by its metadata; its hitbox is
@@ -296,6 +307,10 @@ fn hanging_bounds(name: &str, entity: &Entity, block: [f64; 3]) -> Option<Aabb> 
     Some(Aabb::new(low[0], low[1], low[2], high[0], high[1], high[2]))
 }
 
+/// How much lower than its place the box of a wind charge sits: between 0.14 and 0.16 blocks
+/// (`wind_charge_low`, `wind_charge_high`).
+const WIND_CHARGE_DROP: f64 = 0.15;
+
 impl PickTarget {
     /// Whether the box `from_entity` gives may come within `reach` of `at`. It costs far less
     /// than the box, and most entities in view are too far away. One that the scale attribute or
@@ -330,6 +345,21 @@ impl PickTarget {
         position: [f64; 3],
         scale_attribute: Option<i32>,
     ) -> Option<Self> {
+        let margin = pick_margin(name.strip_prefix("minecraft:").unwrap_or(name));
+        Some(Self {
+            id: entity.id,
+            bounds: Self::body(name, entity, position, scale_attribute)?
+                .expand(margin, margin, margin),
+            order: (0, 0, 0),
+        })
+    }
+
+    fn body(
+        name: &str,
+        entity: &Entity,
+        position: [f64; 3],
+        scale_attribute: Option<i32>,
+    ) -> Option<Aabb> {
         if name == "minecraft:interaction" {
             // Its width and height are entity data (`interaction_hit`, `interaction_edge`).
             let side = |index: u8| match entity.metadata.get(&index) {
@@ -340,16 +370,10 @@ impl PickTarget {
                 return None;
             }
             let [x, y, z] = position;
-            return Some(Self {
-                id: entity.id,
-                bounds: Aabb::from_feet(x, y, z, side(8), side(9)),
-            });
+            return Some(Aabb::from_feet(x, y, z, side(8), side(9)));
         }
         if let Some(bounds) = hanging_bounds(name, entity, position) {
-            return Some(Self {
-                id: entity.id,
-                bounds,
-            });
+            return Some(bounds);
         }
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
             return None;
@@ -365,23 +389,25 @@ impl PickTarget {
             .and_then(|id| entity.attributes.get(&id))
             // A scale that is no number is the smallest one.
             .map_or(1.0, |attribute| (attribute.value() as f32).max(0.0625));
+        let position = match name {
+            "minecraft:wind_charge" | "minecraft:breeze_wind_charge" => {
+                [position[0], position[1] - WIND_CHARGE_DROP, position[2]]
+            }
+            _ => position,
+        };
         let hanging_direction = match entity.metadata.get(&8) {
             Some(EntityDataValue::Direction(direction)) => Some(*direction),
             _ => None,
         };
-        let bounds = if crate::pose::is_posed_player(name) {
+        if crate::pose::is_posed_player(name) {
             // A player's box follows the pose (entity data index 6) and the scale attribute.
             let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
             let [x, y, z] = position;
-            Aabb::from_feet(x, y, z, size.width, size.height)
+            Some(Aabb::from_feet(x, y, z, size.width, size.height))
         } else {
             let grown = grown_factor(name, entity);
-            target_bounds(name, position, baby, scale, grown, hanging_direction)?
-        };
-        Some(Self {
-            id: entity.id,
-            bounds,
-        })
+            target_bounds(name, position, baby, scale, grown, hanging_direction)
+        }
     }
 }
 
@@ -393,43 +419,58 @@ pub struct EntityHit {
     pub bounds: Aabb,
 }
 
-/// The nearest entity on the look ray within `range` of the eye. An eye inside a box
-/// hits that entity at distance 0. `block_distance` is the distance to the block under the
-/// crosshair, if any: an entity behind that block is not picked.
-pub fn pick_entity(
+/// The entity on the look ray within `range` of the eye. `block_distance` is the distance to the
+/// block under the crosshair, if any: an entity behind that block is not picked.
+///
+/// The nearest one is hit, unless the eye is inside a box. That box counts as distance 0, and
+/// whoever comes later in the real client's order replaces it, however far away (`order_if`,
+/// `order_nif`). So only the entities after the last such box count, and the box itself when there
+/// are none.
+pub fn pick_entity<T>(
     eye: [f64; 3],
     look: [f64; 3],
     range: f64,
     block_distance: Option<f64>,
-    targets: impl IntoIterator<Item = PickTarget>,
-) -> Option<EntityHit> {
+    targets: T,
+) -> Option<EntityHit>
+where
+    T: IntoIterator<Item = PickTarget>,
+    T::IntoIter: Clone,
+{
     let reach = block_distance.map_or(range, |block| block.min(range));
     let end = [
         eye[0] + look[0] * reach,
         eye[1] + look[1] * reach,
         eye[2] + look[2] * reach,
     ];
-    let mut best: Option<EntityHit> = None;
+    let targets = targets.into_iter();
+    let around = targets
+        .clone()
+        .filter(|target| target.bounds.contains_point(eye[0], eye[1], eye[2]))
+        .max_by_key(|target| target.order);
+    let mut best: Option<(PickTarget, f64)> = None;
     for target in targets {
-        let distance_sq = if target.bounds.contains_point(eye[0], eye[1], eye[2]) {
-            0.0
-        } else {
-            let Some(t) = target.bounds.clip(eye, end) else {
-                continue;
-            };
-            let along = t * reach;
-            along * along
+        if around.is_some_and(|around| target.order <= around.order) {
+            continue;
+        }
+        let Some(t) = target.bounds.clip(eye, end) else {
+            continue;
         };
-        if best.is_none_or(|hit| distance_sq < hit.distance_sq) {
-            best = Some(EntityHit {
-                id: target.id,
-                distance_sq,
-                bounds: target.bounds,
-            });
+        let distance_sq = (t * reach) * (t * reach);
+        let nearer = best.is_none_or(|(hit, nearest)| {
+            distance_sq < nearest || distance_sq == nearest && target.order < hit.order
+        });
+        if nearer {
+            best = Some((target, distance_sq));
         }
     }
+    let (target, distance_sq) = best.or(around.map(|around| (around, 0.0)))?;
     // Exactly at the range is out of it (`interaction_edge`: a box 3 blocks away).
-    best.filter(|hit| hit.distance_sq < range * range)
+    (distance_sq < range * range).then_some(EntityHit {
+        id: target.id,
+        distance_sq,
+        bounds: target.bounds,
+    })
 }
 
 /// The nearest entity a weapon with its own reach hits: between `min` and `max` blocks along the
@@ -690,6 +731,7 @@ mod tests {
         PickTarget {
             id,
             bounds: Aabb::from_feet(0.5, 4.0, z, 0.6, 1.8),
+            order: (0, 0, 0),
         }
     }
 
