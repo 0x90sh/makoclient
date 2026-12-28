@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_physics_v774::{
-    Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState, WorldCollider,
+    BlockPhysicsTable, Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState,
+    WorldCollider,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
@@ -61,6 +62,8 @@ const SETS: &[&str] = &[
     "1.21.11-adventure",
     "1.21.11-brush",
     "1.21.11-place-tick",
+    "1.21.11-current-edge",
+    "1.21.11-current-edge-more",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
 ];
@@ -359,6 +362,8 @@ fn state_of(blocks: &BlockRegistry, text: &str) -> Result<mako_world_v774::Block
 struct Game {
     world: World,
     blocks: BlockRegistry,
+    /// The game reads the blocks through this table as well.
+    table: BlockPhysicsTable,
     local: LocalPlayer,
     out: Vec<Outgoing>,
 }
@@ -455,6 +460,7 @@ impl Game {
         );
         let mut game = Self {
             world,
+            table: BlockPhysicsTable::new(&blocks),
             blocks,
             local,
             out: Vec::new(),
@@ -679,7 +685,7 @@ impl Game {
 
     fn tick(&mut self, input: Input) {
         self.local.gather_pushers(&self.world, "oracle");
-        let collider = WorldCollider::new(&self.world, &self.blocks);
+        let collider = WorldCollider::new(&self.world, &self.blocks).with_table(&self.table);
         self.local.advance(TICK, input, &collider, &mut self.out);
         self.local.commit_predicted_placements(&mut self.world);
     }
