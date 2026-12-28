@@ -167,6 +167,18 @@ impl Scene {
             "bubbles" => {
                 self.fill([0, 4, 5], [0, 8, 5], "minecraft:bubble_column[drag=false]")?;
             }
+            "column_down" => {
+                self.fill([0, 4, 11], [0, 9, 11], "minecraft:bubble_column[drag=true]")?;
+            }
+            // Lava loses two levels with each block.
+            "lava_running" => {
+                self.fill([0, 5, 14], [0, 5, 14], "minecraft:lava[level=2]")?;
+                self.fill([0, 4, 14], [0, 4, 15], "minecraft:lava[level=8]")?;
+                for (z, level) in [(13, 2), (12, 4), (11, 6)] {
+                    let state = format!("minecraft:lava[level={level}]");
+                    self.fill([0, 4, z], [0, 4, z], &state)?;
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -357,6 +369,16 @@ fn drops_of_mobs_blocks_and_dispensers() -> Result {
 #[test]
 fn the_server_moves_an_item_at_once() -> Result {
     stays(&["corrections"], usize::MAX)
+}
+
+#[test]
+fn show_new() -> Result {
+    for name in ["boom_tnt", "boom_tnt_two", "boom_orbs", "lava_burning", "lava_running", "column_down"] {
+        for (id, ticks, worst, off) in replay(name, usize::MAX)? {
+            println!("{name:18} {id:4} ticks {ticks:4} worst {off:.2e} at {worst}");
+        }
+    }
+    Ok(())
 }
 
 #[test]

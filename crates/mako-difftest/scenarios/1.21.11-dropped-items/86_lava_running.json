@@ -1,0 +1,116 @@
+{
+ "name": "lava_running",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "received_wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    6,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    -1,
+    5,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    9
+   ],
+   "to": [
+    1,
+    5,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    16
+   ],
+   "to": [
+    0,
+    5,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    15
+   ],
+   "to": [
+    0,
+    5,
+    15
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 160,
+   "commands": [
+    "summon minecraft:item 0.5 6.5 14.5 {Item:{id:'minecraft:netherite_ingot',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item 0.5 6.2 12.8 {Item:{id:'minecraft:netherite_scrap',count:1},Motion:[0d,0d,0.05d],PickupDelay:2000s,Health:30000s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": ""
+  }
+ ],
+ "creative": true
+}

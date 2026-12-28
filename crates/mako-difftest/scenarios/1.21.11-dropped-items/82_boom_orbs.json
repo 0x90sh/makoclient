@@ -1,0 +1,59 @@
+{
+ "name": "boom_orbs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "received_wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:experience_orb 1.5 4 12.5 {Value:5s,Health:30000s}",
+    "summon minecraft:experience_orb -1.5 4 14.5 {Value:40s,Health:30000s}",
+    "summon minecraft:experience_orb 0.5 7 13.5 {Value:7s,Health:30000s}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "summon minecraft:tnt 0.5 4 12.5 {fuse:10}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ],
+ "creative": true,
+ "spectator": true
+}
