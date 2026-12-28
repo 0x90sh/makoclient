@@ -1,0 +1,80 @@
+{
+ "name": "carpet_blast",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.9,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    2
+   ],
+   "to": [
+    8,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    2
+   ],
+   "to": [
+    8,
+    4,
+    30
+   ],
+   "state": "minecraft:white_carpet"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "velocity": [
+    0.0,
+    -0.0784,
+    0.6
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "velocity": [
+    0.0,
+    -0.3923,
+    0.4481
+   ]
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  }
+ ]
+}

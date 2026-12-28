@@ -1,0 +1,53 @@
+{
+ "name": "walk_gap_3",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.629,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    7
+   ],
+   "to": [
+    8,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": "W"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ]
+}
