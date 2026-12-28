@@ -6025,7 +6025,8 @@ mod tests {
 
     /// From the packet to the picture: a mob with a spear stabs, for as long as the spear takes. Two clients
     /// see the same mob, one of them its blow too; the arm of the two differs by the stab alone. The angles
-    /// are the recorded ones at whole ticks (`1.21.11-shots-mob-spears/ms_undead`, oracle run 52307558600).
+    /// are those of the curve of a stab at whole ticks of 19; 500 recorded frames of mobs lie on it within
+    /// 0.1 degrees (`1.21.11-shots-mob-spears`, oracle run 52307558600).
     #[test]
     fn a_mobs_blow_with_a_spear_is_drawn_as_a_stab() {
         use mako_protocol::v774::configuration::{Registry, RegistryEntry};

@@ -1624,9 +1624,10 @@ impl Motion {
 
 /// Whether somebody with `stack` in the main hand stabs, and how many ticks a blow takes then. It is the same
 /// for players and mobs: 19 with an iron or golden spear and 15 with one of stone, also an aggressive
-/// skeleton's, and 6 with an axe, a bow, a crossbow or nothing (`1.21.11-shots-mob-spears`, oracle runs
-/// 52307558600 and 52315337461; `1.21.11-model-illagers`, 52334807539). A piglin strikes for 19 ticks with the
-/// empty off hand while the spear is in the other, and a zombie for 6 with the spear in the off hand.
+/// skeleton's, and 6 with a sword, an axe, a bow, a crossbow or nothing (`1.21.11-shots-mob-spears`, oracle runs
+/// 52307558600 and 52315337461; `1.21.11-model-pose/swing_mobs`; the illagers of 52334807539). A piglin strikes
+/// for 19 ticks with the empty off hand while the spear is in the other, and a zombie for 6 with the spear in the
+/// off hand.
 fn swing_of(stack: Option<&Slot>, stabs: &FxHashMap<i32, i32>) -> (bool, i32) {
     let Some(stack) = stack.filter(|stack| !stack.is_empty()) else {
         return (false, SWING_TICKS);
