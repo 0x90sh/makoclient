@@ -1,65 +1,16 @@
 {
  "name": "mh_fall",
- "start": {
-  "x": 0.5,
-  "y": 4,
-  "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
- },
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
  "blocks": [
-  {
-   "from": [
-    -22,
-    3,
-    -3
-   ],
-   "to": [
-    22,
-    3,
-    28
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    10
-   ],
-   "to": [
-    3,
-    11,
-    16
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-22, 3, -3], "to": [22, 3, 28], "state": "minecraft:stone"},
+  {"from": [-3, 4, 10], "to": [3, 11, 16], "state": "minecraft:stone"}
  ],
  "steps": [
-  {
-   "ticks": 300,
-   "keys": ""
-  }
+  {"ticks": 300, "keys": ""}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "gamerule mob_drops true",
-    "time set 18000",
-    "kill @e[type=!minecraft:player]",
-    "difficulty normal",
-    "attribute @p minecraft:max_health base set 1024",
-    "effect give @p minecraft:instant_health 1 20",
-    "gamemode survival @p"
-   ]
-  },
-  {
-   "tick": 5,
-   "commands": [
-    "summon minecraft:chicken 0.5 12 13.5 {IsChickenJockey:1b,Passengers:[{id:\"minecraft:zombie\",IsBaby:1b,PersistenceRequired:1b}]}"
-   ]
-  }
+  {"tick": 0, "commands": ["gamerule mob_drops true", "time set 18000", "kill @e[type=!minecraft:player]", "difficulty normal", "attribute @p minecraft:max_health base set 1024", "effect give @p minecraft:instant_health 1 20", "gamemode survival @p"]},
+  {"tick": 5, "commands": ["summon minecraft:chicken 0.5 12 13.5 {IsChickenJockey:1b,Passengers:[{id:\"minecraft:zombie\",IsBaby:1b,PersistenceRequired:1b}]}"]}
  ],
  "loose": true,
  "settle": 30,

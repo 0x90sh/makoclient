@@ -1,2211 +1,316 @@
 {
  "name": "mg_loot3",
- "start": {
-  "x": 0.5,
-  "y": 4,
-  "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
- },
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
  "blocks": [
-  {
-   "from": [
-    -22,
-    3,
-    -3
-   ],
-   "to": [
-    22,
-    3,
-    28
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-22, 3, -3], "to": [22, 3, 28], "state": "minecraft:stone"}
  ],
  "steps": [
-  {
-   "ticks": 18,
-   "keys": "",
-   "screenshot": "f3"
-  },
-  {
-   "ticks": 412,
-   "keys": ""
-  }
+  {"ticks": 18, "keys": "", "screenshot": "f3"},
+  {"ticks": 412, "keys": ""}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "gamemode creative @p",
-    "gamerule mob_drops true",
-    "time set 1554000",
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 2,
-   "commands": [
-    "summon minecraft:marker -17.5 4 8.5",
-    "summon minecraft:marker -17.5 4 12.5",
-    "summon minecraft:marker -17.5 4 16.5",
-    "summon minecraft:marker -17.5 4 20.5",
-    "summon minecraft:marker -17.5 4 24.5",
-    "summon minecraft:marker -13.5 4 8.5",
-    "summon minecraft:marker -13.5 4 12.5",
-    "summon minecraft:marker -13.5 4 16.5",
-    "summon minecraft:marker -13.5 4 20.5",
-    "summon minecraft:marker -13.5 4 24.5",
-    "summon minecraft:marker -9.5 4 8.5",
-    "summon minecraft:marker -9.5 4 12.5",
-    "summon minecraft:marker -9.5 4 16.5",
-    "summon minecraft:marker -9.5 4 20.5",
-    "summon minecraft:marker -9.5 4 24.5",
-    "summon minecraft:marker -5.5 4 8.5",
-    "summon minecraft:marker -5.5 4 12.5",
-    "summon minecraft:marker -5.5 4 16.5",
-    "summon minecraft:marker -5.5 4 20.5",
-    "summon minecraft:marker -5.5 4 24.5",
-    "summon minecraft:marker -1.5 4 8.5",
-    "summon minecraft:marker -1.5 4 12.5",
-    "summon minecraft:marker -1.5 4 16.5",
-    "summon minecraft:marker -1.5 4 20.5",
-    "summon minecraft:marker -1.5 4 24.5",
-    "summon minecraft:marker 2.5 4 8.5",
-    "summon minecraft:marker 2.5 4 12.5",
-    "summon minecraft:marker 2.5 4 16.5",
-    "summon minecraft:marker 2.5 4 20.5",
-    "summon minecraft:marker 2.5 4 24.5",
-    "summon minecraft:marker 6.5 4 8.5",
-    "summon minecraft:marker 6.5 4 12.5",
-    "summon minecraft:marker 6.5 4 16.5",
-    "summon minecraft:marker 6.5 4 20.5",
-    "summon minecraft:marker 6.5 4 24.5",
-    "summon minecraft:marker 10.5 4 8.5",
-    "summon minecraft:marker 10.5 4 12.5",
-    "summon minecraft:marker 10.5 4 16.5",
-    "summon minecraft:marker 10.5 4 20.5",
-    "summon minecraft:marker 10.5 4 24.5",
-    "summon minecraft:marker 14.5 4 8.5",
-    "summon minecraft:marker 14.5 4 12.5",
-    "summon minecraft:marker 14.5 4 16.5",
-    "summon minecraft:marker 14.5 4 20.5",
-    "summon minecraft:marker 14.5 4 24.5",
-    "summon minecraft:marker 18.5 4 8.5",
-    "summon minecraft:marker 18.5 4 12.5",
-    "summon minecraft:marker 18.5 4 16.5",
-    "summon minecraft:marker 18.5 4 20.5",
-    "summon minecraft:marker 18.5 4 24.5"
-   ]
-  },
-  {
-   "tick": 14,
-   "ui": {
-    "press": [
-     292
-    ],
-    "lift": [
-     292
-    ]
-   }
-  },
-  {
-   "tick": 22,
-   "ui": {
-    "press": [
-     292
-    ],
-    "lift": [
-     292
-    ]
-   }
-  },
-  {
-   "tick": 10,
-   "commands": [
-    "difficulty hard",
-    "item replace entity @p weapon.mainhand with minecraft:diamond_sword[minecraft:enchantments={\"minecraft:looting\":3}]"
-   ]
-  },
-  {
-   "tick": 30,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 31,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 32,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 34,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 35,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 36,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 38,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 39,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 40,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 42,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 43,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 44,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 46,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 47,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 48,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 50,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 51,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 52,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 54,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 55,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 56,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 58,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 59,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 60,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 62,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 63,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 64,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 66,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 67,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 68,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 70,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 71,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 72,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 74,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 75,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 76,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 78,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 79,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 80,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 82,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 83,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 84,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 86,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 87,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 88,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 90,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 91,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 92,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 94,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 95,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 96,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 98,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 99,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 100,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 102,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 103,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 104,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 106,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 107,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 108,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 110,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 111,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 112,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 114,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 115,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 116,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 118,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 119,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 120,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 122,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 123,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 124,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 126,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 127,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 128,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 130,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 131,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 132,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 134,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 135,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 136,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 138,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 139,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 140,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 142,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 143,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 144,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 146,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 147,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 148,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 150,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 151,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 152,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 154,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 155,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 156,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 158,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 159,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 160,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 162,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 163,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 164,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 166,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 167,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 168,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 170,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 171,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 172,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 174,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 175,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 176,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 178,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 179,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 180,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 182,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 183,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 184,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 186,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 187,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 188,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 190,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 191,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 192,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 194,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 195,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 196,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 198,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 199,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 200,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 202,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 203,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 204,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 206,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 207,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 208,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 210,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 211,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 212,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 214,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 215,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 216,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 218,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 219,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 220,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 222,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 223,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 224,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 226,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 227,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 228,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 230,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 231,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 232,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 234,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 235,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 236,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 238,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 239,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 240,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 242,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 243,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 244,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 246,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 247,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 248,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 250,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 251,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 252,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 254,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 255,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 256,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 258,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 259,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 260,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 262,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 263,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 264,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 266,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 267,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 268,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 270,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 271,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 272,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 274,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 275,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 276,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 278,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 279,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 280,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 282,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 283,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 284,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 286,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 287,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 288,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 290,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 291,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 292,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 294,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 295,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 296,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 298,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 299,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 300,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 302,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 303,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 304,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 306,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 307,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 308,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 310,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 311,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 312,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 314,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 315,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 316,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 318,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 319,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 320,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 322,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 323,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 324,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 326,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 327,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 328,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 330,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 331,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 332,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 334,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 335,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 336,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 338,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 339,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 340,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 342,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 343,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 344,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 346,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 347,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 348,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 350,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 351,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 352,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 354,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 355,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 356,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 358,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 359,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 360,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 362,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 363,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 364,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 366,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 367,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 368,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 370,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 371,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 372,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 374,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 375,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 376,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 378,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 379,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 380,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 382,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 383,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 384,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 386,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 387,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 388,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 390,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 391,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 392,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 394,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 395,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 396,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 398,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 399,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 400,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 402,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 403,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 404,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 406,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 407,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 408,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 410,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 411,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 412,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 414,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 415,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 416,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 418,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 419,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 420,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  },
-  {
-   "tick": 422,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"
-   ]
-  },
-  {
-   "tick": 423,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 424,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=minecraft:item]",
-    "kill @e[type=minecraft:experience_orb]"
-   ]
-  }
+  {"tick": 0, "commands": ["gamemode creative @p", "gamerule mob_drops true", "time set 1554000", "kill @e[type=!minecraft:player]"]},
+  {"tick": 2, "commands": ["summon minecraft:marker -17.5 4 8.5", "summon minecraft:marker -17.5 4 12.5", "summon minecraft:marker -17.5 4 16.5", "summon minecraft:marker -17.5 4 20.5", "summon minecraft:marker -17.5 4 24.5", "summon minecraft:marker -13.5 4 8.5", "summon minecraft:marker -13.5 4 12.5", "summon minecraft:marker -13.5 4 16.5", "summon minecraft:marker -13.5 4 20.5", "summon minecraft:marker -13.5 4 24.5", "summon minecraft:marker -9.5 4 8.5", "summon minecraft:marker -9.5 4 12.5", "summon minecraft:marker -9.5 4 16.5", "summon minecraft:marker -9.5 4 20.5", "summon minecraft:marker -9.5 4 24.5", "summon minecraft:marker -5.5 4 8.5", "summon minecraft:marker -5.5 4 12.5", "summon minecraft:marker -5.5 4 16.5", "summon minecraft:marker -5.5 4 20.5", "summon minecraft:marker -5.5 4 24.5", "summon minecraft:marker -1.5 4 8.5", "summon minecraft:marker -1.5 4 12.5", "summon minecraft:marker -1.5 4 16.5", "summon minecraft:marker -1.5 4 20.5", "summon minecraft:marker -1.5 4 24.5", "summon minecraft:marker 2.5 4 8.5", "summon minecraft:marker 2.5 4 12.5", "summon minecraft:marker 2.5 4 16.5", "summon minecraft:marker 2.5 4 20.5", "summon minecraft:marker 2.5 4 24.5", "summon minecraft:marker 6.5 4 8.5", "summon minecraft:marker 6.5 4 12.5", "summon minecraft:marker 6.5 4 16.5", "summon minecraft:marker 6.5 4 20.5", "summon minecraft:marker 6.5 4 24.5", "summon minecraft:marker 10.5 4 8.5", "summon minecraft:marker 10.5 4 12.5", "summon minecraft:marker 10.5 4 16.5", "summon minecraft:marker 10.5 4 20.5", "summon minecraft:marker 10.5 4 24.5", "summon minecraft:marker 14.5 4 8.5", "summon minecraft:marker 14.5 4 12.5", "summon minecraft:marker 14.5 4 16.5", "summon minecraft:marker 14.5 4 20.5", "summon minecraft:marker 14.5 4 24.5", "summon minecraft:marker 18.5 4 8.5", "summon minecraft:marker 18.5 4 12.5", "summon minecraft:marker 18.5 4 16.5", "summon minecraft:marker 18.5 4 20.5", "summon minecraft:marker 18.5 4 24.5"]},
+  {"tick": 14, "ui": {"press": [292], "lift": [292]}},
+  {"tick": 22, "ui": {"press": [292], "lift": [292]}},
+  {"tick": 10, "commands": ["difficulty hard", "item replace entity @p weapon.mainhand with minecraft:diamond_sword[minecraft:enchantments={\"minecraft:looting\":3}]"]},
+  {"tick": 30, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 31, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 32, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 34, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 35, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 36, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 38, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 39, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 40, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 42, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 43, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 44, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 46, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 47, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 48, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 50, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 51, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 52, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 54, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 55, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 56, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 58, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 59, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 60, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 62, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 63, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 64, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 66, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 67, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 68, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 70, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 71, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 72, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 74, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 75, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 76, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 78, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 79, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 80, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 82, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 83, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 84, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 86, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 87, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 88, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 90, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 91, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 92, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 94, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 95, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 96, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 98, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 99, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 100, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 102, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 103, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 104, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 106, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 107, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 108, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 110, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 111, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 112, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 114, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 115, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 116, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 118, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 119, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 120, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 122, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 123, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 124, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 126, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 127, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 128, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 130, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 131, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 132, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 134, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 135, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 136, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 138, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 139, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 140, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 142, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 143, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 144, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 146, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 147, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 148, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 150, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 151, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 152, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 154, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 155, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 156, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 158, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 159, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 160, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 162, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 163, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 164, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 166, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 167, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 168, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 170, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 171, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 172, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 174, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 175, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 176, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 178, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 179, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 180, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 182, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 183, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 184, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 186, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 187, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 188, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 190, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 191, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 192, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 194, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 195, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 196, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 198, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 199, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 200, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 202, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 203, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 204, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 206, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 207, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 208, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 210, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 211, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 212, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 214, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 215, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 216, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 218, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 219, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 220, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 222, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 223, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 224, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 226, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 227, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 228, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 230, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 231, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 232, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 234, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 235, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 236, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 238, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 239, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 240, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 242, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 243, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 244, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 246, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 247, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 248, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 250, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 251, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 252, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 254, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 255, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 256, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 258, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 259, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 260, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 262, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 263, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 264, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 266, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 267, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 268, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 270, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 271, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 272, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 274, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 275, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 276, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 278, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 279, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 280, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 282, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 283, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 284, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 286, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 287, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 288, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 290, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 291, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 292, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 294, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 295, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 296, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 298, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 299, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 300, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 302, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 303, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 304, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 306, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 307, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 308, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 310, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 311, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 312, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 314, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 315, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 316, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 318, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 319, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 320, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 322, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 323, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 324, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 326, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 327, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 328, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 330, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 331, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 332, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 334, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 335, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 336, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 338, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 339, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 340, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 342, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 343, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 344, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 346, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 347, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 348, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 350, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 351, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 352, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 354, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 355, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 356, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 358, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 359, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 360, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 362, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 363, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 364, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 366, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 367, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 368, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 370, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 371, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 372, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 374, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 375, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 376, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 378, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 379, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 380, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 382, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 383, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 384, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 386, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 387, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 388, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 390, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 391, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 392, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 394, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 395, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 396, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 398, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 399, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 400, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 402, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 403, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 404, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 406, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 407, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 408, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 410, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 411, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 412, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 414, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 415, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 416, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 418, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 419, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 420, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]},
+  {"tick": 422, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b}"]},
+  {"tick": 423, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 424, "commands": ["difficulty peaceful", "kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"]}
  ],
  "loose": true,
  "settle": 30,

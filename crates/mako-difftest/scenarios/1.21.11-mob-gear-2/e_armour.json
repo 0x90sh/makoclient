@@ -1,139 +1,23 @@
 {
  "name": "mh_armour",
- "start": {
-  "x": 0.5,
-  "y": 4,
-  "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
- },
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
  "blocks": [
-  {
-   "from": [
-    -22,
-    3,
-    -3
-   ],
-   "to": [
-    22,
-    3,
-    28
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-22, 3, -3], "to": [22, 3, 28], "state": "minecraft:stone"}
  ],
  "steps": [
-  {
-   "ticks": 190,
-   "keys": ""
-  }
+  {"ticks": 190, "keys": ""}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "gamerule mob_drops true",
-    "time set 18000",
-    "kill @e[type=!minecraft:player]",
-    "difficulty normal",
-    "attribute @p minecraft:max_health base set 1024",
-    "effect give @p minecraft:instant_health 1 20",
-    "gamemode creative @p"
-   ]
-  },
-  {
-   "tick": 5,
-   "commands": [
-    "summon minecraft:zombie -18.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}",
-    "summon minecraft:zombie -18.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}",
-    "summon minecraft:zombie -12.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}",
-    "summon minecraft:zombie -12.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}",
-    "summon minecraft:zombie -6.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}",
-    "summon minecraft:zombie -6.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}",
-    "summon minecraft:zombie -0.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}",
-    "summon minecraft:zombie -0.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}",
-    "summon minecraft:zombie 5.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}",
-    "summon minecraft:zombie 5.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}",
-    "summon minecraft:zombie 11.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}",
-    "summon minecraft:zombie 11.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}",
-    "summon minecraft:zombie 17.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}",
-    "summon minecraft:zombie 17.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}"
-   ]
-  },
-  {
-   "tick": 15,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 4 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 55,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 65,
-   "commands": [
-    "summon minecraft:zombie -18.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}",
-    "summon minecraft:zombie -18.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}",
-    "summon minecraft:zombie -12.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}",
-    "summon minecraft:zombie -12.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}",
-    "summon minecraft:zombie -6.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}",
-    "summon minecraft:zombie -6.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}",
-    "summon minecraft:zombie -0.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}",
-    "summon minecraft:zombie -0.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}",
-    "summon minecraft:zombie 5.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}",
-    "summon minecraft:zombie 5.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}",
-    "summon minecraft:zombie 11.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}",
-    "summon minecraft:zombie 11.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}",
-    "summon minecraft:zombie 17.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}",
-    "summon minecraft:zombie 17.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}"
-   ]
-  },
-  {
-   "tick": 75,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 8 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 115,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 125,
-   "commands": [
-    "summon minecraft:zombie -18.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}",
-    "summon minecraft:zombie -18.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}",
-    "summon minecraft:zombie -12.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}",
-    "summon minecraft:zombie -12.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}",
-    "summon minecraft:zombie -6.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}",
-    "summon minecraft:zombie -6.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}",
-    "summon minecraft:zombie -0.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}",
-    "summon minecraft:zombie -0.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}",
-    "summon minecraft:zombie 5.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}",
-    "summon minecraft:zombie 5.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}",
-    "summon minecraft:zombie 11.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}",
-    "summon minecraft:zombie 11.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}",
-    "summon minecraft:zombie 17.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}",
-    "summon minecraft:zombie 17.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}"
-   ]
-  },
-  {
-   "tick": 135,
-   "commands": [
-    "execute as @e[type=minecraft:zombie] run damage @s 16 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 175,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  }
+  {"tick": 0, "commands": ["gamerule mob_drops true", "time set 18000", "kill @e[type=!minecraft:player]", "difficulty normal", "attribute @p minecraft:max_health base set 1024", "effect give @p minecraft:instant_health 1 20", "gamemode creative @p"]},
+  {"tick": 5, "commands": ["summon minecraft:zombie -18.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}", "summon minecraft:zombie -18.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}", "summon minecraft:zombie -12.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}", "summon minecraft:zombie -12.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}", "summon minecraft:zombie -6.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}", "summon minecraft:zombie -6.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}", "summon minecraft:zombie -0.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}", "summon minecraft:zombie -0.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}", "summon minecraft:zombie 5.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}", "summon minecraft:zombie 5.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}", "summon minecraft:zombie 11.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}", "summon minecraft:zombie 11.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}", "summon minecraft:zombie 17.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}", "summon minecraft:zombie 17.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}"]},
+  {"tick": 15, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 4 minecraft:player_attack by @p"]},
+  {"tick": 55, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 65, "commands": ["summon minecraft:zombie -18.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}", "summon minecraft:zombie -18.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}", "summon minecraft:zombie -12.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}", "summon minecraft:zombie -12.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}", "summon minecraft:zombie -6.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}", "summon minecraft:zombie -6.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}", "summon minecraft:zombie -0.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}", "summon minecraft:zombie -0.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}", "summon minecraft:zombie 5.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}", "summon minecraft:zombie 5.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}", "summon minecraft:zombie 11.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}", "summon minecraft:zombie 11.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}", "summon minecraft:zombie 17.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}", "summon minecraft:zombie 17.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}"]},
+  {"tick": 75, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 8 minecraft:player_attack by @p"]},
+  {"tick": 115, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 125, "commands": ["summon minecraft:zombie -18.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}", "summon minecraft:zombie -18.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{}}", "summon minecraft:zombie -12.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}", "summon minecraft:zombie -12.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:leather_helmet\"},chest:{id:\"minecraft:leather_chestplate\"},legs:{id:\"minecraft:leather_leggings\"},feet:{id:\"minecraft:leather_boots\"}}}", "summon minecraft:zombie -6.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}", "summon minecraft:zombie -6.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:copper_helmet\"},chest:{id:\"minecraft:copper_chestplate\"},legs:{id:\"minecraft:copper_leggings\"},feet:{id:\"minecraft:copper_boots\"}}}", "summon minecraft:zombie -0.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}", "summon minecraft:zombie -0.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:golden_helmet\"},chest:{id:\"minecraft:golden_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:golden_boots\"}}}", "summon minecraft:zombie 5.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}", "summon minecraft:zombie 5.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"}}}", "summon minecraft:zombie 11.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}", "summon minecraft:zombie 11.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:diamond_helmet\"},chest:{id:\"minecraft:diamond_chestplate\"},legs:{id:\"minecraft:diamond_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}", "summon minecraft:zombie 17.5 4 6.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}", "summon minecraft:zombie 17.5 4 9.5 {PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:enchantments\":{\"minecraft:protection\":4}}}}}"]},
+  {"tick": 135, "commands": ["execute as @e[type=minecraft:zombie] run damage @s 16 minecraft:player_attack by @p"]},
+  {"tick": 175, "commands": ["kill @e[type=!minecraft:player]"]}
  ],
  "loose": true,
  "settle": 30,

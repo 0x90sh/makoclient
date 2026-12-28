@@ -1,2112 +1,316 @@
 {
  "name": "mg_bones",
- "start": {
-  "x": 0.5,
-  "y": 4,
-  "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
- },
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
  "blocks": [
-  {
-   "from": [
-    -22,
-    3,
-    -3
-   ],
-   "to": [
-    22,
-    3,
-    28
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-22, 3, -3], "to": [22, 3, 28], "state": "minecraft:stone"}
  ],
  "steps": [
-  {
-   "ticks": 18,
-   "keys": "",
-   "screenshot": "f3"
-  },
-  {
-   "ticks": 412,
-   "keys": ""
-  }
+  {"ticks": 18, "keys": "", "screenshot": "f3"},
+  {"ticks": 412, "keys": ""}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "gamemode creative @p",
-    "gamerule mob_drops true",
-    "time set 1554000",
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 2,
-   "commands": [
-    "summon minecraft:marker -17.5 4 8.5",
-    "summon minecraft:marker -17.5 4 12.5",
-    "summon minecraft:marker -17.5 4 16.5",
-    "summon minecraft:marker -17.5 4 20.5",
-    "summon minecraft:marker -17.5 4 24.5",
-    "summon minecraft:marker -13.5 4 8.5",
-    "summon minecraft:marker -13.5 4 12.5",
-    "summon minecraft:marker -13.5 4 16.5",
-    "summon minecraft:marker -13.5 4 20.5",
-    "summon minecraft:marker -13.5 4 24.5",
-    "summon minecraft:marker -9.5 4 8.5",
-    "summon minecraft:marker -9.5 4 12.5",
-    "summon minecraft:marker -9.5 4 16.5",
-    "summon minecraft:marker -9.5 4 20.5",
-    "summon minecraft:marker -9.5 4 24.5",
-    "summon minecraft:marker -5.5 4 8.5",
-    "summon minecraft:marker -5.5 4 12.5",
-    "summon minecraft:marker -5.5 4 16.5",
-    "summon minecraft:marker -5.5 4 20.5",
-    "summon minecraft:marker -5.5 4 24.5",
-    "summon minecraft:marker -1.5 4 8.5",
-    "summon minecraft:marker -1.5 4 12.5",
-    "summon minecraft:marker -1.5 4 16.5",
-    "summon minecraft:marker -1.5 4 20.5",
-    "summon minecraft:marker -1.5 4 24.5",
-    "summon minecraft:marker 2.5 4 8.5",
-    "summon minecraft:marker 2.5 4 12.5",
-    "summon minecraft:marker 2.5 4 16.5",
-    "summon minecraft:marker 2.5 4 20.5",
-    "summon minecraft:marker 2.5 4 24.5",
-    "summon minecraft:marker 6.5 4 8.5",
-    "summon minecraft:marker 6.5 4 12.5",
-    "summon minecraft:marker 6.5 4 16.5",
-    "summon minecraft:marker 6.5 4 20.5",
-    "summon minecraft:marker 6.5 4 24.5",
-    "summon minecraft:marker 10.5 4 8.5",
-    "summon minecraft:marker 10.5 4 12.5",
-    "summon minecraft:marker 10.5 4 16.5",
-    "summon minecraft:marker 10.5 4 20.5",
-    "summon minecraft:marker 10.5 4 24.5",
-    "summon minecraft:marker 14.5 4 8.5",
-    "summon minecraft:marker 14.5 4 12.5",
-    "summon minecraft:marker 14.5 4 16.5",
-    "summon minecraft:marker 14.5 4 20.5",
-    "summon minecraft:marker 14.5 4 24.5",
-    "summon minecraft:marker 18.5 4 8.5",
-    "summon minecraft:marker 18.5 4 12.5",
-    "summon minecraft:marker 18.5 4 16.5",
-    "summon minecraft:marker 18.5 4 20.5",
-    "summon minecraft:marker 18.5 4 24.5"
-   ]
-  },
-  {
-   "tick": 14,
-   "ui": {
-    "press": [
-     292
-    ],
-    "lift": [
-     292
-    ]
-   }
-  },
-  {
-   "tick": 22,
-   "ui": {
-    "press": [
-     292
-    ],
-    "lift": [
-     292
-    ]
-   }
-  },
-  {
-   "tick": 10,
-   "commands": [
-    "difficulty hard",
-    "item replace entity @p weapon.mainhand with minecraft:diamond_sword"
-   ]
-  },
-  {
-   "tick": 30,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 31,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 32,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 34,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 35,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 36,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 38,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 39,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 40,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 42,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 43,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 44,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 46,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 47,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 48,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 50,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 51,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 52,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 54,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 55,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 56,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 58,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 59,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 60,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 62,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 63,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 64,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 66,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 67,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 68,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 70,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 71,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 72,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 74,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 75,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 76,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 78,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 79,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 80,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 82,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 83,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 84,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 86,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 87,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 88,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 90,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 91,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 92,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 94,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 95,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 96,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 98,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 99,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 100,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 102,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 103,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 104,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 106,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 107,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 108,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 110,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 111,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 112,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 114,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 115,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 116,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 118,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 119,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 120,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 122,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 123,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 124,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 126,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 127,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 128,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 130,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 131,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 132,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 134,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 135,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 136,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 138,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 139,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 140,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 142,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 143,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 144,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 146,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 147,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 148,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 150,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 151,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 152,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 154,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 155,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 156,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 158,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 159,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 160,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 162,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 163,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 164,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 166,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 167,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 168,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 170,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 171,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 172,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 174,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 175,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 176,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 178,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 179,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 180,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 182,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 183,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 184,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 186,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 187,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 188,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 190,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 191,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 192,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 194,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 195,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 196,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 198,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 199,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 200,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 202,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 203,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 204,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 206,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 207,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 208,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 210,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 211,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 212,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 214,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 215,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 216,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 218,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 219,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 220,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 222,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 223,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 224,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 226,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 227,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 228,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 230,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 231,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 232,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 234,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 235,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 236,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 238,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 239,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 240,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 242,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 243,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 244,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 246,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 247,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 248,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 250,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 251,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 252,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 254,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 255,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 256,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 258,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 259,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 260,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 262,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 263,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 264,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 266,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 267,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 268,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 270,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 271,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 272,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 274,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 275,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 276,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 278,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 279,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 280,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 282,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 283,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 284,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 286,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 287,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 288,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 290,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 291,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 292,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 294,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 295,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 296,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 298,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 299,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 300,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 302,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 303,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 304,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 306,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 307,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 308,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 310,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 311,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 312,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 314,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 315,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 316,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 318,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 319,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 320,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 322,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 323,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 324,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 326,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 327,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 328,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 330,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 331,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 332,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 334,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 335,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 336,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 338,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 339,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 340,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 342,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 343,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 344,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 346,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 347,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 348,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 350,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 351,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 352,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 354,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 355,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 356,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 358,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 359,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 360,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 362,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 363,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 364,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 366,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 367,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 368,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 370,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 371,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 372,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 374,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 375,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 376,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 378,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 379,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 380,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 382,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 383,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 384,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 386,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 387,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 388,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 390,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 391,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 392,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 394,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 395,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 396,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 398,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 399,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 400,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 402,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 403,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 404,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 406,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 407,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 408,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 410,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 411,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 412,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 414,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 415,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 416,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 418,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 419,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 420,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  },
-  {
-   "tick": 422,
-   "commands": [
-    "difficulty hard",
-    "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"
-   ]
-  },
-  {
-   "tick": 423,
-   "commands": [
-    "execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"
-   ]
-  },
-  {
-   "tick": 424,
-   "commands": [
-    "difficulty peaceful",
-    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
-   ]
-  }
+  {"tick": 0, "commands": ["gamemode creative @p", "gamerule mob_drops true", "time set 1554000", "kill @e[type=!minecraft:player]"]},
+  {"tick": 2, "commands": ["summon minecraft:marker -17.5 4 8.5", "summon minecraft:marker -17.5 4 12.5", "summon minecraft:marker -17.5 4 16.5", "summon minecraft:marker -17.5 4 20.5", "summon minecraft:marker -17.5 4 24.5", "summon minecraft:marker -13.5 4 8.5", "summon minecraft:marker -13.5 4 12.5", "summon minecraft:marker -13.5 4 16.5", "summon minecraft:marker -13.5 4 20.5", "summon minecraft:marker -13.5 4 24.5", "summon minecraft:marker -9.5 4 8.5", "summon minecraft:marker -9.5 4 12.5", "summon minecraft:marker -9.5 4 16.5", "summon minecraft:marker -9.5 4 20.5", "summon minecraft:marker -9.5 4 24.5", "summon minecraft:marker -5.5 4 8.5", "summon minecraft:marker -5.5 4 12.5", "summon minecraft:marker -5.5 4 16.5", "summon minecraft:marker -5.5 4 20.5", "summon minecraft:marker -5.5 4 24.5", "summon minecraft:marker -1.5 4 8.5", "summon minecraft:marker -1.5 4 12.5", "summon minecraft:marker -1.5 4 16.5", "summon minecraft:marker -1.5 4 20.5", "summon minecraft:marker -1.5 4 24.5", "summon minecraft:marker 2.5 4 8.5", "summon minecraft:marker 2.5 4 12.5", "summon minecraft:marker 2.5 4 16.5", "summon minecraft:marker 2.5 4 20.5", "summon minecraft:marker 2.5 4 24.5", "summon minecraft:marker 6.5 4 8.5", "summon minecraft:marker 6.5 4 12.5", "summon minecraft:marker 6.5 4 16.5", "summon minecraft:marker 6.5 4 20.5", "summon minecraft:marker 6.5 4 24.5", "summon minecraft:marker 10.5 4 8.5", "summon minecraft:marker 10.5 4 12.5", "summon minecraft:marker 10.5 4 16.5", "summon minecraft:marker 10.5 4 20.5", "summon minecraft:marker 10.5 4 24.5", "summon minecraft:marker 14.5 4 8.5", "summon minecraft:marker 14.5 4 12.5", "summon minecraft:marker 14.5 4 16.5", "summon minecraft:marker 14.5 4 20.5", "summon minecraft:marker 14.5 4 24.5", "summon minecraft:marker 18.5 4 8.5", "summon minecraft:marker 18.5 4 12.5", "summon minecraft:marker 18.5 4 16.5", "summon minecraft:marker 18.5 4 20.5", "summon minecraft:marker 18.5 4 24.5"]},
+  {"tick": 14, "ui": {"press": [292], "lift": [292]}},
+  {"tick": 22, "ui": {"press": [292], "lift": [292]}},
+  {"tick": 10, "commands": ["difficulty hard", "item replace entity @p weapon.mainhand with minecraft:diamond_sword"]},
+  {"tick": 30, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 31, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 32, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 34, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 35, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 36, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 38, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 39, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 40, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 42, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 43, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 44, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 46, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 47, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 48, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 50, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 51, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 52, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 54, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 55, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 56, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 58, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 59, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 60, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 62, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 63, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 64, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 66, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 67, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 68, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 70, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 71, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 72, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 74, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 75, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 76, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 78, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 79, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 80, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 82, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 83, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 84, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 86, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 87, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 88, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 90, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 91, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 92, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 94, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 95, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 96, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 98, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 99, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 100, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 102, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 103, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 104, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 106, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 107, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 108, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 110, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 111, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 112, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 114, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 115, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 116, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 118, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 119, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 120, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 122, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 123, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 124, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 126, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 127, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 128, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 130, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 131, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 132, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 134, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 135, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 136, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 138, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 139, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 140, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 142, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 143, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 144, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 146, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 147, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 148, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 150, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 151, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 152, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 154, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 155, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 156, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 158, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 159, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 160, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 162, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 163, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 164, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 166, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 167, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 168, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 170, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 171, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 172, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 174, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 175, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 176, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 178, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 179, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 180, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 182, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 183, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 184, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 186, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 187, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 188, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 190, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 191, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 192, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 194, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 195, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 196, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 198, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 199, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 200, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 202, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 203, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 204, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 206, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 207, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 208, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 210, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 211, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 212, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 214, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 215, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 216, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 218, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 219, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 220, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 222, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 223, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 224, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 226, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 227, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 228, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 230, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 231, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 232, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 234, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 235, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 236, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 238, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 239, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 240, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 242, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 243, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 244, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 246, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 247, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 248, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 250, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 251, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 252, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 254, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 255, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 256, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 258, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 259, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 260, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 262, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 263, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 264, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 266, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 267, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 268, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 270, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 271, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 272, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 274, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 275, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 276, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 278, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 279, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 280, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 282, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 283, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 284, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 286, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 287, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 288, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 290, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 291, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 292, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 294, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 295, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 296, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 298, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 299, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 300, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 302, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 303, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 304, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 306, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 307, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 308, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 310, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 311, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 312, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 314, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 315, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 316, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 318, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 319, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 320, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 322, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 323, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 324, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 326, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 327, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 328, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 330, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 331, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 332, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 334, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 335, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 336, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 338, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 339, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 340, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 342, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 343, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 344, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 346, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 347, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 348, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 350, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 351, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 352, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 354, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 355, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 356, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 358, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 359, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 360, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 362, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 363, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 364, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 366, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 367, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 368, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 370, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 371, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 372, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 374, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 375, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 376, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 378, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 379, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 380, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 382, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 383, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 384, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 386, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 387, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 388, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 390, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 391, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 392, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 394, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 395, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 396, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 398, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 399, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 400, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 402, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 403, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 404, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 406, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 407, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 408, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 410, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 411, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 412, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 414, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 415, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 416, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 418, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 419, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 420, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]},
+  {"tick": 422, "commands": ["difficulty hard", "execute as @e[type=minecraft:marker] at @s run summon minecraft:skeleton"]},
+  {"tick": 423, "commands": ["execute as @e[type=minecraft:skeleton] run damage @s 1000 minecraft:player_attack by @p"]},
+  {"tick": 424, "commands": ["difficulty peaceful", "kill @e[type=!minecraft:player,type=!minecraft:marker]"]}
  ],
  "loose": true,
  "settle": 30,
