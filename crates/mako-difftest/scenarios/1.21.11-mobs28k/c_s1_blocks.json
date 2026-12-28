@@ -1,0 +1,97 @@
+{
+ "name": "c_s1_blocks",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": -1.0,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -1
+   ],
+   "to": [
+    0,
+    5,
+    -1
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item -5.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:stone\",count:64}}",
+    "summon minecraft:item -4.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:cobblestone\",count:64}}",
+    "summon minecraft:item -3.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:dirt\",count:64}}",
+    "summon minecraft:item -2.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:sand\",count:64}}",
+    "summon minecraft:item -1.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:gravel\",count:64}}",
+    "summon minecraft:item -0.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:oak_log\",count:64}}",
+    "summon minecraft:item 0.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:oak_planks\",count:64}}",
+    "summon minecraft:item 1.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:glass\",count:64}}",
+    "summon minecraft:item 2.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:obsidian\",count:64}}",
+    "summon minecraft:item 3.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:bricks\",count:64}}",
+    "summon minecraft:item 4.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:tnt\",count:64}}",
+    "summon minecraft:item 5.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:chest\",count:64}}",
+    "summon minecraft:item -5.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:furnace\",count:64}}",
+    "summon minecraft:item -4.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:crafting_table\",count:64}}",
+    "summon minecraft:item -3.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:white_wool\",count:64}}",
+    "summon minecraft:item -2.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:ice\",count:64}}",
+    "summon minecraft:item -1.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:cactus\",count:64}}",
+    "summon minecraft:item -0.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:pumpkin\",count:64}}",
+    "summon minecraft:item 0.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:glowstone\",count:64}}",
+    "summon minecraft:item 1.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:anvil\",count:64}}",
+    "summon minecraft:item 2.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:oak_slab\",count:64}}",
+    "summon minecraft:item 3.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:oak_stairs\",count:64}}",
+    "summon minecraft:item 4.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:stone_bricks\",count:64}}",
+    "summon minecraft:item 5.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Item:{id:\"minecraft:oak_fence\",count:64}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_draws": true
+}

@@ -1,0 +1,154 @@
+{
+ "name": "d_f1_croak",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:frog -0.9 4 2.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"s\"]}",
+    "summon minecraft:frog 0.5 4 2.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"s\"]}",
+    "summon minecraft:frog 1.9 4 2.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[225f,0f],Tags:[\"u\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "s",
+     "index": 6,
+     "value": "CROAKING"
+    }
+   ]
+  },
+  {
+   "tick": 27,
+   "entity_data": [
+    {
+     "tag": "u",
+     "index": 6,
+     "value": "CROAKING"
+    }
+   ]
+  },
+  {
+   "tick": 52,
+   "entity_data": [
+    {
+     "tag": "u",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 64,
+   "entity_data": [
+    {
+     "tag": "u",
+     "index": 6,
+     "value": "CROAKING"
+    }
+   ]
+  },
+  {
+   "tick": 95,
+   "entity_data": [
+    {
+     "tag": "s",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 139,
+   "entity_data": [
+    {
+     "tag": "u",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "t22"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t26"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t34"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t38"
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "screenshot": "t57"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "t97"
+  },
+  {
+   "ticks": 103,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true,
+ "entity_state": true
+}
