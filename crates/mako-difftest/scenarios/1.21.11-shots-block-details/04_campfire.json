@@ -1,0 +1,206 @@
+{
+ "name": "bd_campfire",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "setblock -6 4 4 minecraft:campfire[facing=north,lit=false]{Items:[{Slot:0b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:cod\",count:1},{Slot:2b,id:\"minecraft:potato\",count:1},{Slot:3b,id:\"minecraft:kelp\",count:1}]}",
+    "setblock -2 4 4 minecraft:campfire[facing=east,lit=false]{Items:[{Slot:0b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:cod\",count:1},{Slot:2b,id:\"minecraft:potato\",count:1},{Slot:3b,id:\"minecraft:kelp\",count:1}]}",
+    "setblock 2 4 4 minecraft:campfire[facing=south,lit=false]{Items:[{Slot:0b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:cod\",count:1},{Slot:2b,id:\"minecraft:potato\",count:1},{Slot:3b,id:\"minecraft:kelp\",count:1}]}",
+    "setblock 6 4 4 minecraft:campfire[facing=west,lit=false]{Items:[{Slot:0b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:cod\",count:1},{Slot:2b,id:\"minecraft:potato\",count:1},{Slot:3b,id:\"minecraft:kelp\",count:1}]}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -5.5 4 3.2 0.0 50.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -5.5 4 1.5 0.0 25.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -1.5 4 3.2 0.0 50.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p -1.5 4 1.5 0.0 25.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p 2.5 4 3.2 0.0 50.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p 2.5 4 1.5 0.0 25.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 6.5 4 3.2 0.0 50.0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p 6.5 4 1.5 0.0 25.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_north",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_north_far",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_east",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_east_far",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_south",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_south_far",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_west",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "fire_west_far",
+   "yaw": 0.0,
+   "pitch": 25.0
+  }
+ ]
+}

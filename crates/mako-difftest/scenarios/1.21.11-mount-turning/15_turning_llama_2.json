@@ -1,0 +1,24 @@
+{
+ "name": "turning_llama_2",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": -50.0, "pitch": 20.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:llama -0.5 4 2.2 {Rotation:[120f,0f],Tags:[t],NoAI:1b,PersistenceRequired:1b,Silent:1b,Tame:1b}"]},
+  {"tick": 10, "commands": ["rotate @e[tag=t,limit=1] 30 15"]},
+  {"tick": 12, "commands": ["ride @p mount @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 40, "keys": ""}
+ ],
+ "free_look": true
+}
