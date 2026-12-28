@@ -50,8 +50,9 @@ fn burns(registry: &BlockRegistry, state: BlockState) -> bool {
             .is_some_and(|name| BURNING.binary_search(&name).is_ok())
 }
 
-/// In the order of the alphabet. A dry block is lit on its side by a click there; gates, lecterns and TNT,
-/// which take that click themselves, by a click beside them.
+/// In the order of the alphabet. A dry block is lit on its side by a click there. Gates, lecterns and TNT take
+/// that click themselves, so an oak gate, a lectern and TNT were tried with a click beside them (run
+/// 52342936759). The other gates and the wooden shelves are from the Minecraft Wiki (Flammability).
 const BURNING: [&str; 206] = [
     "acacia_fence",
     "acacia_fence_gate",
@@ -263,10 +264,100 @@ const BURNING: [&str; 206] = [
 
 #[cfg(test)]
 mod tests {
-    use super::BURNING;
+    use serde_json::{Map, Value, json};
+
+    use super::*;
 
     #[test]
     fn burning_blocks_are_in_order_for_the_search() {
         assert!(BURNING.is_sorted());
+    }
+
+    fn registry() -> BlockRegistry {
+        let mut report = Map::new();
+        let mut id = 0;
+        let mut state = |properties: Value, default: bool| {
+            id += 1;
+            json!({"id": id - 1, "properties": properties, "default": default})
+        };
+        for name in [
+            "air",
+            "stone",
+            "cobblestone_wall",
+            "oak_planks",
+            "oak_stairs",
+            "oak_fence_gate",
+            "crimson_fence_gate",
+            "lectern",
+            "chiseled_bookshelf",
+            "tnt",
+        ] {
+            let states = [state(json!({}), true)];
+            report.insert(format!("minecraft:{name}"), json!({"states": states}));
+        }
+        let wet = [state(json!({"type": "top", "waterlogged": "true"}), true)];
+        report.insert("minecraft:oak_slab".to_owned(), json!({"states": wet}));
+        let fires: Vec<Value> = (0..32)
+            .map(|bits| {
+                let sides = SIDES.iter().enumerate();
+                let sides: Map<String, Value> = sides
+                    .map(|(i, (side, _))| {
+                        let on = bits >> i & 1 == 1;
+                        ((*side).to_owned(), on.to_string().into())
+                    })
+                    .collect();
+                state(sides.into(), bits == 0)
+            })
+            .collect();
+        report.insert("minecraft:fire".to_owned(), json!({"states": fires}));
+        BlockRegistry::from_blocks_report(Value::Object(report).to_string().as_bytes()).unwrap()
+    }
+
+    /// The fires of run 52342936759 (`1.21.11-fire-side`): a click on a stone wall, with these blocks around
+    /// the cell in front of it.
+    #[test]
+    fn fire_holds_on_to_the_recorded_blocks() {
+        const BELOW: [i32; 3] = [0, -1, 0];
+        const EAST: [i32; 3] = [1, 0, 0];
+        const WEST: [i32; 3] = [-1, 0, 0];
+        const UP: [i32; 3] = [0, 1, 0];
+        type Around = &'static [([i32; 3], &'static str)];
+        let recorded: [(Around, Option<&[&str]>); 13] = [
+            (&[], None),
+            (&[(EAST, "oak_planks")], Some(&["east"])),
+            (&[(WEST, "oak_planks")], Some(&["west"])),
+            (&[(UP, "oak_planks")], Some(&["up"])),
+            (
+                &[(EAST, "oak_planks"), (UP, "oak_planks")],
+                Some(&["east", "up"]),
+            ),
+            (&[(EAST, "oak_fence_gate")], Some(&["east"])),
+            (&[(EAST, "lectern")], Some(&["east"])),
+            (&[(EAST, "tnt")], Some(&["east"])),
+            (&[(EAST, "crimson_fence_gate")], None),
+            (&[(EAST, "chiseled_bookshelf")], None),
+            (&[(EAST, "oak_slab")], None),
+            (&[(BELOW, "oak_stairs")], Some(&[])),
+            (
+                &[(BELOW, "cobblestone_wall"), (EAST, "oak_planks")],
+                Some(&["east"]),
+            ),
+        ];
+        let registry = registry();
+        for (around, sides) in recorded {
+            let block = |at: [i32; 3]| {
+                let wall = ([0, 0, 1], "stone");
+                let mut placed = around.iter().chain([&wall]);
+                let name = placed.find(|(place, _)| *place == at);
+                registry.default_state(&format!("minecraft:{}", name.map_or("air", |n| n.1)))
+            };
+            let lit = lit_fire(&registry, block, [0, 0, 0]);
+            assert_eq!(lit.is_some(), sides.is_some(), "{around:?}");
+            for (side, _) in SIDES {
+                let on = lit.is_some_and(|fire| registry.property(fire, side) == Some("true"));
+                let recorded = sides.is_some_and(|sides| sides.contains(&side));
+                assert_eq!(on, recorded, "{around:?}, {side}");
+            }
+        }
     }
 }
