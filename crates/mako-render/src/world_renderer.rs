@@ -342,6 +342,8 @@ pub(crate) struct TerrainKey {
     frame: FrameUniform,
     generation: u64,
     looks: u64,
+    /// `false` while the terrain changes on its own: new sections fade in, or the hidden ones are not known yet.
+    pub settled: bool,
 }
 
 impl TerrainKey {
@@ -359,6 +361,7 @@ impl TerrainKey {
             },
             generation: 0,
             looks,
+            settled: true,
         }
     }
 }
@@ -2713,13 +2716,9 @@ impl WorldRenderer {
         }
     }
 
-    /// What the opaque and cutout terrain of the prepared frame looks like. `None` while it changes on its own:
-    /// new sections fade in, or the hidden ones are not known yet.
-    pub(crate) fn terrain_key(&self) -> Option<TerrainKey> {
-        if self.prepared.is_none() || !self.fading.is_empty() {
-            return None;
-        }
-        Some(TerrainKey {
+    /// What the opaque and cutout terrain of the prepared frame looks like.
+    pub(crate) fn terrain_key(&self) -> TerrainKey {
+        TerrainKey {
             frame: FrameUniform {
                 // Only a section that fades in reads the clock.
                 fade: [0.0; 4],
@@ -2727,7 +2726,8 @@ impl WorldRenderer {
             },
             generation: self.generation,
             looks: self.looks,
-        })
+            settled: self.prepared.is_some() && self.fading.is_empty(),
+        }
     }
 
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {

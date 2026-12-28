@@ -62,6 +62,9 @@ impl Watch {
         if !last.is_some_and(|last| last.same_view(&key)) {
             self.calm_since = Some(now);
         }
+        if !key.terrain.settled {
+            return Step::Draw;
+        }
         if self.kept == Some(key) {
             self.shows += 1;
             return Step::Show;
@@ -404,6 +407,22 @@ mod tests {
             .collect();
         assert!(steps.iter().filter(|step| **step == Step::Keep).count() <= 2);
         assert!(steps[2..].iter().all(|step| *step == Step::Draw));
+    }
+
+    #[test]
+    fn terrain_that_still_changes_is_drawn_without_ending_the_calm() {
+        let (mut watch, clock) = (Watch::default(), Clock(Instant::now()));
+        let settling = key(1.0, 1).map(|mut key| {
+            key.terrain.settled = false;
+            key
+        });
+        assert_eq!(watch.step(settling, clock.at(0)), Step::Draw);
+        assert_eq!(watch.step(settling, clock.at(300)), Step::Draw);
+        assert_eq!(watch.step(settling, clock.at(301)), Step::Draw);
+        assert_eq!(watch.step(key(1.0, 1), clock.at(302)), Step::Draw);
+        assert_eq!(watch.step(key(1.0, 1), clock.at(303)), Step::Keep);
+        assert_eq!(watch.step(settling, clock.at(304)), Step::Draw);
+        assert_eq!(watch.step(key(1.0, 1), clock.at(305)), Step::Show);
     }
 
     #[test]

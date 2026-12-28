@@ -2657,16 +2657,12 @@ impl Renderer {
         let panorama_only = self.panorama_active && self.panorama_loaded && blur.is_none();
         let still = {
             // Far terrain lies behind the near one and in front of the sky, which moves.
-            let key = self
-                .world
-                .terrain_key()
-                .filter(|_| !panorama_only && !lod_draw)
-                .map(|terrain| StillKey {
-                    terrain,
-                    fog,
-                    backdrop: environment.backdrop,
-                    size: scene_size,
-                });
+            let key = (!panorama_only && !lod_draw).then(|| StillKey {
+                terrain: self.world.terrain_key(),
+                fog,
+                backdrop: environment.backdrop,
+                size: scene_size,
+            });
             self.still.step(&self.device, key, t_prepare)
         };
         let gpu_culled = self.world.culls_on_gpu() && still != Step::Show;
