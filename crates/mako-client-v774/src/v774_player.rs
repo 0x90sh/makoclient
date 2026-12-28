@@ -1337,6 +1337,11 @@ impl LocalPlayer {
                     continue;
                 }
             }
+            // Whoever has no ticks pushes nobody (`push_walk_frozen` and `push_stand_frozen` in
+            // `1.21.11-tick`, oracle run 52309040229).
+            if world.ui.ticking.still() && !world.runs_frozen(entity, self.entity_id) {
+                continue;
+            }
             self.pushing.push(entity.id);
         }
     }
@@ -3582,6 +3587,10 @@ impl LocalPlayer {
             self.others.track_rules(&view.world.entities, |entity| {
                 let name = view.world.registries.entity_type_name(entity.kind);
                 motion_rules_for(name.unwrap_or(""), entity)
+            });
+            let still = view.world.ui.ticking.still();
+            self.others.freeze(still, &view.world.entities, |entity| {
+                view.world.runs_frozen(entity, self.entity_id)
             });
             self.others.advance(TICK_SECONDS, &view.world.entities);
         }
