@@ -23,6 +23,8 @@ const DEATH_EVENT: &str = "entity.player.death";
 pub const HURT_VOLUME: f32 = 1.0;
 const PICKUP_EVENT: &str = "entity.item.pickup";
 const PICKUP_VOLUME: f32 = 0.2;
+const ORB_PICKUP_EVENT: &str = "entity.experience_orb.pickup";
+const ORB_PICKUP_VOLUME: f32 = 0.1;
 const END_FLASH_EVENT: &str = "weather.end_flash";
 /// A range no sound thins out over.
 const EVERYWHERE: f32 = 1.0e6;
@@ -318,13 +320,19 @@ impl Sounds {
         });
     }
 
-    /// The soft pop of an item flying into a player's inventory.
-    pub fn on_item_pickup(&mut self, at: [f64; 3]) {
-        let pitch = pickup_pitch(self.roll(), self.roll());
+    /// The soft pop of an item flying into a player's inventory, or the ring of an experience orb.
+    pub fn on_pickup(&mut self, at: [f64; 3], orb: bool) {
+        let rolls = [self.roll(), self.roll()];
+        let (event, volume, pitch) = if orb {
+            (ORB_PICKUP_EVENT, ORB_PICKUP_VOLUME, orb_pitch(rolls))
+        } else {
+            let [a, b] = rolls;
+            (PICKUP_EVENT, PICKUP_VOLUME, pickup_pitch(a, b))
+        };
         self.play(PlayRequest {
-            event: PICKUP_EVENT.to_string(),
+            event: event.to_string(),
             at: Some(at),
-            volume: PICKUP_VOLUME,
+            volume,
             pitch,
             category: Some(Category::Player),
             seed: None,
@@ -628,6 +636,12 @@ fn valid_resource_location(name: &str) -> bool {
         && path.bytes().all(|b| small(b) || b == b'/')
 }
 
+/// Between 0.55 and 1.25, most often near 0.9: 616 recorded ones lie between 0.574 and 1.205, half of
+/// them between 0.797 and 0.990 (`orb_pitches`, oracle runs 52194288487 and 52195349992).
+fn orb_pitch([a, b]: [f32; 2]) -> f32 {
+    (a - b) * 0.35 + 0.9
+}
+
 /// Between 0.6 and 3.4, most often near 2.
 fn pickup_pitch(a: f32, b: f32) -> f32 {
     ((a - b) * 0.7 + 1.0) * 2.0
@@ -669,6 +683,24 @@ mod tests {
         assert_eq!(category(-1), Category::Master);
         assert_eq!(category(11), Category::Master);
         assert_eq!(category(i32::MAX), Category::Master);
+    }
+
+    #[test]
+    fn orbs_ring_as_high_as_the_recorded_ones() {
+        let mut pitches: Vec<f32> = (0..101 * 101)
+            .map(|i| orb_pitch([(i % 101) as f32 / 100.0, (i / 101) as f32 / 100.0]))
+            .collect();
+        pitches.sort_by(f32::total_cmp);
+        let at = |part: f64| pitches[(pitches.len() as f64 * part) as usize];
+        for (part, recorded) in [
+            (0.05, 0.657),
+            (0.25, 0.797),
+            (0.5, 0.893),
+            (0.75, 0.990),
+            (0.95, 1.125),
+        ] {
+            assert!((at(part) - recorded).abs() < 0.02, "{part}: {}", at(part));
+        }
     }
 
     #[test]

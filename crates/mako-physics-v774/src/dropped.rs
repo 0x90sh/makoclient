@@ -298,6 +298,14 @@ impl Dropped {
         self.body.sync(server);
     }
 
+    /// Where the item is once it has heard `server`: what the server named since the last tick
+    /// counts at once (`pickup_own`, where it did so just before the pickup).
+    pub fn place_after(&self, server: LooseState) -> [f64; 3] {
+        let mut heard = self.body;
+        heard.sync(server);
+        heard.position
+    }
+
     /// Where the item is `t` (0 to 1) of the way from the last tick to the next.
     pub fn sample(&self, t: f32) -> [f64; 3] {
         self.body.sample(t)

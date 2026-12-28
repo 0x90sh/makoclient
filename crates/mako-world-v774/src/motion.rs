@@ -1503,6 +1503,8 @@ impl Motion {
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    /// How many ticks have run.
+    ticks: u64,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
@@ -1633,6 +1635,7 @@ impl Motions {
                     }
                 }
             }
+            self.ticks += 1;
             self.seat_riders(entities);
             for (id, flight) in &mut self.flights {
                 if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
@@ -1697,6 +1700,10 @@ impl Motions {
                 carrier.carrying = true;
             }
         }
+    }
+
+    pub fn ticks(&self) -> u64 {
+        self.ticks
     }
 
     pub fn partial(&self) -> f32 {
