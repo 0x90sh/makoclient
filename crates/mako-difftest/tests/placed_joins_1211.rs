@@ -1,5 +1,6 @@
 //! What fences, panes, bars and walls reach to, against the real client's answers next to every block
-//! state and for every block item placed beside them, and the shape of a wall under every block state
+//! state and for every block item placed beside them, the shape of a wall under every block state, and
+//! chests and string beside their own kind
 //! (`1.21.11-block-place-probe`, `1.21.11-block-place-mixes`).
 
 use std::collections::{HashMap, HashSet};
@@ -16,6 +17,7 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const JOINS: &str = include_str!("../traces/1.21.11-block-place-probe/joins.txt");
 const ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
+const SIDES: &str = include_str!("../traces/1.21.11-block-place-probe/sides.txt");
 const WALLS: &str = include_str!("../traces/1.21.11-block-place-probe/walls.txt");
 const KINDS: [&str; 4] = [
     "oak_fence",
@@ -269,6 +271,91 @@ fn a_wall_changes_with_the_stone_placed_at_it_as_in_1_21_11() -> Result {
                     game.registry.state_name(ours).unwrap_or_default(),
                     game.registry.state_name(real).unwrap_or_default()
                 ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong, {:?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(20)]
+    );
+    Ok(())
+}
+
+/// Each line `block|clicks|answers`: a click is the side of the other block, the way the player
+/// looks, the clicked face and sneak; an answer is the state placed, how far the state of the other
+/// block moves, and the other blocks it holds for. Halves of chests are left out: without their
+/// other half, as the probe set them, they never stand in a world.
+#[test]
+fn chests_and_string_join_their_own_kind_as_in_1_21_11() -> Result {
+    let game = game()?;
+    let mut wrong = Vec::new();
+    let air = game.registry.default_state("minecraft:air").ok_or("air")?;
+    for line in SIDES.lines() {
+        let fields: Vec<&str> = line.split('|').collect();
+        let [block, clicks, answers] = fields[..] else {
+            return Err(line.into());
+        };
+        let base = game
+            .registry
+            .default_state(&format!("minecraft:{block}"))
+            .ok_or("block")?;
+        for click in clicks.split(',') {
+            let fields: Vec<&str> = click.split(' ').collect();
+            let [side, turn, face, sneak] = fields[..] else {
+                return Err(click.into());
+            };
+            let at = match side {
+                "north" => NORTH,
+                "east" => EAST,
+                "south" => SOUTH,
+                _ => WEST,
+            };
+            let faces = ["down", "up", "north", "south", "west", "east"];
+            let face = faces.iter().position(|name| *name == face).ok_or("face")?;
+            let place = PlacementClick {
+                clicked: TARGET,
+                target: TARGET,
+                face: i32::try_from(face)?,
+                cursor: [0.5; 3],
+                yaw: turn.parse::<f32>()? + 5.0,
+                pitch: 40.0,
+                sneaking: sneak == "1",
+            };
+            for answer in answers.split(';') {
+                let fields: Vec<&str> = answer.split(' ').collect();
+                let [placed, moved, others] = fields[..] else {
+                    return Err(answer.into());
+                };
+                let (placed, moved) = (placed.parse::<BlockState>()?, moved.parse::<i64>()?);
+                for other in states(others)? {
+                    let blocks = [(at, other)];
+                    let mut world = Few {
+                        air,
+                        blocks: &blocks,
+                    };
+                    let cells = predict_placement(&game.registry, None, &mut world, base, place)
+                        .map(|placement| placement.cells)
+                        .unwrap_or_default();
+                    let now = |cell: BlockPos, before: BlockState| {
+                        cells
+                            .iter()
+                            .find(|(found, _)| *found == cell)
+                            .map_or(before, |(_, state)| *state)
+                    };
+                    let real = BlockState::try_from(i64::from(other) + moved)?;
+                    if now(TARGET, air) != placed || now(at, other) != real {
+                        wrong.push(format!(
+                            "{block} {click} beside {}: ours {:?} and {:?}, real {:?} and {:?}",
+                            game.registry.state_name(other).unwrap_or_default(),
+                            game.registry.state_name(now(TARGET, air)),
+                            game.registry.state_name(now(at, other)),
+                            game.registry.state_name(placed),
+                            game.registry.state_name(real),
+                        ));
+                    }
+                }
             }
         }
     }

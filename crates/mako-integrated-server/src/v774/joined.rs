@@ -1,4 +1,4 @@
-//! Fences, panes, bars and walls reach to the blocks beside them as soon as they or their neighbour
+//! Fences, panes, bars, walls and strings reach to the blocks beside them as soon as they or their neighbour
 //! are placed (`placed_joins_1211.rs`, the real client's answers next to and under every block
 //! state).
 
@@ -28,6 +28,7 @@ enum Kind {
     NetherBrickFence,
     Pane,
     Wall,
+    String,
 }
 
 fn kind(name: &str) -> Option<Kind> {
@@ -39,6 +40,8 @@ fn kind(name: &str) -> Option<Kind> {
         Some(Kind::Pane)
     } else if name.ends_with("_wall") {
         Some(Kind::Wall)
+    } else if name == "tripwire" {
+        Some(Kind::String)
     } else {
         None
     }
@@ -57,12 +60,17 @@ fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Directi
     let Some(name) = registry.short_name(other) else {
         return false;
     };
+    if own == Kind::String && name == "tripwire_hook" {
+        return SIDES
+            .iter()
+            .any(|(side, key)| *side == face && registry.property(other, "facing") == Some(key));
+    }
     let alike = match own {
         Kind::Pane | Kind::Wall => matches!(kind(name), Some(Kind::Pane | Kind::Wall)),
-        Kind::WoodenFence | Kind::NetherBrickFence => kind(name) == Some(own),
+        _ => kind(name) == Some(own),
     };
-    if alike {
-        return true;
+    if alike || own == Kind::String {
+        return alike;
     }
     if own != Kind::Pane && name.ends_with("_fence_gate") {
         let across = matches!(face, Direction::North | Direction::South);
