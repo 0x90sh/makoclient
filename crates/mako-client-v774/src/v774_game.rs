@@ -5631,11 +5631,11 @@ impl Game {
             self.world.entities.place(id, position, yaw);
         }
         if let Some(used) = self.local.take_tool_use() {
-            if let Some(event) = used.event {
-                self.ready_effects();
-                self.event_particles(event, 0, used.at);
-            }
-            self.level_sound(used.at, used.sound, 1.0, 1.0);
+            self.ready_effects();
+            self.event_particles(used.event, 0, used.at);
+        }
+        for sound in self.local.drain_click_sounds() {
+            self.sounds.play_click(&sound);
         }
         let strokes: Vec<_> = self.local.drain_brush_strokes().collect();
         for stroke in strokes {

@@ -25,6 +25,7 @@ const SPLASH_FAST_EVENT: &str = "entity.player.splash.high_speed";
 const SMALL_FALL_EVENT: &str = "entity.player.small_fall";
 const BIG_FALL_EVENT: &str = "entity.player.big_fall";
 const CHIME_EVENT: &str = "block.amethyst_block.chime";
+const POWDER_SNOW_EVENT: &str = "item.bucket.empty_powder_snow";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MotionKind {
@@ -299,6 +300,11 @@ pub fn play(
     let at = sound.at;
     let feet = feet_block(world, registry, sound.probe);
     if let MotionKind::Place { state } = sound.kind {
+        // It comes out of a bucket (`powder_snow_bucket_top`, Oracle run 52152047270).
+        if registry.short_name(state) == Some("powder_snow") {
+            sounds.play_event(POWDER_SNOW_EVENT, Some(at), 1.0, 0.8, Category::Block);
+            return;
+        }
         if let Some(place) =
             block_sounds::group_of_state(registry, state).and_then(|group| group.sound(Role::Place))
         {
