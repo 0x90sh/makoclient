@@ -4093,8 +4093,10 @@ impl Game {
         match event {
             PlayEvent::Joined(login) => {
                 // What the player had not answered by now is not asked any more. The end of the
-                // configuration leaves it open (`config_gap`, oracle run 52337857893).
+                // configuration leaves it open (`config_gap`, oracle run 52337857893), and a pack is
+                // still answered then (`config_late`, run 52344347459).
                 self.consent = None;
+                self.server_packs.enter_play();
                 self.waiting = None;
                 self.server_screens.close();
                 self.way_back.arrived();
@@ -4230,7 +4232,6 @@ impl Game {
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
-                self.server_packs.enter_play();
             }
             PlayEvent::PongResponse(sent) => {
                 let millis = crate::v774_player::clock_millis().saturating_sub(sent);
