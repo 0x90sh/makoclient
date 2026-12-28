@@ -5077,6 +5077,67 @@ mod tests {
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
     }
 
+    /// Read off the pictures of `item_shadow_heights` and `item_shadow_far` (oracle run 52339557176):
+    /// where a dropped stick or stone lies, its height over the ground and how dark the middle of its
+    /// shadow is, seen from (0.5, 5.62, -1.5).
+    #[test]
+    fn the_shadow_of_an_item_is_as_dark_as_the_real_one() {
+        let real = [
+            (-3.5, 0.0, 4.5, 0.286),
+            (-2.5, 0.25, 4.5, 0.242),
+            (-1.5, 0.5, 4.5, 0.186),
+            (-0.5, 0.75, 4.5, 0.125),
+            (0.5, 1.0, 4.5, 0.068),
+            (1.5, 1.25, 4.5, -0.005),
+            (-3.0, 0.0, 8.5, 0.205),
+            (-2.0, 0.5, 8.5, 0.094),
+            (-1.0, 1.0, 8.5, 0.003),
+            (-2.0, 0.0, 3.5, 0.323),
+            (0.0, 0.0, 7.5, 0.248),
+            (3.4, 0.0, 8.5, 0.208),
+            (3.5, 0.0, 10.5, 0.146),
+        ];
+        for (x, height, z, dark) in real {
+            let feet = Vec3::new(x, 4.0 + height, z);
+            let distance_squared = feet.distance_squared(Vec3::new(0.5, 5.62, -1.5));
+            let weight = shadow_weight(dropped::SHADOW_STRENGTH, distance_squared);
+            let ours = shadow_alpha(weight, height);
+            assert!((ours - dark).abs() < 0.015, "{x} {height} {z}: {ours}");
+        }
+    }
+
+    #[test]
+    fn an_orb_casts_a_shadow() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![RegistryEntry {
+                    id: "minecraft:experience_orb".into(),
+                    data: None,
+                }],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        world.entities.spawn(&spawn(7, 70, 0, 2.0, 64.0, 0.0));
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let scene = EntityScene {
+            world: &world,
+            camera: &camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 99,
+            viewer: Viewer::default(),
+            render_distance: 8,
+            water: None,
+        };
+        let mut mesh = EntityMeshV774::default();
+        EntitiesV774Client::default().fill(&scene, &mut mesh);
+        assert_eq!(mesh.quad_count(), 2, "the orb and its shadow");
+    }
+
     /// Ground of `block` up to y 3 under seven by seven chunks, dark inside when no light gets into it.
     fn shadow_ground(block: u16, dark: bool) -> (World, mako_world_v774::BlockRegistry) {
         use mako_world_v774::{Column, LightSection, Section};
