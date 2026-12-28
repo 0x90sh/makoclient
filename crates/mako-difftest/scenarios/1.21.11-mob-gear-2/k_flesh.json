@@ -1,0 +1,4122 @@
+{
+ "name": "mg_flesh",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -3
+   ],
+   "to": [
+    22,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 812,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "gamerule mob_drops true",
+    "time set 1554000",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:marker -17.5 4 8.5",
+    "summon minecraft:marker -17.5 4 12.5",
+    "summon minecraft:marker -17.5 4 16.5",
+    "summon minecraft:marker -17.5 4 20.5",
+    "summon minecraft:marker -17.5 4 24.5",
+    "summon minecraft:marker -13.5 4 8.5",
+    "summon minecraft:marker -13.5 4 12.5",
+    "summon minecraft:marker -13.5 4 16.5",
+    "summon minecraft:marker -13.5 4 20.5",
+    "summon minecraft:marker -13.5 4 24.5",
+    "summon minecraft:marker -9.5 4 8.5",
+    "summon minecraft:marker -9.5 4 12.5",
+    "summon minecraft:marker -9.5 4 16.5",
+    "summon minecraft:marker -9.5 4 20.5",
+    "summon minecraft:marker -9.5 4 24.5",
+    "summon minecraft:marker -5.5 4 8.5",
+    "summon minecraft:marker -5.5 4 12.5",
+    "summon minecraft:marker -5.5 4 16.5",
+    "summon minecraft:marker -5.5 4 20.5",
+    "summon minecraft:marker -5.5 4 24.5",
+    "summon minecraft:marker -1.5 4 8.5",
+    "summon minecraft:marker -1.5 4 12.5",
+    "summon minecraft:marker -1.5 4 16.5",
+    "summon minecraft:marker -1.5 4 20.5",
+    "summon minecraft:marker -1.5 4 24.5",
+    "summon minecraft:marker 2.5 4 8.5",
+    "summon minecraft:marker 2.5 4 12.5",
+    "summon minecraft:marker 2.5 4 16.5",
+    "summon minecraft:marker 2.5 4 20.5",
+    "summon minecraft:marker 2.5 4 24.5",
+    "summon minecraft:marker 6.5 4 8.5",
+    "summon minecraft:marker 6.5 4 12.5",
+    "summon minecraft:marker 6.5 4 16.5",
+    "summon minecraft:marker 6.5 4 20.5",
+    "summon minecraft:marker 6.5 4 24.5",
+    "summon minecraft:marker 10.5 4 8.5",
+    "summon minecraft:marker 10.5 4 12.5",
+    "summon minecraft:marker 10.5 4 16.5",
+    "summon minecraft:marker 10.5 4 20.5",
+    "summon minecraft:marker 10.5 4 24.5",
+    "summon minecraft:marker 14.5 4 8.5",
+    "summon minecraft:marker 14.5 4 12.5",
+    "summon minecraft:marker 14.5 4 16.5",
+    "summon minecraft:marker 14.5 4 20.5",
+    "summon minecraft:marker 14.5 4 24.5",
+    "summon minecraft:marker 18.5 4 8.5",
+    "summon minecraft:marker 18.5 4 12.5",
+    "summon minecraft:marker 18.5 4 16.5",
+    "summon minecraft:marker 18.5 4 20.5",
+    "summon minecraft:marker 18.5 4 24.5"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "press": [
+     292
+    ],
+    "lift": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "press": [
+     292
+    ],
+    "lift": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "difficulty hard",
+    "item replace entity @p weapon.mainhand with minecraft:diamond_sword"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 87,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 99,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 111,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 123,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 154,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 159,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 162,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 163,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 167,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 171,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 174,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 179,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 183,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 184,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 186,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 187,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 191,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 192,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 195,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 198,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 199,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 202,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 203,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 204,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 206,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 207,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 211,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 214,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 215,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 216,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 218,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 219,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 223,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 224,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 226,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 227,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 228,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 231,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 232,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 234,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 235,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 236,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 238,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 239,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 243,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 244,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 246,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 247,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 248,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 250,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 251,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 252,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 254,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 255,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 256,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 258,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 259,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 262,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 263,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 264,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 266,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 267,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 268,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 270,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 271,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 272,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 274,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 275,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 276,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 278,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 279,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 282,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 283,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 284,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 286,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 287,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 288,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 290,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 291,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 292,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 294,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 295,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 296,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 298,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 299,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 302,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 303,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 304,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 306,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 307,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 308,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 311,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 312,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 314,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 315,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 316,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 318,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 319,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 322,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 323,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 324,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 326,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 327,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 328,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 331,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 332,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 334,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 335,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 336,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 338,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 339,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 342,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 343,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 344,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 346,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 347,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 348,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 351,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 352,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 354,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 355,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 356,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 358,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 359,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 360,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 362,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 363,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 364,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 366,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 367,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 368,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 370,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 371,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 372,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 374,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 375,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 376,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 378,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 379,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 382,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 383,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 384,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 386,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 387,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 388,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 390,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 391,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 392,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 394,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 395,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 396,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 398,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 399,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 402,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 403,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 404,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 406,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 407,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 408,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 410,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 411,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 412,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 414,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 415,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 416,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 418,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 419,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 420,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 422,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 423,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 424,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 426,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 427,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 428,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 430,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 431,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 432,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 434,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 435,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 436,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 438,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 439,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 442,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 443,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 444,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 446,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 447,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 448,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 450,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 451,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 452,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 454,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 455,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 456,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 458,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 459,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 460,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 462,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 463,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 464,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 466,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 467,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 468,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 470,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 471,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 472,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 474,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 475,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 476,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 478,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 479,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 480,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 483,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 484,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 486,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 487,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 488,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 490,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 491,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 492,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 494,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 495,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 496,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 498,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 499,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 502,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 503,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 504,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 506,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 507,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 508,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 510,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 511,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 512,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 514,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 515,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 516,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 518,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 519,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 520,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 522,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 523,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 524,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 526,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 527,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 528,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 530,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 531,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 532,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 534,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 535,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 536,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 538,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 539,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 540,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 542,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 543,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 544,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 546,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 547,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 548,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 550,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 551,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 552,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 554,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 555,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 556,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 558,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 559,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 560,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 562,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 563,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 564,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 566,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 567,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 568,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 570,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 571,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 572,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 574,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 575,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 576,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 578,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 579,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 580,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 582,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 583,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 584,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 586,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 587,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 588,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 590,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 591,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 592,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 594,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 595,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 596,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 598,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 599,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 600,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 602,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 603,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 604,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 606,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 607,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 608,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 610,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 611,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 612,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 614,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 615,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 616,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 618,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 619,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 620,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 622,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 623,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 624,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 626,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 627,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 628,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 630,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 631,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 632,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 634,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 635,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 636,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 638,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 639,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 640,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 642,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 643,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 644,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 646,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 647,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 648,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 650,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 651,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 652,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 654,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 655,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 656,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 658,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 659,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 660,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 662,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 663,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 664,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 666,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 667,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 668,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 670,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 671,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 672,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 674,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 675,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 676,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 678,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 679,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 680,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 682,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 683,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 684,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 686,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 687,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 688,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 690,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 691,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 692,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 694,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 695,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 696,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 698,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 699,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 700,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 702,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 703,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 704,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 706,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 707,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 708,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 710,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 711,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 712,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 714,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 715,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 716,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 718,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 719,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 720,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 722,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 723,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 724,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 726,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 727,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 728,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 730,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 731,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 732,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 734,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 735,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 736,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 738,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 739,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 740,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 742,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 743,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 744,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 746,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 747,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 748,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 750,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 751,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 752,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 754,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 755,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 756,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 758,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 759,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 760,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 762,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 763,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 764,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 766,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 767,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 768,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 770,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 771,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 772,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 774,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 775,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 776,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 778,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 779,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 780,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 782,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 783,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 784,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 786,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 787,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 788,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 790,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 791,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 792,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 794,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 795,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 796,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 798,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 799,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 800,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 802,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 803,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 804,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 806,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 807,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 808,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 810,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 811,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 812,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 814,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 815,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 816,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 818,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 819,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 820,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  },
+  {
+   "tick": 822,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie"
+   ]
+  },
+  {
+   "tick": 823,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 824,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=!minecraft:player,type=!minecraft:marker]"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "received_wire": true,
+ "play_packets": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "difficulty normal",
+  "time set 6000",
+  "clear @p",
+  "gamemode survival @p"
+ ]
+}
