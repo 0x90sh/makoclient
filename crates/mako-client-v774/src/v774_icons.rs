@@ -1034,11 +1034,6 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
 /// the bag's front, as the item definition composes them. `bundle` and `item`
 /// are registry names.
 pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Option<Image> {
-    let (item, tint) = item
-        .split_once("|tint:")
-        .map_or((item, None), |(item, hex)| {
-            (item, u32::from_str_radix(hex, 16).ok())
-        });
     let bag = strip_namespace(bundle);
     let (item, tint) = match item.split_once("|tint:") {
         Some((item, tint)) => (item, u32::from_str_radix(tint, 16).ok()),
