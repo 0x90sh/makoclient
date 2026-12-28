@@ -351,6 +351,9 @@ impl Rules<'_> {
             let mut one = first.clone();
             if self.wears_out(first) {
                 set_damage(&mut one, self.mended(first, second, most, 5));
+                let own = self.entry(first).map_or(0, |entry| entry.max_damage);
+                let other = (most != own).then_some(DataComponent::MaxDamage(most));
+                set(&mut one, MAX_DAMAGE, other);
             } else if crate::inventory::same_kind(first, second)
                 && crate::inventory::stack_limit(self.items, first) > 1
             {

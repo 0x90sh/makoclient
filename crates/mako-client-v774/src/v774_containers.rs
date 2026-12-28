@@ -4291,17 +4291,21 @@ mod tests {
         );
     }
 
+    /// `1.21.11-menu-results/l3_loom_again`, ticks 114 and 115 (oracle run 52312944534): with a full
+    /// hand nothing goes out before the button is let go.
     #[test]
-    fn loom_slots_wait_for_the_server() {
+    fn a_full_hand_clicks_a_loom_slot_when_the_button_is_let_go() {
         let (mut screen, mut inventory) = opened(18);
         inventory.cursor = stack(5, 3);
-        let packets = press(
+        let pressed = press(
             &mut screen,
             &mut inventory,
             point_of(MenuKind::Loom, 1),
             0,
             true,
         );
+        assert!(pressed.is_empty());
+        let packets = screen.release_click(&mut inventory, &ItemRegistry::empty(), 0, true);
         let [ContainerPacket::Click(click)] = &packets[..] else {
             panic!("one click");
         };
