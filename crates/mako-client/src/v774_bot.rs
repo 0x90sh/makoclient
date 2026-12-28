@@ -431,6 +431,10 @@ impl Bot {
                 xp_level: self.local.xp_level(),
                 creative: self.local.game_mode() == GAME_MODE_CREATIVE,
             },
+            vehicle: self
+                .local
+                .vehicle_id()
+                .map(|id| (id, self.local.ask_vehicle_inventory())),
             button: frame.button,
             shift: frame.shift,
         };
@@ -512,9 +516,11 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     spawn_network(play, target, options, signing, tx, None)?;
 
     let mut bot = Bot::new(target.name.clone(), std::mem::take(&mut data.items));
-    bot.windows = route
-        .filter(|route| route.uses_windows())
-        .map(|_| Windows::new());
+    bot.windows = route.filter(|route| route.uses_windows()).map(|_| {
+        let mut windows = Windows::new();
+        windows.set_kinds(crate::v774_game::report_entity_types());
+        windows
+    });
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -628,6 +634,7 @@ fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> 
     for packet in bot.windows.iter_mut().flat_map(Windows::outgoing) {
         match packet {
             WindowPacket::Swing => sender.send(&SwingArm { hand: 0 }),
+            WindowPacket::Ask(command) => sender.send(&command),
             WindowPacket::Container(packet) => packet.send(sender),
         }
         .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
