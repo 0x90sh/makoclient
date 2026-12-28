@@ -45,7 +45,8 @@ use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
-    Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, WeatherView,
+    Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, TextureFilter,
+    WeatherView,
 };
 use mako_world::SectionPos;
 use mako_world_v774::hanging::Hanging;
@@ -1719,6 +1720,15 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
     }
 }
 
+/// The Texture Filtering and Anisotropic Filtering options.
+fn texture_filter(options: &GameOptions) -> TextureFilter {
+    match options.modern.int(Setting::TextureFiltering) {
+        0 => TextureFilter::None,
+        1 => TextureFilter::Rgss,
+        _ => TextureFilter::Anisotropic(options.modern.int(Setting::Anisotropy).clamp(1, 3) as u8),
+    }
+}
+
 fn cloud_settings(clouds: Clouds) -> CloudSettings {
     CloudSettings {
         enabled: clouds != Clouds::Off,
@@ -3049,6 +3059,10 @@ impl Game {
             renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
             log::info!("gpu timing: {}", renderer.gpu_timing_mode().name());
         }
+        renderer.set_terrain_settings(self.terrain);
+        renderer
+            .world_mut()
+            .set_texture_filter(texture_filter(&self.options));
         renderer
             .world_mut()
             .set_tile_table(self.assets.tiles.clone());
@@ -4658,6 +4672,9 @@ impl Game {
                     .and_then(|state| self.assets.registry.short_name(state));
                 if let Some(name) = name {
                     self.block_things.on_event(at, name, event.b0, event.b1);
+                    if name == "spawner" {
+                        self.entities.cages.on_event(at, event.b0);
+                    }
                 }
                 let note_block = self
                     .world
@@ -6881,6 +6898,8 @@ impl Game {
                 v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
             }
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
+            self.entities
+                .draw_cages(&scene, partial, gfx.renderer.entities_v774_mut());
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
             for age in self.effects.curse_ages(partial) {
@@ -9386,6 +9405,13 @@ impl Game {
             self.tick_end_flash();
             self.tick_lids();
             self.block_things.tick(&self.world, &self.assets.registry);
+            self.entities.cages.tick(
+                &self.world,
+                &self.assets.registry,
+                &self.near,
+                self.local.position(),
+                self.game_ticks as i64,
+            );
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
@@ -10978,6 +11004,9 @@ impl Game {
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
             gfx.renderer.set_cloud_settings(clouds);
+            gfx.renderer
+                .world_mut()
+                .set_texture_filter(texture_filter(&self.options));
         }
         self.limiter.reset();
         if let Some(hosted) = &self.hosted {
@@ -11034,6 +11063,9 @@ impl Game {
         let leaves_changed = terrain.fancy != self.terrain.fancy;
         self.terrain = terrain;
         self.mesher.set_settings(terrain);
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_terrain_settings(terrain);
+        }
         if leaves_changed {
             self.assets.tiles = self
                 .assets
