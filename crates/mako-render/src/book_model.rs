@@ -1,4 +1,4 @@
-use glam::{FloatExt, Mat3, Mat4, Vec2, Vec3};
+use glam::{Mat3, Mat4, Vec3};
 use mako_assets::MobTexture;
 
 use crate::entities::EntityMesh;
@@ -12,18 +12,25 @@ const SPREAD_RATE: f32 = 0.02;
 const SHEET_THICKNESS: f32 = 0.02;
 const OPEN_SHIFT: Vec3 = Vec3::new(0.2, 0.1, 0.25);
 const OPEN_TURN: f32 = 90.0;
-/// The 1.21.11 screen's pose was fitted, every value free, to the real client's frames of the open
-/// and the closed book (runs 50991543547 and 51067965562): a quarter turn, one tilt for both, the
-/// closed book 8 GUI pixels to the left. It shuts in five ticks.
-const SCREEN_CLOSED_SHIFT: f32 = -0.2;
-const SCREEN_LOOK_DOWN: f32 = 26.0;
-/// Our own light form, solved from the fitted frames' faces: the edges under the pages keep 0.4
-/// of the texture's colour, the sides 0.66, faces towards the viewer all of it.
-const SCREEN_AMBIENT: f32 = 0.4;
-const SCREEN_DIFFUSE: f32 = 0.87;
-const SCREEN_LIGHT: Vec3 = Vec3::new(0.0, -0.5, 0.866);
+/// The 1.21.11 screen's book, fitted to the real client's pictures of the open, the closing and the
+/// closed one (`1.21.11-shots-book`, oracle run 52340249219): a quarter turn, one tilt for both, the
+/// closed book 8 GUI pixels to the left and half a pixel up. It lies still, always spread by
+/// [`SPREAD_BASE`], and shuts in five ticks.
+const SCREEN_CLOSED_SHIFT: Vec3 = Vec3::new(-0.2, 0.013, 0.0);
+const SCREEN_LOOK_DOWN: f32 = 25.0;
+/// Our own light form, solved from the brightness of 48 faces in those pictures (none is off by more
+/// than 0.016): what every face keeps, what two lights add, and the most a face gets.
+const SCREEN_AMBIENT: f32 = 0.395;
+const SCREEN_LIGHTS: [Vec3; 2] = [
+    Vec3::new(-0.104, -0.382, 0.101),
+    Vec3::new(0.08, -0.848, 0.211),
+];
+const SCREEN_BRIGHTEST: f32 = 0.988;
 const TEXEL_INSET: f32 = 0.005;
-const SCREEN_STRIPS: usize = 5;
+/// The edges of a sheet are thinner than this many texels: the real pictures show none of them.
+const THIN_EDGE: f32 = 0.1;
+/// Sheets that lie on each other are this far apart in the order they are drawn in (radians).
+const LEAF_GAP: f32 = 0.001;
 const LOOK_DOWN: f32 = 25.0;
 const UNIT: f32 = 16.0;
 const TABLE_TOP: f32 = 0.75;
@@ -61,7 +68,6 @@ pub struct ScreenBookFace {
     pub texels: [[f32; 2]; 4],
     /// How bright the face is lit.
     pub shade: f32,
-    depth: f32,
 }
 
 /// Replaces `out` with the faces of the GUI book that look at the viewer, back to front.
@@ -75,56 +81,56 @@ pub fn gui_book_faces(
 ) {
     out.clear();
     let open = pose.open.clamp(0.0, 1.0);
+    let turn = (OPEN_TURN * (1.0 - open)).to_radians();
     let base = Mat4::from_translation(Vec3::new(center.0, center.1, BOOK_DEPTH))
         * Mat4::from_scale(Vec3::new(scale, -scale, scale))
-        * Mat4::from_translation(Vec3::new(SCREEN_CLOSED_SHIFT * (1.0 - open), 0.0, 0.0))
+        * Mat4::from_translation(SCREEN_CLOSED_SHIFT * (1.0 - open))
         * Mat4::from_rotation_x(-SCREEN_LOOK_DOWN.to_radians())
-        * Mat4::from_rotation_y((-OPEN_TURN * open).to_radians())
-        * Mat4::from_rotation_x(std::f32::consts::PI);
-    for (b, m) in book_parts(base, pose, &SCREEN_JOINT) {
+        * Mat4::from_rotation_y((-OPEN_TURN * open).to_radians());
+    let still = BookPose { time: 0.0, ..*pose };
+    let parts = book_parts(base, &still, &WORLD_JOINT);
+    // The book is a fan around its spine: the nearer a leaf points to the viewer, the later it is
+    // drawn. The order is that of `book_parts`.
+    let spread = SPREAD_BASE * open;
+    let leaf = |flip: f32| spread * (2.0 * flip.clamp(0.0, 1.0) - 1.0);
+    let away = |angle: f32| (angle - turn).abs();
+    let away = [
+        away(-spread - 2.0 * LEAF_GAP),
+        away(spread + 2.0 * LEAF_GAP),
+        f32::MAX,
+        away(-spread - LEAF_GAP),
+        away(spread + LEAF_GAP),
+        away(leaf(pose.flip_right)),
+        away(leaf(pose.flip_left)),
+    ];
+    let mut order: [usize; 7] = std::array::from_fn(|part| part);
+    order.sort_unstable_by(|&a, &b| away[b].total_cmp(&away[a]));
+    for (b, m) in order.map(|part| parts[part]) {
         for face in box_faces(&b) {
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
-            if normal.z <= 0.0 {
+            let [u0, v0, u1, v1] = face.uv;
+            if normal.z <= 0.0 || (u1 - u0).abs().min((v1 - v0).abs()) < THIN_EDGE {
                 continue;
             }
-            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
             // A hair inside the face's rectangle, so its edge pixels never sample a neighbour.
-            let [u0, v0, u1, v1] = face.uv;
             let (du, dv) = (
                 (u1 - u0).signum() * TEXEL_INSET,
                 (v1 - v0).signum() * TEXEL_INSET,
             );
             let [u0, v0, u1, v1] = [u0 + du, v0 + dv, u1 - du, v1 - dv];
-            let lit = normal.dot(SCREEN_LIGHT).max(0.0);
-            let shade = (SCREEN_AMBIENT + SCREEN_DIFFUSE * lit).min(1.0);
-            // In strips: a loose page passes through its page block, and whole faces cannot be
-            // put in one order.
-            let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(Vec2::from);
-            let points = corners.map(|c| c.truncate());
-            for strip in 0..SCREEN_STRIPS {
-                let from = strip as f32 / SCREEN_STRIPS as f32;
-                let to = (strip + 1) as f32 / SCREEN_STRIPS as f32;
-                let cut = |c: &[Vec2; 4]| {
-                    [
-                        c[0].lerp(c[1], from),
-                        c[0].lerp(c[1], to),
-                        c[3].lerp(c[2], to),
-                        c[3].lerp(c[2], from),
-                    ]
-                };
-                let middle = (from + to) / 2.0;
-                out.push(ScreenBookFace {
-                    pos: cut(&points).map(|p| p.to_array()),
-                    texels: cut(&texels).map(|p| p.to_array()),
-                    shade,
-                    depth: (corners[0].z.lerp(corners[1].z, middle)
-                        + corners[3].z.lerp(corners[2].z, middle))
-                        / 2.0,
-                });
-            }
+            let lit: f32 = SCREEN_LIGHTS
+                .map(|light| normal.dot(light).max(0.0))
+                .iter()
+                .sum();
+            out.push(ScreenBookFace {
+                pos: face
+                    .corners
+                    .map(|c| m.transform_point3(c * PIXEL).truncate().to_array()),
+                texels: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                shade: (SCREEN_AMBIENT + lit).min(SCREEN_BRIGHTEST),
+            });
         }
     }
-    out.sort_unstable_by(|a, b| a.depth.total_cmp(&b.depth));
 }
 
 impl EntityMesh {
@@ -197,20 +203,14 @@ const ENTITY_JOINT: Joint = Joint {
     pages_on_edge: false,
 };
 
-/// The 1.21.11 world's books: the covers stand apart by the spine, both page blocks lie on them
-/// and the loose pages open evenly to both sides (the lectern's of `1.21.11-shots-be-close`).
+/// 1.21.11's books: the covers stand apart by the spine, both page blocks lie on them and the loose
+/// pages open evenly to both sides, on the edge of the blocks (the enchanting screen's of
+/// `1.21.11-shots-book`, the lectern's of `1.21.11-shots-be-close`).
 const WORLD_JOINT: Joint = Joint {
-    pages_on_edge: true,
-    ..SCREEN_JOINT
-};
-
-/// Measured on the 1.21.11 enchanting screen: a closed book is as thick as its pages, with
-/// the spine across its back.
-const SCREEN_JOINT: Joint = Joint {
     cover_gap: 1.0,
     spine_turn: std::f32::consts::FRAC_PI_2,
     left_pages: 1.0,
-    pages_on_edge: false,
+    pages_on_edge: true,
 };
 
 /// The seven boxes of the book (two covers, the spine, two page blocks and two loose
@@ -333,6 +333,69 @@ mod tests {
                     "open {open}: {ours:?} against {real:?}"
                 );
             }
+        }
+    }
+
+    fn screen_book(open: f32, time: f32) -> Vec<ScreenBookFace> {
+        let pose = BookPose {
+            open,
+            flip_left: 0.1,
+            flip_right: 0.9,
+            time,
+        };
+        let mut faces = Vec::new();
+        gui_book_faces((33.0, 31.0), 40.0, &pose, &mut faces);
+        faces
+    }
+
+    #[test]
+    fn the_screen_book_lies_still() {
+        let places = |time| screen_book(1.0, time).into_iter().map(|face| face.pos);
+        assert!(places(0.0).eq(places(77.0)));
+    }
+
+    /// The left upper corner of the texture rectangles, from the back to the front.
+    #[test]
+    fn loose_pages_lie_on_an_open_book_and_the_cover_on_a_closed_one() {
+        let shown = |open| -> Vec<[f32; 2]> {
+            let corner = |face: ScreenBookFace| {
+                [0, 1].map(|axis| {
+                    let ends = [face.texels[0][axis], face.texels[2][axis]];
+                    ends[0].min(ends[1]).floor()
+                })
+            };
+            screen_book(open, 0.0).into_iter().map(corner).collect()
+        };
+        let mut pages = shown(1.0).split_off(9);
+        pages.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert_eq!(pages, [[24.0, 10.0], [29.0, 10.0]]);
+        assert_eq!(shown(0.0).last(), Some(&[22.0, 0.0]));
+        assert_eq!(shown(0.24).last(), Some(&[22.0, 0.0]));
+    }
+
+    /// Read off the real client's pictures of the open book (oracle run 52340249219).
+    #[test]
+    fn the_screen_book_is_as_bright_as_the_real_one() {
+        let faces = screen_book(1.0, 0.0);
+        let shade = |u: f32, v: f32| {
+            let holds = |face: &&ScreenBookFace| {
+                let inside = |axis: usize, at: f32| {
+                    let ends = [face.texels[0][axis], face.texels[2][axis]];
+                    ends[0].min(ends[1]) < at && at < ends[0].max(ends[1])
+                };
+                inside(0, u) && inside(1, v)
+            };
+            faces.iter().find(holds).map(|face| face.shade)
+        };
+        for (u, v, real) in [
+            (3.0, 5.0, 0.986),
+            (26.0, 14.0, 0.988),
+            (6.5, 14.0, 0.644),
+            (18.5, 14.0, 0.671),
+            (3.0, 10.5, 0.395),
+        ] {
+            let ours = shade(u, v).unwrap();
+            assert!((ours - real).abs() < 0.02, "{u} {v}: {ours} against {real}");
         }
     }
 
