@@ -2033,6 +2033,11 @@ impl LocalPlayer {
         self.player.pitch
     }
 
+    /// The ticks since `take_hud_ticks`, also those of a dead or loading player.
+    pub fn ticks(&self) -> u32 {
+        self.hud_ticks
+    }
+
     pub(crate) fn ticks_and_clock(&self) -> (u64, u32) {
         (self.tick_count, self.clock.micros)
     }

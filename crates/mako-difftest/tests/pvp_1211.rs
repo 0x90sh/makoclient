@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use mako_client_v774::game_options::GameOptions;
 use mako_client_v774::v774_controls::Controls;
-use mako_client_v774::v774_game::mouse_look::MouseLook;
+use mako_client_v774::v774_game::mouse_look::{self, Frame, MouseLook};
 use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_client_v774::v774_settings::Setting;
 use mako_physics_v774::{
@@ -75,12 +75,16 @@ const SETS: &[&str] = &[
     "1.21.11-mouse-look",
     "1.21.11-mouse-look-clicks",
     "1.21.11-mouse-look-more",
+    "1.21.11-mouse-look-server",
     "1.21.11-mouse-look-slow",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
 ];
 const TICK: f32 = 0.05;
+/// The key as GLFW counts it.
+const ESCAPE: i32 = 256;
+const FIRST_FREE_STATE: usize = 4000;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
@@ -1008,12 +1012,14 @@ fn clicks_only(scenario: &Value) -> Result<bool> {
     Ok(name.starts_with("spec_") || rides.iter().any(|kind| name.starts_with(kind)))
 }
 
-/// `riding_client_1211` compares rides: here only the look counts.
+/// Rides, watching another entity and a fall into the world below the scene are not played here: only
+/// the look counts.
 fn look_only(scenario: &Value) -> bool {
     let name = scenario["name"].as_str().unwrap_or("");
     let mounts = ["click_", "ride_", "turned_"];
+    let others = ["boat", "z1_teleport", "z4_boat", "z6_spectate"];
     scenario["free_look"] == true
-        && (name == "boat" || mounts.iter().any(|kind| name.starts_with(kind)))
+        && (others.contains(&name) || mounts.iter().any(|kind| name.starts_with(kind)))
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
@@ -1033,91 +1039,163 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     play(scenario, trace, compare)
 }
 
-/// The mouse of a scenario with a `look` block, and the reports the recorder fed frame by frame.
-struct Mouse<'a> {
+/// The player of a recording with the mouse of its `look` block, if it has one.
+struct Replay<'a> {
+    game: Game,
     look: MouseLook,
     controls: Controls,
+    /// What the recorder fed frame by frame.
     script: &'a Value,
     fed: bool,
     held: bool,
+    steps: std::vec::IntoIter<(&'a Value, bool)>,
+    free_look: bool,
+    clicks_only: bool,
+    yaw: f32,
+    pitch: f32,
 }
 
-impl<'a> Mouse<'a> {
-    fn new(script: &'a Value) -> Self {
+/// A tick of the recording that is still to come, with the packets that arrive in its frame.
+struct Waiting<'a> {
+    tick: usize,
+    want: &'a Value,
+    packets: &'a [Value],
+}
+
+impl Frame for Replay<'_> {
+    fn held(&self) -> bool {
+        self.held
+    }
+
+    fn first_person(&self) -> bool {
+        true
+    }
+
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
+        (&mut self.look, &self.controls, &mut self.game.local)
+    }
+}
+
+impl<'a> Replay<'a> {
+    fn new(scenario: &'a Value, ticks: &[Value]) -> Result<Self> {
+        let script = &scenario["look"];
         let mut options = GameOptions::default();
         options.sensitivity = script["sensitivity"].as_f64().unwrap_or(0.5) as f32;
         options.invert_mouse = script["invert_y"] == true;
         if script["invert_x"] == true {
             options.modern.toggle(Setting::InvertMouseX);
         }
-        Self {
+        let steps: Vec<_> = scenario["steps"]
+            .as_array()
+            .ok_or("steps")?
+            .iter()
+            .flat_map(|step| {
+                let count = step["ticks"].as_u64().unwrap_or(0);
+                (0..count).map(move |at| (step, at == 0))
+            })
+            .collect();
+        Ok(Self {
+            game: Game::new(scenario, ticks)?,
             look: MouseLook::default(),
             controls: Controls::new(&options),
             script,
             fed: false,
             held: true,
-        }
+            steps: steps.into_iter(),
+            free_look: scenario["free_look"] == true,
+            clicks_only: clicks_only(scenario)?,
+            yaw: num(&scenario["start"]["yaw"])? as f32,
+            pitch: num(&scenario["start"]["pitch"])? as f32,
+        })
     }
 
-    /// The frames before a tick: each ends with the turn, and its look must be the real client's
-    /// down to the last bit. What is fed after it belongs to the next frame. `packets` are those of
-    /// the tick; the ones that came before a frame are taken off.
-    fn frames(
-        &mut self,
-        game: &mut Game,
-        want: &Value,
-        packets: &mut &[Value],
-    ) -> Result<Option<String>> {
-        let count = packets.len();
-        for frame in want["look"].as_array().into_iter().flatten() {
-            let come = usize::try_from(frame["packets"].as_u64().unwrap_or(0))?;
-            let (now, later) = packets.split_at(come - (count - packets.len()));
-            *packets = later;
-            for packet in now {
-                game.receive(packet)?;
-            }
-            let real = [hex32(&frame["yaw"])?, hex32(&frame["pitch"])?];
-            let held = frame["grabbed"] == true;
-            if held && !self.held {
-                self.look.hold();
-            }
-            self.held = held;
+    fn tick(&mut self, now: &Waiting<'_>) -> Result {
+        let (game, want) = (&mut self.game, now.want);
+        let (step, first) = self.steps.next().ok_or("trace longer than the scenario")?;
+        game.out.clear();
+        let early = first && step["click_early"] == true;
+        if early {
+            game.press(step, first)?;
+        }
+        for packet in now.packets {
+            game.receive(packet)?;
+        }
+        let turns = step["yaw"].is_number() || step["pitch"].is_number();
+        self.yaw = step["yaw"].as_f64().map_or(self.yaw, |yaw| yaw as f32);
+        self.pitch = step["pitch"]
+            .as_f64()
+            .map_or(self.pitch, |pitch| pitch as f32);
+        if self.clicks_only {
+            // A boat turns the rider's look back into its own range.
+            self.yaw = f32::from_bits(hex32(&want["yaw"])?);
+        }
+        if self.script.is_object() {
             if !self.fed {
-                self.look.clear();
-                set_look(&mut game.local, real);
-            } else if held {
-                let slow = if game.local.scoping() { 0.125 } else { 1.0 };
-                self.look.turn(&self.controls, slow, &mut game.local);
-            } else {
-                self.look.clear();
+                set_look(
+                    &mut game.local,
+                    [hex32(&want["yaw"])?, hex32(&want["pitch"])?],
+                );
             }
-            let ours = [game.local.yaw(), game.local.pitch()];
-            if ours.map(f32::to_bits) != real {
-                let real = real.map(f32::from_bits);
-                return Ok(Some(format!("look {ours:?}, real {real:?} ({frame})")));
+        } else if !self.free_look || now.tick == 0 || first && turns {
+            // With `free_look` the recorder sets the look only where a step gives one.
+            set_look(&mut game.local, [self.yaw, self.pitch].map(f32::to_bits));
+        }
+        if !early {
+            game.press(step, first)?;
+        }
+        let screen = want["screen"].as_str().unwrap_or("");
+        // The recorder opens these two with their keys, inside the tick.
+        let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
+        game.local.set_screen(!screen.is_empty(), by_key);
+        game.tick(input_of(step));
+        Ok(())
+    }
+
+    fn ticks(
+        &mut self,
+        waiting: &mut Vec<Waiting<'_>>,
+        check: &mut impl FnMut(&Game, &Value) -> Result<Option<String>>,
+    ) -> Result<Option<String>> {
+        for now in waiting.drain(..) {
+            self.tick(&now)?;
+            if let Some(problem) = check(&self.game, now.want)? {
+                return Ok(Some(format!("tick {}: {problem}", now.tick)));
             }
-            let Some(at) = frame["fed"].as_u64() else {
-                continue;
-            };
-            self.fed = true;
-            let fed = &self.script["frames"][usize::try_from(at)?];
-            self.report(&fed["events"])?;
-            // The recorder presses and lets go before the next tick.
-            match fed["button"].as_u64() {
-                Some(0) => {
-                    game.local.press(Key::Attack);
-                    game.local.release_attack();
-                }
-                Some(1) => {
-                    game.local.press(Key::Use);
-                    game.local.release_use();
-                }
-                Some(2) => game.local.press(Key::Pick { data: false }),
-                _ => {}
-            }
-            self.report(&fed["after"])?;
         }
         Ok(None)
+    }
+
+    /// The look after a frame must be the real client's down to the last bit.
+    fn compare_look(&mut self, frame: &Value) -> Result<Option<String>> {
+        let real = [hex32(&frame["yaw"])?, hex32(&frame["pitch"])?];
+        if !self.fed {
+            set_look(&mut self.game.local, real);
+        }
+        let ours = [self.game.local.yaw(), self.game.local.pitch()];
+        let real = real.map(f32::from_bits);
+        Ok((ours.map(f32::to_bits) != real.map(f32::to_bits))
+            .then(|| format!("look {ours:?}, real {real:?} ({frame})")))
+    }
+
+    /// What the recorder fed after a frame: it belongs to the next one.
+    fn feed(&mut self, fed: &Value) -> Result {
+        self.fed = true;
+        self.report(&fed["events"])?;
+        // The recorder presses and lets go before the next tick.
+        let local = &mut self.game.local;
+        match fed["button"].as_u64() {
+            Some(0) => {
+                local.press(Key::Attack);
+                local.release_attack();
+            }
+            Some(1) => {
+                local.press(Key::Use);
+                local.release_use();
+            }
+            Some(2) => local.press(Key::Pick { data: false }),
+            _ => {}
+        }
+        self.report(&fed["after"])
     }
 
     fn report(&mut self, reports: &Value) -> Result {
@@ -1137,82 +1215,136 @@ fn set_look(local: &mut LocalPlayer, [yaw, pitch]: [u32; 2]) {
     });
 }
 
-/// Plays a recording until `check` finds something wrong after a tick.
+/// Plays a recording until `check` finds something wrong after a tick. Where the recorder wrote
+/// down the frames, each of them runs its ticks and turns the view as in the game's loop.
 fn play(
     scenario: &Value,
     trace: &Value,
     mut check: impl FnMut(&Game, &Value) -> Result<Option<String>>,
 ) -> Result<Option<String>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
-    let mut game = Game::new(scenario, ticks)?;
-    let mut yaw = num(&scenario["start"]["yaw"])? as f32;
-    let mut pitch = num(&scenario["start"]["pitch"])? as f32;
-    let clicks_only = clicks_only(scenario)?;
-    let steps = scenario["steps"].as_array().ok_or("steps")?;
-    let mut script = steps.iter().flat_map(|step| {
-        let count = step["ticks"].as_u64().unwrap_or(0);
-        (0..count).map(move |at| (step, at == 0))
-    });
-    let free_look = scenario["free_look"] == true;
-    let mut mouse = scenario["look"]
-        .is_object()
-        .then(|| Mouse::new(&scenario["look"]));
+    let mut replay = Replay::new(scenario, ticks)?;
+    let mut waiting = Vec::new();
     for (tick, want) in ticks[1..].iter().enumerate() {
-        let (step, first) = script.next().ok_or("trace longer than the scenario")?;
-        game.out.clear();
-        let mut packets = want["packets"].as_array().map_or(&[][..], Vec::as_slice);
-        if let Some(mouse) = &mut mouse {
-            if let Some(problem) = mouse.frames(&mut game, want, &mut packets)? {
+        let packets = want["packets"].as_array().map_or(&[][..], Vec::as_slice);
+        let mut come = 0;
+        for shown in want["look"].as_array().into_iter().flatten() {
+            let held = shown["grabbed"] == true;
+            if held && !replay.held {
+                replay.look.hold();
+            }
+            replay.held = held;
+            let count = usize::try_from(shown["packets"].as_u64().unwrap_or(0))?;
+            let mut outcome = Ok(None);
+            mouse_look::frame(&mut replay, |replay| {
+                outcome = replay.ticks(&mut waiting, &mut check).and_then(|problem| {
+                    for packet in &packets[come..count] {
+                        replay.game.receive(packet)?;
+                    }
+                    Ok(problem)
+                });
+            });
+            come = count;
+            if let Some(problem) = outcome? {
+                return Ok(Some(problem));
+            }
+            if let Some(problem) = replay.compare_look(shown)? {
                 return Ok(Some(format!("before tick {tick}: {problem}")));
             }
-            // These two screens stop the singleplayer game, and with it the player.
-            if matches!(
-                want["screen"].as_str(),
-                Some("PauseScreen" | "AdvancementsScreen")
-            ) {
-                return Ok(None);
+            if let Some(at) = shown["fed"].as_u64() {
+                replay.feed(&replay.script["frames"][usize::try_from(at)?])?;
             }
         }
-        let early = first && step["click_early"] == true;
-        if early {
-            game.press(step, first)?;
+        // These two screens stop the singleplayer game, and with it the player.
+        let screen = want["screen"].as_str();
+        if replay.script.is_object() && matches!(screen, Some("PauseScreen" | "AdvancementsScreen"))
+        {
+            return Ok(None);
         }
-        for packet in packets {
-            game.receive(packet)?;
-        }
-        let turns = step["yaw"].is_number() || step["pitch"].is_number();
-        yaw = step["yaw"].as_f64().map_or(yaw, |yaw| yaw as f32);
-        pitch = step["pitch"].as_f64().map_or(pitch, |pitch| pitch as f32);
-        if clicks_only {
-            // A boat turns the rider's look back into its own range.
-            yaw = f32::from_bits(hex32(&want["yaw"])?);
-        }
-        match &mouse {
-            Some(mouse) if mouse.fed => {}
-            Some(_) => set_look(
-                &mut game.local,
-                [hex32(&want["yaw"])?, hex32(&want["pitch"])?],
-            ),
-            // With `free_look` the recorder sets the look only where a step gives one.
-            None if free_look && tick > 0 && !(first && turns) => {}
-            None => set_look(&mut game.local, [yaw, pitch].map(f32::to_bits)),
-        }
-        if !early {
-            game.press(step, first)?;
-        }
-        let screen = want["screen"].as_str().unwrap_or("");
-        // The recorder opens these two with their keys, inside the tick.
-        let by_key = matches!(screen, "InventoryScreen" | "ChatScreen");
-        game.local.set_screen(!screen.is_empty(), by_key);
-        game.tick(input_of(step));
-        if let Some(problem) = check(&game, want)? {
-            return Ok(Some(format!("tick {tick}: {problem}")));
+        let packets = &packets[come..];
+        waiting.push(Waiting {
+            tick,
+            want,
+            packets,
+        });
+        if want["look"].is_null()
+            && let Some(problem) = replay.ticks(&mut waiting, &mut check)?
+        {
+            return Ok(Some(problem));
         }
     }
-    if script.next().is_some() {
+    if let Some(problem) = replay.ticks(&mut waiting, &mut check)? {
+        return Ok(Some(problem));
+    }
+    if replay.steps.next().is_some() {
         return Err("trace shorter than the scenario".into());
     }
     Ok(None)
+}
+
+/// Ours opens a screen with its key and not in the next tick. What the mouse did before the key
+/// turns the view all the same, unless that tick is in the frame of the key.
+#[test]
+fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
+    let mut turned = Vec::new();
+    for set in ["1.21.11-mouse-look", "1.21.11-mouse-look-slow"] {
+        for entry in fs::read_dir(dir("scenarios", set))? {
+            let scenario: Value = serde_json::from_slice(&fs::read(entry?.path())?)?;
+            let name = scenario["name"].as_str().ok_or("name")?;
+            let script = scenario["look"]["frames"].as_array();
+            let key = script.into_iter().flatten().position(|fed| {
+                fed["key"].is_number() && fed["events"].as_array().is_some_and(|e| !e.is_empty())
+            });
+            let Some(key) = key.filter(|_| name != "close_inventory") else {
+                continue;
+            };
+            let trace = fs::read(dir("traces", set).join(format!("{name}.json")))?;
+            let trace: Value = serde_json::from_slice(&trace)?;
+            let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+            let shown: Vec<&Value> = ticks
+                .iter()
+                .filter_map(|tick| tick["look"].as_array())
+                .flatten()
+                .collect();
+            let at = shown.iter().position(|frame| frame["fed"] == key);
+            let at = at.ok_or("the key is missing")?;
+            let (before, after) = (shown[at], shown[at + 1]);
+            let count =
+                after["tick"].as_u64().ok_or("tick")? - before["tick"].as_u64().ok_or("tick")?;
+            // The recorder closed the chat again in the same frame.
+            if count > 0 && after["screen"] == "" {
+                continue;
+            }
+            let bits = |frame: &Value| -> Result<[u32; 2]> {
+                Ok([hex32(&frame["yaw"])?, hex32(&frame["pitch"])?])
+            };
+            let mut replay = Replay::new(&scenario, ticks)?;
+            set_look(&mut replay.game.local, bits(before)?);
+            let fed = &replay.script["frames"][key];
+            replay.report(&fed["events"])?;
+            if fed["key"] != ESCAPE {
+                replay.look.screen_key();
+            }
+            replay.held = false;
+            replay.look.clear();
+            mouse_look::frame(&mut replay, |replay| {
+                for _ in 0..count {
+                    replay.game.tick(Input::default());
+                }
+            });
+            let ours = [replay.game.local.yaw(), replay.game.local.pitch()];
+            let real = bits(after)?;
+            assert_eq!(ours.map(f32::to_bits), real, "{name}: {count} ticks");
+            turned.push(real != bits(before)?);
+        }
+    }
+    let some = turned.iter().filter(|turned| **turned).count();
+    assert!(
+        some >= 8 && turned.len() - some >= 6,
+        "{some} of {}",
+        turned.len()
+    );
+    Ok(())
 }
 
 #[test]

@@ -58,6 +58,8 @@ lava 16
 lava-shaft 20
 look-around 14
 look-fine 14
+look-late-clicks 14
+look-sensitivity 18
 packed-ice 15
 pillar 13
 place-directional 20

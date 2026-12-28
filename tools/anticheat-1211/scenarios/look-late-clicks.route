@@ -1,0 +1,19 @@
+# Motion and clicks in the frame of a tick: the click goes where the view was, the turn follows.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+20 aim=player
+repeat 12
+1 aim=player late lclick
+1 turn=14 late lclick
+1 turn=-3 late
+1 turn=-11 late lclick
+1 late
+1 aim=player late
+end
+40 aim=player late lclick=3
+20 forward sprint turn=2 late lclick=4
