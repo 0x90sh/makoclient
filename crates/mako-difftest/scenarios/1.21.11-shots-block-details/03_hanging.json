@@ -1,0 +1,429 @@
+{
+ "name": "bd_hanging",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    7,
+    4
+   ],
+   "to": [
+    -10,
+    7,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    6,
+    4
+   ],
+   "to": [
+    -10,
+    6,
+    4
+   ],
+   "state": "minecraft:bamboo_hanging_sign[rotation=0,attached=false]"
+  },
+  {
+   "from": [
+    -6,
+    7,
+    4
+   ],
+   "to": [
+    -6,
+    7,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    6,
+    4
+   ],
+   "to": [
+    -6,
+    6,
+    4
+   ],
+   "state": "minecraft:bamboo_hanging_sign[rotation=8,attached=false]"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    4
+   ],
+   "to": [
+    -2,
+    7,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    4
+   ],
+   "to": [
+    -2,
+    6,
+    4
+   ],
+   "state": "minecraft:bamboo_hanging_sign[rotation=8,attached=true]"
+  },
+  {
+   "from": [
+    2,
+    7,
+    4
+   ],
+   "to": [
+    2,
+    7,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    6,
+    4
+   ],
+   "to": [
+    2,
+    6,
+    4
+   ],
+   "state": "minecraft:bamboo_hanging_sign[rotation=6,attached=true]"
+  },
+  {
+   "from": [
+    6,
+    7,
+    4
+   ],
+   "to": [
+    6,
+    7,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    6,
+    4
+   ],
+   "to": [
+    6,
+    6,
+    4
+   ],
+   "state": "minecraft:bamboo_hanging_sign[rotation=4,attached=false]"
+  },
+  {
+   "from": [
+    10,
+    7,
+    4
+   ],
+   "to": [
+    10,
+    7,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    6,
+    4
+   ],
+   "to": [
+    10,
+    6,
+    4
+   ],
+   "state": "minecraft:bamboo_hanging_sign[rotation=2,attached=true]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -9.5 4 2.4 0.0 -25.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -8.0 4 3.2 55.0 -25.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -5.5 4 2.4 0.0 -25.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p -4.0 4 3.2 55.0 -25.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p -1.5 4 2.4 0.0 -25.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p 0.0 4 3.2 55.0 -25.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 2.5 4 2.4 0.0 -25.0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p 4.0 4 3.2 55.0 -25.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 6.5 4 2.4 0.0 -25.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p 8.0 4 3.2 55.0 -25.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 10.5 4 2.4 0.0 -25.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 12.0 4 3.2 55.0 -25.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang0_false",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang0_false_side",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang8_false",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang8_false_side",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang8_true",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang8_true_side",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang6_true",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang6_true_side",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang4_false",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang4_false_side",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang2_true",
+   "yaw": 0.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "hang2_true_side",
+   "yaw": 55.0,
+   "pitch": -25.0
+  }
+ ]
+}
