@@ -593,7 +593,7 @@ impl MobSounds {
         let at = scene
             .motions
             .get(entity.id)
-            .map_or(entity.position, |motion| motion.sample(0.0).position);
+            .map_or(entity.position, |motion| motion.sample(1.0).position);
         for (heard, event, volume) in [
             (flaps, "entity.ender_dragon.flap", 5.0),
             (growls, "entity.ender_dragon.growl", 2.5),

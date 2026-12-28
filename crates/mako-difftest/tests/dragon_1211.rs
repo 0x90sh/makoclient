@@ -270,7 +270,7 @@ fn a_dragon_is_heard_when_and_where_the_real_one_was() -> Result {
                 let now = motions.flight(entity.id).ok_or("flight")?.strokes();
                 if strokes.insert(entity.id, now).unwrap_or(0) != now {
                     let motion = motions.get(entity.id).ok_or("motion")?;
-                    ours.push(motion.sample(0.0).position);
+                    ours.push(motion.sample(1.0).position);
                 }
                 if !dragon_sits(entity) {
                     waited.entry(entity.id).or_default().0 += 1;
