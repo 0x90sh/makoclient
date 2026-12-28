@@ -2,10 +2,14 @@
 //! packs on top. A pack may have them in any size, each in another. They lie on the sheet as fine as the
 //! pack has them while there is room, and coarser when many are in view, but never coarser than the
 //! game's own: in that size all of them have room at once, so a pack takes no mob its body.
+//!
+//! The mobs with cells of their own, the clothes of villagers, armour and arrows lie in these cells in the
+//! size of the game's own. If a pack has them finer, a copy lies here beside the others while there is room.
 
 use mako_assets::{Image, decode_png};
 use mako_render::v774::{
-    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, FineCopy,
+    cell_origin,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -57,6 +61,8 @@ const ONCE: u64 = 1024 * 1024;
 const LARGEST: u32 = 256;
 /// A finer texture moves out for one that is at least this much nearer, as a square of the distance.
 const NEARER: u32 = 4;
+/// After this many copies without room no other is tried in a frame.
+const TRIES: usize = 8;
 /// A texture that was in view this many frames ago makes room for a finer one.
 const IDLE: u64 = 200;
 
@@ -68,6 +74,8 @@ struct Known {
     own: [u32; 2],
     /// It lies on the sheet at one part in this many of the file's size.
     times: u32,
+    /// The texture has a cell of its own, and this is a finer copy that may go.
+    copy: bool,
 }
 
 impl Known {
@@ -76,6 +84,7 @@ impl Known {
             file,
             own: if path == DRAGON_EYES { file } else { own },
             times: file[0].max(file[1]).div_ceil(LARGEST),
+            copy: false,
         };
         if known.is_huge() {
             while known.is_finer() {
@@ -111,21 +120,32 @@ impl Known {
     }
 }
 
+fn note(list: &mut FxHashMap<Box<str>, (u32, [u32; 2])>, path: &str, own: [u32; 2], rank: u32) {
+    match list.get_mut(path) {
+        Some((nearest, _)) => *nearest = rank.min(*nearest),
+        None => {
+            list.insert(path.into(), (rank, own));
+        }
+    }
+}
+
 fn texels([width, height]: [u32; 2]) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
 pub struct Textures {
     pool: SheetPool,
-    known: FxHashMap<&'static str, Known>,
+    known: FxHashMap<Box<str>, Known>,
     dissolving: Option<Dissolving>,
     /// How much of the dragon that lies on the sheet is gone, of 255.
     dissolved: u8,
     /// The nearest dying dragon of this frame: how near, and how much of it is gone.
     dying: Option<(u32, u8)>,
-    failed: FxHashSet<&'static str>,
+    failed: FxHashSet<Box<str>>,
     /// What this frame shows and is not on the sheet: how near it is and the size of the game's own.
-    missing: FxHashMap<&'static str, (u32, [u32; 2])>,
+    missing: FxHashMap<Box<str>, (u32, [u32; 2])>,
+    /// Copies that this frame could show.
+    copies: FxHashMap<Box<str>, (u32, [u32; 2])>,
     uploads: Vec<Upload>,
     /// Texels and pictures read in this frame.
     read: (u64, usize),
@@ -141,6 +161,7 @@ impl Default for Textures {
             dying: None,
             failed: FxHashSet::default(),
             missing: FxHashMap::default(),
+            copies: FxHashMap::default(),
             uploads: Vec::new(),
             read: (0, 0),
         }
@@ -158,7 +179,7 @@ impl Textures {
         self.uploads.drain(..)
     }
 
-    pub fn get(&self, path: &'static str) -> Option<Placement> {
+    pub fn get(&self, path: &str) -> Option<Placement> {
         fixed_placement(path).or_else(|| {
             let place = self.pool.get(path)?;
             let mut shift = place.shift.map(|v| v as i32);
@@ -174,12 +195,28 @@ impl Textures {
 
     /// Keeps `path` on the sheet, or remembers that it is missing there. `own` is the size of the game's
     /// own texture.
-    pub fn want(&mut self, path: &'static str, own: [u32; 2], rank: u32) {
+    pub fn want(&mut self, path: &str, own: [u32; 2], rank: u32) {
         let done = fixed_placement(path).is_some() || self.failed.contains(path);
         if !done && !self.pool.touch(path, rank) {
-            let nearest = self.missing.entry(path).or_insert((rank, own));
-            nearest.0 = rank.min(nearest.0);
+            note(&mut self.missing, path, own, rank);
         }
+    }
+
+    /// Keeps the finer copy of a texture that has a cell of its own, or remembers that it is missing.
+    pub fn want_copy(&mut self, path: &str, own: [u32; 2], rank: u32) {
+        if !self.failed.contains(path) && !self.pool.touch(path, rank) {
+            note(&mut self.copies, path, own, rank);
+        }
+    }
+
+    /// Where the finer copy of a texture lies.
+    pub fn copy(&self, path: &str) -> Option<FineCopy> {
+        let (known, place) = (self.known.get(path)?, self.pool.get(path)?);
+        let [x, y] = cell_origin(place.slot);
+        Some(FineCopy {
+            at: [x + place.shift[0], y + place.shift[1]],
+            scale: [0, 1].map(|i| place.size[i] as f32 / known.own[i] as f32),
+        })
     }
 
     /// Asks for the dragon's texture as it is `age` ticks into its death. All dying dragons share the one
@@ -197,26 +234,109 @@ impl Textures {
         self.dissolve(read);
         if !self.missing.is_empty() {
             let mut missing: Vec<_> = self.missing.drain().collect();
-            missing.sort_unstable_by_key(|&(path, (rank, _))| (rank, path));
+            missing.sort_unstable_by(|(path, (rank, _)), (other, (far, _))| {
+                (rank, path).cmp(&(far, other))
+            });
             for (path, (rank, own)) in missing {
                 if self.read.1 >= LOADS || self.read.0 >= TEXELS {
                     return;
                 }
-                self.load_one(path, own, rank, read);
+                self.load_one(&path, own, rank, read);
             }
-        } else if self.read.1 == 0 {
+        }
+        self.load_copies(read);
+        if self.read.1 == 0 {
             self.refine(read);
         }
     }
 
-    fn load_one(&mut self, path: &'static str, own: [u32; 2], rank: u32, read: &mut Read<'_>) {
+    /// The copies of this frame that are not there yet, while there is room beside everything else.
+    fn load_copies(&mut self, read: &mut Read<'_>) {
+        let mut copies: Vec<_> = self.copies.drain().collect();
+        copies.sort_unstable_by(|(path, (rank, _)), (other, (far, _))| {
+            (rank, path).cmp(&(far, other))
+        });
+        let mut waiting = self.nearest_coarse();
+        let mut tries = 0;
+        for (path, (rank, own)) in copies {
+            if self.read.1 >= LOADS || self.read.0 >= TEXELS {
+                return;
+            }
+            // This one would only have to give the room back to a nearer one.
+            if rank / NEARER > waiting || tries == TRIES {
+                return;
+            }
+            let picture = if self.known.contains_key(&*path) {
+                None
+            } else {
+                let Some(image) = self.open(&path, read) else {
+                    continue;
+                };
+                let known = Known::new(&path, [image.width, image.height], own);
+                self.known.insert(path.clone(), known);
+                Some(image)
+            };
+            let Some(known) = self.known.get_mut(&*path) else {
+                continue;
+            };
+            *known = Known::new(&path, known.file, known.own);
+            known.copy = true;
+            if !known.is_finer() {
+                self.failed.insert(path);
+                continue;
+            }
+            let at = loop {
+                if let Some(at) = self.pool.insert_beside(&path, known.size(), rank, 0) {
+                    break Some(at);
+                }
+                known.times *= 2;
+                if !known.is_finer() {
+                    break None;
+                }
+            };
+            if let Some(at) = at {
+                match picture.or_else(|| self.open(&path, read)) {
+                    Some(image) => self.upload(&path, &image, at),
+                    None => self.pool.remove(&path),
+                }
+            } else if self.gives_way(rank, read) {
+                return;
+            } else {
+                waiting = waiting.min(rank);
+                tries += 1;
+            }
+        }
+    }
+
+    /// How near the nearest texture is that the pack has finer than it lies here.
+    fn nearest_coarse(&self) -> u32 {
+        self.known
+            .iter()
+            .filter(|(_, known)| known.is_coarse())
+            .filter_map(|(path, _)| self.pool.rank(path))
+            .min()
+            .unwrap_or(u32::MAX)
+    }
+
+    /// Makes the farthest finer texture coarser, if it is much farther away than `rank`.
+    fn gives_way(&mut self, rank: u32, read: &mut Read<'_>) -> bool {
+        match self.farthest_finer() {
+            Some((finer, far)) if far / NEARER > rank => {
+                self.coarsen(&finer, read);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn load_one(&mut self, path: &str, own: [u32; 2], rank: u32, read: &mut Read<'_>) {
         let mut picture = None;
         if !self.known.contains_key(path) {
             let Some(image) = self.open(path, read) else {
                 return;
             };
             let known = Known::new(path, [image.width, image.height], own);
-            self.known.insert(path, known);
+            self.known.insert(path.into(), known);
             picture = Some(image);
         }
         if let Some(known) = self.known.get_mut(path) {
@@ -249,18 +369,17 @@ impl Textures {
 
     /// Room for a texture that is as coarse as it may be: the farthest finer ones get coarser, and if that
     /// is not enough, what is farther away goes.
-    fn make_room(
-        &mut self,
-        path: &'static str,
-        rank: u32,
-        read: &mut Read<'_>,
-    ) -> Option<[u32; 2]> {
+    fn make_room(&mut self, path: &str, rank: u32, read: &mut Read<'_>) -> Option<[u32; 2]> {
         let size = self.known.get(path)?.size();
         while self.read.0 < TEXELS {
             let Some((finer, _)) = self.farthest_finer() else {
                 break;
             };
-            self.coarsen(finer, read);
+            if self.known.get(&finer).is_some_and(|known| known.copy) {
+                self.pool.remove(&finer);
+            } else {
+                self.coarsen(&finer, read);
+            }
             if let Some(at) = self.pool.insert_beside(path, size, rank, 0) {
                 return Some(at);
             }
@@ -269,20 +388,25 @@ impl Textures {
     }
 
     /// The texture in view that is finer than the game's own and whose user is the farthest away.
-    fn farthest_finer(&self) -> Option<(&'static str, u32)> {
+    fn farthest_finer(&self) -> Option<(Box<str>, u32)> {
         self.known
             .iter()
             .filter(|(_, known)| known.is_finer() && !known.is_huge())
-            .filter_map(|(&path, _)| Some((path, self.pool.rank(path)?)))
-            .max_by_key(|&(path, rank)| (rank, path))
+            .filter_map(|(path, _)| Some((self.pool.rank(path)?, path)))
+            .max()
+            .map(|(rank, path)| (path.clone(), rank))
     }
 
     /// Half the size, and a place among the small ones: what it leaves is room for a large one.
-    fn coarsen(&mut self, path: &'static str, read: &mut Read<'_>) {
+    fn coarsen(&mut self, path: &str, read: &mut Read<'_>) {
         let (Some(known), Some(rank)) = (self.known.get_mut(path), self.pool.rank(path)) else {
             return;
         };
         known.times *= 2;
+        if known.copy && !known.is_finer() {
+            self.pool.remove(path);
+            return;
+        }
         let at = self.pool.insert_beside(path, known.size(), rank, 0);
         if let (Some(at), Some(image)) = (at, self.open(path, read)) {
             self.upload(path, &image, at);
@@ -298,7 +422,9 @@ impl Textures {
             .known
             .iter()
             .filter(|(_, known)| known.is_coarse())
-            .filter_map(|(&path, known)| Some((self.pool.rank(path)?, path, known.times / 2)))
+            .filter_map(|(path, known)| {
+                Some((self.pool.rank(path)?, path.clone(), known.times / 2))
+            })
             .collect();
         coarse.sort_unstable();
         let mut waiting = u32::MAX;
@@ -307,42 +433,39 @@ impl Textures {
             if rank / NEARER > waiting {
                 return;
             }
-            let Some(size) = self.known.get(path).map(|known| known.at(times)) else {
+            let Some(size) = self.known.get(&path).map(|known| known.at(times)) else {
                 continue;
             };
-            if let Some(at) = self.pool.insert_beside(path, size, rank, IDLE) {
-                if let Some(known) = self.known.get_mut(path) {
+            if let Some(at) = self.pool.insert_beside(&path, size, rank, IDLE) {
+                if let Some(known) = self.known.get_mut(&path) {
                     known.times = times;
                 }
-                match self.open(path, read) {
-                    Some(image) => self.upload(path, &image, at),
-                    None => self.pool.remove(path),
+                match self.open(&path, read) {
+                    Some(image) => self.upload(&path, &image, at),
+                    None => self.pool.remove(&path),
                 }
                 return;
             }
-            if let Some((finer, far)) = self.farthest_finer()
-                && far / NEARER > rank
-            {
-                self.coarsen(finer, read);
+            if self.gives_way(rank, read) {
                 return;
             }
             waiting = waiting.min(rank);
         }
     }
 
-    fn open(&mut self, path: &'static str, read: &mut Read<'_>) -> Option<Image> {
+    fn open(&mut self, path: &str, read: &mut Read<'_>) -> Option<Image> {
         let image = open(path, read);
         self.read.1 += 1;
         match &image {
             Some(image) => self.read.0 += texels([image.width, image.height]),
             None => {
-                self.failed.insert(path);
+                self.failed.insert(path.into());
             }
         }
         image
     }
 
-    fn upload(&mut self, path: &'static str, image: &Image, at: [u32; 2]) {
+    fn upload(&mut self, path: &str, image: &Image, at: [u32; 2]) {
         let times = self.known.get(path).map_or(1, |known| known.times);
         self.uploads.push((at, shrunk(image, times)));
     }
@@ -363,7 +486,7 @@ impl Textures {
                     .map(|image| fitted(image, DRAGON_TEX_SIZE))
             };
             let (Some(skin), Some(order)) = (load(DRAGON_TEXTURE), load(DRAGON_DISSOLVE)) else {
-                self.failed.insert(DISSOLVED);
+                self.failed.insert(DISSOLVED.into());
                 return;
             };
             self.dissolving = Some(Dissolving { skin, order });
@@ -398,7 +521,7 @@ fn open(path: &str, read: &mut Read<'_>) -> Option<Image> {
 }
 
 /// `image` at another size, each texel from the nearest one.
-fn fitted(image: Image, [width, height]: [u32; 2]) -> Image {
+pub fn fitted(image: Image, [width, height]: [u32; 2]) -> Image {
     if [image.width, image.height] == [width, height] {
         return image;
     }
@@ -413,7 +536,7 @@ fn shrunk(image: &Image, times: u32) -> Image {
     sampled(image, size, |x, y| [x * times, y * times])
 }
 
-fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
+pub fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
     sampled(image, [w, h], |column, row| [x + column, y + row])
 }
 
