@@ -92,7 +92,7 @@ use crate::v774_effects::{self, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
-use crate::v774_hand::{self, Hand, HandItem, HandScene};
+use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene, SWING_TICKS};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
@@ -5706,6 +5706,10 @@ impl Game {
                     MotionEvent::Swing
                 });
             }
+            if matches!(packet, Outgoing::TickEnd(_)) {
+                self.hand
+                    .tick(|off_hand| own_blow(&self.world, &self.local, off_hand));
+            }
             let Some(sender) = sender else {
                 continue;
             };
@@ -6023,7 +6027,7 @@ impl Game {
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
-        self.hand.advance(tick_dt);
+        self.hand.set_partial(self.local.tick_fraction());
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
@@ -11768,10 +11772,13 @@ impl ApplicationHandler for Game {
     }
 }
 
-/// The main hand stack. The selected slot lives in the player only: the inventory's own
-/// `held_slot` is the integrated server's and stays 0 on the client.
 /// Swings the own hand, or stabs with what is in it.
 fn swing_hand(hand: &mut Hand, world: &World, local: &LocalPlayer, off_hand: bool) {
+    hand.swing(off_hand, own_blow(world, local, off_hand));
+}
+
+/// How the own player strikes with one hand.
+fn own_blow(world: &World, local: &LocalPlayer, off_hand: bool) -> Blow {
     let stack = if off_hand {
         world.inventory.player_slots.get(OFF_HAND_MENU_INDEX)
     } else {
@@ -11779,9 +11786,14 @@ fn swing_hand(hand: &mut Hand, world: &World, local: &LocalPlayer, off_hand: boo
     };
     let stab = stack
         .and_then(|stack| crate::v774_item_use::stab_ticks(world.item_name(stack.item_id), stack));
-    hand.swing(off_hand, stab);
+    Blow {
+        ticks: stab.unwrap_or(SWING_TICKS),
+        stabs: stab.is_some(),
+    }
 }
 
+/// The main hand stack. The selected slot lives in the player only: the inventory's own
+/// `held_slot` is the integrated server's and stays 0 on the client.
 fn held_stack<'a>(inventory: &'a InventoryState, local: &LocalPlayer) -> &'a Slot {
     inventory.hotbar_item(local.selected_slot())
 }
