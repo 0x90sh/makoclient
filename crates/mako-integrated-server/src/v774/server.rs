@@ -23,6 +23,7 @@ mod farm;
 mod hostile_tests;
 mod lids;
 mod line;
+mod others;
 
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
@@ -54,6 +55,9 @@ const EVICT_MARGIN: i32 = 4;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
 const POSITION_QUANTUM: f64 = 4096.0;
+/// The hat among the layers of a skin. The recorded player list had it with 0x7f and not with 0x05
+/// (`seen_join`, run 52365120048).
+const SKIN_PART_HAT: u8 = 0x40;
 pub(super) const MAX_QUANTIZED_DELTA: i64 = 32_767;
 
 pub(super) fn angle_byte(degrees: f32) -> i8 {
@@ -67,18 +71,18 @@ pub(super) fn quantized(position: [f64; 3]) -> [i64; 3] {
 
 fn info_payload(session: &Session) -> Option<Vec<u8>> {
     (ent_cb::PlayerInfoUpdate {
-        actions: ent_cb::ACTION_ADD_PLAYER,
+        actions: u8::MAX,
         entries: vec![ent_cb::PlayerInfoEntry {
             uuid: session.uuid(),
             name: Some(session.name().to_string()),
             properties: Vec::new(),
-            chat_session: None,
-            game_mode: None,
-            listed: None,
-            latency: None,
-            display_name: None,
-            list_order: None,
-            show_hat: None,
+            chat_session: Some(None),
+            game_mode: Some(i32::from(session.mode().id())),
+            listed: Some(true),
+            latency: Some(0),
+            display_name: Some(None),
+            list_order: Some(0),
+            show_hat: Some(session.skin_parts() & SKIN_PART_HAT != 0),
         }],
     })
     .encode()
@@ -354,6 +358,9 @@ struct Peer {
     last_yaw: i8,
     last_pitch: i8,
     last_attack: u64,
+    told: others::Told,
+    /// How many lines of players' chat this player got.
+    chat_index: i32,
 }
 
 impl Peer {
@@ -454,20 +461,10 @@ impl State {
     }
 
     fn announce_join(&mut self, id: u64) {
-        let mut own: Vec<Vec<u8>> = Vec::new();
-        for (other, peer) in &self.peers {
-            if *other == id || peer.session.phase() != Phase::Play {
-                continue;
-            }
-            own.extend(info_payload(&peer.session));
-            own.extend(spawn_payload(&peer.session));
-        }
+        let mut own = self.announce_players(id);
         own.extend(self.items.announce());
         own.extend(self.mobs.announce());
-        let mut about: Vec<Vec<u8>> = Vec::new();
         if let Some(joiner) = self.peers.get_mut(&id) {
-            about.extend(info_payload(&joiner.session));
-            about.extend(spawn_payload(&joiner.session));
             for payload in own {
                 let _ = joiner.tx.send(payload);
             }
@@ -476,7 +473,6 @@ impl State {
             joiner.last_yaw = angle_byte(joiner.session.yaw());
             joiner.last_pitch = angle_byte(joiner.session.pitch());
         }
-        self.broadcast_except(id, &about);
     }
 
     fn tick_entities(&mut self) {
@@ -1030,6 +1026,7 @@ impl State {
                     }
                 }
                 self.broadcast(&out.broadcast);
+                self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
@@ -1041,6 +1038,9 @@ impl State {
                 }
                 if entered {
                     self.announce_join(id);
+                }
+                if let Some(said) = out.said {
+                    self.say(id, said);
                 }
             }
             Err(_) => self.leave(id),
@@ -1220,6 +1220,7 @@ impl State {
             {
                 payloads.push(payload);
             }
+            payloads.extend(others::left(&peer.session));
             self.broadcast(&payloads);
         }
         if self.save.is_some() && peer.session.phase() == Phase::Play {
@@ -1268,6 +1269,7 @@ impl State {
             }
         }
         self.tick_entities();
+        self.tick_looks();
         self.tick_items();
         self.tick_mobs();
         if self.tick.is_multiple_of(KEEP_ALIVE_TICKS)
@@ -1406,6 +1408,8 @@ impl State {
                         last_yaw: 0,
                         last_pitch: 0,
                         last_attack: 0,
+                        told: others::Told::default(),
+                        chat_index: 0,
                     },
                 );
             }
@@ -1617,6 +1621,8 @@ mod tests {
                 last_yaw: 0,
                 last_pitch: 0,
                 last_attack: 0,
+                told: others::Told::default(),
+                chat_index: 0,
             };
             state.peers.insert(1, peer);
             state.handle(message);

@@ -31,6 +31,7 @@ use mako_protocol::v774::entities::serverbound::{
     PlayerCommand, UseItemOn,
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
+use mako_protocol::v774::hud::serverbound as hud_sb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
@@ -94,6 +95,7 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
 mod held;
+mod looks;
 #[cfg(test)]
 mod sign_tests;
 mod signs;
@@ -302,10 +304,14 @@ pub use beds::SleepConditions;
 pub struct Output {
     pub own: Vec<Vec<u8>>,
     pub broadcast: Vec<Vec<u8>>,
+    /// For everybody but the player itself.
+    pub others: Vec<Vec<u8>>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
     /// What the player typed after a slash; the server runs it.
     pub command: Option<String>,
+    /// A line of chat; the server passes it on.
+    pub said: Option<String>,
     /// A difficulty the player chose in the options; the server applies it.
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
@@ -319,6 +325,11 @@ pub struct Output {
 impl Output {
     pub fn send<P: Packet>(&mut self, packet: &P) -> Result<(), SessionError> {
         self.own.push(packet.encode()?);
+        Ok(())
+    }
+
+    fn send_others<P: Packet>(&mut self, packet: &P) -> Result<(), SessionError> {
+        self.others.push(packet.encode()?);
         Ok(())
     }
 
@@ -368,6 +379,10 @@ pub struct Session {
     uuid: u128,
     name: String,
     client_view_distance: i8,
+    /// The layers of the skin the player shows.
+    skin_parts: u8,
+    /// When the arm last began to swing.
+    swung: Option<u64>,
     client_brand: Option<String>,
     entity_id: i32,
     position: [f64; 3],
@@ -544,9 +559,8 @@ impl Session {
         if tick.air_changed {
             self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
         }
-        let burning = self.vitals.fire > 0;
         if tick.burning_changed {
-            self.send_data(DATA_FLAGS, EntityDataValue::Byte(i8::from(burning)), out)?;
+            self.send_data(DATA_FLAGS, EntityDataValue::Byte(self.flags() as i8), out)?;
         }
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
@@ -612,6 +626,8 @@ impl Session {
             uuid: 0,
             name: String::new(),
             client_view_distance: 8,
+            skin_parts: 0,
+            swung: None,
             client_brand: None,
             entity_id: 1,
             position: [0.0; 3],
@@ -1098,6 +1114,7 @@ impl Session {
             cfg_sb::ClientInformation::ID => {
                 let info = cfg_sb::ClientInformation::decode(payload)?;
                 self.client_view_distance = info.view_distance;
+                self.skin_parts = info.skin_parts;
                 Ok(())
             }
             cfg_sb::PluginMessage::ID => {
@@ -1890,6 +1907,22 @@ impl Session {
             play_sb::PlayerInput::ID => {
                 let input = play_sb::PlayerInput::decode(payload)?;
                 self.sneaking = input.inputs & INPUT_SNEAK != 0;
+                Ok(())
+            }
+            play_sb::SwingArm::ID => {
+                let swing = play_sb::SwingArm::decode(payload)?;
+                if self.vitals.dead {
+                    return Ok(());
+                }
+                self.swing(swing.hand, out)
+            }
+            hud_sb::ChatMessage::ID => {
+                let chat = hud_sb::ChatMessage::decode(payload)?;
+                out.said = Some(chat.message);
+                Ok(())
+            }
+            hud_sb::ClientInformation::ID => {
+                self.skin_parts = hud_sb::ClientInformation::decode(payload)?.0.skin_parts;
                 Ok(())
             }
             play_sb::SetHeldSlot::ID => {
