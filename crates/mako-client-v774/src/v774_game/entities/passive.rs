@@ -19,7 +19,7 @@ use super::kinds::ById;
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water, holders};
 use crate::v774_game::sheet::Area;
-use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, POOL_CELLS, SheetPool, Upload};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Placement {
@@ -628,7 +628,7 @@ impl EntitiesV774Client {
                 continue;
             }
             // Near mobs keep their textures when there is no room for all.
-            let rank = distance as u32;
+            let rank = (distance as u32).min(DECORATION - 1);
             let Some(name) = name() else {
                 continue;
             };

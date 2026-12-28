@@ -9,6 +9,10 @@ use rustc_hash::FxHashMap;
 
 use super::sheet::COLUMNS;
 
+/// Added to the rank of whatever is no mob (trims, paintings, ...): a server can send any number of
+/// pictures, and none of them may take the body of a mob.
+pub const DECORATION: u32 = 1 << 31;
+
 /// Cells of the sheet for the pool.
 pub const POOL_CELLS: u16 = POOL_ROWS * COLUMNS;
 /// All textures of the mobs together fill five of these; the rest is for the gaps between them.
@@ -273,6 +277,31 @@ mod tests {
         pool.touch(&key(7), 30);
         assert!(pool.insert(&key(102), [64, 64], 25).is_some());
         assert!(pool.get(&key(7)).is_none() && pool.get(&key(101)).is_some());
+    }
+
+    /// Pictures of a server, larger and nearer than every mob, in every frame new ones.
+    #[test]
+    fn no_picture_takes_the_body_of_a_mob() {
+        let mut pool = SheetPool::new(0, POOL_CELLS);
+        let mob = |n: usize| format!("mob {n}");
+        for frame in 0..50 {
+            pool.begin();
+            // Mobs and pictures of the last frame are still in view.
+            for n in 0..200 {
+                pool.touch(&mob(n), 5000 + n as u32);
+                pool.touch(&key(n + frame * 7), DECORATION + n as u32);
+            }
+            for n in 0..200 {
+                pool.insert(&key(n + frame * 7 + 7), [256, 256], DECORATION);
+                if !pool.touch(&mob(n), 5000 + n as u32) {
+                    assert!(pool.insert(&mob(n), [64, 64], 5000 + n as u32).is_some());
+                }
+            }
+            assert!(
+                (0..200).all(|n| pool.get(&mob(n)).is_some()),
+                "frame {frame}"
+            );
+        }
     }
 
     #[test]
