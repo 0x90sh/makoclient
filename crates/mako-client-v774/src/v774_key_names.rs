@@ -274,6 +274,65 @@ mod tests {
         assert_eq!(name(KeyCode::Space), "Leertaste");
     }
 
+    /// What a key types in a layout and the name the real client showed for it, with a German
+    /// (oracle run 52302697450) and a French keyboard (52302717391).
+    #[test]
+    fn the_names_with_a_german_and_a_french_keyboard_are_the_recorded_ones() {
+        use KeyCode as K;
+        let german_keys = [
+            (K::KeyY, 'z', "Z"),
+            (K::KeyZ, 'y', "Y"),
+            (K::Backquote, '^', "^"),
+            (K::Minus, '\u{df}', "SS"),
+            (K::Equal, '\u{b4}', "\u{b4}"),
+            (K::BracketLeft, '\u{fc}', "\u{dc}"),
+            (K::BracketRight, '+', "+"),
+            (K::Backslash, '#', "#"),
+            (K::Semicolon, '\u{f6}', "\u{d6}"),
+            (K::Quote, '\u{e4}', "\u{c4}"),
+            (K::Slash, '-', "-"),
+            (K::IntlBackslash, '<', "<"),
+        ];
+        let french_keys = [
+            (K::KeyA, 'q', "Q"),
+            (K::KeyQ, 'a', "A"),
+            (K::KeyW, 'z', "Z"),
+            (K::KeyZ, 'w', "W"),
+            (K::KeyM, ',', ","),
+            (K::Backquote, '\u{b2}', "\u{b2}"),
+            (K::Minus, ')', ")"),
+            (K::Equal, '=', "="),
+            (K::BracketLeft, '^', "^"),
+            (K::BracketRight, '$', "$"),
+            (K::Backslash, '*', "*"),
+            (K::Semicolon, 'm', "M"),
+            (K::Quote, '\u{f9}', "\u{d9}"),
+            (K::Comma, ';', ";"),
+            (K::Period, ':', ":"),
+            (K::Slash, '!', "!"),
+            (K::IntlBackslash, '<', "<"),
+            (K::Digit0, '\u{e0}', "\u{c0}"),
+            (K::Digit1, '&', "&"),
+            (K::Digit2, '\u{e9}', "\u{c9}"),
+            (K::Digit3, '"', "\""),
+            (K::Digit4, '\'', "'"),
+            (K::Digit5, '(', "("),
+            (K::Digit6, '-', "-"),
+            (K::Digit7, '\u{e8}', "\u{c8}"),
+            (K::Digit8, '_', "_"),
+            (K::Digit9, '\u{e7}', "\u{c7}"),
+        ];
+        for (code, typed, recorded) in german_keys.into_iter().chain(french_keys) {
+            let (mut out, mut number) = (String::new(), String::new());
+            let layout = |_| Some(typed);
+            write_bind_typed(Bind::Key(code), &german(), &mut out, &mut number, layout);
+            assert_eq!(out, recorded, "{code:?}");
+        }
+        // Both have a comma there, and the real client shows a point.
+        assert!(on_the_number_block(K::NumpadDecimal));
+        assert_eq!(bind_name(Bind::Key(K::NumpadDecimal), &german()), ".");
+    }
+
     #[test]
     fn every_key_that_can_be_bound_has_one_name() {
         for (at, (code, ..)) in NAMED.iter().enumerate() {

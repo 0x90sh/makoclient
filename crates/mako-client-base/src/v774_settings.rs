@@ -832,6 +832,10 @@ fn vanilla_key(name: &str) -> Option<KeyCode> {
         "period" => K::Period,
         "slash" => K::Slash,
         "caps.lock" => K::CapsLock,
+        "num.lock" => K::NumLock,
+        "scroll.lock" => K::ScrollLock,
+        "print.screen" => K::PrintScreen,
+        "pause" => K::Pause,
         "up" => K::ArrowUp,
         "down" => K::ArrowDown,
         "left" => K::ArrowLeft,
@@ -997,6 +1001,10 @@ mod tests {
         assert_eq!(
             parse_bind("key.keyboard.f19"),
             Some(Bind::Key(KeyCode::F19))
+        );
+        assert_eq!(
+            parse_bind("key.keyboard.print.screen"),
+            Some(Bind::Key(KeyCode::PrintScreen))
         );
         assert_eq!(parse_bind("key.keyboard.f20"), None);
         assert_eq!(parse_bind("key.keyboard.unknown"), Some(Bind::None));

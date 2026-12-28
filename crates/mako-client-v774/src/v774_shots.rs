@@ -2314,27 +2314,27 @@ fn text(value: &str) -> Nbt {
 }
 
 /// A JSON text component as the network NBT form: objects become compounds, flags become
-/// bytes, and an array becomes an empty text with the parts as `extra`.
+/// bytes, and the first text of an array the parent of the others, which take its style (the
+/// grey bars of `1.21.11-shots-key-names`).
 fn component(json: &Value) -> Nbt {
     match json {
         Value::String(s) => Nbt::String(s.clone()),
         Value::Number(n) => Nbt::String(n.to_string()),
         Value::Bool(b) => Nbt::String(b.to_string()),
         Value::Array(parts) => {
-            let (first, rest) = match parts.split_first() {
-                Some((Value::String(s), rest)) if s.is_empty() => (None, rest),
-                Some((first, rest)) => (Some(first), rest),
-                None => (None, parts.as_slice()),
+            let Some((first, rest)) = parts.split_first() else {
+                return text("");
             };
-            let mut extra: Vec<Nbt> = first.into_iter().map(component).collect();
-            extra.extend(rest.iter().map(component));
-            Nbt::Compound(vec![
-                ("text".to_string(), text("")),
-                (
-                    "extra".to_string(),
-                    Nbt::List(extra.into_iter().map(wrap).collect()),
-                ),
-            ])
+            let mut parent = match wrap(component(first)) {
+                Nbt::Compound(fields) => fields,
+                other => vec![("text".to_string(), other)],
+            };
+            let rest = rest.iter().map(|part| wrap(component(part)));
+            match parent.iter_mut().find(|(key, _)| key == "extra") {
+                Some((_, Nbt::List(extra))) => extra.extend(rest),
+                _ => parent.push(("extra".to_string(), Nbt::List(rest.collect()))),
+            }
+            Nbt::Compound(parent)
         }
         Value::Object(fields) => Nbt::Compound(
             fields

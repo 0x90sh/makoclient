@@ -2554,7 +2554,6 @@ impl OptionsScreen {
                 let which = *which;
                 let name = tr(&self.lang, key, fallback);
                 let text_y = y + ((BUTTON_H - ui.line_height(TEXT_SIZE)) / 2.0).floor();
-                shadowed(ui, x - 168.0, text_y, name, WHITE);
                 let (key_rect, reset_rect) = bind_rects(x, y);
                 let Texts { out, a, .. } = &mut self.texts;
                 out.clear();
@@ -2593,6 +2592,8 @@ impl OptionsScreen {
                 let hover =
                     in_list && reset_rect.contains(cursor) || focused(Spot::BindReset(which));
                 draw_button(ui, reset_rect, reset, changed, hover && changed, TEXT);
+                // A long name runs over the key's button (`1.21.11-shots-key-names/de_controls`).
+                shadowed(ui, x - 168.0, text_y, name, WHITE);
             }
         }
     }
