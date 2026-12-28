@@ -2,7 +2,7 @@
 //! server, and whose messages the chat hides. Places and colours are from the real 1.21.11 client
 //! (`1.21.11-screens-social`).
 
-use mako_protocol::v774::hud::clientbound::ProfileProperty;
+use mako_protocol::v774::login::ProfileProperty;
 use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
