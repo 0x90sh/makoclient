@@ -174,7 +174,9 @@ fn offer_of(event: &Value, base: &str, sha1: &str) -> Offer {
         },
         hash,
         forced: event["forced"] == true,
-        prompt: event["prompt"].as_str().map(str::to_owned),
+        prompt: event["prompt"]
+            .as_str()
+            .map(|text| mako_protocol::v774::nbt::Nbt::String(text.to_owned())),
     }
 }
 

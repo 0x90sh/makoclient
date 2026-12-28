@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use mako_assets::ResourcePack;
+use mako_protocol::v774::nbt::Nbt;
 use reqwest::Url;
 
 use crate::pack_download::http_url;
@@ -28,14 +29,14 @@ pub const DISCARDED: i32 = 7;
 /// What the disconnect screen says when the player turns down a pack the server requires.
 pub const REQUIRED_DISCONNECT: &str = "This server requires a custom resource pack";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Offer {
     pub uuid: u128,
     pub url: String,
     pub hash: String,
     pub forced: bool,
-    /// The server's prompt message as plain text.
-    pub prompt: Option<String>,
+    /// The server's message, a text component.
+    pub prompt: Option<Nbt>,
 }
 
 /// What the player decided for this server so far.
@@ -48,7 +49,7 @@ pub enum Consent {
     Denied,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     /// Send a Resource Pack Response.
     Reply(u128, i32),

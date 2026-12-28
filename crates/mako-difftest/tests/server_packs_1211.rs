@@ -132,7 +132,7 @@ fn responses_match_the_real_client_byte_for_byte() {
             url,
             hash,
             forced,
-            prompt: prompt.map(|p| p.plain_text()),
+            prompt,
         };
         let ours = run(offer, press, &base);
         let real: Vec<Vec<u8>> = scenario["frames"]

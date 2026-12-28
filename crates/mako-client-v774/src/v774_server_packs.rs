@@ -20,7 +20,7 @@ pub fn offer(pack: &AddResourcePack) -> Offer {
         url: pack.url.clone(),
         hash: pack.hash.clone(),
         forced: pack.forced,
-        prompt: pack.prompt.as_ref().map(|text| text.plain_text()),
+        prompt: pack.prompt.clone(),
     }
 }
 

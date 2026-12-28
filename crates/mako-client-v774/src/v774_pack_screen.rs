@@ -2,20 +2,24 @@
 //! server pushes, and the list where the player picks which packs from the `resourcepacks`
 //! folder are on, and in which order.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mako_assets::{Image, MinecraftDir, ResourcePack};
 use mako_client_base::server_packs::Offer;
+use mako_protocol::v774::nbt::Nbt;
 use mako_render::{Ui, Weight, rgb, rgba};
 
+use crate::v774_chat::{FlatSpan, flatten, spans_width};
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
 use crate::v774_packs;
 use crate::v774_pause::Pause;
 use crate::v774_recipe_book::{HINT, HINT_SHADOW};
+use crate::v774_server_hud::draw_span;
 use crate::widgets::Rect;
 use mako_client_base::game_options::GameOptions;
 
@@ -158,36 +162,48 @@ fn question_column(screen: f32, title: f32, message: f32) -> [f32; 3] {
 
 /// A line of a question with its width.
 struct Line {
-    text: String,
+    spans: Vec<FlatSpan>,
     width: f32,
-    weight: Weight,
-    color: u32,
 }
 
 impl Line {
-    fn new(ui: &mut Ui, text: String, weight: Weight, color: u32) -> Self {
-        let width = ui.text_width(&text, SIZE, weight);
-        Self {
-            text,
-            width,
-            weight,
-            color,
-        }
+    fn new(ui: &mut Ui, spans: Vec<FlatSpan>) -> Self {
+        let width = spans_width(ui, &spans);
+        Self { spans, width }
+    }
+
+    fn plain(ui: &mut Ui, text: String) -> Self {
+        Self::new(ui, plain_spans(text))
     }
 
     fn draw(&self, ui: &mut Ui, x: f32, y: f32) {
-        let shadow = (self.color & 0xfcfcfc) >> 2;
-        for (offset, color) in [(1.0, shadow), (0.0, self.color)] {
-            ui.text(
-                x + offset,
-                y + offset,
-                &self.text,
-                SIZE,
-                self.weight,
-                rgb(color),
-            );
+        for (offset, shadow) in [(1.0, true), (0.0, false)] {
+            let mut pen = x + offset;
+            for span in &self.spans {
+                let weight = if span.bold {
+                    Weight::SemiBold
+                } else {
+                    Weight::Regular
+                };
+                let color = if shadow {
+                    (span.color & 0xfcfcfc) >> 2
+                } else {
+                    span.color
+                };
+                pen += draw_span(ui, pen, y + offset, span, weight, rgb(color));
+            }
         }
     }
+}
+
+fn plain_spans(text: String) -> Vec<FlatSpan> {
+    vec![FlatSpan {
+        text,
+        color: WHITE,
+        bold: false,
+        marks: 0,
+        events: None,
+    }]
 }
 
 fn widest(lines: &[Line]) -> f32 {
@@ -218,33 +234,58 @@ fn fitted(ui: &mut Ui, text: &str, width: f32) -> String {
     format!("{cut}...")
 }
 
-/// Lines of the message, each paragraph (split at `\n`) wrapped at `width` on word breaks.
-pub fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
-    let mut lines = Vec::new();
-    for (index, paragraph) in text.split('\n').enumerate() {
-        let weight = if bold_first && index == 0 {
+/// The lines of a message, each paragraph (split at `\n`) broken at the last space that fits into
+/// `room`, or inside a word that is longer than a line.
+fn wrap(ui: &mut Ui, spans: &[FlatSpan], room: f32) -> Vec<Line> {
+    let mut letters = Vec::new();
+    for (index, span) in spans.iter().enumerate() {
+        let weight = if span.bold {
             Weight::SemiBold
         } else {
             Weight::Regular
         };
-        let mut line = String::new();
-        for (at, word) in paragraph.split(' ').enumerate() {
-            // A space the paragraph starts with counts (run 51202287776, `drop_after`).
-            let joined = if at == 0 {
-                word.to_string()
-            } else {
-                format!("{line} {word}")
+        for c in span.text.chars() {
+            let width = match c {
+                '\n' => 0.0,
+                _ => ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight),
             };
-            if !line.is_empty() && ui.text_width(&joined, SIZE, weight) > width {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_string();
-            } else {
-                line = joined;
-            }
+            letters.push((c, index, width));
         }
-        lines.push(line);
     }
+    let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
+    let (mut start, mut space, mut width) = (0, None, 0.0);
+    for (at, &(c, _, advance)) in letters.iter().enumerate() {
+        if c == '\n' {
+            lines.push(start..at);
+            (start, space, width) = (at + 1, None, 0.0);
+            continue;
+        }
+        width += advance;
+        if c == ' ' {
+            // A space the paragraph starts with counts (run 51202287776, `drop_after`).
+            if at > start {
+                space = Some(at);
+            }
+        } else if width > room && at > start {
+            let end = space.take().unwrap_or(at);
+            lines.push(start..end);
+            start = if end == at { at } else { end + 1 };
+            width = letters[start..=at].iter().map(|letter| letter.2).sum();
+        }
+    }
+    lines.push(start..letters.len());
     lines
+        .into_iter()
+        .map(|line| {
+            let parts = letters[line].chunk_by(|a, b| a.1 == b.1);
+            let spans = parts.map(|part| FlatSpan {
+                text: part.iter().map(|letter| letter.0).collect(),
+                ..spans[part[0].1].clone()
+            });
+            let spans = spans.collect();
+            Line::new(ui, spans)
+        })
+        .collect()
 }
 
 /// "Do you want this server's pack?" Yes / No, or Proceed / Disconnect for a required pack.
@@ -256,10 +297,13 @@ pub fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String
 pub struct Consent {
     offer: Offer,
     words: Words,
-    /// Message lines of the last draw, for the button row (one line until drawn).
-    lines: std::cell::Cell<usize>,
+    message: Vec<FlatSpan>,
+    /// The message's lines for the room they were broken for.
+    wrapped: RefCell<Option<(f32, Vec<Line>)>>,
+    /// How many there are, for the button row (one line until drawn).
+    lines: Cell<usize>,
     /// The left edge of that row, which depends on how wide the texts are.
-    row: std::cell::Cell<Option<f32>>,
+    row: Cell<Option<f32>>,
 }
 
 const LINE_H: f32 = 9.0;
@@ -269,38 +313,59 @@ const BUTTON_SPACING: f32 = 4.0;
 
 impl Consent {
     pub fn new(offer: Offer, lang: &Lang) -> Self {
+        let words = Words::new(lang);
         Self {
+            message: Self::message(&offer, &words, lang),
             offer,
-            words: Words::new(lang),
-            lines: std::cell::Cell::new(1),
-            row: std::cell::Cell::new(None),
+            words,
+            wrapped: RefCell::new(None),
+            lines: Cell::new(1),
+            row: Cell::new(None),
         }
+    }
+
+    /// What the question says under its title, with the server's own message in its own looks.
+    fn message(offer: &Offer, words: &Words, lang: &Lang) -> Vec<FlatSpan> {
+        let string = |text: &str| Nbt::String(text.to_owned());
+        let known = |key: &str, more: Vec<(String, Nbt)>| {
+            let mut tag = vec![
+                ("translate".to_owned(), string(key)),
+                ("fallback".to_owned(), string(words.get(key))),
+            ];
+            tag.extend(more);
+            Nbt::Compound(tag)
+        };
+        let question = if offer.forced {
+            // The warning is bold and yellow (frame `pack_consent_forced`).
+            let looks = vec![
+                ("color".to_owned(), string("yellow")),
+                ("bold".to_owned(), Nbt::Byte(1)),
+            ];
+            known("multiplayer.requiredTexturePrompt.line2", looks)
+        } else {
+            known("multiplayer.texturePrompt.line2", Vec::new())
+        };
+        let message = match &offer.prompt {
+            Some(prompt) => {
+                let with = Nbt::List(vec![question, prompt.clone()]);
+                let more = vec![("with".to_owned(), with)];
+                known("multiplayer.texturePrompt.serverPrompt", more)
+            }
+            None => question,
+        };
+        flatten(&message, lang)
     }
 
     pub fn offer(&self) -> &Offer {
         &self.offer
     }
 
-    fn texts(&self) -> (&str, String) {
-        let (title, message) = if self.offer.forced {
-            (
-                "multiplayer.requiredTexturePrompt.line1",
-                "multiplayer.requiredTexturePrompt.line2",
-            )
+    fn title(&self) -> &str {
+        self.words.get(if self.offer.forced {
+            "multiplayer.requiredTexturePrompt.line1"
         } else {
-            (
-                "multiplayer.texturePrompt.line1",
-                "multiplayer.texturePrompt.line2",
-            )
-        };
-        let message = self.words.get(message);
-        let message = match &self.offer.prompt {
-            Some(prompt) => self
-                .words
-                .filled("multiplayer.texturePrompt.serverPrompt", &[message, prompt]),
-            None => message.to_string(),
-        };
-        (self.words.get(title), message)
+            "multiplayer.texturePrompt.line1"
+        })
     }
 
     /// The column's top: title, message and buttons are centred as one block.
@@ -339,36 +404,19 @@ impl Consent {
         // The same shade as behind the menus; the renderer blurs the world.
         Pause::draw_shade(ui);
         let (w, h) = ui.size();
-        let (title, message) = self.texts();
-        let forced = self.offer.forced;
         let room = (w - 50.0).max(100.0);
-        // Required packs: the warning paragraph is bold yellow (frame `pack_consent_forced`).
-        let warning = if forced {
-            message
-                .split('\n')
-                .next()
-                .map_or(0, |p| wrap(ui, p, room, true).len())
-        } else {
-            0
-        };
-        let lines: Vec<Line> = wrap(ui, &message, room, forced)
-            .into_iter()
-            .enumerate()
-            .map(|(i, line)| {
-                if i < warning {
-                    Line::new(ui, line, Weight::SemiBold, 0xffff55)
-                } else {
-                    Line::new(ui, line, Weight::Regular, WHITE)
-                }
-            })
-            .collect();
-        let title = Line::new(ui, title.to_owned(), Weight::Regular, WHITE);
-        let [title_x, message_x, row] = question_column(w, title.width, widest(&lines));
+        let title = Line::plain(ui, self.title().to_owned());
+        let mut wrapped = self.wrapped.borrow_mut();
+        if wrapped.as_ref().is_none_or(|(old, _)| *old != room) {
+            *wrapped = Some((room, wrap(ui, &self.message, room)));
+        }
+        let lines = wrapped.as_ref().map_or(&[][..], |(_, lines)| lines);
+        let [title_x, message_x, row] = question_column(w, title.width, widest(lines));
         self.lines.set(lines.len());
         self.row.set(Some(row));
         let top = Self::top((w, h), lines.len());
         title.draw(ui, title_x, top);
-        draw_message(ui, (message_x, top + LINE_H + TITLE_GAP), &lines);
+        draw_message(ui, (message_x, top + LINE_H + TITLE_GAP), lines);
         let labels = if self.offer.forced {
             ["gui.proceed", "menu.disconnect"]
         } else {
@@ -1326,12 +1374,10 @@ impl Dialog {
     /// Draws the question and returns how many lines its message took and where its buttons start.
     fn draw(&self, ui: &mut Ui, cursor: (f32, f32), words: &Words) -> (usize, Option<f32>) {
         let (w, h) = ui.size();
-        let lines: Vec<Line> = wrap(ui, &self.message(words), (w - 50.0).max(100.0), false)
-            .into_iter()
-            .map(|line| Line::new(ui, line, Weight::Regular, WHITE))
-            .collect();
+        let message = plain_spans(self.message(words));
+        let lines = wrap(ui, &message, (w - 50.0).max(100.0));
         let title = words.get(self.title()).to_owned();
-        let title = Line::new(ui, title, Weight::Regular, WHITE);
+        let title = Line::plain(ui, title);
         let [title_x, message_x, row] = if matches!(self, Self::Rejected(_)) {
             let middle = (w / 2.0).floor();
             [title.width, widest(&lines), 0.0].map(|width| middle - (width / 2.0).floor())
@@ -1657,7 +1703,7 @@ mod tests {
             url: String::new(),
             hash: String::new(),
             forced,
-            prompt: prompt.map(str::to_owned),
+            prompt: prompt.map(|text| Nbt::String(text.to_owned())),
         }
     }
 
@@ -1811,35 +1857,31 @@ mod tests {
         }
     }
 
+    fn text_of(consent: &Consent) -> String {
+        consent.message.iter().map(|s| s.text.as_str()).collect()
+    }
+
     #[test]
     fn consent_texts_are_the_real_ones() {
-        let mut offer = Offer {
-            uuid: 1,
-            url: String::new(),
-            hash: String::new(),
-            forced: true,
-            prompt: Some("Required".into()),
-        };
-        let consent = Consent::new(offer.clone(), &Lang::new());
-        let (title, message) = consent.texts();
+        let consent = Consent::new(offer(true, Some("Required")), &Lang::new());
         assert_eq!(
-            title,
+            consent.title(),
             "This server requires the use of a custom resource pack."
         );
         assert_eq!(
-            message,
+            text_of(&consent),
             "Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nRequired"
         );
-        offer.forced = false;
-        offer.prompt = None;
-        let consent = Consent::new(offer.clone(), &Lang::new());
-        let (title, message) = consent.texts();
+        let looks: Vec<_> = consent.message.iter().map(|s| (s.color, s.bold)).collect();
+        assert_eq!(looks.first(), Some(&(0xffff55, true)));
+        assert!(looks[1..].iter().all(|look| *look == (WHITE, false)));
+        let consent = Consent::new(offer(false, None), &Lang::new());
         assert_eq!(
-            title,
+            consent.title(),
             "This server recommends the use of a custom resource pack."
         );
         assert_eq!(
-            message,
+            text_of(&consent),
             "Would you like to download and install it automagically?"
         );
     }
@@ -1863,14 +1905,12 @@ mod tests {
                 url: String::new(),
                 hash: String::new(),
                 forced: true,
-                prompt: Some("100 %s".into()),
+                prompt: Some(Nbt::String("100 %s".into())),
             },
             &lang,
         );
-        assert_eq!(
-            consent.texts(),
-            ("Titel", "Frage\nVom Server: 100 %s".to_string())
-        );
+        assert_eq!(consent.title(), "Titel");
+        assert_eq!(text_of(&consent), "Frage\nVom Server: 100 %s");
         assert_eq!(Words::new(&lang).built_in("Alt"), "Alt (mitgeliefert)");
     }
 
