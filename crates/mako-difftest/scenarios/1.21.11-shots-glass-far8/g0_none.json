@@ -1,0 +1,516 @@
+{
+ "name": "g0_none",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]",
+  "gamerule random_tick_speed 0"
+ ],
+ "options": {
+  "mipmapLevels": 4,
+  "textureFiltering": 0
+ },
+ "language": "en_us",
+ "start": {
+  "x": 0.5,
+  "y": 18,
+  "z": -2.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -35,
+    7,
+    -4
+   ],
+   "to": [
+    35,
+    7,
+    61
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    -35,
+    11,
+    -4
+   ],
+   "to": [
+    -26,
+    11,
+    60
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -25,
+    11,
+    -4
+   ],
+   "to": [
+    -16,
+    11,
+    60
+   ],
+   "state": "minecraft:lime_stained_glass"
+  },
+  {
+   "from": [
+    -15,
+    11,
+    -4
+   ],
+   "to": [
+    -6,
+    11,
+    60
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -5,
+    11,
+    -4
+   ],
+   "to": [
+    4,
+    11,
+    60
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    -5,
+    12,
+    -4
+   ],
+   "to": [
+    4,
+    12,
+    60
+   ],
+   "state": "minecraft:redstone_wire[power=0,north=side,south=side,east=side,west=side]"
+  },
+  {
+   "from": [
+    5,
+    11,
+    -4
+   ],
+   "to": [
+    14,
+    11,
+    60
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    5,
+    12,
+    -4
+   ],
+   "to": [
+    14,
+    12,
+    60
+   ],
+   "state": "minecraft:tripwire[north=true,south=true,east=true,west=true]"
+  },
+  {
+   "from": [
+    14,
+    10,
+    -5
+   ],
+   "to": [
+    25,
+    10,
+    61
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    14,
+    11,
+    -5
+   ],
+   "to": [
+    14,
+    11,
+    61
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    25,
+    11,
+    -5
+   ],
+   "to": [
+    25,
+    11,
+    61
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    15,
+    11,
+    -5
+   ],
+   "to": [
+    24,
+    11,
+    -5
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    15,
+    11,
+    61
+   ],
+   "to": [
+    24,
+    11,
+    61
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    15,
+    11,
+    -4
+   ],
+   "to": [
+    24,
+    11,
+    60
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    25,
+    11,
+    -4
+   ],
+   "to": [
+    34,
+    11,
+    60
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    17,
+    -3
+   ],
+   "to": [
+    0,
+    17,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "setblock -20 17 -3 minecraft:barrier",
+    "tp @p -19.5 18.0 -2.5 0 12"
+   ]
+  },
+  {
+   "tick": 452,
+   "commands": [
+    "tp @p -19.5 18.0 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 464,
+   "commands": [
+    "setblock -10 17 -3 minecraft:barrier",
+    "tp @p -9.5 18.0 -2.5 0 12"
+   ]
+  },
+  {
+   "tick": 476,
+   "commands": [
+    "tp @p -9.5 18.0 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 488,
+   "commands": [
+    "setblock 0 17 -3 minecraft:barrier",
+    "tp @p 0.5 18.0 -2.5 0 12"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "tp @p 0.5 18.0 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 512,
+   "commands": [
+    "setblock 10 17 -3 minecraft:barrier",
+    "tp @p 10.5 18.0 -2.5 0 12"
+   ]
+  },
+  {
+   "tick": 524,
+   "commands": [
+    "tp @p 10.5 18.0 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 536,
+   "commands": [
+    "setblock 20 17 -3 minecraft:barrier",
+    "tp @p 20.5 18.0 -2.5 0 12"
+   ]
+  },
+  {
+   "tick": 548,
+   "commands": [
+    "tp @p 20.5 18.0 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 560,
+   "commands": [
+    "setblock 0 57 28 minecraft:barrier",
+    "tp @p 0.5 58.0 28.5 0 90"
+   ]
+  },
+  {
+   "tick": 572,
+   "commands": [
+    "setblock 0 97 28 minecraft:barrier",
+    "tp @p 0.5 98.0 28.5 0 90"
+   ]
+  },
+  {
+   "tick": 584,
+   "commands": [
+    "setblock 0 57 -16 minecraft:barrier",
+    "tp @p 0.5 58.0 -15.5 0 50"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 440,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "1n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "1h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "2n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "2h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "3n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "3h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "4n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "4h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "5n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "5h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "t50"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "t90"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0,
+   "screenshot": "u50"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
