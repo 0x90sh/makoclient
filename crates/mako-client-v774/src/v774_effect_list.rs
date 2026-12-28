@@ -49,7 +49,7 @@ pub struct EffectList {
 impl EffectList {
     /// Whether the list has a place right of a panel ending at `panel_right`.
     pub fn fits(panel_right: f32, screen_width: f32) -> bool {
-        screen_width - panel_right - GAP >= BOX
+        room(panel_right, screen_width) >= BOX
     }
 
     /// Takes the player's effects, in the order they are listed. Those whose HUD icon is
@@ -116,7 +116,7 @@ impl EffectList {
         mouse: (f32, f32),
     ) -> Option<usize> {
         let x = panel_right + GAP;
-        let room = ui.size().0 - x;
+        let room = room(panel_right, ui.size().0);
         if room < BOX {
             return None;
         }
@@ -179,6 +179,12 @@ impl EffectList {
         };
         draw_tooltip(ui, &[line(&row.name), line(&row.time)], mouse);
     }
+}
+
+/// What is left for the list. The real client counts the last GUI pixel of the screen whole, though
+/// only a part of it is seen (oracle run 52340249219, `tooltip_scale3`: 1280 pixels at scale 3).
+fn room(panel_right: f32, screen_width: f32) -> f32 {
+    screen_width.ceil() - panel_right - GAP
 }
 
 fn step(count: usize) -> f32 {
@@ -267,6 +273,15 @@ mod tests {
             show_icon: true,
             show_particles: true,
         }
+    }
+
+    /// "Fire Resistance" is 78 wide and stands whole beside the inventory there.
+    #[test]
+    fn a_part_of_a_gui_pixel_is_room_for_a_name() {
+        let limit = room(301.0, 1280.0 / 3.0) - RIGHT_MARGIN - TEXT_EXTRA;
+        assert_eq!(limit, 78.0);
+        assert!(!EffectList::fits(301.0, 334.0));
+        assert!(EffectList::fits(301.0, 334.5));
     }
 
     #[test]
