@@ -45,3 +45,19 @@ jobs:
             .local/launcher-windows/MakoClient-Dev-*-setup.exe
             .local/launcher-windows/MakoClient-Dev-*.zip
           retention-days: 14
+
+  smoke:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dev-windows-x64
+          path: dev
+      - name: The launcher stays open
+        shell: pwsh
+        run: |
+          Expand-Archive dev/MakoClient-Dev-*.zip -DestinationPath dev/portable
+          ./tools/smoke-launcher.ps1 dev/portable/mako-launcher.exe
