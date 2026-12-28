@@ -1004,18 +1004,23 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
                 Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
             );
     }
+    plain_name(entity).is_some_and(is_upside_down_name)
+}
+
+/// The name an entity was given, when it is a plain text.
+pub fn plain_name(entity: &mako_world_v774::Entity) -> Option<&str> {
     let Some(EntityDataValue::OptionalComponent(Some(name))) =
         entity.metadata.get(&META_CUSTOM_NAME)
     else {
-        return false;
+        return None;
     };
     match name.as_ref() {
-        Nbt::String(text) => is_upside_down_name(text),
-        Nbt::Compound(_) => {
-            matches!(name.get("text"), Some(Nbt::String(text)) if is_upside_down_name(text))
-                && name.get("extra").is_none()
-        }
-        _ => false,
+        Nbt::String(text) => Some(text),
+        Nbt::Compound(_) if name.get("extra").is_none() => match name.get("text") {
+            Some(Nbt::String(text)) => Some(text),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -4042,11 +4047,8 @@ impl EntitiesV774Client {
         }
         if body != Body::Shown && !outline::leaves_out_body(entity, name) {
             mesh.push_outline_only(&self.quads, false, slot, tex_size);
-            // The wool of an invisible sheep has its part in the outline, the clothes of a stray,
-            // bogged or drowned have not (`1.21.11-shots-glow/18_hidden_layers`).
-            if let Some(wool) = mob_overlay_slot(index).filter(|_| name == "minecraft:sheep") {
-                mesh.push_outline_only(&self.quads, true, wool, tex_size);
-            }
+            // The clothes of a stray, bogged or drowned have no part in it
+            // (`1.21.11-shots-glow/18_hidden_layers`).
         }
         match body {
             Body::Shown if outline::leaves_out_body(entity, name) => {
