@@ -1,5 +1,5 @@
 {
- "name": "bundle_warmup",
+ "name": "warmup",
  "combat": true,
  "wire": true,
  "all_packets": true,
