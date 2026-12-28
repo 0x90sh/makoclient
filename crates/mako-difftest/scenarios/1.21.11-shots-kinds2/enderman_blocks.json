@@ -1,0 +1,66 @@
+{
+ "name": "enderman_blocks",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:enderman -6.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:grass_block\"}}",
+    "summon minecraft:enderman -4.6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:fern\"}}",
+    "summon minecraft:enderman -2.7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:oak_leaves\"}}",
+    "summon minecraft:enderman -0.8 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:podzol\"}}",
+    "summon minecraft:enderman 1.1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:vine\"}}",
+    "summon minecraft:enderman 3.0 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman 4.9 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:lily_pad\"}}",
+    "summon minecraft:enderman 6.8 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:sugar_cane\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

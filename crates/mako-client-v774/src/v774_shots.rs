@@ -6936,6 +6936,14 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(17, EntityDataValue::Int(v)));
             }
         }
+        "minecraft:salmon" => {
+            let size = match nbt_text(line, "type:") {
+                Some("small") => 0,
+                Some("large") => 2,
+                _ => 1,
+            };
+            out.push(entry(17, EntityDataValue::Int(size)));
+        }
         "minecraft:pufferfish" => {
             if let Some(v) = nbt_number(line, "PuffState:") {
                 out.push(entry(17, EntityDataValue::Int(v)));
