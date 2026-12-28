@@ -1,0 +1,76 @@
+{
+ "name": "cross_sides",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:block_display -3.85 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[0f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.75 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[45f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -1.65 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[90f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -0.55 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[135f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.55 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[180f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 1.65 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[225f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.75 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[270f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 3.85 4 5 {block_state:{Name:\"minecraft:poppy\"},Rotation:[315f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.0 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[0f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -3.58 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[45f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.15 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[90f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -0.71 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[135f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.72 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[180f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.15 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[225f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 3.58 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[270f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.01 4 7.5 {block_state:{Name:\"minecraft:sugar_cane\"},Rotation:[315f,0f],transformation:{translation:[-0.5f,0f,-0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
