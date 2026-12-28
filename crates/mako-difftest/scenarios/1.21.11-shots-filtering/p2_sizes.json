@@ -1,0 +1,71 @@
+{
+ "name": "p2_sizes",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_particles": true,
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal",
+    "summon minecraft:enderman 0.5 8 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:2d}]}",
+    "summon minecraft:glow_squid 6.5 8 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Age:-24000}",
+    "summon minecraft:wither 10.5 8 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:blaze 10.5 8 -2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:2d}]}",
+    "summon minecraft:phantom 6.5 8 -8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,size:4}",
+    "summon minecraft:endermite 0.5 8 -10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:3d}]}",
+    "summon minecraft:phantom -5.5 8 -8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:2d}]}",
+    "summon minecraft:glow_squid -9.5 8 -2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:2d}]}",
+    "summon minecraft:glow_squid -9.5 8 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,DarkTicksRemaining:300}",
+    "summon minecraft:enderman -5.5 8 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,attributes:[{id:\"minecraft:scale\",base:0.5d}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0
+  }
+ ]
+}
