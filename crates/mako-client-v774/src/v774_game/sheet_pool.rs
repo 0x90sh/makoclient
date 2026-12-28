@@ -41,6 +41,12 @@ impl Block {
     fn row(&self) -> u64 {
         (u64::MAX >> (ACROSS - self.size[0])) << self.at[0]
     }
+
+    fn meets(&self, other: &Self) -> bool {
+        (0..2).all(|i| {
+            self.at[i] < other.at[i] + other.size[i] && other.at[i] < self.at[i] + self.size[i]
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -109,28 +115,74 @@ impl SheetPool {
         true
     }
 
+    /// How near the nearest user of a texture is that is in view.
+    pub fn rank(&self, key: &str) -> Option<u32> {
+        let held = self.held.get(key)?;
+        (held.used == self.frame).then_some(held.rank)
+    }
+
     /// Gives a texture of `size` a place that is in use in this frame, and says at which pixel of the
-    /// sheet it starts. `None` when nearer ones leave no room for it.
+    /// sheet it starts. `None` when nearer ones leave no room for it; then nothing has moved.
     pub fn insert(&mut self, key: &str, size: [u32; 2], rank: u32) -> Option<[u32; 2]> {
+        let frame = self.frame;
+        self.place(key, size, rank, |held| {
+            held.used < frame || held.rank > rank
+        })
+    }
+
+    /// Like `insert`, but only what was not in view for more than `idle` frames makes room.
+    pub fn insert_beside(
+        &mut self,
+        key: &str,
+        size: [u32; 2],
+        rank: u32,
+        idle: u64,
+    ) -> Option<[u32; 2]> {
+        let frame = self.frame;
+        self.place(key, size, rank, |held| held.used + idle < frame)
+    }
+
+    fn place(
+        &mut self,
+        key: &str,
+        size: [u32; 2],
+        rank: u32,
+        may_go: impl Fn(&Held) -> bool,
+    ) -> Option<[u32; 2]> {
         if size.iter().any(|&side| side == 0 || side > LARGEST) {
             return None;
         }
-        self.remove(key);
         let tiles = size.map(|side| side.div_ceil(TILE));
-        let block = loop {
-            if let Some(block) = self.free(tiles) {
-                break block;
-            }
-            let gone = self
+        // First on paper: nobody goes before it is sure that there is room.
+        let mut rows = self.rows.clone();
+        if let Some(own) = self.held.get(key) {
+            mark(&mut rows, own.block, false);
+        }
+        let mut block = free(&rows, tiles);
+        if block.is_none() {
+            let mut gone: Vec<_> = self
                 .held
                 .iter()
-                .filter(|(_, held)| held.used < self.frame || held.rank > rank);
-            let (last, _) =
-                gone.min_by_key(|(key, held)| (held.used, u32::MAX - held.rank, *key))?;
-            let last = last.clone();
-            self.remove(&last);
-        };
-        self.mark(block, true);
+                .filter(|(other, held)| &***other != key && may_go(held))
+                .map(|(other, held)| (held.used, u32::MAX - held.rank, other, held.block))
+                .collect();
+            gone.sort_unstable_by_key(|&(used, near, other, _)| (used, near, other));
+            for (.., out) in gone {
+                mark(&mut rows, out, false);
+                block = free(&rows, tiles);
+                if block.is_some() {
+                    break;
+                }
+            }
+        }
+        let block = block?;
+        self.held
+            .retain(|other, held| &**other != key && !held.block.meets(&block));
+        self.hold(key, block, size, rank);
+        Some(self.pixel(block))
+    }
+
+    fn hold(&mut self, key: &str, block: Block, size: [u32; 2], rank: u32) {
         let used = self.frame;
         let held = Held {
             block,
@@ -139,48 +191,55 @@ impl SheetPool {
             rank,
         };
         self.held.insert(key.into(), held);
+        self.rows.fill(0);
+        for held in self.held.values() {
+            mark(&mut self.rows, held.block, true);
+        }
+    }
+
+    fn pixel(&self, block: Block) -> [u32; 2] {
         let [x, y] = cell_origin(self.first);
-        Some([x + block.at[0] * TILE, y + block.at[1] * TILE])
+        [x + block.at[0] * TILE, y + block.at[1] * TILE]
     }
 
     pub fn remove(&mut self, key: &str) {
         if let Some(held) = self.held.remove(key) {
-            self.mark(held.block, false);
+            mark(&mut self.rows, held.block, false);
         }
     }
+}
 
-    /// The first free rectangle. It starts at a multiple of its size, and large ones are looked for from
-    /// the other end, so that small textures leave whole blocks free for them.
-    fn free(&self, size: [u32; 2]) -> Option<Block> {
-        let [across, down] = size.map(|side| side.next_power_of_two().min(8));
-        let starts = STARTS[across.trailing_zeros() as usize];
-        let steps = self.rows.len() / down as usize;
-        for step in 0..steps {
-            let large = across.max(down) > 2;
-            let step = if large { steps - 1 - step } else { step };
-            let y = step * down as usize;
-            let rows = &self.rows[y..y + size[1] as usize];
-            let mut free = !rows.iter().fold(0, |taken, row| taken | row);
-            for _ in 1..size[0] {
-                free &= free >> 1;
-            }
-            free &= starts;
-            if free != 0 {
-                let at = [free.trailing_zeros(), y as u32];
-                return Some(Block { at, size });
-            }
+/// The first free rectangle. It starts at a multiple of its size, and large ones are looked for from
+/// the other end, so that small textures leave whole blocks free for them.
+fn free(taken: &[u64], size: [u32; 2]) -> Option<Block> {
+    let [across, down] = size.map(|side| side.next_power_of_two().min(8));
+    let starts = STARTS[across.trailing_zeros() as usize];
+    let steps = taken.len() / down as usize;
+    for step in 0..steps {
+        let large = across.max(down) > 2;
+        let step = if large { steps - 1 - step } else { step };
+        let y = step * down as usize;
+        let rows = &taken[y..y + size[1] as usize];
+        let mut free = !rows.iter().fold(0, |taken, row| taken | row);
+        for _ in 1..size[0] {
+            free &= free >> 1;
         }
-        None
+        free &= starts;
+        if free != 0 {
+            let at = [free.trailing_zeros(), y as u32];
+            return Some(Block { at, size });
+        }
     }
+    None
+}
 
-    fn mark(&mut self, block: Block, taken: bool) {
-        let [y, down] = [block.at[1], block.size[1]].map(|v| v as usize);
-        for row in &mut self.rows[y..y + down] {
-            if taken {
-                *row |= block.row();
-            } else {
-                *row &= !block.row();
-            }
+fn mark(rows: &mut [u64], block: Block, taken: bool) {
+    let [y, down] = [block.at[1], block.size[1]].map(|v| v as usize);
+    for row in &mut rows[y..y + down] {
+        if taken {
+            *row |= block.row();
+        } else {
+            *row &= !block.row();
         }
     }
 }
@@ -302,6 +361,25 @@ mod tests {
                 "frame {frame}"
             );
         }
+    }
+
+    #[test]
+    fn who_finds_no_room_takes_none() {
+        let mut pool = SheetPool::new(0, COLUMNS);
+        pool.begin();
+        for n in 0..64 {
+            assert!(pool.insert(&key(n), [64, 64], n as u32).is_some());
+        }
+        // Only a few of them are farther away: not enough for a large one.
+        assert!(pool.insert("large", [256, 128], 60).is_none());
+        assert!((0..64).all(|n| pool.get(&key(n)).is_some()));
+        // One that takes less leaves the rest of its place to others.
+        assert!(pool.insert(&key(5), [32, 32], 5).is_some());
+        for n in 0..3 {
+            assert!(pool.insert_beside(&key(100 + n), [32, 32], 99, 0).is_some());
+        }
+        assert!(pool.insert_beside("late", [32, 32], 0, 0).is_none());
+        assert!((0..64).all(|n| pool.get(&key(n)).is_some()));
     }
 
     #[test]
