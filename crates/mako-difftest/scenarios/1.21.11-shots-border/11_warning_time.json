@@ -1,0 +1,42 @@
+{
+ "name": "11_warning_time",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "worldborder center 0 0", "worldborder set 59999968", "worldborder warning distance 5", "worldborder warning time 15", "worldborder damage amount 0.2"],
+ "start": {"x": 30.5, "y": 4.0, "z": 0.5, "yaw": 90.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [20, 3, -12], "to": [60, 3, 12], "state": "minecraft:white_concrete"},
+  {"from": [20, 4, -12], "to": [20, 24, 12], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["worldborder warning distance 0", "worldborder warning time 0", "worldborder damage amount 0"]},
+  {"tick": 120, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 15", "worldborder center -460 0", "worldborder set 1000", "worldborder set 0 1000", "tp @p 20 4 0.5 90 0"]},
+  {"tick": 124, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 15", "worldborder center -460 0", "worldborder set 1000", "worldborder set 0 1000", "tp @p 26 4 0.5 90 0"]},
+  {"tick": 128, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 15", "worldborder center -460 0", "worldborder set 1000", "worldborder set 0 1000", "tp @p 30 4 0.5 90 0"]},
+  {"tick": 132, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 15", "worldborder center -460 0", "worldborder set 1000", "worldborder set 0 1000", "tp @p 33 4 0.5 90 0"]},
+  {"tick": 136, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 15", "worldborder center -460 0", "worldborder set 1000", "worldborder set 0 1000", "tp @p 36 4 0.5 90 0"]},
+  {"tick": 140, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 15", "worldborder center -460 0", "worldborder set 1000", "worldborder set 0 1000", "tp @p 39 4 0.5 90 0"]},
+  {"tick": 144, "commands": ["worldborder set 1000", "worldborder set 992 8", "tp @p 30 4 0.5 90 0"]},
+  {"tick": 148, "commands": ["worldborder set 1000", "worldborder set 2000 1000", "tp @p 30 4 0.5 90 0"]},
+  {"tick": 152, "commands": ["worldborder center 0 0", "worldborder set 59999968", "worldborder warning distance 5", "worldborder warning time 15", "worldborder damage amount 0.2"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "yaw": 90.0, "pitch": 0.0},
+  {"ticks": 20, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "none"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "t200"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "t140"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "t100"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "t070"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "t040"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "t010"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "near_target"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0, "screenshot": "grows"},
+  {"ticks": 4, "keys": "", "yaw": 90.0, "pitch": 0.0}
+ ]
+}
