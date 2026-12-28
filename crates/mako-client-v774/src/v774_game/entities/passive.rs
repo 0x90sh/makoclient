@@ -431,7 +431,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "strider" => look.flag = flag(18),
         "armadillo" => {
-            look.flag = matches!(meta(17), Some(V::ArmadilloState(1 | 2)));
+            if let Some(V::ArmadilloState(state)) = meta(17) {
+                look.deed = *state;
+            }
         }
         "parrot" => {
             look.variant = int(19).unwrap_or(0).clamp(0, 4) as u8;
@@ -529,6 +531,9 @@ impl EntitiesV774Client {
         look.flap = mood.flap;
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
         look.idle = mood.idle;
+        if let Some(deed) = mood.deed {
+            (look.deed, look.deed_for) = deed;
+        }
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
         let panda = mood.panda;

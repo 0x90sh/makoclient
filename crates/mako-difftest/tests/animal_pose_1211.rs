@@ -136,6 +136,8 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 creep: number_of("crouchAmount"),
                 ask: number_of("headRollAngle") / (0.11 * PI),
                 hop: number_of("jumpCompletion"),
+                deed: number_of("deed") as i32,
+                deed_for: number_of("deedFor"),
                 ram: number_of("rammingXHeadRot") / FRAC_PI_6,
                 flap: if kind == "minecraft:chicken" {
                     (number_of("flap").sin() + 1.0) * number_of("flapSpeed")
@@ -230,7 +232,13 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     })
                     .into_iter()
                     .fold(0.0, f32::max);
-                let place = format!("{kind} {part} tick {}", tick["tick"]);
+                // Rolling out turns parts by 1000 degrees a second, and the real client counts whole
+                // milliseconds.
+                let fast = match (kind, look.deed) {
+                    ("minecraft:armadillo", 3) => "rolling out: ",
+                    _ => "",
+                };
+                let place = format!("{fast}{kind} {part} tick {}", tick["tick"]);
                 match worst.iter_mut().find(|(_, at)| {
                     at.rsplit_once(" tick").map(|(at, _)| at)
                         == place.rsplit_once(" tick").map(|(at, _)| at)
@@ -246,6 +254,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     worst.sort_by(|a, b| b.0.total_cmp(&a.0));
     // The walks that are lines between fitted points are off by a little more.
     let allowed = |place: &str| match place.split(' ').next() {
+        Some("rolling") => 0.35,
         Some("minecraft:creaking") => 0.2,
         Some("minecraft:frog" | "minecraft:bat") => 0.1,
         Some("minecraft:sniffer" | "minecraft:armadillo" | "minecraft:camel") => 0.15,
@@ -376,6 +385,13 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
+}
+
+/// Croaking, tongue and jump of a frog and the rolling up and out of an armadillo, grown up and as a baby
+/// (`1.21.11-model-poses/po_frog`, `po_armadillo`, oracle run 52347594060).
+#[test]
+fn frogs_and_armadillos_do_what_the_real_ones_do() -> Result {
+    check("12_frogs_armadillos.json")
 }
 
 #[test]

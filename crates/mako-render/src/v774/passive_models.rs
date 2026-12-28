@@ -13,6 +13,7 @@ use glam::{Mat4, Vec3};
 
 use super::animal_poses::{self, Act, Rig};
 use super::by_name::ByName;
+use super::deeds;
 use super::ghast_nautilus::NautilusPart;
 use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, joint_matrix, push_cube};
 use super::young::{self, Young};
@@ -39,6 +40,8 @@ pub const STATE_B: u8 = 32;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PAnim {
     Static,
+    /// A frog's vocal sac or tongue: it is stretched while the frog uses it.
+    Frog,
     /// The head follows the look direction (replaces the part's angles).
     Look,
     /// The look direction is added to the part's own angles (a horse's head group).
@@ -209,6 +212,10 @@ pub struct Look {
     pub ram: f32,
     /// How far a rabbit's hop has gone, 0 to 1.
     pub hop: f32,
+    /// What a frog or an armadillo does, as the server numbers its poses (entity data 6) and states (17),
+    /// and for how many seconds.
+    pub deed: i32,
+    pub deed_for: f32,
     /// The seconds since a camel began to sway, 4 when it has ended.
     pub idle: f32,
     /// How far a parrot has its wings up, 0 to 2.
@@ -283,6 +290,8 @@ impl Default for Look {
             ask: 0.0,
             ram: 0.0,
             hop: 0.0,
+            deed: 0,
+            deed_for: 0.0,
             idle: 0.0,
             flap: 0.0,
             lie: 0.0,
@@ -537,6 +546,9 @@ impl PModel {
             if part.scale != [1.0; 3] {
                 mats[i] *= Mat4::from_scale(Vec3::from(part.scale));
             }
+            if part.anim == PAnim::Frog {
+                mats[i] *= Mat4::from_scale(deeds::frog_stretch(part.name, look));
+            }
             if let PAnim::Nautilus(part) = part.anim {
                 let stretch = part.stretch(pose.age, pose.limb_swing, pose.limb_amount);
                 mats[i] *= Mat4::from_scale(stretch);
@@ -600,7 +612,7 @@ fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
     for (i, part) in parts.iter().enumerate() {
         let a = &mut joints[i].angles;
         match part.anim {
-            PAnim::Static => {}
+            PAnim::Static | PAnim::Frog => {}
             PAnim::Look => {
                 a.y = pose.head_yaw.to_radians();
                 a.x = pose.head_pitch.to_radians();

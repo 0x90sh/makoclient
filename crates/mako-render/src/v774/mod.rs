@@ -5,6 +5,7 @@ pub mod block_things;
 mod by_name;
 pub mod clouds;
 pub mod conduit;
+mod deeds;
 pub mod dev_pose;
 pub mod dragon;
 pub mod end_crystal;

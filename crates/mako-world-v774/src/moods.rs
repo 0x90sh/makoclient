@@ -12,6 +12,8 @@ use crate::panda::{Panda, PandaMood};
 use crate::squid::{STROKES, Swim};
 
 const FOX_FLAGS: u8 = 18;
+const POSE: u8 = 6;
+const ARMADILLO_STATE: u8 = 17;
 const FOX_CREEPS: i8 = 4;
 const FOX_ASKS: i8 = 8;
 const CREEP_STEP: f32 = 0.2;
@@ -99,6 +101,9 @@ pub enum MoodKind {
     Horse,
     Shulker,
     Squid,
+    /// What it does stands in its pose.
+    Frog,
+    Armadillo,
 }
 
 impl MoodKind {
@@ -121,6 +126,8 @@ impl MoodKind {
             "minecraft:shulker" => Self::Shulker,
             "minecraft:squid" | "minecraft:glow_squid" => Self::Squid,
             "minecraft:camel" | "minecraft:camel_husk" => Self::Camel,
+            "minecraft:frog" => Self::Frog,
+            "minecraft:armadillo" => Self::Armadillo,
             _ => return None,
         })
     }
@@ -156,6 +163,8 @@ pub struct Moods {
     idle: Option<u32>,
     idle_for: u32,
     panda: Option<Box<Panda>>,
+    /// The pose of a frog or the state of an armadillo, and the ticks since it began.
+    deed: Option<(i32, u32)>,
     noise: u32,
 }
 
@@ -198,6 +207,8 @@ pub struct Mood {
     pub roll: f32,
     pub yaw: f32,
     pub panda: PandaMood,
+    /// The pose of a frog or the state of an armadillo, by the server's number, and the seconds since it began.
+    pub deed: Option<(i32, f32)>,
 }
 
 impl Moods {
@@ -235,6 +246,7 @@ impl Moods {
             idle: None,
             idle_for: 0,
             panda: (kind == MoodKind::Panda).then(Box::default),
+            deed: None,
             noise,
         }
     }
@@ -331,7 +343,29 @@ impl Moods {
                 }
             }
             MoodKind::Camel => self.tick_camel(),
+            MoodKind::Frog => {
+                let pose = match entity.metadata.get(&POSE) {
+                    Some(EntityDataValue::Pose(pose)) => *pose,
+                    _ => 0,
+                };
+                self.tick_deed(pose, 1);
+            }
+            MoodKind::Armadillo => {
+                let state = match entity.metadata.get(&ARMADILLO_STATE) {
+                    Some(EntityDataValue::ArmadilloState(state)) => *state,
+                    _ => 0,
+                };
+                self.tick_deed(state, 0);
+            }
         }
+    }
+
+    /// The first tick that sees a new pose or state is number `first` of its motion.
+    fn tick_deed(&mut self, now: i32, first: u32) {
+        self.deed = Some(match self.deed {
+            Some((before, ticks)) if before == now => (now, ticks.saturating_add(1)),
+            _ => (now, first),
+        });
     }
 
     /// A camel sways from its first tick on.
@@ -450,6 +484,9 @@ impl Moods {
             lid: self.lid.at(t),
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
+            deed: self
+                .deed
+                .map(|(deed, ticks)| (deed, (ticks as f32 + t) / 20.0)),
         }
     }
 }
@@ -502,6 +539,25 @@ mod tests {
         assert!(pauses.len() > 150);
         assert_eq!(pauses.iter().min(), Some(&0));
         assert_eq!(pauses.iter().max(), Some(&39));
+    }
+
+    /// The packet of tick 31 made the recorded frog move from 31.0 on, the one of tick 32 the armadillo from
+    /// 33.0 (`po_frog` and `po_armadillo`, oracle run 52347594060): the first tick after it is number 1 or 0.
+    #[test]
+    fn a_pose_counts_from_the_recorded_tick() {
+        let mut frog = Moods::new(MoodKind::Frog, 1);
+        let mut armadillo = Moods::new(MoodKind::Armadillo, 1);
+        for _ in 0..5 {
+            frog.tick_deed(0, 1);
+            armadillo.tick_deed(0, 0);
+        }
+        for tick in 1..4 {
+            frog.tick_deed(8, 1);
+            armadillo.tick_deed(1, 0);
+            let half = tick as f32 + 0.5;
+            assert_eq!(frog.sample(0.5).deed, Some((8, half / 20.0)));
+            assert_eq!(armadillo.sample(0.5).deed, Some((1, (half - 1.0) / 20.0)));
+        }
     }
 
     /// The recorded tail and spikes of `1.21.11-model-moves/c_guardians` (oracle run 52124889723):

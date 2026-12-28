@@ -607,7 +607,8 @@ pub fn tadpole(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 /// A frog's walk: 1.25 seconds over 16.7 units of walking, full at two fifths of a run. Straight
 /// lines between the points went through 159 recorded frames within 0.2 degrees
 /// (`1.21.11-model-animals/04_moves`, oracle run 52126931690). Its head never turns.
-pub fn frog(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
+pub fn frog(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    super::deeds::frog(rig, look);
     let amount = (pose.limb_amount * 2.5).min(1.0);
     if amount <= 0.0 {
         return;

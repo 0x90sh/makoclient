@@ -8,19 +8,20 @@ use std::f32::consts::PI;
 use glam::{Mat4, Vec3};
 
 use super::animal_poses::Rig;
+use super::deeds;
 use super::mob_models::MobPose;
 use super::passive_models::Look;
 use super::young;
 
 /// A point of a motion: seconds, the value there, and whether the way to it is smooth or a line.
 #[derive(Debug, Clone, Copy)]
-struct Key {
+pub(super) struct Key {
     at: f32,
     value: f32,
     smooth: bool,
 }
 
-const fn line(at: f32, value: f32) -> Key {
+pub(super) const fn line(at: f32, value: f32) -> Key {
     Key {
         at,
         value,
@@ -28,7 +29,7 @@ const fn line(at: f32, value: f32) -> Key {
     }
 }
 
-const fn smooth(at: f32, value: f32) -> Key {
+pub(super) const fn smooth(at: f32, value: f32) -> Key {
     Key {
         at,
         value,
@@ -37,15 +38,15 @@ const fn smooth(at: f32, value: f32) -> Key {
 }
 
 /// A part, what of it moves, and how.
-type Turn = (&'static str, usize, &'static [Key]);
+pub(super) type Turn = (&'static str, usize, &'static [Key]);
 
 /// Pixels along the axes, then degrees about them.
-const X: usize = 0;
-const Y: usize = 1;
-const Z: usize = 2;
-const PITCH: usize = 3;
+pub(super) const X: usize = 0;
+pub(super) const Y: usize = 1;
+pub(super) const Z: usize = 2;
+pub(super) const PITCH: usize = 3;
 const YAW: usize = 4;
-const ROLL: usize = 5;
+pub(super) const ROLL: usize = 5;
 
 /// The value at `seconds`. A smooth way is the cubic through the two keys before and the two after.
 fn value(keys: &[Key], seconds: f32) -> f32 {
@@ -69,7 +70,7 @@ fn value(keys: &[Key], seconds: f32) -> f32 {
         + (3.0 * b - a - 3.0 * c + d) * t * t * t)
 }
 
-fn play(rig: &mut Rig<'_>, turns: &[Turn], seconds: f32, amount: f32) {
+pub(super) fn play(rig: &mut Rig<'_>, turns: &[Turn], seconds: f32, amount: f32) {
     for (part, axis, keys) in turns {
         let by = value(keys, seconds) * amount;
         rig.with(part, |joint| match *axis {
@@ -104,9 +105,10 @@ pub(super) fn sniffer(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 }
 
 /// 1.4583 seconds over 1.8 units, full at two fifths of a run.
-pub(super) fn armadillo(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
+pub(super) fn armadillo(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     let seconds = (pose.limb_swing * 0.825).rem_euclid(1.4583);
     play(rig, &ARMADILLO, seconds, (pose.limb_amount * 2.5).min(1.0));
+    deeds::armadillo(rig, look);
 }
 
 /// The whole camel rolls about the origin of its model, which is so many blocks above its feet.

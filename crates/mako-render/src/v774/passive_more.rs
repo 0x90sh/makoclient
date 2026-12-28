@@ -5,6 +5,7 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
 use super::animal_poses;
+use super::deeds;
 use super::mob_models::Baby;
 use super::passive_models::{
     BASE, DECOR, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A,
@@ -155,8 +156,10 @@ const FROG_LEG_L: [Cube; 1] = [c([14.0, 25.0], [-1.0, 0.0, -2.0], [3.0, 3.0, 4.0
 const FROG_LEG_R: [Cube; 1] = [c([0.0, 25.0], [-2.0, 0.0, -2.0], [3.0, 3.0, 4.0])];
 const FROG_FOOT_L: [Cube; 1] = [c([2.0, 32.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
 const FROG_FOOT_R: [Cube; 1] = [c([18.0, 32.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
+const FROG_SAC: [Cube; 1] = [c([26.0, 5.0], [-3.5, 0.0, -3.0], [7.0, 2.0, 3.0])];
+const FROG_TONGUE: [Cube; 1] = [c([17.0, 13.0], [-2.0, 0.0, -7.0], [4.0, 0.0, 7.0])];
 
-static FROG_PARTS: [PPart; 12] = [
+static FROG_PARTS: [PPart; 14] = [
     pp("body", &FROG_BODY, [0.0, 22.0, 4.0]),
     pp("head", &FROG_HEAD, [0.0, -2.0, -1.0]).of(0),
     pp("right_eye", &FROG_EYE_R, [-2.0, -3.0, -4.5]).of(1),
@@ -169,6 +172,13 @@ static FROG_PARTS: [PPart; 12] = [
     pp("left_foot", &FROG_FOOT_L, [2.0, 3.0, 0.0]).of(8),
     pp("right_leg", &FROG_LEG_R, [-3.5, 21.0, 4.0]),
     pp("right_foot", &FROG_FOOT_R, [-2.0, 3.0, 0.0]).of(10),
+    pp("croaking_body", &FROG_SAC, [0.0, -1.0, -5.0])
+        .of(0)
+        .mask(STATE_A)
+        .anim(PAnim::Frog),
+    pp("tongue", &FROG_TONGUE, [0.0, -1.01, 1.0])
+        .of(0)
+        .anim(PAnim::Frog),
 ];
 
 fn frog_layers(look: &Look, out: &mut Layers) {
@@ -177,7 +187,13 @@ fn frog_layers(look: &Look, out: &mut Layers) {
         2 => tex!("frog/warm_frog.png"),
         _ => tex!("frog/temperate_frog.png"),
     };
-    out.push(Layer::base(path, [48, 48]));
+    // The vocal sac is only there while it croaks.
+    let mask = if look.deed == deeds::CROAKS {
+        BASE | STATE_A
+    } else {
+        BASE
+    };
+    out.push(Layer::base(path, [48, 48]).on(mask, 0.0));
 }
 
 // net: turtle/big_sea_turtle.png
@@ -649,8 +665,8 @@ static ARMADILLO_PARTS: [PPart; 14] = [
 ];
 
 fn armadillo_layers(look: &Look, out: &mut Layers) {
-    // Rolled up (entity data 17 is 1 or 2) only the ball is drawn.
-    let mask = if look.flag { STATE_A } else { BASE };
+    // Rolled up only the ball is drawn.
+    let mask = if deeds::is_ball(look) { STATE_A } else { BASE };
     out.push(Layer::base(tex!("armadillo.png"), [64, 64]).on(mask, 0.0));
 }
 
