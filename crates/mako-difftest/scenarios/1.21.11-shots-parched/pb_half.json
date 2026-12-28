@@ -1,0 +1,110 @@
+{
+ "name": "pb_half",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    9,
+    -4
+   ],
+   "to": [
+    8,
+    9,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    7,
+    7
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    0,
+    8,
+    1
+   ],
+   "to": [
+    1,
+    8,
+    1
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:parched 1.4 4 2.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],Tags:[\"m\",\"parched\"]}",
+    "summon minecraft:bogged -0.4 4 2.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[140f,0f],Tags:[\"m\",\"bogged\"]}"
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "m",
+     "index": 15,
+     "value": "5"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "angry"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
