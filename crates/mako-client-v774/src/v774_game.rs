@@ -86,6 +86,7 @@ use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
+use crate::v774_demo;
 use crate::v774_dialog::Dialogs;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
@@ -4378,6 +4379,21 @@ impl Game {
                 }
                 if let Some(sound) = v774_elder::curse_sound(&event, self.local.feet()) {
                     self.sounds.play(sound);
+                }
+                let (feet, eye) = (self.local.feet(), self.local.eye().to_array());
+                if let Some(sound) = crate::v774_game_events::sound(&event, feet, eye) {
+                    self.sounds.play(sound);
+                }
+                if let Some(line) = crate::v774_game_events::message(&event) {
+                    self.chat.system(&line, false, Instant::now());
+                }
+                if let Some(line) = v774_demo::hint(&event, self.chat.lang(), &self.options.keys) {
+                    self.chat.system(&Nbt::String(line), false, Instant::now());
+                }
+                if v774_demo::opens(&event) {
+                    let screen = v774_demo::DemoScreen::new(self.chat.lang(), &self.options.keys);
+                    self.server_screens.open_demo(screen);
+                    self.dialog_opened();
                 }
             }
             PlayEvent::SpawnEntity(spawn) => {

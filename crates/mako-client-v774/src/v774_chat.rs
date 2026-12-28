@@ -289,6 +289,13 @@ fn push_legacy(text: &str, base: &Style, out: &mut Vec<FlatSpan>) {
     push_piece(&current, &state, out);
 }
 
+/// The spans of a line of plain text with colour codes in it, white where none is.
+pub fn coded_spans(text: &str) -> Vec<FlatSpan> {
+    let mut out = Vec::new();
+    push_legacy(text, &BASE, &mut out);
+    out
+}
+
 fn style_of(tag: &Nbt, inherited: &Style) -> Style {
     let mut style = inherited.clone();
     if let Some(name) = tag.get("color").and_then(Nbt::as_str)

@@ -161,10 +161,12 @@ pub enum Background {
     MenuBackground,
     /// The panel of the game mode switcher.
     GameModeSwitcher,
+    /// The window about the demo mode.
+    Demo,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 63] = [
+const BACKGROUNDS: [(&str, u32, u32); 64] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -228,6 +230,7 @@ const BACKGROUNDS: [(&str, u32, u32); 63] = [
     ("block/nether_portal", 16, 16),
     ("menu_background", 16, 16),
     ("container/gamemode_switcher", 128, 128),
+    ("demo_background", 248, 166),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
