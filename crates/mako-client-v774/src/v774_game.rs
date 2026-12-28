@@ -3909,7 +3909,7 @@ impl Game {
         match chunk.take() {
             Some(Ok(decoded)) => {
                 if self.world.insert_chunk(decoded) {
-                    self.mark_column(x, z);
+                    self.chunk_loaded(x, z);
                 } else {
                     log::warn!("chunk {x} {z} is for another dimension");
                 }
@@ -3917,6 +3917,18 @@ impl Game {
             Some(Err(error)) => log::warn!("bad chunk {x} {z}: {error}"),
             None => {}
         }
+    }
+
+    /// A chunk is in the world, whichever thread decoded it.
+    fn chunk_loaded(&mut self, x: i32, z: i32) {
+        #[cfg(feature = "dev")]
+        if let Some(shots) = &self.shots {
+            match shots.chunk_biomes(x, z) {
+                Ok(biomes) => drop(self.world.apply_chunk_biomes(&biomes)),
+                Err(error) => log::warn!("shot biomes: {error}"),
+            }
+        }
+        self.mark_column(x, z);
     }
 
     fn reset_world(&mut self, dimension: Dimension) {
@@ -4159,7 +4171,7 @@ impl Game {
                 }
             }
             PlayEvent::Chunk(chunk) => match self.world.load_chunk(&chunk) {
-                Ok(()) => self.mark_column(chunk.x, chunk.z),
+                Ok(()) => self.chunk_loaded(chunk.x, chunk.z),
                 Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
             },
             PlayEvent::ChunkBiomes(packet) => {
@@ -10252,6 +10264,11 @@ impl Game {
             return;
         };
         let path = shots.file_for(name);
+        let [x, y, z] = self.camera.eye().to_array().map(|at| at.floor() as i32);
+        let biome = self.world.biome(x, y, z).and_then(|id| {
+            let registries = &self.world.registries;
+            registries.name(biome_tint::BIOME_REGISTRY_NAME, id as i32)
+        });
         let saved = self
             .gfx
             .as_mut()
@@ -10263,8 +10280,10 @@ impl Game {
             });
         match saved {
             Some(Ok(())) => log::info!(
-                "saved harness frame {} feet {:?} eye {:?} view eye {:?} pose {:?}",
+                "saved harness frame {} in {} at {} chunks feet {:?} eye {:?} view eye {:?} pose {:?}",
                 path.display(),
+                biome.unwrap_or("no biome"),
+                self.render_distance,
                 self.local.feet(),
                 self.camera.eye().to_array(),
                 self.view_cam.eye().to_array(),
