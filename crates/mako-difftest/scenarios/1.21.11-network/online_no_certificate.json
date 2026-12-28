@@ -1,0 +1,245 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ]
+  }
+ },
+ {
+  "name": "online_no_certificate",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ]
+  },
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "hello there"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody a signed text"
+   },
+   {
+    "tick": 80,
+    "do": "say",
+    "text": "/say2 a plain text"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "/do2 waves"
+   }
+  ],
+  "enforce": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_no_certificate_enforced",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ]
+  },
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "enforce": true,
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "hello there"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody a signed text"
+   },
+   {
+    "tick": 80,
+    "do": "say",
+    "text": "/say2 a plain text"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "/do2 waves"
+   },
+   {
+    "tick": 130,
+    "do": "probe",
+    "name": "after"
+   },
+   {
+    "tick": 131,
+    "do": "shot",
+    "name": "no_certificate_enforced"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]
