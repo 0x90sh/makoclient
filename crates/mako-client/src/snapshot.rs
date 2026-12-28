@@ -4122,7 +4122,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         info.position = Some((player.x, player.y, player.z));
         info.yaw = player.yaw;
         info.pitch = player.pitch;
-        info.chunks = world.columns().count();
+        info.chunks = world.column_count();
         info.entities = world.entities.len();
         info.server = Some("127.0.0.1:25570".into());
         info.debug = crate::debug_screen::DebugInfo::sample(crate::debug_screen::DebugSample {

@@ -8959,7 +8959,7 @@ impl App {
             reduced_debug: self.reduced_debug(),
             yaw: player.yaw,
             pitch: player.pitch,
-            chunks: self.world.columns().count(),
+            chunks: self.world.column_count(),
             entities: self.world.entities.len(),
             health: self.has_vitals().then_some(self.health).flatten(),
             max_health: Some(self.max_health),

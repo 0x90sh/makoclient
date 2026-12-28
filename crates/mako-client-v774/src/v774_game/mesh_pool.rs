@@ -776,7 +776,11 @@ mod tests {
             for (pos, mesh) in built {
                 let mut own =
                     mesher.mesh_section(&stage.world, &stage.registry, &stage.models, pos);
-                own.digest = own.contents();
+                // An empty section never reaches a worker.
+                assert!(mesh.digest != 0 || mesh == SectionMesh::default());
+                if mesh.digest != 0 {
+                    own.digest = own.contents();
+                }
                 assert!(mesh == own, "{pos:?}");
             }
         };
