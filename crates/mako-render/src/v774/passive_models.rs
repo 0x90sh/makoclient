@@ -186,6 +186,8 @@ pub struct Look {
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
     pub dives: bool,
     pub stuck: bool,
+    /// The colour of a sheep's wool.
+    pub wool: [f32; 3],
     /// How far a squid spreads its arms, in radians, and how it lies in the water, in degrees.
     pub arms: f32,
     pub tilt: f32,
@@ -229,6 +231,7 @@ impl Default for Look {
             tame: false,
             angry: false,
             collar: -1,
+            wool: super::farm_animals::wool(0),
             arms: 0.0,
             tilt: 0.0,
             roll: 0.0,
@@ -1136,7 +1139,7 @@ fn llama_layers(look: &Look, out: &mut Layers) {
 
 fn trader_llama_layers(look: &Look, out: &mut Layers) {
     let mask = if look.chested { BASE | DECOR } else { BASE };
-    out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]).on(mask, 0.0));
+    out.push(Layer::base(LLAMA_COATS[usize::from(look.variant).min(3)], [128, 64]).on(mask, 0.0));
     if look.body_item >= 8 {
         llama_extra(look, out);
     } else {
@@ -1441,10 +1444,11 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     .acting(animal_poses::squid),
 ];
 
-fn models() -> impl Iterator<Item = &'static PModel> {
+pub fn models() -> impl Iterator<Item = &'static PModel> {
     PASSIVE_MODELS
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())
+        .chain(super::farm_animals::FARM_MODELS.iter())
         .chain(super::ghast_nautilus::GHAST_NAUTILUS_MODELS.iter())
         .chain([&super::dragon::DRAGON_MODEL])
 }
