@@ -181,7 +181,7 @@ jobs:
             [ -f "$PACKS" ] || { echo "no such file: $PACKS"; exit 1; }
             mkdir -p "tools/$ORACLE/run/resourcepacks"
             cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
-            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
+            printf 'resourcePacks:["vanilla","file/%s"]\nmipmapLevels:4\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
