@@ -73,7 +73,9 @@ const SETS: &[&str] = &[
     "1.21.11-dimension-lava-more",
     "1.21.11-sneak-edge",
     "1.21.11-shapes",
-    "1.21.11-rim",
+    "1.21.11-rim-gap",
+    "1.21.11-rim-push",
+    "1.21.11-rim-vanish",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
