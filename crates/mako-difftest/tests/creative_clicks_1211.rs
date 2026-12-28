@@ -635,7 +635,8 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             let stack = bundle::bundle_at(&player.inventory, &items, menu)?;
             Some((menu, index, stack.clone()))
         });
-        if set == BUNDLE_SET || name == ALONE {
+        let own_menu = matches!(set, BUNDLE_SET | PANEL_SET);
+        if own_menu || name == ALONE {
             player.inventory = InventoryState::default();
         }
         set_inventory(
@@ -654,7 +655,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         player.survival = None;
         player.pointer = None;
         player.later.clear();
-        player.is_creative = scenario["creative"].as_bool().unwrap_or(set != BUNDLE_SET);
+        player.is_creative = scenario["creative"].as_bool().unwrap_or(!own_menu);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
