@@ -898,7 +898,7 @@ impl Advancements {
             && let Some(src) = textures.sprite(Sprite::AdvTitleBox)
         {
             let y = if up { top + bar - panel } else { top };
-            nine_slice(ui, src, (x, y, width, panel));
+            ui.sprite(x, y, width, panel, src, rgb(0xffffff));
         }
         let (done, all) = n.counts();
         let fraction = if all == 0 {
@@ -1116,36 +1116,20 @@ fn draw_bar(
     if split >= w || split <= 0.0 {
         let src = if split >= w { obtained } else { unobtained };
         if let Some(src) = src {
-            nine_slice(ui, src, (x, y, w, h));
+            ui.sprite(x, y, w, h, src, rgb(0xffffff));
         }
         return;
     }
     let image = w.max(200.0);
     if let Some(src) = obtained {
         ui.set_clip(Some((x, y, split, h)));
-        nine_slice(ui, src, (x, y, image, h));
+        ui.sprite(x, y, image, h, src, rgb(0xffffff));
     }
     if let Some(src) = unobtained {
         ui.set_clip(Some((x + split, y, w - split, h)));
-        nine_slice(ui, src, (x + w - image, y, image, h));
+        ui.sprite(x + w - image, y, image, h, src, rgb(0xffffff));
     }
     ui.set_clip(None);
-}
-
-/// A 200 by 26 sprite with a 10 pixel border stretched to `w` by `h`.
-fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32)) {
-    const B: f32 = 10.0;
-    let [u, v, sw, sh] = src;
-    let white = rgb(0xffffff);
-    let (mw, mh) = (w - 2.0 * B, h - 2.0 * B);
-    let (smw, smh) = (sw - 2.0 * B, sh - 2.0 * B);
-    for (dx, dw, su, ssw) in [(0.0, B, 0.0, B), (B, mw, B, smw), (B + mw, B, sw - B, B)] {
-        for (dy, dh, sv, ssh) in [(0.0, B, 0.0, B), (B, mh, B, smh), (B + mh, B, sh - B, B)] {
-            if dw > 0.0 && dh > 0.0 {
-                ui.sprite(x + dx, y + dy, dw, dh, [u + su, v + sv, ssw, ssh], white);
-            }
-        }
-    }
 }
 
 fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {

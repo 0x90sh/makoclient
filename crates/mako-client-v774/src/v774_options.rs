@@ -2830,13 +2830,13 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) ->
     };
     let track = sprites.slider[usize::from(held)];
     crate::v774_containers::draw_button(ui, track, rect.x, rect.y, rect.w);
-    let [u, v, _, _] = sprites.handle[usize::from(lit)];
+    let handle = sprites.handle[usize::from(lit)];
     ui.sprite(
         rect.x + (t * (rect.w - KNOB_W)).floor(),
         rect.y,
         KNOB_W,
         BUTTON_H,
-        [u, v, KNOB_W, BUTTON_H],
+        handle,
         rgb(WHITE),
     );
     true

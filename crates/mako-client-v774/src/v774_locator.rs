@@ -14,10 +14,12 @@ use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::play::clientbound::{
     TrackedWaypoint, WaypointData, WaypointId, WaypointOperation,
 };
-use mako_render::Renderer;
+use mako_render::Picture;
 use mako_render::ui::{Ui, rgb};
 use rustc_hash::FxHashMap;
 use serde_json::Value;
+
+use crate::v774_pictures;
 
 const WHITE: u32 = 0xffffff;
 const BAR_WIDTH: f32 = 182.0;
@@ -33,9 +35,6 @@ const ARROW_HEIGHT: f32 = 5.0;
 const ARROW_UP_OFFSET: f32 = -6.0;
 const ARROW_DOWN_OFFSET: f32 = 6.0;
 const DOT_OFFSET: f32 = -2.0;
-/// The arrows' two frames last 10 and 4 ticks.
-const ARROW_FIRST_TICKS: u64 = 10;
-const ARROW_CYCLE_TICKS: u64 = 14;
 const NEAR_DISTANCE: f64 = 128.0;
 const FAR_DISTANCE: f64 = 332.0;
 /// How long the experience bar stays after the experience changed.
@@ -48,9 +47,9 @@ const FOLLOW_BLOCKS: f64 = 3.0;
 
 /// Free atlas rows beside the boss bars.
 const ATLAS_X: u32 = 640;
-const BACKGROUND_AT: (u32, u32) = (ATLAS_X, 152);
-const ARROW_UP_AT: (u32, u32) = (ATLAS_X + 184, 152);
-const ARROW_DOWN_AT: (u32, u32) = (ATLAS_X + 192, 152);
+const BACKGROUND: [u32; 4] = [ATLAS_X, 152, 12, 5];
+const ARROW_UP: [u32; 4] = [ATLAS_X + 184, 152, 7, 5];
+const ARROW_DOWN: [u32; 4] = [ATLAS_X + 192, 152, 7, 5];
 const CELL: u32 = 32;
 const CELLS_AT_Y: u32 = 168;
 const CELLS_PER_ROW: u32 = 12;
@@ -91,7 +90,7 @@ impl Style {
 pub struct LocatorSprites {
     styles: Vec<Style>,
     missing: Sprite,
-    uploads: Vec<(u32, u32, Image)>,
+    pictures: Vec<Picture>,
 }
 
 impl LocatorSprites {
@@ -104,21 +103,14 @@ impl LocatorSprites {
         let read = |jar: &mut VersionJar, path: &str| {
             jar.read(path).and_then(|bytes| decode_png(&bytes)).ok()
         };
-        if let Some(image) = read(
-            jar,
-            &format!("assets/minecraft/{SPRITES}locator_bar_background.png"),
-        ) && let Some(bar) = stretched(&image)
-        {
-            sheet.uploads.push((BACKGROUND_AT.0, BACKGROUND_AT.1, bar));
-        }
-        for (name, at) in [("arrow_up", ARROW_UP_AT), ("arrow_down", ARROW_DOWN_AT)] {
-            if let Some(image) = read(
-                jar,
-                &format!("assets/minecraft/{SPRITES}locator_bar_{name}.png"),
-            ) && (image.width, image.height) == (ARROW_WIDTH as u32, 2 * ARROW_HEIGHT as u32)
-            {
-                sheet.uploads.push((at.0, at.1, image));
-            }
+        for (name, place) in [
+            ("background", BACKGROUND),
+            ("arrow_up", ARROW_UP),
+            ("arrow_down", ARROW_DOWN),
+        ] {
+            let path = format!("assets/minecraft/{SPRITES}locator_bar_{name}.png");
+            let picture = v774_pictures::sprite(jar, &path, place);
+            sheet.pictures.extend(picture);
         }
         let mut pictures: FxHashMap<String, Sprite> = FxHashMap::default();
         let mut files = jar.names_with("assets/", ".json");
@@ -166,27 +158,22 @@ impl LocatorSprites {
         sheet
     }
 
-    /// Puts a picture into the next cell; one larger than a cell is scaled down, as it is drawn
-    /// 9 by 9 either way.
+    /// Puts a picture into the next cell; one larger than a cell stands beside the sheet.
     fn cell(&mut self, used: &mut u32, image: Image) -> Option<Sprite> {
         if *used >= CELL_COUNT || image.width == 0 || image.height == 0 {
             return None;
         }
-        let image = fitted(image, CELL);
+        let (w, h) = (image.width.min(CELL), image.height.min(CELL));
         let x = ATLAS_X + *used % CELLS_PER_ROW * CELL;
         let y = CELLS_AT_Y + *used / CELLS_PER_ROW * CELL;
         *used += 1;
-        let sprite = [x as f32, y as f32, image.width as f32, image.height as f32];
-        self.uploads.push((x, y, image));
+        let sprite = [x as f32, y as f32, w as f32, h as f32];
+        self.pictures.push(Picture::new([x, y, w, h], image));
         Some(sprite)
     }
 
-    pub fn upload(&self, renderer: &Renderer) {
-        for (x, y, image) in &self.uploads {
-            if !renderer.set_gui_region(*x, *y, image) {
-                log::warn!("cannot upload a locator bar sprite at {x},{y}");
-            }
-        }
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
 }
 
@@ -207,55 +194,6 @@ fn missing_picture() -> Image {
         height: size,
         rgba,
     }
-}
-
-fn fitted(image: Image, most: u32) -> Image {
-    if image.width <= most && image.height <= most {
-        return image;
-    }
-    let (width, height) = (image.width.min(most), image.height.min(most));
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let from = (y * image.height / height) * image.width + x * image.width / width;
-            let from = from as usize * 4;
-            rgba.extend_from_slice(image.rgba.get(from..from + 4).unwrap_or(&[0; 4]));
-        }
-    }
-    Image {
-        width,
-        height,
-        rgba,
-    }
-}
-
-/// The background sprite is a nine slice with a 5 pixel cap at each end and a plain middle.
-fn stretched(image: &Image) -> Option<Image> {
-    let (width, height) = (BAR_WIDTH as u32, BAR_HEIGHT as u32);
-    let cap = 5;
-    if image.width <= 2 * cap || image.height != height {
-        return None;
-    }
-    let middle = image.width - 2 * cap;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let from = if x < cap {
-                x
-            } else if x >= width - cap {
-                image.width - (width - x)
-            } else {
-                cap + (x - cap) % middle
-            };
-            let at = ((y * image.width + from) * 4) as usize;
-            rgba.extend_from_slice(image.rgba.get(at..at + 4)?);
-        }
-    }
-    Some(Image {
-        width,
-        height,
-        rgba,
-    })
 }
 
 /// Where the picture is taken from.
@@ -419,6 +357,11 @@ impl Locator {
         self.experience_left > 0.0
     }
 
+    /// The clock of the animated pictures: the arrows count from here in the recordings.
+    pub fn ticks(&self) -> u64 {
+        (self.seconds * 20.0) as u64
+    }
+
     pub fn is_tracking(&self) -> bool {
         !self.points.is_empty()
     }
@@ -426,12 +369,7 @@ impl Locator {
     pub fn draw(&self, ui: &mut Ui, width: f32, height: f32, view: &LocatorView) {
         let bar_x = ((width - BAR_WIDTH) / 2.0).floor();
         let top = height - BAR_TOP_FROM_BOTTOM;
-        let background = [
-            BACKGROUND_AT.0 as f32,
-            BACKGROUND_AT.1 as f32,
-            BAR_WIDTH,
-            BAR_HEIGHT,
-        ];
+        let background = BACKGROUND.map(|v| v as f32);
         ui.sprite(bar_x, top, BAR_WIDTH, BAR_HEIGHT, background, rgb(WHITE));
         let mut dots = self.dots.borrow_mut();
         dots.clear();
@@ -463,12 +401,6 @@ impl Locator {
         // The farthest first, so the nearest lies on top (`09_order`, run 50949717179). Each
         // dot's arrows are drawn right after it.
         dots.sort_unstable_by(|a, b| b.apart.total_cmp(&a.apart).then(a.order.cmp(&b.order)));
-        let ticks = (self.seconds * 20.0) as u64;
-        let frame = if ticks % ARROW_CYCLE_TICKS < ARROW_FIRST_TICKS {
-            0.0
-        } else {
-            ARROW_HEIGHT
-        };
         for dot in dots.iter() {
             ui.sprite(
                 dot.left,
@@ -478,12 +410,12 @@ impl Locator {
                 dot.sprite,
                 rgb(dot.color),
             );
-            for (shown, (x, y), offset) in [
-                (dot.up, ARROW_UP_AT, ARROW_UP_OFFSET),
-                (dot.down, ARROW_DOWN_AT, ARROW_DOWN_OFFSET),
+            for (shown, place, offset) in [
+                (dot.up, ARROW_UP, ARROW_UP_OFFSET),
+                (dot.down, ARROW_DOWN, ARROW_DOWN_OFFSET),
             ] {
                 if shown {
-                    let source = [x as f32, y as f32 + frame, ARROW_WIDTH, ARROW_HEIGHT];
+                    let source = place.map(|v| v as f32);
                     ui.sprite(
                         dot.left,
                         top + offset,

@@ -420,28 +420,6 @@ fn overlay_cell(x: f32, y: f32, columns: usize, index: usize) -> (f32, f32) {
     )
 }
 
-/// Draws a nine-slice sprite: corners and edges `border` pixels wide, the middle stretched.
-fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), border: f32) {
-    let [u, v, sw, sh] = src;
-    let b = border;
-    let (mw, mh) = (w - 2.0 * b, h - 2.0 * b);
-    let (smw, smh) = (sw - 2.0 * b, sh - 2.0 * b);
-    let parts = [
-        (x, y, b, b, u, v, b, b),
-        (x + b, y, mw, b, u + b, v, smw, b),
-        (x + w - b, y, b, b, u + sw - b, v, b, b),
-        (x, y + b, b, mh, u, v + b, b, smh),
-        (x + b, y + b, mw, mh, u + b, v + b, smw, smh),
-        (x + w - b, y + b, b, mh, u + sw - b, v + b, b, smh),
-        (x, y + h - b, b, b, u, v + sh - b, b, b),
-        (x + b, y + h - b, mw, b, u + b, v + sh - b, smw, b),
-        (x + w - b, y + h - b, b, b, u + sw - b, v + sh - b, b, b),
-    ];
-    for (dx, dy, dw, dh, su, sv, sw2, sh2) in parts {
-        ui.sprite(dx, dy, dw, dh, [su, sv, sw2, sh2], rgb(WHITE));
-    }
-}
-
 /// The ingredient each cell of the overlay's 3 x 3 picture shows, top left first.
 fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<i32>; 9] {
     let mut cells = [None; 9];
@@ -1408,7 +1386,7 @@ impl RecipeBookUi {
         let size = ui.size();
         let ((x, y, w, h), columns) = Self::overlay_plate(overlay, size);
         match textures.sprite(Sprite::OverlayPlate) {
-            Some(src) => nine_slice(ui, src, (x, y, w, h), 4.0),
+            Some(src) => ui.sprite(x, y, w, h, src, rgb(WHITE)),
             None => ui.rect(x, y, w, h, rgb(0xc6c6c6), 0.0),
         }
         let furnace = !matches!(screen, Screen::Inventory | Screen::Table);

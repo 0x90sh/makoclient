@@ -141,7 +141,7 @@ impl EffectList {
                 Sprite::EffectBox
             };
             if let Some(src) = textures.sprite(background) {
-                nine_slice(ui, (x, y, width), src);
+                ui.sprite(x, y, width, BOX, src, rgb(0xffffff));
             }
             ui.sprite(
                 x + 7.0,
@@ -245,14 +245,6 @@ fn shorten(ui: &mut Ui, text: &str, limit: f32) -> String {
         end = next;
     }
     format!("{}...", &text[..end])
-}
-
-/// The 32 by 32 box stretched to `width`, its 4 pixel sides kept.
-fn nine_slice(ui: &mut Ui, (x, y, width): (f32, f32, f32), [u, v, ..]: [f32; 4]) {
-    let white = rgb(0xffffff);
-    ui.sprite(x, y, 4.0, BOX, [u, v, 4.0, BOX], white);
-    ui.sprite(x + 4.0, y, width - 8.0, BOX, [u + 4.0, v, 24.0, BOX], white);
-    ui.sprite(x + width - 4.0, y, 4.0, BOX, [u + 28.0, v, 4.0, BOX], white);
 }
 
 #[cfg(test)]

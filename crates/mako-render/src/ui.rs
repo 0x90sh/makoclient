@@ -95,6 +95,7 @@ mod glyph_uploads;
 mod kept;
 mod lazy_texture;
 mod mc_text;
+mod pictures;
 mod quad;
 mod retained;
 use glyph_table::GlyphTable;
@@ -102,6 +103,8 @@ use glyph_uploads::GlyphUploads;
 pub use kept::Kept;
 use lazy_texture::LazyTexture;
 pub use mc_text::{TextStyle, mc_factor};
+pub use pictures::{Motion, Picture, Pictures, Scaling, resized};
+pub(crate) use pictures::{is_whole, shown_at};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
 use retained::Retained;
 
@@ -198,6 +201,7 @@ pub struct Ui {
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
     /// Glyph atlas rectangles of `mask_icon` pictures, by picture address and pixel size.
     masks: HashMap<(usize, u32), [f32; 4]>,
+    pictures: Pictures,
 }
 
 impl Ui {
@@ -241,6 +245,7 @@ impl Ui {
             parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
             masks: HashMap::new(),
+            pictures: Default::default(),
         }
     }
 
@@ -679,7 +684,16 @@ impl Ui {
         self.quads.push(picture);
     }
 
+    /// The part `src` (left, top, width, height) of the GUI sheet. A whole sprite whose file says
+    /// how it fills a place does so.
     pub fn sprite(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4], tint: Color) {
+        match self.pictures.scaling(src) {
+            Some(scaling) => self.fitted_sprite((x, y, w, h), src, scaling, tint),
+            None => self.sprite_part(x, y, w, h, src, tint),
+        }
+    }
+
+    fn sprite_part(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4], tint: Color) {
         self.rounded_sprite(x, y, w, h, src, tint, 0.0);
     }
 
@@ -698,6 +712,7 @@ impl Ui {
             return;
         }
         let part = [src[0], src[1], src[0] + src[2], src[1] + src[3]];
+        let part = self.pictures.part(part);
         self.picture(quad::SPRITE, (x, y, w, h), part, tint, radius);
     }
 
@@ -793,7 +808,8 @@ impl Ui {
     /// rectangle of the GUI sheet in any turn, both starting top left and going clockwise.
     pub fn quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4], tint: Color) {
         if tint[3] > 0.0 {
-            self.free_picture(quad::SPRITE, (x, y), pos, uv, tint);
+            let uv = self.pictures.corners(uv);
+            self.free_picture(quad::SPRITE, (x, y), pos, &uv, tint);
         }
     }
 
@@ -1367,6 +1383,8 @@ pub struct UiRenderer {
     capes: LazyTexture,
     /// A clear texel, for the textures that hold nothing yet.
     empty: wgpu::TextureView,
+    /// The finer pictures of a resource pack.
+    fine: wgpu::TextureView,
     glint: wgpu::Texture,
     glint_view: wgpu::TextureView,
     repeat: wgpu::Sampler,
@@ -1402,7 +1420,7 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 /// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
 const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
-const TEXTURE_BINDINGS: [u32; 9] = [1, 3, 4, 6, 7, 8, 10, 11, 12];
+const TEXTURE_BINDINGS: [u32; 10] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13];
 
 impl UiRenderer {
     pub fn new(
@@ -1530,6 +1548,7 @@ impl UiRenderer {
                 texture_entry(10),
                 texture_entry(11),
                 texture_entry(12),
+                texture_entry(13),
             ],
         });
         let bind_group = Self::make_bind_group(
@@ -1544,6 +1563,7 @@ impl UiRenderer {
                 &theme,
                 &empty,
                 &glint_view,
+                &empty,
                 &empty,
                 &empty,
                 &empty,
@@ -1637,6 +1657,7 @@ impl UiRenderer {
             theme,
             icons,
             capes,
+            fine: empty.clone(),
             empty,
             glint,
             glint_view,
@@ -1656,6 +1677,61 @@ impl UiRenderer {
         image: &mako_assets::Image,
     ) -> bool {
         self.write_gui_region(queue, [x, y, image.width, image.height], &image.rgba)
+    }
+
+    /// Uploads the pictures that are finer than their place on the sheet.
+    pub(crate) fn set_finer_pictures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        pictures: &[Picture],
+    ) -> Pictures {
+        if pictures.is_empty() {
+            self.fine = self.empty.clone();
+            self.rebuild_bind_group(device);
+            return Pictures::default();
+        }
+        let limit = device.limits().max_texture_dimension_2d;
+        let (sorted, sheet) = Pictures::new(pictures, limit);
+        self.fine = if sheet.parts.is_empty() {
+            self.empty.clone()
+        } else {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("ui finer pictures"),
+                size: wgpu::Extent3d {
+                    width: sheet.width,
+                    height: sheet.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            for ([x, y], image) in &sheet.parts {
+                let mut destination = texture.as_image_copy();
+                destination.origin = wgpu::Origin3d { x: *x, y: *y, z: 0 };
+                queue.write_texture(
+                    destination,
+                    &image.rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(image.width * 4),
+                        rows_per_image: Some(image.height),
+                    },
+                    wgpu::Extent3d {
+                        width: image.width,
+                        height: image.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            texture.create_view(&Default::default())
+        };
+        self.rebuild_bind_group(device);
+        sorted
     }
 
     pub(crate) fn write_gui_region(
@@ -1742,6 +1818,7 @@ impl UiRenderer {
                 &capes,
                 &cells,
                 &large_icons,
+                &self.fine,
             ],
         );
     }
@@ -2175,6 +2252,7 @@ mod tests {
             ("CELLS_TOP", mako_assets::GUI_GLYPH_TOP),
             ("SKULLS_TOP", mako_assets::GUI_SKULL_TOP),
             ("LARGE_ICONS_TOP", mako_assets::GUI_ICONS_EXTRA_TOP),
+            ("FINE_TOP", GUI_HEIGHT),
         ] {
             let line = format!("const {name}: f32 = {top}.0;");
             assert!(shader.contains(&line), "{line}");

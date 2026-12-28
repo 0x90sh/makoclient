@@ -393,6 +393,35 @@ impl VersionJar {
         usable(self.read_base(path))
     }
 
+    /// The topmost picture at `path` that can be read, with its `.mcmeta` and the size the game's
+    /// own has. A pack may have it in any size.
+    pub fn read_picture(&mut self, path: &str) -> Result<PackPicture> {
+        let own_size = self.read_base(path).ok().and_then(|bytes| png_size(&bytes));
+        let meta_path = format!("{path}.mcmeta");
+        let mut found = None;
+        for pack in self.packs.iter().rev().filter(|pack| pack.contains(path)) {
+            match pack.read(path).and_then(|bytes| decode_png(&bytes)) {
+                Ok(image) => {
+                    found = Some((image, pack.read(&meta_path).ok()));
+                    break;
+                }
+                Err(error) => log::warn!("resource pack {}: skipping {path}: {error}", pack.name),
+            }
+        }
+        let (image, meta) = match found {
+            Some(found) => found,
+            None => (
+                decode_png(&self.read_base(path)?)?,
+                self.read_base(&meta_path).ok(),
+            ),
+        };
+        Ok(PackPicture {
+            own_size: own_size.unwrap_or((image.width, image.height)),
+            image,
+            meta,
+        })
+    }
+
     /// Sorted entry names that start with `prefix` and end with `suffix`.
     pub fn names_with(&mut self, prefix: &str, suffix: &str) -> Vec<String> {
         self.names_matching(|name| name.starts_with(prefix) && name.ends_with(suffix))
@@ -1264,6 +1293,16 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>> {
     writer.write_image_data(&image.rgba)?;
     writer.finish()?;
     Ok(out)
+}
+
+/// A picture as a resource pack or the game has it.
+#[derive(Debug, Clone)]
+pub struct PackPicture {
+    pub image: Image,
+    /// The `.mcmeta` beside it.
+    pub meta: Option<Vec<u8>>,
+    /// Width and height of the game's own picture of this name.
+    pub own_size: (u32, u32),
 }
 
 pub fn decode_png(bytes: &[u8]) -> Result<Image> {

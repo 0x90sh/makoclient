@@ -2932,10 +2932,13 @@ impl Game {
         renderer.set_block_animations(mako_assets::Animator::new(self.assets.animations.clone()));
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
-        self.assets.sprites.upload(renderer);
-        self.assets.locator.upload(renderer);
+        let pictures = [
+            self.assets.sprites.pictures(),
+            self.assets.locator.pictures(),
+            self.assets.containers.pictures(),
+        ];
+        renderer.set_interface_pictures(&pictures.concat());
         self.hud.locator.set_sprites(self.assets.locator.clone());
-        self.assets.containers.upload(renderer);
         if let Some(glint) = &self.assets.glint
             && !renderer.set_glint_texture(glint)
         {
@@ -7252,6 +7255,7 @@ impl Game {
             let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
+            ui.set_picture_ticks(self.hud.locator.ticks());
             ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             ui.set_item_glint(glint, glint_strength);

@@ -2,9 +2,9 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::v774_locator::{Locator, LocatorView};
-use mako_assets::{Image, VersionJar, decode_png};
+use mako_assets::VersionJar;
 use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
-use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_render::{Picture, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
 use crate::held_name;
@@ -16,6 +16,7 @@ pub use item_bars::ItemBar;
 
 use crate::v774_chat::{FlatSpan, spans_width};
 use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite, digits};
+use crate::v774_pictures;
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::{draw_spans, team_rgb};
 use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
@@ -1295,47 +1296,22 @@ fn placements() -> Vec<Placement> {
 }
 
 pub struct SpriteSheet {
-    images: Vec<(u32, u32, Option<Image>)>,
+    pictures: Vec<Picture>,
 }
 
 impl SpriteSheet {
     pub fn load(jar: &mut VersionJar) -> Self {
-        let images = placements()
-            .into_iter()
-            .map(|sprite| {
-                let image = match jar.read(&sprite.path).and_then(|bytes| decode_png(&bytes)) {
-                    Ok(image) if image.width == sprite.w && image.height == sprite.h => Some(image),
-                    Ok(image) => {
-                        log::warn!(
-                            "HUD sprite {} is {}x{}, expected {}x{}; skipping",
-                            sprite.path,
-                            image.width,
-                            image.height,
-                            sprite.w,
-                            sprite.h
-                        );
-                        None
-                    }
-                    Err(error) => {
-                        log::warn!("cannot read the HUD sprite {}: {error}", sprite.path);
-                        None
-                    }
-                };
-                (sprite.x, sprite.y, image)
-            })
-            .collect();
-        Self { images }
+        let pictures = placements().into_iter().filter_map(|sprite| {
+            let place = [sprite.x, sprite.y, sprite.w, sprite.h];
+            v774_pictures::sprite(jar, &sprite.path, place)
+        });
+        Self {
+            pictures: pictures.collect(),
+        }
     }
 
-    pub fn upload(&self, renderer: &Renderer) {
-        for (x, y, image) in &self.images {
-            let Some(image) = image else {
-                continue;
-            };
-            if !renderer.set_gui_region(*x, *y, image) {
-                log::warn!("cannot upload a HUD sprite at {x},{y}");
-            }
-        }
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
 }
 

@@ -22,7 +22,7 @@ fn sheet() -> LocatorSprites {
             sprites: (0..4).map(|i| sprite(i as f32)).collect(),
         }],
         missing: sprite(99.0),
-        uploads: Vec::new(),
+        pictures: Vec::new(),
     }
 }
 

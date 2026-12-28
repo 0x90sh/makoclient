@@ -1559,6 +1559,23 @@ impl Renderer {
                 .set_gui_region(&self.queue, x, y, image)
     }
 
+    /// Takes over the pictures of the interface, those in the game's size and finer ones, in place
+    /// of the ones before.
+    pub fn set_interface_pictures(&mut self, pictures: &[crate::ui::Picture]) {
+        for picture in pictures {
+            let [x, y, w, h] = picture.place;
+            if !crate::ui::is_whole(&picture.image)
+                || !self.set_gui_region(x, y, &crate::ui::shown_at(picture, w, h))
+            {
+                log::warn!("cannot upload the picture of the interface at {x},{y}");
+            }
+        }
+        let sorted = self
+            .ui_renderer
+            .set_finer_pictures(&self.device, &self.queue, pictures);
+        self.ui.set_pictures(sorted);
+    }
+
     pub fn set_motion_blur(&mut self, weight: Option<f32>) {
         self.motion_weight = weight;
     }
@@ -1585,7 +1602,9 @@ impl Renderer {
         self.entity_renderer.set_label_font(&self.queue, sheet)
     }
 
-    pub fn set_gui_atlas(&self, rgba: &[u8]) -> bool {
+    pub fn set_gui_atlas(&mut self, rgba: &[u8]) -> bool {
+        // Another game's pictures would hide parts of the new sheet.
+        self.set_interface_pictures(&[]);
         self.entity_renderer.set_font(&self.queue, rgba);
         self.ui_renderer.set_gui(&self.queue, rgba)
     }

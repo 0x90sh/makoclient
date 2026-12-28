@@ -21,7 +21,9 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
-use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
+use mako_render::{
+    BookAnim, Picture, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, resized, rgb, rgba,
+};
 use mako_world_v774::inventory::max_stack_size;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
@@ -35,6 +37,7 @@ use crate::v774_edit::{Field, Mods};
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 use crate::v774_menu_keys::BoundInput;
+use crate::v774_pictures;
 
 const SHEET_TOP: u32 = 256;
 const SPRITE_BOTTOM: u32 = 1792;
@@ -767,34 +770,12 @@ fn atlas_origins() -> (
     (sheets, sprites)
 }
 
-/// The top left `w` by `h` pixels of `image`, `None` when it is smaller.
-fn crop(image: Image, w: u32, h: u32) -> Option<Image> {
-    if image.width < w || image.height < h {
-        log::warn!(
-            "container texture is {}x{}, needs {w}x{h}",
-            image.width,
-            image.height
-        );
-        return None;
-    }
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h {
-        let start = (row * image.width * 4) as usize;
-        rgba.extend_from_slice(&image.rgba[start..start + (w * 4) as usize]);
-    }
-    Some(Image {
-        width: w,
-        height: h,
-        rgba,
-    })
-}
-
 /// Container backgrounds and sprites from the player's jar, with the
 /// `minecraft:mob_effect` ids the beacon sends.
 pub struct ContainerTextures {
     sheets: [Option<[f32; 4]>; BACKGROUNDS.len()],
     sprites: [Option<[f32; 4]>; SPRITES.len()],
-    uploads: Vec<(u32, u32, Image)>,
+    pictures: Vec<Picture>,
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
@@ -807,7 +788,7 @@ impl ContainerTextures {
         Self {
             sheets: [None; BACKGROUNDS.len()],
             sprites: [None; SPRITES.len()],
-            uploads: Vec::new(),
+            pictures: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
             map_markers: Vec::new(),
@@ -826,25 +807,6 @@ impl ContainerTextures {
                     .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
             })
             .collect();
-        let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
-            match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
-                Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
-                    Some(image)
-                }
-                Ok(image) => {
-                    log::warn!(
-                        "container texture {path} is {}x{}, expected {w}x{h}",
-                        image.width,
-                        image.height
-                    );
-                    None
-                }
-                Err(error) => {
-                    log::warn!("cannot read the container texture {path}: {error}");
-                    None
-                }
-            }
-        };
         let (sheet_origins, sprite_origins) = atlas_origins();
         for (index, &(name, w, h)) in BACKGROUNDS.iter().enumerate() {
             let Some((x, y)) = sheet_origins[index] else {
@@ -861,12 +823,12 @@ impl ContainerTextures {
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
                 _ => format!("{GUI_TEXTURES}{name}.png"),
             };
-            if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+            if let Some(picture) = v774_pictures::part(jar, &path, [x, y, w, h]) {
                 if index == Background::SgaFont as usize {
-                    textures.sga_advance = sga_advances(&image);
+                    textures.sga_advance = sga_advances(&resized(&picture.image, w, h));
                 }
                 textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
-                textures.uploads.push((x, y, image));
+                textures.pictures.push(picture);
             }
         }
         for (index, origin) in sprite_origins.into_iter().enumerate() {
@@ -875,9 +837,9 @@ impl ContainerTextures {
                 continue;
             };
             let path = format!("{GUI_SPRITES}{name}.png");
-            if let Some(image) = read(&path, w, h) {
+            if let Some(picture) = v774_pictures::sprite(jar, &path, [x, y, w, h]) {
                 textures.sprites[index] = Some([x as f32, y as f32, w as f32, h as f32]);
-                textures.uploads.push((x, y, image));
+                textures.pictures.push(picture);
             }
         }
         if let Some(effects) = effects {
@@ -897,12 +859,9 @@ impl ContainerTextures {
         }
     }
 
-    pub fn upload(&self, renderer: &Renderer) {
-        for (x, y, image) in &self.uploads {
-            if !renderer.set_gui_region(*x, *y, image) {
-                log::warn!("cannot upload a container texture at {x},{y}");
-            }
-        }
+    /// The pictures from files; what the game draws itself comes with [`Self::write_dynamic`].
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
 
     pub fn sheet(&self, background: Background) -> Option<[f32; 4]> {
@@ -3322,19 +3281,9 @@ fn click(
     }
 }
 
-/// A button of any width from the 200 wide `widget/button` sprite: its left and right ends.
+/// A button of any width from the `widget/button` sprites.
 pub fn draw_button(ui: &mut Ui, src: [f32; 4], x: f32, y: f32, width: f32) {
-    let half = (width / 2.0).floor();
-    let rest = width - half;
-    ui.sprite(x, y, half, 20.0, [src[0], src[1], half, 20.0], rgb(WHITE));
-    ui.sprite(
-        x + half,
-        y,
-        rest,
-        20.0,
-        [src[0] + 200.0 - rest, src[1], rest, 20.0],
-        rgb(WHITE),
-    );
+    ui.sprite(x, y, width, 20.0, src, rgb(WHITE));
 }
 
 /// The shade the world is dimmed with behind every container screen.
