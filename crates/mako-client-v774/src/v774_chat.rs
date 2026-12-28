@@ -1492,6 +1492,39 @@ impl ChatOverlay {
         self.push_now(spans, false, now);
     }
 
+    /// The line that says the own world is open to the network (real frame `lan_start-started`).
+    /// That a click copies the port is as in the line of `/seed`.
+    pub fn world_opened(&mut self, port: u16, now: Instant) {
+        let port = port.to_string();
+        let translated = |key: &str, english: &'static str| {
+            let text = self.lang.get(key);
+            text.map_or_else(|| english.to_owned(), String::clone)
+        };
+        let template = translated("commands.publish.started", "Local game hosted on port %s");
+        let (before, after) = template.split_once("%s").unwrap_or((&template, ""));
+        let plain = |text: String| FlatSpan {
+            text,
+            color: WHITE,
+            bold: false,
+            marks: 0,
+            events: None,
+        };
+        let hover = translated("chat.copy.click", "Click to Copy to Clipboard");
+        let mut number = plain(port.clone());
+        number.color = 0x55ff55;
+        number.events = Some(Arc::new(SpanEvents {
+            click: Some(ClickEvent::CopyToClipboard(port.clone())),
+            hover: Some(HoverEvent::Text(vec![vec![plain(hover)]])),
+            insertion: Some(port),
+        }));
+        let spans = vec![
+            plain(format!("{before}[")),
+            number,
+            plain(format!("]{after}")),
+        ];
+        self.push_now(spans, true, now);
+    }
+
     /// The "[Debug]:" line of an F3 combination; `key` is its text in the language file.
     pub fn debug_feedback(&mut self, key: &str, warning: bool, now: Instant) {
         let span = |text: String, color: u32, bold: bool| FlatSpan {

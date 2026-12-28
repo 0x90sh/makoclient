@@ -10293,6 +10293,7 @@ impl Game {
         })();
         match result {
             Ok((hosted, net)) => {
+                self.pause.set_owner(Some(hosted.owner()));
                 self.hosted = Some(hosted);
                 self.net = Some(net);
                 self.wait_for_server(Label::Joining);
@@ -10408,6 +10409,7 @@ impl Game {
         }
         drop(net);
         self.pause.close();
+        self.pause.set_owner(None);
         self.close_inventory();
         self.reload_overlay = None;
         self.waiting = None;
@@ -11099,6 +11101,25 @@ impl Game {
                         difficulty: i32::from(level),
                     },
                 ));
+            }
+            PauseAction::OpenToLan(guests, port) => {
+                let opened = match &mut self.hosted {
+                    Some(hosted) => hosted.open_to_lan(&self.player.name, guests, port),
+                    // The picture tool has no server of its own.
+                    None if self.in_harness() => Ok(()),
+                    None => return,
+                };
+                match opened {
+                    Ok(()) => {
+                        self.pause.opened_to_lan();
+                        self.set_grab(true);
+                        self.chat.world_opened(port, Instant::now());
+                    }
+                    Err(error) => {
+                        log::warn!("the world is not open to the network: {error:#}");
+                        self.pause.lan_refused();
+                    }
+                }
             }
             PauseAction::Packs => {
                 if let Ok(dir) = MinecraftDir::locate() {

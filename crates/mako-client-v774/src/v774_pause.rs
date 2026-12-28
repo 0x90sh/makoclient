@@ -12,8 +12,10 @@ use winit::keyboard::KeyCode;
 use crate::game_options::GameOptions;
 use crate::v774_edit::Mods;
 use crate::v774_focus::{Way, step};
+use crate::v774_lan::{LanAction, LanScreen};
 use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
+use mako_integrated_server::v774::{Guests, PlayerMode};
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
 use mako_world_v774::ReportNames;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -50,6 +52,8 @@ enum Page {
     Statistics,
     /// Behind Feedback..., when something of the server has the place of Report Bugs.
     Feedback,
+    /// Behind Open to LAN.
+    Lan,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +74,7 @@ enum Widget {
 
 impl Widget {
     fn works(self) -> bool {
-        !matches!(self, Self::OpenToLan | Self::PlayerReporting)
+        self != Self::PlayerReporting
     }
 }
 
@@ -100,6 +104,8 @@ pub enum PauseAction {
     Packs,
     /// The Difficulty button in a world: ask the server for this difficulty.
     Difficulty(u8),
+    /// Start LAN World: let others in on this port.
+    OpenToLan(Guests, u16),
 }
 
 impl From<Outcome> for PauseAction {
@@ -119,6 +125,12 @@ impl From<Outcome> for PauseAction {
 pub struct Pause {
     page: Page,
     singleplayer: bool,
+    /// The LAN World screen while it is open.
+    lan: Option<LanScreen>,
+    /// The world is open to the network already.
+    on_lan: bool,
+    /// What the world lets its owner do, which the LAN World screen starts with.
+    owner: Option<Guests>,
     /// The server sent links: the menu shows a Server Links button.
     has_links: bool,
     /// What the button of the server's own dialogs says, when it has some for this menu.
@@ -341,6 +353,37 @@ impl Pause {
         self.options.set_singleplayer(singleplayer);
     }
 
+    /// The own world the player is in now, which is not open to others yet.
+    pub fn set_owner(&mut self, owner: Option<Guests>) {
+        self.owner = owner;
+        self.on_lan = false;
+    }
+
+    /// The world is open to the network from now on.
+    pub fn opened_to_lan(&mut self) {
+        self.on_lan = true;
+        self.close();
+    }
+
+    /// The port of the LAN World screen turned out to be taken.
+    pub fn lan_refused(&mut self) {
+        if let Some(lan) = &mut self.lan {
+            lan.refused();
+        }
+    }
+
+    fn lan_action(&mut self, action: LanAction) -> PauseAction {
+        match action {
+            LanAction::None => PauseAction::None,
+            LanAction::Cancel => {
+                self.lan = None;
+                self.page = Page::Main;
+                PauseAction::None
+            }
+            LanAction::Start(guests, port) => PauseAction::OpenToLan(guests, port),
+        }
+    }
+
     /// The 1.21.11 translations the menus show.
     pub fn set_language(&mut self, lang: Lang) {
         self.options.set_language(lang);
@@ -550,12 +593,19 @@ impl Pause {
 
     pub fn close(&mut self) {
         self.under = None;
+        self.lan = None;
         self.page = Page::Closed;
         self.options.release();
     }
 
     /// Text for a search box of the open page; true when it took the key.
     pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        if let Some(lan) = &mut self.lan
+            && lan.writes(code)
+        {
+            lan.key(code, text, mods, self.size);
+            return true;
+        }
         self.page == Page::Options && self.options.typed(code, text, mods)
     }
 
@@ -569,6 +619,19 @@ impl Pause {
                     self.page = Page::Main;
                 }
                 PauseAction::None
+            }
+            Page::Lan => {
+                let Some(lan) = &mut self.lan else {
+                    return PauseAction::None;
+                };
+                let action = lan.key(code, None, mods, self.size);
+                self.clicked = code != KeyCode::Escape && lan.take_click();
+                let action = self.lan_action(action);
+                // The menu starts again with its first button (real frame `lan_look-back`).
+                if self.page == Page::Main {
+                    self.focus = Some(Widget::Resume);
+                }
+                action
             }
             Page::Main | Page::Bare if code == KeyCode::Escape => {
                 self.close();
@@ -657,7 +720,7 @@ impl Pause {
             ),
             (Widget::Options, half(3.0, 0.0)),
         ];
-        if self.singleplayer {
+        if self.singleplayer && !self.on_lan {
             out.push((Widget::OpenToLan, half(3.0, 1.0)));
         } else {
             out.push((Widget::PlayerReporting, half(3.0, 1.0)));
@@ -678,6 +741,13 @@ impl Pause {
             Page::Closed | Page::Bare => PauseAction::None,
             Page::Options => {
                 self.options_outcome(|screen| screen.press(button, cursor, size, options))
+            }
+            Page::Lan => {
+                let action = self
+                    .lan
+                    .as_mut()
+                    .map_or(LanAction::None, |lan| lan.press(button, cursor, size));
+                self.lan_action(action)
             }
             Page::Statistics => {
                 if button == MouseButton::Left && done_button(size).contains(cursor) {
@@ -766,8 +836,16 @@ impl Pause {
             }
             Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
             Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
-            // Both are drawn greyed out: there is no LAN publishing or reporting yet.
-            Widget::OpenToLan | Widget::PlayerReporting => PauseAction::None,
+            Widget::OpenToLan => {
+                self.page = Page::Lan;
+                self.lan = Some(LanScreen::new(self.owner.unwrap_or(Guests {
+                    mode: PlayerMode::Survival,
+                    commands: true,
+                })));
+                PauseAction::None
+            }
+            // Drawn greyed out: there is no reporting yet.
+            Widget::PlayerReporting => PauseAction::None,
         }
     }
 
@@ -837,6 +915,12 @@ impl Pause {
         }
         if self.page == Page::Statistics {
             self.draw_statistics(ui, cursor);
+            return;
+        }
+        if self.page == Page::Lan {
+            if let Some(lan) = &self.lan {
+                lan.draw(ui, cursor, self.options.lang());
+            }
             return;
         }
         if self.page == Page::Feedback {
