@@ -755,7 +755,7 @@ mod tests {
         let joins = joins.as_array().unwrap();
         assert_eq!(joins.len(), 8);
         for join in joins {
-            let mut bot = Bot::new("Bot".into());
+            let mut bot = Bot::new("Bot".into(), ItemRegistry::empty());
             bot.local.join(1, 0, false);
             bot.begin_loading();
             let mut chunks = std::collections::HashSet::new();
