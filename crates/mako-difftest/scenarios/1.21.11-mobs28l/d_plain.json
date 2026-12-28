@@ -1,0 +1,96 @@
+{
+ "name": "d_plain",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_hand": true,
+ "record_model": false,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    7,
+    2
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival @p",
+    "clear @p",
+    "effect clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 24,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "L",
+   "screenshot": "held"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "effect clear @p"
+ ]
+}
