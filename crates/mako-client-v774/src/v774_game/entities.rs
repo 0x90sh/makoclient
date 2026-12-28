@@ -1096,7 +1096,8 @@ struct Job {
     cape: bool,
 }
 
-/// A 64 x 32 cape in a 64 x 64 skin cell, the rest clear.
+/// A 64 x 32 cape in a 64 x 64 skin cell, the rest clear. Its clear texels stay clear: the cape is
+/// drawn solid all the same, but wings with its picture are cut out along them.
 fn cape_cell(cape: &Image) -> Image {
     let mut cell = Image {
         width: 64,
@@ -1105,11 +1106,6 @@ fn cape_cell(cape: &Image) -> Image {
     };
     let used = cape.rgba.len().min(64 * 32 * 4);
     cell.rgba[..used].copy_from_slice(&cape.rgba[..used]);
-    // A cape is drawn solid: clear texels show black (measured on a mannequin cape from the elytra
-    // sheet in the real client).
-    for texel in cell.rgba[..used].as_chunks_mut::<4>().0 {
-        texel[3] = 255;
-    }
     cell
 }
 
@@ -4510,6 +4506,20 @@ mod tests {
             head_yaw: 0,
             data: 0,
         }
+    }
+
+    #[test]
+    fn a_downloaded_cape_keeps_its_clear_texels_for_the_wings() {
+        let texels = (0..64 * 32).flat_map(|i| [1, 2, 3, if i % 2 == 0 { 0 } else { 255 }]);
+        let cape = Image {
+            width: 64,
+            height: 32,
+            rgba: texels.collect(),
+        };
+        let cell = cape_cell(&cape);
+        assert_eq!((cell.width, cell.height), (64, 64));
+        assert_eq!(cell.rgba[..cape.rgba.len()], cape.rgba);
+        assert!(cell.rgba[cape.rgba.len()..].iter().all(|byte| *byte == 0));
     }
 
     #[test]
