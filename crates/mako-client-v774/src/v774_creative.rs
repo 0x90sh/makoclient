@@ -194,6 +194,8 @@ pub struct Creative {
     middle_drag: Option<Vec<usize>>,
     /// The last press went down beside the window.
     pressed_outside: bool,
+    /// The last press went down on the bare panel.
+    pressed_panel: bool,
     last_press: Option<(Instant, Target, i8)>,
 }
 
@@ -406,6 +408,7 @@ impl Creative {
             pointer: MenuPointer::new(),
             middle_drag: None,
             pressed_outside: false,
+            pressed_panel: false,
             last_press: None,
         }
     }
@@ -755,6 +758,11 @@ impl Creative {
             self.dragging = self.max_scroll() > 0;
         }
         self.pressed_outside = hit == Hit::Outside;
+        self.pressed_panel = hit == Hit::Panel;
+        if self.pressed_panel {
+            self.pointer.reset();
+            return Vec::new();
+        }
         let Some(target) = self.target(&hit) else {
             return Vec::new();
         };
@@ -853,6 +861,13 @@ impl Creative {
             Hit::Extra(0) => self.select_hotbars(),
             Hit::Extra(_) => self.select_survival(),
             _ => {}
+        }
+        // A button that went down or goes up on the bare panel does nothing with the stack on the
+        // cursor, also after a drag over slots (oracle run 52301449752). In survival it does.
+        if self.pressed_panel || hit == Hit::Panel {
+            self.pointer.reset();
+            self.middle_drag = None;
+            return Vec::new();
         }
         let target = self.target(&hit);
         if button == BUTTON_MIDDLE {
