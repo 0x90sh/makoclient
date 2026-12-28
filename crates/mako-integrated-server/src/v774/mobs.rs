@@ -23,6 +23,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 mod husbandry;
 mod lightning;
+mod shade;
 mod spawn_lists;
 
 pub use husbandry::{Husbandry, ItemUse};
@@ -904,6 +905,7 @@ pub struct Mob {
     /// Ticks a zombie has pushed on the same wooden door (Hard only).
     door_ticks: u32,
     ambient_time: i32,
+    refuge: Option<shade::Refuge>,
     bow: Bow,
     aggressive: bool,
     /// Ticks spent walking at the target since it last stood still or hit.
@@ -992,6 +994,7 @@ impl Mob {
             path_cooldown: 0,
             door_ticks: 0,
             ambient_time: 0,
+            refuge: None,
             bow: Bow::default(),
             aggressive: false,
             chase_ticks: 0,
@@ -1112,6 +1115,13 @@ impl Mob {
         self.target = None;
         self.grudge = false;
         self.unseen = 0;
+    }
+
+    /// Stops a walk that nothing but the mob itself wanted.
+    fn end_walk(&mut self) {
+        if matches!(self.goal, Goal::Wander { .. }) {
+            self.goal = Goal::Idle { ticks: 0 };
+        }
     }
 
     fn hunt(&mut self, player: i32) {
@@ -1739,8 +1749,7 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        let day_tick = time_of_day.rem_euclid(DAY_LENGTH);
-        let sunny = !(12_542..23_460).contains(&day_tick);
+        let sunny = shade::sun_burns(time_of_day, self.sky);
         let mut dead_ids = Vec::new();
         let mut index = 0;
         while index < self.list.len() {
@@ -1834,18 +1843,10 @@ impl Mobs {
         if mob.position[1] < f64::from(ctx.world.dimension().min_y) - VOID_DEPTH {
             return true;
         }
-        // Burning in the sun.
-        let (_, height) = mob.size();
         let x = mob.position[0].floor() as i32;
         let z = mob.position[2].floor() as i32;
-        let head_y = (mob.position[1] + height).floor() as i32;
         let in_water = water_at(ctx.world, ctx.blocks, x, mob.position[1].floor() as i32, z);
-        if mob.kind.burns() && sunny && !in_water && Self::sky_exposed(ctx, x, head_y, z) {
-            mob.burning = mob.burning.max(160);
-        }
-        if in_water {
-            mob.burning = 0;
-        }
+        self.burn(mob, ctx, sunny, in_water);
         if mob.burning > 0 {
             mob.burning -= 1;
             if mob.age.is_multiple_of(20) {
@@ -1874,6 +1875,7 @@ impl Mobs {
             self.farm_intent(mob, ctx, players, &mut intent);
         }
         Self::steer(mob, ctx, &mut intent);
+        Self::stay_in_shade(mob, ctx, sunny, &mut intent);
         let changed = mob.changed_entries();
         if !changed.is_empty() {
             out.broadcast.extend(mob.data_payload(changed));
@@ -2232,6 +2234,9 @@ impl Mobs {
         } else {
             TARGET_DELAY
         };
+        if let Some(intent) = self.flee_sun(mob, ctx, sunny) {
+            return intent;
+        }
         let prey = prey.filter(|(player, ..)| {
             mob.target.is_some() || mob.age >= delay && Self::sees(mob, ctx, player.position)
         });
@@ -3705,7 +3710,7 @@ mod tests {
     }"#;
 
     pub(super) struct Fixture {
-        world: ServerWorld,
+        pub(super) world: ServerWorld,
         blocks: BlockRegistry,
         items: ItemRegistry,
         physics: BlockPhysicsTable,
@@ -3727,7 +3732,13 @@ mod tests {
             f64::from(self.world.surface_y())
         }
 
-        fn tick(&mut self, mobs: &mut Mobs, players: &[PlayerRef], time: i64, out: &mut MobOutput) {
+        pub(super) fn tick(
+            &mut self,
+            mobs: &mut Mobs,
+            players: &[PlayerRef],
+            time: i64,
+            out: &mut MobOutput,
+        ) {
             let mut ctx = World {
                 world: &mut self.world,
                 blocks: &self.blocks,
