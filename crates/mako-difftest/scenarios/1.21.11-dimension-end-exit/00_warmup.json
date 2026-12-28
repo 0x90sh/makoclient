@@ -1,0 +1,32 @@
+{
+ "name": "warmup",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "say warm"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "execute in minecraft:the_end run setblock 100 49 0 air"
+ ]
+}

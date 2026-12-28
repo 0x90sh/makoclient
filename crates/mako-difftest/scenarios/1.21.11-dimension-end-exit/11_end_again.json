@@ -1,0 +1,67 @@
+{
+ "name": "end_again",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true",
+    "execute in minecraft:the_end run forceload add 90 -10 110 10"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute in minecraft:the_end run fill 95 48 -5 105 48 5 obsidian",
+    "execute in minecraft:the_end run fill 95 49 -5 105 53 5 air"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute in minecraft:the_end run tp @a[name=!Bot] 100.5 49 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "execute in minecraft:the_end run setblock 100 49 0 end_portal"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 310,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "execute in minecraft:the_end run setblock 100 49 0 air"
+ ],
+ "play_packets": true
+}
