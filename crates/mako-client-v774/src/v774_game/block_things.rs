@@ -224,7 +224,7 @@ pub struct BlockThings {
     ringing: FxHashMap<[i32; 3], Ring>,
     gateways: FxHashMap<[i32; 3], Gateway>,
     loaded: [bool; CELLS as usize],
-    uploads: Vec<(u16, Image)>,
+    uploads: Vec<picture::Upload>,
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
@@ -242,7 +242,7 @@ impl BlockThings {
         self.conduits.forget_pictures();
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, picture::Upload> {
         self.uploads.drain(..)
     }
 
@@ -313,6 +313,8 @@ impl BlockThings {
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
             let light = [sky, block_light];
+            // A copy of a finer picture goes to what is near first.
+            mesh.set_near(corner.length_squared() as u32);
             if let Some(age) = statue {
                 if let Some(slot) = self.statue_cell(read) {
                     let pose = property("copper_golem_pose").unwrap_or("standing");
@@ -585,7 +587,7 @@ impl BlockThings {
                     sheet.rgba[to..to + side].copy_from_slice(line);
                 }
             }
-            self.uploads.push((slot, sheet));
+            self.uploads.push((slot, sheet, None));
             self.loaded[usize::from(STATUE_CELL)] = true;
         }
         Some(slot)
@@ -610,7 +612,7 @@ impl BlockThings {
                 height: 16 * BEAM_STACK,
                 rgba: tile.rgba.repeat(BEAM_STACK as usize),
             };
-            self.uploads.push((slot, image));
+            self.uploads.push((slot, image, None));
             self.loaded[usize::from(cell)] = true;
         }
         Some(slot)
@@ -659,8 +661,8 @@ impl BlockThings {
     ) -> Option<u16> {
         let slot = start() + cell;
         if !self.loaded[usize::from(cell)] {
-            let image = picture::load(path, size, read)?;
-            self.uploads.push((slot, image));
+            let (image, fine) = picture::load_fine(path, size, read)?;
+            self.uploads.push((slot, image, fine));
             self.loaded[usize::from(cell)] = true;
         }
         Some(slot)
@@ -687,7 +689,7 @@ impl BlockThings {
                     copy(&mut image, &pattern, tile_origin(i + 1).map(|v| v as u32));
                 }
             }
-            self.uploads.push((slot, image));
+            self.uploads.push((slot, image, None));
             self.loaded[usize::from(POT_CELL)] = true;
         }
         Some(slot)

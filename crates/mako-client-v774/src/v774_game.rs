@@ -6777,14 +6777,16 @@ impl Game {
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.lids.drain_uploads() {
+            for (slot, image, fine) in self.lids.drain_uploads() {
+                self.entities.set_fine_cell(slot, fine);
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.block_things.drain_uploads() {
+            for (slot, image, fine) in self.block_things.drain_uploads() {
+                self.entities.set_fine_cell(slot, fine);
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],

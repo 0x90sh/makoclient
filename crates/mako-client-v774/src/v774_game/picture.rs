@@ -4,13 +4,32 @@
 
 use mako_assets::{Image, decode_png};
 
+use super::entities::fine_cells::FineCell;
+
 pub type Read<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
+
+/// What goes into a cell of the sheet, and the file it is from if that is finer.
+pub type Upload = (u16, Image, Option<FineCell>);
 
 /// The picture at `path`, `size` texels large. `None` when there is none or it can't be read.
 pub fn load(path: &str, size: [u32; 2], read: &mut Read<'_>) -> Option<Image> {
+    load_fine(path, size, read).map(|(image, _)| image)
+}
+
+/// The same for a picture that has a cell for itself.
+pub fn load_fine(
+    path: &str,
+    size: [u32; 2],
+    read: &mut Read<'_>,
+) -> Option<(Image, Option<FineCell>)> {
     let bytes = read(path)?;
     match decode_png(&bytes) {
-        Ok(image) => Some(fitted(image, size)),
+        Ok(image) => {
+            let finer = image.width > size[0] || image.height > size[1];
+            let path = path.into();
+            let fine = finer.then_some(FineCell { path, own: size });
+            Some((fitted(image, size), fine))
+        }
         Err(error) => {
             log::warn!("cannot read {path}: {error}");
             None
@@ -74,6 +93,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_finer_picture_says_where_it_is_from() {
+        let fine = |width, height| {
+            let png = mako_assets::encode_png(&marked(width, height)).unwrap();
+            let (image, fine) = load_fine("bell", [8, 4], &mut |_| Some(png.clone())).unwrap();
+            assert_eq!([image.width, image.height], [8, 4]);
+            fine.map(|fine| (fine.path.to_string(), fine.own))
+        };
+        assert_eq!(fine(16, 8), Some(("bell".to_string(), [8, 4])));
+        assert_eq!(fine(8, 4), None);
+        assert_eq!(fine(4, 2), None);
     }
 
     #[test]

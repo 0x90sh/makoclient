@@ -29,6 +29,8 @@ const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
 const WOOD_PATH: &str = "assets/minecraft/textures/entity/banner_base.png";
 const PATTERN_DIR: &str = "assets/minecraft/textures/entity/banner/";
 const TEXTURE: u32 = 64;
+/// A pack's finer cloth is laid together twice as fine, as large as a cell of the sheet.
+const FINE_TEXTURE: u32 = 2 * TEXTURE;
 /// The cloth part of the texture: the flag's faces lie inside it.
 const CLOTH: (u32, u32) = (42, 41);
 /// The front of the flag in the texture: 20 x 40 pixels from (1, 1).
@@ -106,7 +108,8 @@ impl Banners {
             self.quads.extend(quads.iter().map(|q| mob_quad(q, corner)));
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            mesh.push_in_cell(&self.quads, slot, [TEXTURE; 2], [sky, block_light]);
+            let side = self.base.as_ref().map_or(TEXTURE, |base| base.width);
+            mesh.push_in_cell(&self.quads, slot, [side; 2], [sky, block_light]);
         }
     }
 
@@ -161,6 +164,7 @@ impl Banners {
             .map(|&(pattern, dye)| Layer { pattern, dye })
             .collect();
         let full = self.compose(base.min(DYE_CLOTH.len() - 1), &layers, read)?;
+        let full = picture::fitted(full, [TEXTURE; 2]);
         let mut rgba = Vec::with_capacity(FLAG_WIDTH as usize * FLAG_HEIGHT as usize * 4);
         for y in 0..FLAG_HEIGHT {
             let at = (((y + 1) * TEXTURE + 1) * 4) as usize;
@@ -180,14 +184,19 @@ impl Banners {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
         if self.base.is_none() {
-            let image = picture::load(BASE_PATH, [TEXTURE; 2], read)?;
-            let wood = picture::load(WOOD_PATH, [TEXTURE; 2], read);
+            let (coarse, fine) = picture::load_fine(BASE_PATH, [TEXTURE; 2], read)?;
+            let image = match fine {
+                Some(_) => picture::load(BASE_PATH, [FINE_TEXTURE; 2], read)?,
+                None => coarse,
+            };
+            let wood = picture::load(WOOD_PATH, [image.width; 2], read);
             self.base = Some(match wood {
                 Some(wood) => with_wood(image, &wood),
                 None => image,
             });
         }
         let mut image = self.base.clone()?;
+        let side = image.width;
         tint(&mut image, DYE_CLOTH[base]);
         for layer in layers {
             if self.patterns.len() >= MAX_PATTERNS_CACHED
@@ -200,7 +209,7 @@ impl Banners {
                 .entry(layer.pattern.to_string())
                 .or_insert_with(|| {
                     let path = format!("{PATTERN_DIR}{}.png", layer.pattern);
-                    picture::load(&path, [TEXTURE; 2], read)
+                    picture::load(&path, [side; 2], read)
                 });
             if let Some(pattern) = pattern {
                 blend(&mut image, pattern, DYE_CLOTH[layer.dye]);
@@ -245,8 +254,9 @@ fn texture_key(base: usize, layers: &[Layer<'_>]) -> u64 {
     hasher.finish()
 }
 
-fn in_cloth(x: u32, y: u32) -> bool {
-    x < CLOTH.0 && y < CLOTH.1
+/// Whether a texel of a texture `side` wide is on the cloth.
+fn in_cloth(side: u32, x: u32, y: u32) -> bool {
+    x * TEXTURE < CLOTH.0 * side && y * TEXTURE < CLOTH.1 * side
 }
 
 fn channels(color: u32) -> [u32; 3] {
@@ -256,9 +266,10 @@ fn channels(color: u32) -> [u32; 3] {
 /// Multiplies the cloth part of `image` by `color`.
 fn tint(image: &mut Image, color: u32) {
     let tint = channels(color);
-    for y in 0..CLOTH.1 {
-        for x in 0..CLOTH.0 {
-            let at = ((y * TEXTURE + x) * 4) as usize;
+    let side = image.width;
+    for y in 0..CLOTH.1 * side / TEXTURE {
+        for x in 0..CLOTH.0 * side / TEXTURE {
+            let at = ((y * side + x) * 4) as usize;
             for (c, factor) in tint.iter().enumerate() {
                 image.rgba[at + c] = (u32::from(image.rgba[at + c]) * factor / 255) as u8;
             }
@@ -268,9 +279,10 @@ fn tint(image: &mut Image, color: u32) {
 
 /// The cloth of `image` with everything beside it from `wood`.
 fn with_wood(mut image: Image, wood: &Image) -> Image {
-    for y in 0..TEXTURE {
-        for x in (0..TEXTURE).filter(|x| !in_cloth(*x, y)) {
-            let at = ((y * TEXTURE + x) * 4) as usize;
+    let side = image.width;
+    for y in 0..side {
+        for x in (0..side).filter(|x| !in_cloth(side, *x, y)) {
+            let at = ((y * side + x) * 4) as usize;
             image.rgba[at..at + 4].copy_from_slice(&wood.rgba[at..at + 4]);
         }
     }
@@ -280,12 +292,13 @@ fn with_wood(mut image: Image, wood: &Image) -> Image {
 /// Lays `pattern`, multiplied by `color`, over the cloth part of `image` by its alpha.
 fn blend(image: &mut Image, pattern: &Image, color: u32) {
     let tint = channels(color);
-    for y in 0..TEXTURE {
-        for x in 0..TEXTURE {
-            if !in_cloth(x, y) {
+    let side = image.width;
+    for y in 0..side {
+        for x in 0..side {
+            if !in_cloth(side, x, y) {
                 continue;
             }
-            let at = ((y * TEXTURE + x) * 4) as usize;
+            let at = ((y * side + x) * 4) as usize;
             let alpha = u32::from(pattern.rgba[at + 3]);
             if alpha == 0 {
                 continue;
