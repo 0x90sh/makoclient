@@ -5694,7 +5694,7 @@ impl Game {
                 });
             }
             let Some(sender) = sender else {
-                break;
+                continue;
             };
             if let Err(error) = packet.send(sender) {
                 log::warn!("cannot send a packet: {error}");
