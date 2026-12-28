@@ -1622,7 +1622,11 @@ impl Motion {
     }
 }
 
-/// Whether somebody stabs with `stack`, and how many ticks a swing with it takes.
+/// Whether somebody with `stack` in the main hand stabs, and how many ticks a blow takes then. It is the same
+/// for players and mobs: 19 with an iron or golden spear and 15 with one of stone, also an aggressive
+/// skeleton's, and 6 with an axe, a bow, a crossbow or nothing (`1.21.11-shots-mob-spears`, oracle runs
+/// 52307558600 and 52315337461; `1.21.11-model-illagers`, 52334807539). A piglin strikes for 19 ticks with the
+/// empty off hand while the spear is in the other, and a zombie for 6 with the spear in the off hand.
 fn swing_of(stack: Option<&Slot>, stabs: &FxHashMap<i32, i32>) -> (bool, i32) {
     let Some(stack) = stack.filter(|stack| !stack.is_empty()) else {
         return (false, SWING_TICKS);
@@ -1790,11 +1794,9 @@ impl Motions {
                         entities.item_in_use(*id)
                     };
                     motion.shield = self.shield.is_some() && item == self.shield;
-                    if motion.head_limit == AVATAR_HEAD_LIMIT {
-                        let hand = u8::from(motion.swing_off_hand);
-                        let stack = entity.equipment.get(&hand);
-                        (motion.stabs, motion.swing_length) = swing_of(stack, &self.stabs);
-                    }
+                    // The main hand's item tells how a blow goes, even one of the other arm.
+                    let stack = entity.equipment.get(&0);
+                    (motion.stabs, motion.swing_length) = swing_of(stack, &self.stabs);
                     motion.tick(entity, item.is_some());
                     // What sits on something goes where that goes.
                     if motion.loose
@@ -2123,37 +2125,53 @@ mod tests {
     }
 
     /// A stab with a netherite spear takes 23 ticks, a blow with anything else 6
-    /// (`1.21.11-spear-pose/third_stab`, oracle run 52185235259).
+    /// (`1.21.11-spear-pose/third_stab`, oracle run 52185235259), also a mob's, and the main hand's item
+    /// decides for both arms (`1.21.11-shots-mob-spears/ms_off`, 52307558600).
     #[test]
     fn a_stab_takes_as_long_as_the_spear_says() {
         const SPEAR: i32 = 9;
-        for (item, stabs, length) in [(SPEAR, true, 23), (3, false, 6)] {
-            let mut store = EntityStore::new();
-            store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
-            store.get_mut(7).unwrap().equipment.insert(
-                0,
-                Slot {
-                    count: 1,
-                    item_id: item,
-                    ..Slot::default()
-                },
-            );
-            let mut motions = Motions::default();
-            motions.set_stabs([(SPEAR, 23)].into_iter());
-            motions.track_rules(&store, |_| motion_rules("minecraft:player"));
-            advance_ticks(&mut motions, &store, 1);
-            motions.event(7, MotionEvent::Swing);
-            let mut ticks = 0;
-            loop {
-                advance_ticks(&mut motions, &store, 1);
-                ticks += 1;
-                if !motions.motions[&7].swinging {
-                    break;
+        const AXE: i32 = 3;
+        for name in [
+            "minecraft:player",
+            "minecraft:zombie",
+            "minecraft:piglin",
+            "minecraft:skeleton",
+            "minecraft:vindicator",
+        ] {
+            for (hand, item, stabs, length) in [
+                (0, SPEAR, true, 23),
+                (0, AXE, false, 6),
+                (1, SPEAR, false, 6),
+            ] {
+                for blow in [MotionEvent::Swing, MotionEvent::SwingOffHand] {
+                    let mut store = EntityStore::new();
+                    store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+                    store.get_mut(7).unwrap().equipment.insert(
+                        hand,
+                        Slot {
+                            count: 1,
+                            item_id: item,
+                            ..Slot::default()
+                        },
+                    );
+                    let mut motions = Motions::default();
+                    motions.set_stabs([(SPEAR, 23)].into_iter());
+                    motions.track_rules(&store, |_| motion_rules(name));
+                    advance_ticks(&mut motions, &store, 1);
+                    motions.event(7, blow);
+                    let mut ticks = 0;
+                    loop {
+                        advance_ticks(&mut motions, &store, 1);
+                        ticks += 1;
+                        if !motions.motions[&7].swinging {
+                            break;
+                        }
+                        assert_eq!(motions.motions[&7].stabs, stabs);
+                        assert!(ticks < 40);
+                    }
+                    assert_eq!(ticks, length + 1, "{name} {hand} {item} {blow:?}");
                 }
-                assert_eq!(motions.motions[&7].stabs, stabs);
-                assert!(ticks < 40);
             }
-            assert_eq!(ticks, length + 1);
         }
     }
 

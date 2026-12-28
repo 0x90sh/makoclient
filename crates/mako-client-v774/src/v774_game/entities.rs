@@ -6028,6 +6028,87 @@ mod tests {
         )
     }
 
+    /// From the packet to the picture: a mob with a spear stabs, for as long as the spear takes. Two clients
+    /// see the same mob, one of them its blow too; the arm of the two differs by the stab alone. The angles
+    /// are the recorded ones at whole ticks (`1.21.11-shots-mob-spears/ms_undead`, oracle run 52307558600).
+    #[test]
+    fn a_mobs_blow_with_a_spear_is_drawn_as_a_stab() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let registry = |id: &str, names: &[&str]| Registry {
+            id: id.into(),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
+        };
+        for name in ["minecraft:zombie", "minecraft:piglin"] {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries = mako_world_v774::RegistryLookups::from_registries(
+                &[
+                    registry("minecraft:entity_type", &[name]),
+                    registry("minecraft:item", &["minecraft:air", "minecraft:iron_spear"]),
+                ],
+                &[],
+            )
+            .expect("valid registry");
+            world.entities.spawn(&spawn(1, 10, 0, 2.0, 64.0, 0.0));
+            let spear = Slot {
+                item_id: 1,
+                count: 1,
+                ..Slot::empty()
+            };
+            let mob = world.entities.get_mut(1).unwrap();
+            mob.equipment.insert(MAIN_HAND, spear);
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            let arm = mob_model(name)
+                .unwrap()
+                .quads(&MobPose::default())
+                .iter()
+                .filter(|quad| !quad.overlay)
+                .position(|quad| quad.part == "right_arm")
+                .unwrap();
+            let mut clients = [(); 2].map(|()| {
+                let mut client = EntitiesV774Client::default();
+                client.prepare_items(&world, [0.0; 3], 100.0, &mut |_| Bake::done(None));
+                client
+            });
+            let mut mesh = EntityMeshV774::default();
+            let mut angles = Vec::new();
+            for tick in 0..40 {
+                if tick == 3 {
+                    clients[1]
+                        .motions
+                        .event(1, MotionEvent::from_animation(0).unwrap());
+                }
+                let [still, struck] = clients.each_mut().map(|client| {
+                    client.fill(&scene, &mut mesh);
+                    let side = &mesh.vertices()[arm * 4..][..4];
+                    (Vec3::from(side[3].pos) - Vec3::from(side[0].pos)).normalize()
+                });
+                angles.push(still.dot(struck).clamp(-1.0, 1.0).acos().to_degrees());
+            }
+            let first = angles.iter().position(|angle| *angle > 1.0).unwrap();
+            for (tick, angle) in [(1, 90.0), (2, 73.7), (4, 30.0), (12, 26.9), (15, 1.9)] {
+                let ours = angles[first + tick - 1];
+                assert!((ours - angle).abs() < 0.5, "{name} tick {tick}: {ours}");
+            }
+            assert!(angles[first + 18..].iter().all(|angle| *angle < 0.5));
+        }
+    }
+
     /// A player walks 0.2 blocks a tick (`walk`, oracle run 52181329928): the box goes with the
     /// body, not ahead to the place the server gave last.
     #[test]
