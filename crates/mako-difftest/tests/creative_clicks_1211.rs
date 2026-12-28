@@ -61,12 +61,13 @@ const DROPS_SET: &str = "1.21.11-creative-drops";
 const RESPAWN_SET: &str = "1.21.11-creative-throws-respawn";
 
 /// The ticks of the client between a scene and the one before it, which no trace shows: read off the
-/// first throw the real client did not do there. Every later one has to follow from the count.
+/// first throw the real client did not do there. Every later one has to follow from the count. In
+/// `DROPS_SET` it did all of them, so its two gaps are only known to have 45 ticks or more together.
 fn ticks_before(scene: &str) -> u32 {
     match scene {
         "b_limit_and_world" => 25,
         "c_limit_and_clicks" => 22,
-        "b_end_and_back" => 23,
+        "b_end_and_back" | "drops_outside" | "drops_with_q" => 23,
         _ => 0,
     }
 }
