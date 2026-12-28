@@ -4947,6 +4947,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "hickory-resolver",
+ "log",
  "mako-world",
  "rsa",
  "rustc-hash 2.1.3",
