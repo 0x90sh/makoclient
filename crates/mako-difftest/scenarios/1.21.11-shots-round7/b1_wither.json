@@ -1,0 +1,461 @@
+{
+ "name": "b1_wither",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "effect clear @p",
+  "kill @e[type=minecraft:wither]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 32.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -36,
+    3,
+    -15
+   ],
+   "to": [
+    36,
+    3,
+    12
+   ],
+   "state": "minecraft:coal_block"
+  },
+  {
+   "from": [
+    -33,
+    3,
+    -12
+   ],
+   "to": [
+    32,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_quartz"
+  },
+  {
+   "from": [
+    -33,
+    4,
+    -12
+   ],
+   "to": [
+    32,
+    4,
+    8
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    -33,
+    5,
+    -8
+   ],
+   "to": [
+    32,
+    5,
+    8
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    -32,
+    4,
+    -12
+   ],
+   "to": [
+    -30,
+    4,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -28,
+    4,
+    -12
+   ],
+   "to": [
+    -26,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=1]"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    -12
+   ],
+   "to": [
+    -22,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=2]"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -12
+   ],
+   "to": [
+    -18,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=3]"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    -12
+   ],
+   "to": [
+    -14,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=4]"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    -12
+   ],
+   "to": [
+    -10,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=5]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -12
+   ],
+   "to": [
+    -6,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=6]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -12
+   ],
+   "to": [
+    -2,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=7]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -12
+   ],
+   "to": [
+    2,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -12
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=9]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -12
+   ],
+   "to": [
+    10,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=10]"
+  },
+  {
+   "from": [
+    12,
+    4,
+    -12
+   ],
+   "to": [
+    14,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=11]"
+  },
+  {
+   "from": [
+    16,
+    4,
+    -12
+   ],
+   "to": [
+    18,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=12]"
+  },
+  {
+   "from": [
+    20,
+    4,
+    -12
+   ],
+   "to": [
+    22,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    24,
+    4,
+    -12
+   ],
+   "to": [
+    26,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=14]"
+  },
+  {
+   "from": [
+    28,
+    4,
+    -12
+   ],
+   "to": [
+    30,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=15]"
+  },
+  {
+   "from": [
+    0,
+    31,
+    0
+   ],
+   "to": [
+    0,
+    31,
+    0
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:desert",
+    "weather clear 1000000",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "effect give @p minecraft:night_vision 1000 0 true"
+   ]
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "effect clear @p",
+    "summon minecraft:wither 0.5 40 9 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b}"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "effect give @p minecraft:night_vision 1000 0 true"
+   ]
+  },
+  {
+   "tick": 522,
+   "commands": [
+    "effect clear @p",
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 582,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "f1": true,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "day"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "dusk"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "night"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "vision"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "on0"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "on1"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "on2"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "on3"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "on4"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "w_night"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "w_vision"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "w_dusk"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0,
+   "screenshot": "w_day"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0
+  }
+ ],
+ "harness_tick_clock": true
+}
