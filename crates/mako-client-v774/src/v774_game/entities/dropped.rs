@@ -195,6 +195,9 @@ struct Baked {
     bounds: Option<(Vec3, Vec3)>,
     /// See [`closed`].
     closed: bool,
+    /// A block's own model: like in the terrain its sides are seen from the front only
+    /// (`1.21.11-shots-block-details/05_display`, run 52190467461).
+    one_sided: bool,
     slot: Option<u16>,
 }
 
@@ -221,6 +224,7 @@ impl Baked {
             }),
             bounds: known.and_then(bounds),
             closed: known.is_some_and(closed),
+            one_sided: key.starts_with(STATE_PREFIX),
             sprite,
             slot: None,
         }
@@ -916,7 +920,8 @@ impl DroppedItems {
 }
 
 /// An item's quads under `matrix`: its baked ones, or the trident's own model. The sides of a
-/// closed model that `viewer` is behind are left out, its other sides cover them.
+/// closed model that `viewer` is behind are left out, its other sides cover them. Those of a
+/// block's model are left out from inside too.
 fn push_quads(
     baked: &Baked,
     sprite: &HeldSprite,
@@ -927,22 +932,30 @@ fn push_quads(
     let (model, size) = (&sprite.model, HELD_ATLAS as f32);
     if baked.trident {
         held_trident_quads(matrix, Mat3::IDENTITY, size, out);
+    } else if let Some(viewer) = viewer.filter(|_| baked.one_sided) {
+        push_seen_quads(model, matrix, size, (viewer.eye, 0.0), out);
     } else if let Some(viewer) =
         viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
     {
-        push_seen_quads(model, matrix, size, viewer.eye, out);
+        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY), out);
     } else {
         held_quads(matrix, model, size, Mat3::IDENTITY, out);
     }
 }
 
-/// [`held_quads`] of the sides that `eye` is not behind.
-fn push_seen_quads(model: &HeldModel, matrix: Mat4, size: f32, eye: Vec3, out: &mut Vec<MobQuad>) {
+/// [`held_quads`] of the sides that `eye` is not further behind than `sway`.
+fn push_seen_quads(
+    model: &HeldModel,
+    matrix: Mat4,
+    size: f32,
+    (eye, sway): (Vec3, f32),
+    out: &mut Vec<MobQuad>,
+) {
     let normals = Mat3::from_mat4(matrix).inverse().transpose();
     for quad in &model.quads {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
-        if normal.dot(eye - corner) < -SIDE_SWAY {
+        if normal.dot(eye - corner) < -sway {
             continue;
         }
         out.push(MobQuad {
@@ -1383,6 +1396,30 @@ mod tests {
     }
 
     #[test]
+    fn nobody_sees_the_inside_of_a_glass_display() {
+        let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+        let Some(view) = crate::v774_displays::wide_view(&camera, 1.0) else {
+            return;
+        };
+        let sides = |key: &str, eye: Vec3| {
+            let baked = Baked::new(key, Some(boxed([1.0; 3], 0)));
+            let mut quads = Vec::new();
+            let viewer = Some(Onlooker { eye, view });
+            let sprite = baked.sprite.as_ref().unwrap();
+            push_quads(&baked, sprite, Mat4::IDENTITY, viewer, &mut quads);
+            quads.len()
+        };
+        let outside = Vec3::new(5.0, 5.0, 5.0);
+        assert_eq!(sides("state:562", outside), 3);
+        assert_eq!(sides("state:562", Vec3::splat(0.5)), 0, "from inside");
+        assert_eq!(
+            sides("minecraft:glass", outside),
+            6,
+            "an item, not measured"
+        );
+    }
+
+    #[test]
     fn the_seen_sides_keep_the_colour_of_their_stack() {
         let mut potion = boxed([1.0; 3], 255);
         for quad in &mut potion.model.quads[..4] {
@@ -1398,7 +1435,8 @@ mod tests {
             Mat3::IDENTITY,
             &mut all,
         );
-        push_seen_quads(&potion.model, Mat4::IDENTITY, size, eye, &mut seen);
+        let viewer = (eye, SIDE_SWAY);
+        push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &mut seen);
         let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
         all.retain(|quad| quad.normal.min_element() >= 0.0);
         assert_eq!(parts(&seen), parts(&all));

@@ -906,7 +906,7 @@ fn chain_plane(
         },
         ShapeQuad {
             corners: [tr, br, bl, tl],
-            uvs,
+            uvs: [uvs[3], uvs[2], uvs[1], uvs[0]],
             direction: front ^ 1,
         },
     ]
@@ -930,8 +930,9 @@ fn chains(y0: f32, y1: f32, attached: bool) -> Vec<ShapeQuad> {
         for x in [-5.0, 5.0] {
             let bottom = [x, y0, 0.0];
             let top = [x, y1, 0.0];
-            quads.extend(chain_plane(bottom, top, 45.0, (0.0, 6.0, 3.0, y1 - y0)));
-            quads.extend(chain_plane(bottom, top, -45.0, (6.0, 6.0, 3.0, y1 - y0)));
+            // Which plane has the closed link shows from the side (`bd_hanging`, run 52190467461).
+            quads.extend(chain_plane(bottom, top, -45.0, (0.0, 6.0, 3.0, y1 - y0)));
+            quads.extend(chain_plane(bottom, top, 45.0, (6.0, 6.0, 3.0, y1 - y0)));
         }
     }
     quads
@@ -1974,6 +1975,21 @@ mod tests {
         let arch = shape_of("oak_hanging_sign", &props(&[("attached", "true")])).unwrap();
         assert_eq!(arch.quads.len(), 6 + 4);
         assert_eq!(straight.quads.len(), 6 + 8);
+    }
+
+    /// From behind it is the same arch: the halves meet in the middle at the top.
+    #[test]
+    fn a_plane_of_a_chain_shows_the_same_from_both_sides() {
+        for attached in ["false", "true"] {
+            let properties = props(&[("rotation", "2"), ("attached", attached)]);
+            let shape = shape_of("oak_hanging_sign", &properties).unwrap();
+            for pair in shape.quads[6..].chunks(2) {
+                for (corner, uv) in pair[0].corners.iter().zip(pair[0].uvs) {
+                    let behind = pair[1].corners.iter().position(|c| c == corner).unwrap();
+                    assert_eq!(pair[1].uvs[behind], uv, "{attached}");
+                }
+            }
+        }
     }
 
     #[test]
