@@ -768,6 +768,28 @@ mod growth_tests {
         assert_eq!(Growth::None.at(0.3), 1.0);
     }
 
+    /// Not a test: prints how long a frame of 4,000 particles takes, without and with a course.
+    #[test]
+    #[ignore = "a measurement, run with --release --ignored --nocapture"]
+    fn time_a_frame_of_4000_particles() {
+        for (growth, kindles) in [(Growth::None, false), (Growth::Burn, true)] {
+            let mut system = ParticleSystem::new(1);
+            for i in 0..4000 {
+                let mut p = Particle::new([f64::from(i), 0.0, 0.0], [0.0; 3], Behaviour::Falling);
+                (p.age, p.max_age, p.growth, p.kindles) = (i % 40, 40, growth, kindles);
+                system.push(p);
+            }
+            let mut batch = ParticleBatch::default();
+            let mut best = std::time::Duration::MAX;
+            for frame in 0..2000 {
+                let start = std::time::Instant::now();
+                system.fill(&mut batch, f64::from(frame % 10) / 10.0);
+                best = best.min(start.elapsed());
+            }
+            println!("{growth:?}: {best:?} a frame, {}", batch.len());
+        }
+    }
+
     #[test]
     fn a_flame_lights_up_and_shrinks_and_an_old_particle_does_not() {
         let mut system = ParticleSystem::new(1);
