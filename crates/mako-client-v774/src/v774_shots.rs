@@ -7191,6 +7191,11 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(20, EntityDataValue::Int(v)));
             }
         }
+        "minecraft:mannequin" => {
+            if nbt_text(line, "main_hand:") == Some("left") {
+                out.push(entry(15, EntityDataValue::HumanoidArm(0)));
+            }
+        }
         "minecraft:cat" => {
             if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&CAT_VARIANTS, n))
             {
