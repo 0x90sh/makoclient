@@ -336,6 +336,9 @@ pub struct SavedMobV774 {
     pub growth: i32,
     #[serde(default)]
     pub breed_wait: u32,
+    /// What it wears and holds; worlds of an older Mako do not say.
+    #[serde(default)]
+    pub gear: Option<Vec<SavedSlotV774>>,
 }
 
 impl SavedMobV774 {
@@ -350,6 +353,11 @@ impl SavedMobV774 {
             && self.health.is_finite()
             && (0.0..=1024.0).contains(&self.health)
             && self.age <= 100_000_000
+            && self
+                .gear
+                .iter()
+                .flatten()
+                .all(|piece| piece.stack.is_valid())
     }
 }
 
@@ -1910,6 +1918,7 @@ mod tests {
             sheared: false,
             growth: 0,
             breed_wait: 0,
+            gear: None,
         };
         let data = SavedMobsV774 {
             mobs: vec![good.clone()],

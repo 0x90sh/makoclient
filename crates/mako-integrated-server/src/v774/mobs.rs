@@ -18,15 +18,18 @@ use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
-use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
+use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
+mod gear;
 mod husbandry;
 mod lightning;
+mod loot;
 
 pub use husbandry::{Husbandry, ItemUse};
 pub(crate) use lightning::DAMAGE_LIGHTNING;
 
+use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
@@ -34,6 +37,8 @@ use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
+use gear::Gear;
+pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{Aabb, BlockPhysicsTable};
 
@@ -100,7 +105,6 @@ const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
 /// A kill counts as the player's this long after their last hit.
 const PLAYER_KILL_TICKS: u32 = 100;
-const RARE_DROP_CHANCE: f64 = 0.025;
 const SPAWN_EVERY: u64 = 20;
 const PACK_ATTEMPTS: usize = 4;
 const CHUNK_POPULATE_CHANCE: f64 = 0.1;
@@ -444,6 +448,10 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
         ("chainmail", "chestplate") => 5.0,
         ("chainmail", "leggings") => 4.0,
         ("chainmail", "boots") => 1.0,
+        ("copper", "helmet") => 2.0,
+        ("copper", "chestplate") => 4.0,
+        ("copper", "leggings") => 3.0,
+        ("copper", "boots") => 1.0,
         ("iron", "helmet") => 2.0,
         ("iron", "chestplate") => 6.0,
         ("iron", "leggings") => 5.0,
@@ -542,6 +550,11 @@ pub fn blast_knockback(eye: [f64; 3], center: [f64; 3], impact: f64) -> [f64; 3]
 pub fn is_night(time_of_day: i64) -> bool {
     let t = time_of_day.rem_euclid(DAY_LENGTH);
     (13_000..23_000).contains(&t)
+}
+
+/// Monsters burn and spiders are calm.
+fn is_sunny(time_of_day: i64) -> bool {
+    !(12_542..23_460).contains(&time_of_day.rem_euclid(DAY_LENGTH))
 }
 
 fn is_solid(blocks: &BlockRegistry, state: u32) -> bool {
@@ -908,6 +921,10 @@ pub struct Mob {
     door_ticks: u32,
     ambient_time: i32,
     bow: Bow,
+    /// What it wears and holds, once it has been dressed.
+    gear: Option<Gear>,
+    /// The Looting of the weapon that hits it.
+    looting: i32,
     aggressive: bool,
     /// Ticks spent walking at the target since it last stood still or hit.
     chase_ticks: u32,
@@ -927,8 +944,6 @@ pub struct Mob {
 /// What a skeleton's bow goal remembers.
 #[derive(Debug, Clone, Copy, Default)]
 struct Bow {
-    /// The item id of the bow it was shown holding, 0 before the first tick.
-    item: i32,
     drawing: Option<u32>,
     wait: i32,
     /// Ticks the target has been in sight (positive) or out of it (negative).
@@ -996,6 +1011,8 @@ impl Mob {
             door_ticks: 0,
             ambient_time: 0,
             bow: Bow::default(),
+            gear: None,
+            looting: 0,
             aggressive: false,
             chase_ticks: 0,
             sent_living_flags: 0,
@@ -1062,23 +1079,7 @@ impl Mob {
     }
 
     fn equipment_payload(&self) -> Option<Vec<u8>> {
-        if self.bow.item == 0 {
-            return None;
-        }
-        (SetEquipment {
-            entity_id: self.id,
-            slots: vec![(
-                0,
-                Slot {
-                    count: 1,
-                    item_id: self.bow.item,
-                    added: Vec::new(),
-                    removed: Vec::new(),
-                },
-            )],
-        })
-        .encode()
-        .ok()
+        self.gear.as_ref()?.payload(self.id)
     }
 
     /// A spider pushing into a wall goes up it.
@@ -1452,6 +1453,8 @@ pub struct Attacker {
     pub falling: bool,
     /// Ticks since the player's last attack.
     pub since_last_attack: u64,
+    /// The level of Looting on the weapon.
+    pub looting: i32,
 }
 
 /// Damage and attack speed of a held item, from the Wiki's Damage page; copper tools count as
@@ -1520,6 +1523,8 @@ pub struct Mobs {
     rng: Option<Rng>,
     populated: std::collections::HashSet<(i32, i32)>,
     pending_loot: Vec<PendingLoot>,
+    /// Dropped pieces of equipment, still without their wear.
+    pending_gear: Vec<(Slot, [f64; 3])>,
     bolts: Vec<lightning::Bolt>,
     spawn_time: i64,
     /// The `doMobSpawning` rule turned off.
@@ -1637,7 +1642,8 @@ impl Mobs {
     }
 
     /// The mobs that stay with the world (the ones dying or about to vanish are left out).
-    pub fn to_saved(&self) -> SavedMobsV774 {
+    pub fn to_saved(&self, items: &ItemRegistry) -> SavedMobsV774 {
+        let mut budget = Budget::world();
         let mut populated: Vec<[i32; 2]> = self.populated.iter().map(|&(x, z)| [x, z]).collect();
         populated.sort_unstable();
         SavedMobsV774 {
@@ -1661,6 +1667,10 @@ impl Mobs {
                     sheared: mob.farm.sheared,
                     growth: mob.farm.growth,
                     breed_wait: mob.farm.breed_wait(),
+                    gear: mob
+                        .gear
+                        .as_ref()
+                        .map(|gear| gear.to_saved(items, &mut budget)),
                 })
                 .collect(),
             populated,
@@ -1668,7 +1678,7 @@ impl Mobs {
     }
 
     /// Puts saved mobs back; unknown kinds are skipped.
-    pub fn restore(&mut self, saved: &SavedMobsV774) {
+    pub fn restore(&mut self, saved: &SavedMobsV774, items: &ItemRegistry) {
         self.populated
             .extend(saved.populated.iter().map(|c| (c[0], c[1])));
         for entry in &saved.mobs {
@@ -1684,6 +1694,8 @@ impl Mobs {
                 mob.farm.sheared = entry.sheared;
                 mob.farm.growth = entry.growth.clamp(0, 24_000);
                 mob.farm.set_breed_wait(entry.breed_wait);
+                let gear = entry.gear.as_ref();
+                mob.gear = gear.map(|gear| Gear::from_saved(gear, items));
             }
         }
     }
@@ -1731,8 +1743,7 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        let day_tick = time_of_day.rem_euclid(DAY_LENGTH);
-        let sunny = !(12_542..23_460).contains(&day_tick);
+        let sunny = is_sunny(time_of_day);
         let mut dead_ids = Vec::new();
         let mut index = 0;
         while index < self.list.len() {
@@ -1750,7 +1761,7 @@ impl Mobs {
             if (far || (peaceful && mob.kind.hostile())) && !mob.is_dead() {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
-                remove = self.step_mob(&mut mob, ctx, players, sunny, out);
+                remove = self.step_mob(&mut mob, ctx, players, time_of_day, out);
             }
             if !remove && mob.kind.hostile() && !mob.persistent {
                 if near_distance <= DESPAWN_NEAR {
@@ -1801,9 +1812,17 @@ impl Mobs {
         mob: &mut Mob,
         ctx: &mut World,
         players: &[PlayerRef],
-        sunny: bool,
+        time_of_day: i64,
         out: &mut MobOutput,
     ) -> bool {
+        let sunny = is_sunny(time_of_day);
+        if mob.gear.is_none() {
+            // Its own draw, so that what it wears does not change what it does later.
+            let mut rng = Rng::new((mob.id as u64).rotate_left(40) ^ self.ticks);
+            let gear = Gear::roll(mob.kind, self.difficulty, time_of_day, ctx.items, &mut rng);
+            mob.gear = Some(gear);
+            out.broadcast.extend(mob.equipment_payload());
+        }
         mob.age += 1;
         mob.hurt_time = mob.hurt_time.saturating_sub(1);
         if mob.is_dead() {
@@ -1846,10 +1865,6 @@ impl Mobs {
                     return false;
                 }
             }
-        }
-        if mob.kind == MobKind::Skeleton && mob.bow.item == 0 {
-            mob.bow.item = ctx.items.index("minecraft:bow").map_or(0, i32::from);
-            out.broadcast.extend(mob.equipment_payload());
         }
         let mut intent = self.think(mob, ctx, players, sunny, out);
         if let Some(name) = mob.farm_tick(ctx, out) {
@@ -2303,7 +2318,8 @@ impl Mobs {
                         );
                         out.hits.push(PlayerHit {
                             entity_id: player.entity_id,
-                            amount: mob.kind.melee_damage(),
+                            amount: mob.kind.melee_damage()
+                                + mob.gear.as_ref().map_or(0.0, |gear| gear.attack(ctx.items)),
                             from: mob.position,
                             attacker: Some(mob.id),
                             damage_type: DAMAGE_MOB_ATTACK,
@@ -3015,8 +3031,9 @@ impl Mobs {
             .player_hit
             .is_some_and(|hit| mob.age.saturating_sub(hit) <= PLAYER_KILL_TICKS);
         let at = [mob.position[0], mob.position[1] + 0.3, mob.position[2]];
+        let mut count_of = 1;
         let rare = match mob.kind {
-            MobKind::Zombie if by_player && rng.unit() < RARE_DROP_CHANCE => {
+            MobKind::Zombie if by_player && rng.unit() < loot::rare_chance(mob.looting) => {
                 let pick = ((rng.unit() * 3.0) as usize).min(2);
                 Some(
                     [
@@ -3026,13 +3043,16 @@ impl Mobs {
                     ][pick],
                 )
             }
-            MobKind::Spider if by_player && rng.unit() < 1.0 / 3.0 => Some("minecraft:spider_eye"),
+            MobKind::Spider if by_player => {
+                count_of = loot::count(-1, 1, mob.looting, &mut rng);
+                (count_of > 0).then_some("minecraft:spider_eye")
+            }
             _ => None,
         };
         if let Some(name) = rare {
             self.pending_loot.push(PendingLoot {
                 name: name.to_string(),
-                count: 1,
+                count: count_of,
                 position: at,
             });
         }
@@ -3046,8 +3066,12 @@ impl Mobs {
                 "minecraft:chicken" if mob.burning > 0 => "minecraft:cooked_chicken",
                 other => other,
             };
-            let count = low + (rng.unit() * f64::from(high - low + 1)) as i32;
-            let count = count.min(*high);
+            let looting = if low == high && mob.kind == MobKind::Sheep {
+                0
+            } else {
+                mob.looting
+            };
+            let count = loot::count(*low, *high, looting, &mut rng);
             if count <= 0 {
                 continue;
             }
@@ -3060,11 +3084,17 @@ impl Mobs {
         if !by_player {
             return;
         }
-        let value = if mob.kind.hostile() && mob.farm.is_baby() {
+        let mut value = if mob.kind.hostile() && mob.farm.is_baby() {
             BABY_ZOMBIE_EXPERIENCE
         } else {
             mob.kind.experience(&mut rng)
         };
+        if let Some(gear) = &mob.gear {
+            let (dropped, experience) = gear.drops(mob.looting, &mut rng);
+            value += experience;
+            let dropped = dropped.into_iter().map(|piece| (piece, at));
+            self.pending_gear.extend(dropped);
+        }
         let orb = Orb {
             id: self.allocate(),
             position: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
@@ -3206,6 +3236,16 @@ impl Mobs {
                 pickup_delay: super::items::BLOCK_PICKUP_DELAY,
             });
         }
+        for (mut stack, position) in std::mem::take(&mut self.pending_gear) {
+            gear::wear(&mut stack, items, self.rng());
+            let velocity = [self.rng().spread(0.1), 0.2, self.rng().spread(0.1)];
+            out.drops.push(ItemDrop {
+                stack,
+                position,
+                velocity,
+                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
+            });
+        }
     }
 
     /// A player hits the mob `id`. `base` and `speed` come from [`weapon`].
@@ -3242,6 +3282,7 @@ impl Mobs {
             attacker.sprinting,
         );
         mob.player_hit = Some(mob.age);
+        mob.looting = attacker.looting.clamp(0, loot::MOST);
         let (applied, _) = self.damage_mob(
             &mut mob,
             damage,
@@ -3250,6 +3291,7 @@ impl Mobs {
             None,
             &mut out,
         );
+        mob.looting = 0;
         if applied {
             mob.provoked = true;
             if mob.kind.hostile() {
@@ -3969,6 +4011,7 @@ mod tests {
             sprinting: false,
             falling: false,
             since_last_attack: since,
+            looting: 0,
         }
     }
 
@@ -4326,21 +4369,22 @@ mod tests {
 
     #[test]
     fn mobs_survive_a_save_and_do_not_repopulate_their_chunks() {
+        let fx = Fixture::new();
         let mut mobs = quiet();
         mobs.mark_populated([(1, 2), (-3, 4)]);
         let (id, _) = mobs.spawn(MobKind::Cow, [3.5, 64.0, 9.5], 90.0);
         mobs.list.iter_mut().find(|m| m.id == id).unwrap().health = 4.0;
         mobs.spawn(MobKind::Zombie, [5.5, 64.0, 9.5], 0.0);
-        let saved = mobs.to_saved();
+        let saved = mobs.to_saved(&fx.items);
         assert_eq!(saved.mobs.len(), 2);
         assert!(saved.populated.contains(&[-3, 4]) && saved.populated.contains(&[1, 2]));
         let mut back = quiet();
-        back.restore(&saved);
+        back.restore(&saved, &fx.items);
         assert_eq!(back.len(), 2);
         let cow = back.iter().find(|m| m.kind == MobKind::Cow).unwrap();
         assert_eq!(cow.position, [3.5, 64.0, 9.5]);
         assert!((cow.health - 4.0).abs() < 1e-6);
-        assert_eq!(back.to_saved(), saved);
+        assert_eq!(back.to_saved(&fx.items), saved);
     }
 
     #[test]

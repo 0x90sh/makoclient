@@ -1,0 +1,500 @@
+//! What zombies and skeletons wear and hold when they appear, and what of it a player gets.
+//!
+//! The chances are those of the Wiki (Difficulty, Zombie, Skeleton, Enchanting mechanics); the costs
+//! and weights of the enchantments are those of the game's data files. Both were compared with
+//! 73,800 monsters of the real server (`1.21.11-mob-gear`, Oracle run 52335942700).
+
+use mako_protocol::Packet;
+use mako_protocol::v774::slot::clientbound::SetEquipment;
+use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_world_v774::ItemRegistry;
+
+use super::super::item_data::{Budget, from_saved, to_saved};
+use super::super::items::Rng;
+use super::super::save::SavedSlotV774;
+use super::{Difficulty, MobKind, armour_piece};
+
+/// The main hand, feet, legs, chest and head in the packets.
+const SLOTS: [u8; 5] = [0, 2, 3, 4, 5];
+const HAND: usize = 0;
+const HEAD: usize = 4;
+const PIECES: [&str; 5] = ["", "boots", "leggings", "chestplate", "helmet"];
+
+/// Materials of armour with their share in percent and their enchantability.
+const MATERIALS: [(&str, f64, u32); 6] = [
+    ("golden", 33.29, 25),
+    ("copper", 32.23, 8),
+    ("leather", 23.60, 15),
+    ("chainmail", 9.73, 12),
+    ("iron", 1.10, 9),
+    ("diamond", 0.04, 10),
+];
+const IRON_TOOL_ENCHANTABILITY: u32 = 14;
+const BOW_ENCHANTABILITY: u32 = 1;
+
+const ARMOUR_CHANCE: f64 = 0.15;
+const ARMOUR_ENCHANTED: f64 = 0.5;
+const WEAPON_ENCHANTED: f64 = 0.25;
+const DROP_CHANCE: f64 = 0.085;
+const DROP_CHANCE_PER_LOOTING: f64 = 0.01;
+/// What a mob's equipment is enchanted with costs from 5 to 5 + 17 levels
+/// (`enchantment_provider/mob_spawn_equipment.json`).
+const LEAST_COST: u32 = 5;
+const COST_SPAN: f64 = 17.0;
+
+const FEET: u8 = 1 << 1;
+const LEGS: u8 = 1 << 2;
+const CHEST: u8 = 1 << 3;
+const TOP: u8 = 1 << 4;
+const SWORD: u8 = 1 << 5;
+const SPEAR: u8 = 1 << 6;
+const SHOVEL: u8 = 1 << 7;
+const BOW: u8 = 1;
+const WORN: u8 = FEET | LEGS | CHEST | TOP;
+const BLADE: u8 = SWORD | SPEAR;
+
+/// One enchantment of `#minecraft:on_mob_spawn_equipment` that fits one of the items above.
+struct Enchantment {
+    /// Its number in the real client's list.
+    id: i32,
+    weight: u32,
+    most: i32,
+    /// The least and the greatest cost of its first level, and what each further level adds.
+    least: [i32; 2],
+    greatest: [i32; 2],
+    on: u8,
+    /// Enchantments of the same group exclude each other; 0 is none.
+    group: u8,
+}
+
+const fn enchantment(
+    id: i32,
+    weight: u32,
+    most: i32,
+    least: [i32; 2],
+    greatest: [i32; 2],
+    on: u8,
+    group: u8,
+) -> Enchantment {
+    Enchantment {
+        id,
+        weight,
+        most,
+        least,
+        greatest,
+        on,
+        group,
+    }
+}
+
+const SHARPNESS: i32 = 33;
+const PROTECTION: i32 = 28;
+
+const ENCHANTMENTS: [Enchantment; 24] = [
+    enchantment(PROTECTION, 10, 4, [1, 11], [12, 11], WORN, 1),
+    // Fire, blast and projectile protection.
+    enchantment(11, 5, 4, [10, 8], [18, 8], WORN, 1),
+    enchantment(3, 2, 4, [5, 8], [13, 8], WORN, 1),
+    enchantment(27, 5, 4, [3, 6], [9, 6], WORN, 1),
+    // Feather falling, respiration, aqua affinity, thorns, depth strider.
+    enchantment(9, 5, 4, [5, 6], [11, 6], FEET, 0),
+    enchantment(31, 2, 3, [10, 10], [40, 10], TOP, 0),
+    enchantment(0, 2, 1, [1, 0], [41, 0], TOP, 0),
+    enchantment(39, 1, 3, [10, 20], [60, 20], CHEST, 0),
+    enchantment(7, 2, 3, [10, 10], [25, 10], FEET, 0),
+    enchantment(SHARPNESS, 10, 5, [1, 11], [21, 11], BLADE, 2),
+    // Smite, bane of arthropods, knockback, fire aspect, looting, sweeping edge.
+    enchantment(35, 5, 5, [5, 8], [25, 8], BLADE, 2),
+    enchantment(1, 5, 5, [5, 8], [25, 8], BLADE, 2),
+    enchantment(17, 5, 2, [5, 20], [55, 20], BLADE, 0),
+    enchantment(10, 2, 2, [10, 20], [60, 20], BLADE, 0),
+    enchantment(18, 2, 3, [15, 9], [65, 9], BLADE, 0),
+    enchantment(37, 2, 3, [5, 9], [20, 9], SWORD, 0),
+    // Efficiency, silk touch, fortune.
+    enchantment(8, 10, 5, [1, 10], [51, 10], SHOVEL, 0),
+    enchantment(34, 1, 1, [15, 0], [65, 0], SHOVEL, 3),
+    enchantment(13, 2, 3, [15, 9], [65, 9], SHOVEL, 3),
+    // Unbreaking, power, punch, flame, infinity, lunge.
+    enchantment(40, 5, 3, [5, 8], [55, 8], WORN | BLADE | SHOVEL | BOW, 0),
+    enchantment(26, 10, 5, [1, 10], [16, 10], BOW, 0),
+    enchantment(29, 2, 2, [12, 20], [37, 20], BOW, 0),
+    enchantment(12, 2, 1, [20, 0], [50, 0], BOW, 0),
+    enchantment(16, 1, 1, [20, 0], [50, 0], BOW, 0),
+];
+const LUNGE: Enchantment = enchantment(21, 5, 3, [5, 8], [25, 8], SPEAR, 0);
+
+/// How hard monsters are at this time of the world, from 0 to 1 (Wiki: Difficulty, clamped regional
+/// difficulty). How long players have been in the chunk is left out, because the world does not
+/// keep it.
+pub fn hardship(difficulty: Difficulty, time_of_day: i64) -> f64 {
+    const MOON: [f64; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
+    let level = f64::from(difficulty.index());
+    let late = ((time_of_day as f64 - 72_000.0) / 1_440_000.0).clamp(0.0, 1.0) * 0.25;
+    let day = time_of_day.div_euclid(super::DAY_LENGTH).rem_euclid(8);
+    let mut moon = (MOON[day as usize] * 0.25).min(late);
+    if difficulty == Difficulty::Easy {
+        moon *= 0.5;
+    }
+    ((level * (0.75 + late + moon) - 2.0) / 2.0).clamp(0.0, 1.0)
+}
+
+fn below(rng: &mut Rng, count: u32) -> u32 {
+    ((rng.unit() * f64::from(count)) as u32).min(count.saturating_sub(1))
+}
+
+/// The enchantments an item gets for `cost` levels (Wiki: Enchanting mechanics).
+fn enchant(on: u8, enchantability: u32, cost: u32, rng: &mut Rng) -> Vec<(i32, i32)> {
+    let part = enchantability / 4 + 1;
+    let cost = cost + 1 + below(rng, part) + below(rng, part);
+    let mut cost = ((f64::from(cost) * (1.0 + rng.triangle(0.15))).round() as i32).max(1);
+    let mut fitting: Vec<(&Enchantment, i32)> = ENCHANTMENTS
+        .iter()
+        .chain(std::iter::once(&LUNGE))
+        .filter(|one| one.on & on != 0)
+        .filter_map(|one| {
+            let at = |costs: [i32; 2], level: i32| costs[0] + (level - 1) * costs[1];
+            let level = (1..=one.most)
+                .rev()
+                .find(|level| (at(one.least, *level)..=at(one.greatest, *level)).contains(&cost))?;
+            Some((one, level))
+        })
+        .collect();
+    let mut chosen = Vec::new();
+    loop {
+        let total: u32 = fitting.iter().map(|(one, _)| one.weight).sum();
+        let mut roll = below(rng, total);
+        let Some(&(one, level)) = fitting.iter().find(|(one, _)| {
+            let hit = roll < one.weight;
+            roll = roll.wrapping_sub(one.weight);
+            hit
+        }) else {
+            return chosen;
+        };
+        chosen.push((one.id, level));
+        fitting.retain(|(other, _)| {
+            other.id != one.id && (other.group == 0 || other.group != one.group)
+        });
+        if below(rng, 50) as i32 > cost {
+            return chosen;
+        }
+        cost /= 2;
+    }
+}
+
+/// What one monster wears and holds.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Gear {
+    worn: [Option<Slot>; 5],
+    /// Armour points and toughness of all pieces.
+    pub armour: (f32, f32),
+}
+
+impl Gear {
+    fn of(worn: [Option<Slot>; 5], items: &ItemRegistry) -> Self {
+        let mut armour = (0.0, 0.0);
+        for piece in worn[1..].iter().flatten() {
+            let name = u16::try_from(piece.item_id).ok();
+            let name = name.and_then(|id| items.name(id)).unwrap_or_default();
+            let (points, toughness) = armour_piece(name);
+            armour.0 += points;
+            armour.1 += toughness;
+        }
+        Self { worn, armour }
+    }
+
+    /// What a monster appears with. An item the registry does not know is left out.
+    pub fn roll(
+        kind: MobKind,
+        difficulty: Difficulty,
+        time_of_day: i64,
+        items: &ItemRegistry,
+        rng: &mut Rng,
+    ) -> Self {
+        let hardship = hardship(difficulty, time_of_day);
+        let hard = difficulty == Difficulty::Hard;
+        let mut worn: [Option<Slot>; 5] = Default::default();
+        if !matches!(kind, MobKind::Zombie | MobKind::Skeleton) {
+            return Self::default();
+        }
+        let mut dress = |name: &str, on: u8, enchantability: u32, chance: f64, rng: &mut Rng| {
+            let mut piece = Slot {
+                count: 1,
+                item_id: i32::from(items.index(name)?),
+                added: Vec::new(),
+                removed: Vec::new(),
+            };
+            if rng.unit() < chance * hardship {
+                let cost = LEAST_COST + below(rng, (COST_SPAN * hardship) as u32 + 1);
+                let list = enchant(on, enchantability, cost, rng);
+                if !list.is_empty() {
+                    piece.added.push(DataComponent::Enchantments(list));
+                }
+            }
+            Some(piece)
+        };
+        if rng.unit() < ARMOUR_CHANCE * hardship {
+            let mut roll = rng.unit() * MATERIALS.iter().map(|(_, share, _)| share).sum::<f64>();
+            let (material, _, enchantability) = *MATERIALS
+                .iter()
+                .find(|(_, share, _)| {
+                    roll -= share;
+                    roll < 0.0
+                })
+                .unwrap_or(&MATERIALS[0]);
+            let another = if hard { 0.9 } else { 0.75 };
+            for at in (1..=HEAD).rev() {
+                let name = format!("minecraft:{material}_{}", PIECES[at]);
+                worn[at] = dress(&name, 1 << at, enchantability, ARMOUR_ENCHANTED, rng);
+                if rng.unit() >= another {
+                    break;
+                }
+            }
+        }
+        let held = match kind {
+            MobKind::Skeleton => Some(("minecraft:bow", BOW, BOW_ENCHANTABILITY)),
+            _ if rng.unit() < if hard { 0.05 } else { 0.01 } => {
+                let (name, on) = match below(rng, 6) {
+                    0 => ("minecraft:iron_sword", SWORD),
+                    1 => ("minecraft:iron_spear", SPEAR),
+                    _ => ("minecraft:iron_shovel", SHOVEL),
+                };
+                Some((name, on, IRON_TOOL_ENCHANTABILITY))
+            }
+            _ => None,
+        };
+        if let Some((name, on, enchantability)) = held {
+            worn[HAND] = dress(name, on, enchantability, WEAPON_ENCHANTED, rng);
+        }
+        Self::of(worn, items)
+    }
+
+    pub fn payload(&self, entity_id: i32) -> Option<Vec<u8>> {
+        let slots: Vec<(u8, Slot)> = SLOTS
+            .into_iter()
+            .zip(&self.worn)
+            .filter_map(|(slot, piece)| Some((slot, piece.clone()?)))
+            .collect();
+        if slots.is_empty() {
+            return None;
+        }
+        (SetEquipment { entity_id, slots }).encode().ok()
+    }
+
+    pub fn has_helmet(&self) -> bool {
+        self.worn[HEAD].is_some()
+    }
+
+    /// What it adds to the damage of a blow.
+    pub fn attack(&self, items: &ItemRegistry) -> f32 {
+        let Some(weapon) = &self.worn[HAND] else {
+            return 0.0;
+        };
+        let name = u16::try_from(weapon.item_id).ok();
+        let base = match name.and_then(|id| items.name(id)) {
+            Some("minecraft:iron_sword") => 5.0,
+            Some("minecraft:iron_shovel") => 3.5,
+            Some("minecraft:iron_spear") => 2.0,
+            _ => return 0.0,
+        };
+        base + match level(weapon, SHARPNESS) {
+            0 => 0.0,
+            level => 0.5 * level as f32 + 0.5,
+        }
+    }
+
+    /// The part of the damage its enchantments leave (Wiki: Armor, 4 % for each level of
+    /// protection).
+    pub fn protection(&self) -> f32 {
+        let levels: i32 = self.worn[1..]
+            .iter()
+            .flatten()
+            .map(|piece| level(piece, PROTECTION))
+            .sum();
+        1.0 - levels.clamp(0, 20) as f32 / 25.0
+    }
+
+    /// What falls down when a player killed the monster, still new, and the experience for what
+    /// does not.
+    pub fn drops(&self, looting: i32, rng: &mut Rng) -> (Vec<Slot>, i32) {
+        let chance = DROP_CHANCE + DROP_CHANCE_PER_LOOTING * f64::from(looting);
+        let mut dropped = Vec::new();
+        let mut experience = 0;
+        for piece in self.worn.iter().flatten() {
+            if rng.unit() < chance {
+                dropped.push(piece.clone());
+            } else {
+                experience += 1 + below(rng, 3) as i32;
+            }
+        }
+        (dropped, experience)
+    }
+
+    pub fn to_saved(&self, items: &ItemRegistry, budget: &mut Budget) -> Vec<SavedSlotV774> {
+        let pieces = SLOTS.into_iter().zip(&self.worn);
+        pieces
+            .filter_map(|(slot, piece)| {
+                Some(SavedSlotV774 {
+                    slot: i64::from(slot),
+                    stack: to_saved(piece.as_ref()?, items, budget)?,
+                })
+            })
+            .collect()
+    }
+
+    pub fn from_saved(saved: &[SavedSlotV774], items: &ItemRegistry) -> Self {
+        let mut worn: [Option<Slot>; 5] = Default::default();
+        for piece in saved {
+            if let Some(at) = SLOTS.iter().position(|slot| i64::from(*slot) == piece.slot) {
+                worn[at] = from_saved(&piece.stack, items);
+            }
+        }
+        Self::of(worn, items)
+    }
+}
+
+fn level(piece: &Slot, enchantment: i32) -> i32 {
+    let list = piece.enchantments().unwrap_or_default();
+    let found = list.iter().find(|(id, _)| *id == enchantment);
+    found.map_or(0, |(_, level)| *level)
+}
+
+/// A dropped piece is worn: a random share of a random share of its durability is left.
+pub fn wear(piece: &mut Slot, items: &ItemRegistry, rng: &mut Rng) {
+    let entry = u16::try_from(piece.item_id).ok();
+    let most = entry
+        .and_then(|id| items.item(id))
+        .map_or(0, |entry| entry.max_damage);
+    if most <= 0 {
+        return;
+    }
+    let share = 1 + below(rng, (most - 3).max(1).unsigned_abs());
+    let damage = most - below(rng, share) as i32;
+    piece
+        .added
+        .retain(|part| !matches!(part, DataComponent::Damage(_)));
+    piece.added.insert(0, DataComponent::Damage(damage));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::error::Error;
+
+    use super::*;
+
+    const TOOLS: [&str; 4] = ["bow", "iron_sword", "iron_spear", "iron_shovel"];
+
+    fn items() -> ItemRegistry {
+        let armour = MATERIALS.iter().flat_map(|(material, _, _)| {
+            let pieces = PIECES[1..].iter();
+            pieces.map(move |piece| format!("{material}_{piece}"))
+        });
+        let names: Vec<String> = armour.chain(TOOLS.map(str::to_owned)).collect();
+        let entries: Vec<String> = names
+            .iter()
+            .map(|name| {
+                format!(r#""minecraft:{name}": {{"components": {{"minecraft:max_damage": 165}}}}"#)
+            })
+            .collect();
+        ItemRegistry::from_items_report(format!("{{{}}}", entries.join(",")).as_bytes()).unwrap()
+    }
+
+    fn count(gear: &Gear, items: &ItemRegistry, counts: &mut BTreeMap<String, f64>) {
+        let mut add = |key: String| *counts.entry(key).or_default() += 1.0;
+        let name = |piece: &Slot| {
+            let name = items.name(piece.item_id as u16).unwrap();
+            name.trim_start_matches("minecraft:").to_owned()
+        };
+        let pieces = gear.worn[1..].iter().flatten().count();
+        add(format!("pieces {pieces}"));
+        for (at, piece) in gear.worn.iter().enumerate() {
+            let Some(piece) = piece else {
+                if at == HAND {
+                    add("held nothing".into());
+                }
+                continue;
+            };
+            let name = name(piece);
+            let short = match name.rsplit_once('_') {
+                Some((material, short)) if at != HAND => {
+                    if at == HEAD {
+                        add(format!("material {material}"));
+                    }
+                    short.to_owned()
+                }
+                _ => {
+                    add(format!("held {name}"));
+                    name
+                }
+            };
+            let list = piece.enchantments().unwrap_or_default();
+            let state = if list.is_empty() {
+                "plain"
+            } else {
+                "enchanted"
+            };
+            add(format!("{state} {short}"));
+            for (id, level) in list {
+                add(format!("{short} {id} {level}"));
+            }
+        }
+    }
+
+    /// 57,750 monsters of the real server (Oracle run 52335942700) against ten times as many of
+    /// ours: every count, from how much they wear to the level of each enchantment.
+    #[test]
+    fn monsters_are_dressed_as_often_and_as_well_as_the_real_ones() -> Result<(), Box<dyn Error>> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-mob-gear/table.json"
+        );
+        let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        let items = items();
+        let mut rng = Rng::new(9);
+        for scene in table["scenes"].as_array().ok_or("scenes")? {
+            let text = |key: &str| scene[key].as_str().ok_or("text");
+            let kind = MobKind::from_name(text("kind")?).ok_or("kind")?;
+            let difficulty = Difficulty::from_name(text("difficulty")?).ok_or("difficulty")?;
+            let time = scene["time"].as_i64().ok_or("time")?;
+            let monsters = scene["monsters"].as_i64().ok_or("monsters")?;
+            let mut ours = BTreeMap::new();
+            for _ in 0..monsters * 10 {
+                let gear = Gear::roll(kind, difficulty, time, &items, &mut rng);
+                count(&gear, &items, &mut ours);
+            }
+            let real = scene["counts"].as_object().ok_or("counts")?;
+            let (mut chi, mut cells) = (0.0, 0.0);
+            let keys: BTreeSet<&String> = ours.keys().chain(real.keys()).collect();
+            for key in keys {
+                let expected = ours.get(key).copied().unwrap_or(0.0) / 10.0;
+                let found = real
+                    .get(key)
+                    .map_or(Some(0.0), |v| v.as_f64())
+                    .ok_or("count")?;
+                if expected < 5.0 {
+                    assert!(
+                        found < 20.0,
+                        "{} {key}: {found}, ours {expected}",
+                        scene["scene"]
+                    );
+                    continue;
+                }
+                let off = (found - expected).powi(2) / (expected * 1.1);
+                assert!(
+                    off < 16.0,
+                    "{} {key}: {found}, ours {expected}",
+                    scene["scene"]
+                );
+                chi += off;
+                cells += 1.0;
+            }
+            println!("{}: chi square {chi:.0} for {cells} cells", scene["scene"]);
+            assert!(
+                chi < cells * 1.5 + 10.0,
+                "{}: {chi} for {cells}",
+                scene["scene"]
+            );
+        }
+        Ok(())
+    }
+}
