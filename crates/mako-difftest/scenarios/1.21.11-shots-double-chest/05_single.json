@@ -1,0 +1,272 @@
+{
+ "name": "dc_single",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:ender_chest[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    4
+   ],
+   "state": "minecraft:ender_chest[facing=south]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    4
+   ],
+   "to": [
+    8,
+    4,
+    4
+   ],
+   "state": "minecraft:ender_chest[facing=north]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    4
+   ],
+   "to": [
+    -8,
+    4,
+    4
+   ],
+   "state": "minecraft:chest[facing=north]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     8,
+     4,
+     4
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:ender_chest"
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     -8,
+     4,
+     4
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -3.5 4 1.4 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p -1.9 4 2.4 50.0 28.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4 1.4 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 2.1 4 2.4 50.0 28.0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 4.5 4 1.4 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "tp @p 8.5 4 1.4 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @p -7.5 4 1.4 0.0 32.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ender",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 50.0,
+   "pitch": 28.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ender_side",
+   "yaw": 50.0,
+   "pitch": 28.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 50.0,
+   "pitch": 28.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "chest_side",
+   "yaw": 50.0,
+   "pitch": 28.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ender_back",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ender_open",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "chest_open",
+   "yaw": 0.0,
+   "pitch": 32.0
+  }
+ ]
+}
