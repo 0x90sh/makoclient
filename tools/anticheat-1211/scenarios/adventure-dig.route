@@ -1,0 +1,44 @@
+# Adventure Mode: hold both keys on a wall without permission, dig and place with items that have it, and dig behind a marker armor stand.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 243 67 -108 243 69 -102 dirt
+3
+chat /tp Bot 241.5 67 -104.5 -90 0
+40
+chat /gamemode adventure Bot
+10
+1 slot=0
+20 lhold
+5
+10 rhold
+5
+chat /give Bot wooden_shovel[can_break={blocks:"minecraft:dirt"}] 1
+10
+60 lhold
+5
+chat /item replace entity Bot weapon.mainhand with stone[can_place_on={blocks:"minecraft:dirt"}] 8
+10
+1 yaw=-60
+5
+2 rhold
+10
+2 rhold
+10
+chat /item replace entity Bot weapon.mainhand with wooden_shovel[can_break={blocks:"minecraft:dirt"}] 1
+5
+chat /summon armor_stand 242.3 67 -104.5 {Marker:1b,NoGravity:1b,Tags:["mark"]}
+5
+1 yaw=-90
+1 pitch=25
+40 lhold
+5
+chat /gamemode survival Bot
+10
+20 lhold
+5
+chat /kill @e[tag=mark]
+3
+chat /fill 243 67 -108 243 69 -102 air
+5
