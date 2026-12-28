@@ -471,12 +471,10 @@ impl ModelSetV774 {
                 continue;
             };
             if entry.short_name == "piston_head" {
-                let heads = &mut set.piston_heads;
-                *heads = if heads.is_empty() {
-                    state_id
-                } else {
-                    heads.start
-                }..state_id + 1;
+                if set.piston_heads.end == 0 {
+                    set.piston_heads.start = state_id;
+                }
+                set.piston_heads.end = state_id + 1;
             }
             let mut look = StateLook {
                 more: light_flags(&entry.short_name, &info.properties),
