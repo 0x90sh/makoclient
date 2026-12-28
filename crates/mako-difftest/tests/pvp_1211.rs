@@ -86,6 +86,8 @@ const SETS: &[&str] = &[
     "1.21.11-fill-swing",
 ];
 const TICK: f32 = 0.05;
+/// The hands start lowered in the test; by this tick both clients have raised them.
+const HANDS_RAISED: i64 = 7;
 /// The key as GLFW counts it.
 const ESCAPE: i32 = 256;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
@@ -843,6 +845,31 @@ impl Game {
                 None => "nothing".to_string(),
             };
             check("held", ours, theirs);
+        }
+        let hand = &want["hand"];
+        if hand.is_object() && want["tick"].as_i64() >= Some(HANDS_RAISED) {
+            let motion = self.local.hand_motion();
+            for (name, ours) in ["main_o", "main", "off_o", "off"]
+                .into_iter()
+                .zip(motion.heights())
+            {
+                let real = f32::from_bits(hex32(&hand[name])?);
+                check(&format!("hand {name}"), ours.to_string(), real.to_string());
+            }
+            for (name, frame) in [
+                ("main_item", self.local.hand_frame()),
+                ("off_item", self.local.off_hand_frame()),
+            ] {
+                let stack = frame.visible;
+                let item = self.world.registries.item_name(stack.item_id);
+                let ours =
+                    (!stack.is_empty()).then(|| format!("{}*{}", item.unwrap_or("?"), stack.count));
+                check(
+                    &format!("hand {name}"),
+                    ours.unwrap_or_default(),
+                    string(&hand[name]),
+                );
+            }
         }
         Ok(diffs)
     }
