@@ -1,0 +1,309 @@
+{
+ "name": "bd_wall",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -13,
+    3,
+    8
+   ],
+   "to": [
+    13,
+    9,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    7
+   ],
+   "to": [
+    -12,
+    5,
+    7
+   ],
+   "state": "minecraft:chiseled_bookshelf[facing=north]"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    7
+   ],
+   "to": [
+    -10,
+    5,
+    7
+   ],
+   "state": "minecraft:bookshelf"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    7
+   ],
+   "to": [
+    -8,
+    5,
+    7
+   ],
+   "state": "minecraft:observer[facing=north]"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    7
+   ],
+   "to": [
+    -6,
+    5,
+    7
+   ],
+   "state": "minecraft:piston[facing=north]"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    7
+   ],
+   "to": [
+    -4,
+    5,
+    7
+   ],
+   "state": "minecraft:dispenser[facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    7
+   ],
+   "to": [
+    -2,
+    5,
+    7
+   ],
+   "state": "minecraft:lectern[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    7
+   ],
+   "to": [
+    0,
+    5,
+    7
+   ],
+   "state": "minecraft:oak_shelf[facing=north]"
+  },
+  {
+   "from": [
+    2,
+    5,
+    7
+   ],
+   "to": [
+    2,
+    5,
+    7
+   ],
+   "state": "minecraft:barrel[facing=north]"
+  },
+  {
+   "from": [
+    4,
+    5,
+    7
+   ],
+   "to": [
+    4,
+    5,
+    7
+   ],
+   "state": "minecraft:beacon"
+  },
+  {
+   "from": [
+    6,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    5,
+    7
+   ],
+   "state": "minecraft:glowstone"
+  },
+  {
+   "from": [
+    8,
+    5,
+    7
+   ],
+   "to": [
+    8,
+    5,
+    7
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    10,
+    5,
+    7
+   ],
+   "to": [
+    10,
+    5,
+    7
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -9.0 4 4.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -5.0 4 4.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -1.0 4 4.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p 3.0 4 4.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p 7.0 4 4.0 0.0 0.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "wall0",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "wall1",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "wall2",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "wall3",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "wall4",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
