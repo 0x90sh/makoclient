@@ -21,7 +21,9 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
     ///
     /// There is no wall for a body whose middle is farther outside than the longer side of the
     /// space its move takes up, or than a block if that is less (`pose_scale_*`, `cross_*`). How far
-    /// it falls does not count (`fall_cross_0`).
+    /// it falls does not count (`fall_cross_0`). From inside it is there from twice that on: it
+    /// stops nobody yet, but no step below the epsilon is made any more (`glide_outside`: at 1.69
+    /// times, not at 2.13).
     fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
         self.world.border_walls(body, motion, out);
         let [min_x, min_z, max_x, max_z] = self.edges;
@@ -34,7 +36,7 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
         let reach = (moved.max_x - moved.min_x)
             .max(moved.max_z - moved.min_z)
             .max(1.0);
-        if inside > reach || -inside >= reach {
+        if inside >= 2.0 * reach || -inside >= reach {
             return;
         }
         let xs = [-FAR, min_x.floor(), max_x.ceil(), FAR];
@@ -93,5 +95,80 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
         self.world.dig_world()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Empty;
+
+    impl CollisionWorld for Empty {
+        fn block_physics(&self, _x: i32, _y: i32, _z: i32) -> BlockPhysics {
+            BlockPhysics::AIR
+        }
+
+        fn block_boxes(&self, _x: i32, _y: i32, _z: i32, _out: &mut Vec<Aabb>) {}
+
+        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+            true
+        }
+    }
+
+    fn walls(edges: [f64; 4], width: f64, z: f64, motion: [f64; 3]) -> Vec<Aabb> {
+        let half = width / 2.0;
+        let body = Aabb::new(0.5 - half, 4.0, z - half, 0.5 + half, 5.8, z + half);
+        let mut out = Vec::new();
+        WithBorder {
+            world: &Empty,
+            edges,
+        }
+        .border_walls(&body, motion, &mut out);
+        out
+    }
+
+    #[test]
+    fn whoever_is_far_enough_outside_has_no_wall() {
+        let edges = [-3.0, -3.0, 4.0, 4.0];
+        // `pose_scale_half`, `_1`, `_2` and `_3`: the last place with and the first without a wall.
+        for (width, with, without) in [
+            (0.3, 4.99, 5.01),
+            (0.6, 4.98, 5.02),
+            (1.2, 5.19, 5.21),
+            (1.8, 5.79, 5.81),
+        ] {
+            assert!(!walls(edges, width, with, [0.0; 3]).is_empty(), "{width}");
+            assert!(walls(edges, width, without, [0.0; 3]).is_empty(), "{width}");
+        }
+        // A move makes the body longer (`cross_*`), a fall does not (`fall_cross_0`).
+        assert!(!walls(edges, 0.6, 5.3, [0.0, 0.0, -1.0]).is_empty());
+        assert!(walls(edges, 0.6, 5.7, [0.0, 0.0, -1.0]).is_empty());
+        assert!(walls(edges, 0.6, 5.31, [0.0, -3.0, -0.5]).is_empty());
+    }
+
+    #[test]
+    fn from_inside_the_wall_is_there_earlier() {
+        let edges = [-3.0, -3.0, 4.0, 4.0];
+        // `glide_outside`, ticks 28 and 29.
+        assert!(!walls(edges, 0.6, 2.1078, [6.2e-17, 0.0, -0.5222]).is_empty());
+        assert!(walls(edges, 0.6, 1.5856, [6.4e-17, 0.0, -0.5357]).is_empty());
+    }
+
+    #[test]
+    fn the_wall_stands_at_whole_blocks_and_has_corners() {
+        let out = walls([-3.2, -3.2, 4.15, 4.15], 0.6, 4.0, [0.0, 0.0, 1.0]);
+        assert_eq!(out.len(), 8);
+        let inside = Aabb::new(-4.0, -500.0, -4.0, 5.0, 500.0, 5.0);
+        assert!(out.iter().all(|wall| !wall.intersects(&inside)));
+        let corner = Aabb::new(5.1, 4.0, 5.1, 5.2, 5.8, 5.2);
+        assert!(out.iter().any(|wall| wall.intersects(&corner)));
+    }
+
+    #[test]
+    fn a_border_that_is_no_number_does_no_harm() {
+        for edges in [[f64::NAN; 4], [f64::INFINITY; 4], [f64::MAX; 4]] {
+            assert!(walls(edges, 0.6, 0.5, [0.1; 3]).len() <= 8);
+        }
     }
 }

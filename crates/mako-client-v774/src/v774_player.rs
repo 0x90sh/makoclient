@@ -113,6 +113,8 @@ const SHARED_FLAG_SPRINTING: u8 = 0x08;
 const SHARED_FLAG_SWIMMING: u8 = 0x10;
 const SHARED_FLAG_GLOWING: u8 = 0x40;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
+/// Entity data index: the entity does not fall.
+const NO_GRAVITY: u8 = 5;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
@@ -1210,7 +1212,13 @@ impl LocalPlayer {
                 Some(waiting) => {
                     waiting.observe(entity, entity.passengers.contains(&self.entity_id));
                 }
-                None => self.waiting.push(Waiting::new(entity, boat)),
+                None => {
+                    let mut waiting = Waiting::new(entity, boat);
+                    if let Some(place) = world.entities.first_place(entity.id) {
+                        waiting.start_at(place);
+                    }
+                    self.waiting.push(waiting);
+                }
             }
         }
         self.waiting.retain(|waiting| waiting.seen);
@@ -1245,6 +1253,9 @@ impl LocalPlayer {
             near.push(entity);
         }
         self.watch_vehicles(world, &names, &near);
+        let weightless = under_player.is_some_and(|(entity, _)| {
+            entity.metadata.get(&NO_GRAVITY) == Some(&EntityDataValue::Boolean(true))
+        });
         let mount = under_player.map(|(entity, name)| Mount {
             id: entity.id,
             name,
@@ -1270,6 +1281,13 @@ impl LocalPlayer {
             count: entity.passengers.len(),
         });
         self.update_mount(mount);
+        if let Some(Riding {
+            kind: RideKind::Boat(boat),
+            ..
+        }) = &mut self.riding
+        {
+            boat.weightless = weightless;
+        }
         self.entity_names = names;
         if self.riding.is_some() {
             self.gather_obstacles(world);
@@ -3577,11 +3595,19 @@ impl LocalPlayer {
                     [0.0; 3]
                 };
                 Some(Pusher {
+                    id: entity.id,
                     x: place[0],
                     z: place[2],
                     bounds: target.bounds.expand(reach[0], reach[1], reach[2]),
                 })
             }));
+        }
+        let bounds = self.player.aabb();
+        for boat in &mut self.waiting {
+            let pusher = pushers.iter().find(|pusher| pusher.id == boat.id);
+            if let Some([x, z]) = pusher.and_then(|by| self.player.push_from(&bounds, by)) {
+                boat.push_boat([-x, -z]);
+            }
         }
         self.player.push_apart(&pushers);
         self.pushers = pushers;

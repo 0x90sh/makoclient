@@ -150,8 +150,8 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
-    /// Numbers the entities in the order the server added them.
-    arrivals: FxHashMap<i32, u64>,
+    /// Numbers the entities in the order the server added them, with the place each came to.
+    arrivals: FxHashMap<i32, (u64, [f64; 3])>,
     arrived: u64,
 }
 
@@ -162,12 +162,22 @@ impl EntityStore {
 
     /// The place of an entity in the order the server added them.
     pub fn arrival(&self, id: i32) -> u64 {
-        self.arrivals.get(&id).copied().unwrap_or(0)
+        self.arrivals.get(&id).map_or(0, |(number, _)| *number)
+    }
+
+    /// Where the server added an entity. `None` if it was moved more than 64 blocks since: then it
+    /// is there at once (`order_a` in `1.21.11-pvp-heights`, 189 blocks; `boat_tp_far`).
+    pub fn first_place(&self, id: i32) -> Option<[f64; 3]> {
+        let (_, first) = self.arrivals.get(&id)?;
+        let now = self.entities.get(&id)?.position;
+        let apart: f64 = (0..3).map(|axis| (now[axis] - first[axis]).powi(2)).sum();
+        (apart <= 4096.0).then_some(*first)
     }
 
     pub fn spawn(&mut self, p: &SpawnEntity) {
         self.arrived += 1;
-        self.arrivals.insert(p.entity_id, self.arrived);
+        self.arrivals
+            .insert(p.entity_id, (self.arrived, p.position));
         self.entities.insert(
             p.entity_id,
             Entity {

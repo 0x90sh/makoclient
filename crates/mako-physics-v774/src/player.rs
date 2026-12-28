@@ -119,6 +119,7 @@ pub enum MovePacket {
 /// An entity that pushes the player: its feet centre and its box.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pusher {
+    pub id: i32,
     pub x: f64,
     pub z: f64,
     pub bounds: Aabb,
@@ -418,22 +419,27 @@ impl Player {
         }
         let bounds = self.aabb();
         for pusher in pushers {
-            if !bounds.intersects(&pusher.bounds) {
-                continue;
+            if let Some([x, z]) = self.push_from(&bounds, pusher) {
+                self.velocity[0] += x;
+                self.velocity[2] += z;
             }
-            let mut dx = self.position[0] - pusher.x;
-            let mut dz = self.position[2] - pusher.z;
-            let largest = dx.abs().max(dz.abs());
-            if largest < PUSH_MIN_OFFSET {
-                continue;
-            }
-            let root = largest.sqrt();
-            dx /= root;
-            dz /= root;
-            let scale = (1.0 / root).min(1.0);
-            self.velocity[0] += dx * scale * PUSH_STRENGTH;
-            self.velocity[2] += dz * scale * PUSH_STRENGTH;
         }
+    }
+
+    /// What `pusher` adds to the velocity on x and z of the player in `bounds`.
+    pub fn push_from(&self, bounds: &Aabb, pusher: &Pusher) -> Option<[f64; 2]> {
+        if !bounds.intersects(&pusher.bounds) {
+            return None;
+        }
+        let dx = self.position[0] - pusher.x;
+        let dz = self.position[2] - pusher.z;
+        let largest = dx.abs().max(dz.abs());
+        if largest < PUSH_MIN_OFFSET {
+            return None;
+        }
+        let root = largest.sqrt();
+        let scale = (1.0 / root).min(1.0);
+        Some([dx, dz].map(|part| part / root * scale * PUSH_STRENGTH))
     }
 
     pub fn aabb(&self) -> Aabb {

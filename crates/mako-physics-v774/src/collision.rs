@@ -1434,8 +1434,9 @@ fn collide_stepping(
     Cells::reaching(&swept)
         .unwrap_or_else(|| Cells::around(&swept))
         .collect(world, boxes);
-    world.border_walls(aabb, [dx, dy, dz], boxes);
     boxes.retain(|b| swept.intersects(b));
+    // The wall of the border does swallow it (`glide_outside`: 5.7e-17 sideways).
+    world.border_walls(aabb, [dx, dy, dz], boxes);
     let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;
     let collided_y = (ry - dy).abs() > COLLISION_EPSILON;
