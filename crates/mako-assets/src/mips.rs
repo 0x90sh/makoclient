@@ -203,16 +203,15 @@ fn fill_dark(rgba: &mut [u8]) {
     }
 }
 
-/// The share of the texture that is drawn when its alpha is scaled, blended between pixels.
+/// The share of the texture that is drawn when its alpha is scaled, blended between pixels. The last
+/// row and column blend into the first, as between two blocks side by side.
 fn coverage(alpha: &[f32], side: usize, scale: f32) -> f32 {
     let at = |x: usize, y: usize| (alpha[y * side + x] * scale).min(1.0);
-    if side < 2 {
-        return f32::from(u8::from(at(0, 0) >= CUTOFF));
-    }
     let mut covered = 0u32;
-    for y in 0..side - 1 {
-        for x in 0..side - 1 {
-            let [a, b, c, d] = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
+    for y in 0..side {
+        for x in 0..side {
+            let (right, below) = ((x + 1) % side, (y + 1) % side);
+            let [a, b, c, d] = [at(x, y), at(right, y), at(x, below), at(right, below)];
             for j in 0..COVERAGE_POINTS {
                 let v = j as f32 / COVERAGE_POINTS as f32;
                 let (left, right) = (a + (c - a) * v, b + (d - b) * v);
@@ -223,7 +222,7 @@ fn coverage(alpha: &[f32], side: usize, scale: f32) -> f32 {
             }
         }
     }
-    covered as f32 / ((side - 1) * (side - 1) * COVERAGE_POINTS * COVERAGE_POINTS) as f32
+    covered as f32 / (side * side * COVERAGE_POINTS * COVERAGE_POINTS) as f32
 }
 
 /// How much the alpha of a smaller copy has to grow or shrink to cover as much as the texture.
