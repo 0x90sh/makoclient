@@ -8,6 +8,10 @@ use mako_assets::Image;
 pub const FILE: &str = "icon.png";
 pub const SIZE: u32 = 64;
 const MAX_FILE_BYTES: u64 = 256 * 1024;
+/// The real client takes the picture when more sections than this are drawn: with 10 there was none, the
+/// 11th brought it. A world that has one keeps it, and one deleted meanwhile does not come back (runs
+/// 52362416442 and 52362421594).
+pub const SECTIONS: u32 = 10;
 
 /// The cubic of Mitchell and Netravali with B = C = 1/3. Of six well-known filters it is the one
 /// that gives the edges in the real picture (run 52359923491): an edge at 218 of 480 pixels covers

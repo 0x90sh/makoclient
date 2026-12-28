@@ -143,6 +143,7 @@ use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
+use crate::v774_world_icon;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -1046,6 +1047,8 @@ pub struct Game {
     player: Target,
     singleplayer: bool,
     hosted: Option<crate::v774_host::Hosted>,
+    /// The folder of the own world while it has no picture for the world list yet.
+    pictureless: Option<std::path::PathBuf>,
     worlds: Option<WorldScreen>,
     assets: Assets,
     world: World,
@@ -1464,6 +1467,7 @@ impl Game {
             player,
             singleplayer,
             hosted: None,
+            pictureless: None,
             worlds,
             assets,
             world,
@@ -8504,6 +8508,35 @@ impl Game {
         if std::mem::take(&mut self.screenshot_pending) {
             self.save_screenshot(now);
         }
+        self.take_world_picture();
+    }
+
+    /// The world list's picture of an own world that has none: the first view with enough in it,
+    /// without the HUD.
+    fn take_world_picture(&mut self) {
+        if self.pictureless.is_none() || self.waiting.is_some() || !self.local.is_positioned() {
+            return;
+        }
+        let Some(gfx) = &mut self.gfx else {
+            return;
+        };
+        if gfx.renderer.world().stats().visible_sections <= v774_world_icon::SECTIONS {
+            return;
+        }
+        let Some(world) = self.pictureless.take() else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        gfx.renderer.ui_mut().begin(width, height, 1.0);
+        gfx.renderer.set_background_blur(false);
+        let saved = gfx
+            .renderer
+            .capture(&self.view_cam)
+            .map_err(anyhow::Error::from)
+            .and_then(|view| v774_world_icon::save(&world, &view));
+        if let Err(error) = saved {
+            log::warn!("the world has no picture for the list: {error:#}");
+        }
     }
 
     /// Starts the measured run once the world is in: the first frames after
@@ -10371,6 +10404,10 @@ impl Game {
             Ok((hosted, net)) => {
                 self.hosted = Some(hosted);
                 self.net = Some(net);
+                self.pictureless = crate::v774_host::saves()
+                    .dir(folder)
+                    .ok()
+                    .filter(|dir| !dir.join(v774_world_icon::FILE).exists());
                 self.wait_for_server(Label::Joining);
                 self.sent_information = Some(v774_settings::client_information(&self.options));
                 self.worlds = None;
@@ -10483,6 +10520,7 @@ impl Game {
             drop(hosted);
         }
         drop(net);
+        self.pictureless = None;
         self.pause.close();
         self.close_inventory();
         self.reload_overlay = None;
