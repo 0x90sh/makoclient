@@ -91,6 +91,9 @@ const BOSS_LERP_SECONDS: f32 = 0.1;
 
 const NAME_TAG_RANGE: f64 = 64.0;
 const SNEAKING_NAME_TAG_RANGE: f64 = 32.0;
+/// The letters of a sneaking player and of a name behind a wall are half as strong (measured on
+/// black: 130 of 255, `1.21.11-sneak-names`); 1.8.9 has an eighth.
+const FAINT_NAME: f32 = 128.0 / 255.0;
 const BELOW_NAME_RANGE: f64 = 10.0;
 const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
@@ -1713,6 +1716,7 @@ impl NameTags {
         let style = LabelStyle {
             scale: scene.style.scale * TAG_SCALE,
             modern_box: true,
+            faint: FAINT_NAME,
             ..scene.style
         };
         let mut shown = 0usize;

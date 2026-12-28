@@ -2097,19 +2097,13 @@ impl EntityMesh {
             )
         });
         if badge.is_some() {
-            self.badge(faint, &rect, -half, LABEL_FAINT_ALPHA, badge);
+            self.badge(faint, &rect, -half, style.faint, badge);
         }
         if style.shadow {
-            self.text(
-                faint,
-                &below,
-                left + 1.0,
-                shadowed.clone(),
-                LABEL_FAINT_ALPHA,
-            );
+            self.text(faint, &below, left + 1.0, shadowed.clone(), style.faint);
         }
-        self.text(faint, &rect, left, glyphs.clone(), LABEL_FAINT_ALPHA);
-        self.lines(faint, &rect, left, lines.clone(), LABEL_FAINT_ALPHA);
+        self.text(faint, &rect, left, glyphs.clone(), style.faint);
+        self.lines(faint, &rect, left, lines.clone(), style.faint);
         if !sneaking {
             if badge.is_some() {
                 self.badge(Layer::Label, &rect, -half, 1.0, badge);
@@ -2475,6 +2469,8 @@ pub struct LabelStyle {
     /// The 1.21.11 box: one unit of padding either side of the exact text width and one unit
     /// more below (measured on the real client), where 1.8.9 pads the halved width.
     pub modern_box: bool,
+    /// How strong the letters of a sneaking player are, and of a name behind a wall.
+    pub faint: f32,
 }
 
 impl Default for LabelStyle {
@@ -2484,6 +2480,7 @@ impl Default for LabelStyle {
             shadow: false,
             scale: 1.0,
             modern_box: false,
+            faint: LABEL_FAINT_ALPHA,
         }
     }
 }
