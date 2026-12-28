@@ -1889,7 +1889,7 @@ fn item_look<'a>(
 
 /// From where one reads the dial of an entity's item: x and z, and the yaw one looks along. In a hand
 /// that is the body's yaw, for a display its own (oracle run 52352579159: twelve compasses in the hands
-/// of mannequins and fifteen in displays, for three world spawns).
+/// of mannequins and nine in displays, for three world spawns).
 type Reader = ((f64, f64), f32);
 
 /// [`item_look`], where a clock or a compass shows the frame that is seen from `reader`.
@@ -5684,6 +5684,61 @@ mod tests {
                 default_skin_slot(default_skin_index(uuid)),
                 "{id}"
             );
+        }
+    }
+
+    /// Read off the pictures of `dials_from_above` and `dials_on_the_floor` (oracle run 52352579159):
+    /// where a mannequin or a display stands, its yaw, and the needle for three world spawns.
+    #[test]
+    fn compasses_in_hands_and_displays_point_like_the_real_ones() {
+        let mannequin = Role::Mob(0);
+        let display = Role::Display(display::Kind::Item);
+        let real = [
+            (&mannequin, 1.3, 2.4, 180.0, [23, 0, 13]),
+            (&mannequin, -0.2, 2.4, 90.0, [0, 8, 21]),
+            (&mannequin, -1.7, -1.6, 45.0, [4, 12, 23]),
+            (&mannequin, -0.2, -1.6, -135.0, [20, 27, 7]),
+            (&display, -1.8, 3.4, 0.0, [8, 16, 29]),
+            (&display, -0.9, 3.4, 180.0, [23, 0, 13]),
+        ];
+        // These frames of the compass are one picture.
+        let picture = |frame: usize| match frame {
+            9 => 7,
+            24 | 25 => 23,
+            28 => 27,
+            other => other,
+        };
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        for (id, (_, x, z, yaw, _)) in real.iter().enumerate() {
+            let turn = (yaw / 360.0 * 256.0) as i8;
+            world.entities.spawn(&SpawnEntity {
+                yaw: turn,
+                head_yaw: turn,
+                ..spawn(id as i32, id as u128, 0, *x, 4.0, *z)
+            });
+        }
+        let mut motions = Motions::default();
+        for _ in 0..3 {
+            motions.advance(0.05, &world.entities);
+        }
+        let mut dials = WorldDials::default();
+        for (phase, (x, z)) in [(100, 0), (0, 100), (-60, -80)].into_iter().enumerate() {
+            let view = DialView {
+                dimension: "minecraft:overworld",
+                player: (0.5, 0.5),
+                yaw: 0.0,
+                day_time: 6000.0,
+                spawn: Some(("minecraft:overworld", x, z)),
+                death: None,
+            };
+            dials.update(&Dials::default(), &view);
+            for (id, (role, _, _, yaw, needle)) in real.iter().enumerate() {
+                let entity = world.entities.get(id as i32).unwrap();
+                let reader = reader_of(&world, &motions, entity, role);
+                let model = dials.model("minecraft:compass", || None, reader);
+                let frame = model.and_then(|name| name.rsplit('_').next()?.parse().ok());
+                assert_eq!(frame.map(picture), Some(needle[phase]), "{yaw} {phase}");
+            }
         }
     }
 

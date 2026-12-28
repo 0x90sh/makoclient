@@ -118,15 +118,15 @@ pub fn frame_rotation(entity: &Entity) -> i32 {
 }
 
 /// The yaw one looks along who reads the item of a frame: at the wall, and an eighth of a turn more for
-/// each one the item is turned. All 52 compasses of `dials_frames` point like that (oracle run
-/// 52340442486).
+/// each one the item is turned. On the ceiling one looks south, on the floor north. All 52 compasses of
+/// `dials_frames` (oracle run 52340442486) and nine on the floor (52352579159) point like that.
 pub fn reading_yaw(entity: &Entity) -> f32 {
     yaw_at(facing(entity), frame_rotation(entity))
 }
 
 fn yaw_at(side: i32, turns: i32) -> f32 {
     let wall = match side {
-        3 => 180.0,
+        1 | 3 => 180.0,
         4 => -90.0,
         5 => 90.0,
         _ => 0.0,
@@ -499,6 +499,12 @@ mod tests {
             (-1.96875, 0.5, 5, 2, [23, 0, 13, 26]),
             (2.96875, 0.5, 4, 2, [8, 16, 29, 15]),
         ];
+        // Three of the world spawns only.
+        let floor = [
+            (-0.5, 1.5, 1, 0, [23, 0, 13]),
+            (0.5, 1.5, 1, 1, [20, 27, 7]),
+            (1.5, 1.5, 1, 2, [16, 23, 5]),
+        ];
         // These frames of the compass are one picture.
         let picture = |frame: usize| match frame {
             9 => 7,
@@ -520,13 +526,17 @@ mod tests {
                 death: None,
             };
             dials.update(&Dials::default(), &view);
-            for (x, z, side, turns, needle) in real {
+            let walls = real.map(|(x, z, side, turns, needle)| (x, z, side, turns, needle[phase]));
+            let floor = floor.iter().filter_map(|&(x, z, side, turns, needle)| {
+                Some((x, z, side, turns, *needle.get(phase)?))
+            });
+            for (x, z, side, turns, needle) in walls.into_iter().chain(floor) {
                 let reader = ((x, z), yaw_at(side, turns));
                 let model = dials.model("minecraft:compass", || None, reader);
                 let frame = model.and_then(|name| name.rsplit('_').next()?.parse().ok());
                 assert_eq!(
                     frame.map(picture),
-                    Some(needle[phase]),
+                    Some(needle),
                     "{x} {z} {side} {turns} {phase}"
                 );
             }
