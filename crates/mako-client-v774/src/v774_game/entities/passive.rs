@@ -552,8 +552,12 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         // The kinds are entries of a registry; one this client does not know looks like the common one.
         "cow" | "chicken" => {
-            let kind = registry_name(&format!("{name}_variant"), 17);
-            look.variant = match kind {
+            let registry = if short == "cow" {
+                "minecraft:cow_variant"
+            } else {
+                "minecraft:chicken_variant"
+            };
+            look.variant = match registry_name(registry, 17) {
                 Some(kind) if kind.ends_with("cold") => 0,
                 Some(kind) if kind.ends_with("warm") => 2,
                 _ => 1,

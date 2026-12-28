@@ -3730,6 +3730,18 @@ impl Game {
                                 "minecraft:frog_variant",
                                 &crate::v774_shots::FROG_VARIANTS[..],
                             ),
+                            (
+                                "minecraft:cow_variant",
+                                &crate::v774_shots::FROG_VARIANTS[..],
+                            ),
+                            (
+                                "minecraft:chicken_variant",
+                                &crate::v774_shots::FROG_VARIANTS[..],
+                            ),
+                            (
+                                "minecraft:pig_variant",
+                                &crate::v774_shots::FROG_VARIANTS[..],
+                            ),
                         ] {
                             let names: Vec<String> =
                                 names.iter().map(|n| format!("minecraft:{n}")).collect();
