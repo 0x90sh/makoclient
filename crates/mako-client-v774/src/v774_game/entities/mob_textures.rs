@@ -520,20 +520,26 @@ fn open(path: &str, read: &mut Read<'_>) -> Option<Image> {
     (image.width > 0 && image.height > 0).then_some(image)
 }
 
-/// `image` at another size, each texel from the nearest one.
+/// `image` at another size, each texel from the one its middle lies on.
 pub fn fitted(image: Image, [width, height]: [u32; 2]) -> Image {
     if [image.width, image.height] == [width, height] {
         return image;
     }
     sampled(&image, [width, height], |x, y| {
-        [x * image.width / width, y * image.height / height]
+        [
+            (2 * x + 1) * image.width / (2 * width),
+            (2 * y + 1) * image.height / (2 * height),
+        ]
     })
 }
 
-/// Every `times`-th texel of every `times`-th row.
+/// The middle one of every `times` texels of every `times`-th row.
 fn shrunk(image: &Image, times: u32) -> Image {
     let size = [image.width, image.height].map(|side| (side / times).max(1));
-    sampled(image, size, |x, y| [x * times, y * times])
+    let middle = |at: u32, side: u32| (at * times + times / 2).min(side - 1);
+    sampled(image, size, |x, y| {
+        [middle(x, image.width), middle(y, image.height)]
+    })
 }
 
 pub fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
@@ -595,7 +601,7 @@ mod tests {
         assert_eq!(textures.get("large").unwrap().size, [256, 256]);
         assert!(textures.get("none").is_none());
         let (_, large) = &textures.uploads[1];
-        assert_eq!([large.rgba[4], large.rgba[8]], [2, 4]);
+        assert_eq!([large.rgba[4], large.rgba[8]], [3, 5]);
     }
 
     /// A picture that takes long to read is read once, however much room there is.
