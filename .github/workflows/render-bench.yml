@@ -53,83 +53,52 @@ jobs:
         with:
           workspaces: base
           prefix-key: v0-rust-base
-      - name: Build the selected ref
-        working-directory: head
-        run: cargo build --release -p mako-bench
-      - name: Build the base ref
-        if: inputs.base != '' || github.base_ref != ''
-        working-directory: base
-        run: cargo build --release -p mako-bench
-      - name: Measure
-        env:
-          FRAMES: ${{ inputs.frames || '1500' }}
-          BASE: ${{ inputs.base || github.base_ref }}
-          WGPU_BACKEND: vulkan
-          RUST_LOG: warn
+      - name: Crowd on the CPU, and the hosted flat world
         run: |
           set -euo pipefail
-          refs=(head)
-          if [ -n "$BASE" ]; then refs=(base head); fi
-          mkdir -p bench
-          for scene in hills caves; do
-            for ref in "${refs[@]}"; do
-              echo "== $ref $scene"
-              (cd "$ref" && xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-bench \
-                --scene "$scene" --frames "$FRAMES" --radius 12 --size 1280x720) \
-                > "bench/$ref-$scene.json" 2> "bench/$ref-$scene.log" || { tail -n 30 "bench/$ref-$scene.log"; exit 1; }
-              cat "bench/$ref-$scene.log"
-            done
+          cp -r head/tools/crowd crowd; cp head/tools/perf-compare.py .
+          for ref in base head; do
+            cd "$ref/crates/mako-client-v774/src/v774_game"
+            cat ../../../../../crowd/crowd_bench.rs "../../../../../crowd/$ref.rs" > entities/crowd_bench.rs
+            printf '\n#[cfg(test)]\nmod crowd_bench;\n' >> entities.rs
+            cd - > /dev/null
+            (cd "$ref" && cargo test --release -p mako-client-v774 --lib --no-run && cargo build --release -p mako-client)
           done
-          {
-            echo '| scene | ref | FPS | frame ms | GPU frame ms | culling ms | opaque ms | cutout ms | translucent ms | draws | draw calls | visible sections | quads |'
-            echo '|---|---|---|---|---|---|---|---|---|---|---|---|---|'
-            for scene in hills caves; do
-              for ref in "${refs[@]}"; do
-                jq -r --arg scene "$scene" --arg ref "$ref" '
-                  def n(d): if . == null then "n/a" else (. * d | round / d | tostring) end;
-                  .gpu_part as $g | ($g.gpu.passes // {}) as $p |
-                  "| \($scene) | \($ref) | \($g.avg_fps | n(10)) | \($g.frame_ms_avg | n(1000)) | \($g.gpu.avg_frame_ms | n(1000)) | \($p["gpu culling"].avg_ms | n(1000)) | \($p["terrain opaque"].avg_ms | n(1000)) | \($p["terrain cutout"].avg_ms | n(1000)) | \($p["translucent"].avg_ms | n(1000)) | \($g.avg_draw_calls | n(1)) | \($g.avg_draw_api_calls | n(1)) | \($g.avg_visible_sections | n(1)) | \($g.avg_drawn_quads | n(1)) |"
-                ' <(tail -n 1 "bench/$ref-$scene.json")
-              done
+          mkdir -p bench
+          for turn in 1 2 3 4 5; do
+            for ref in base head; do
+              echo "== $ref $turn"
+              (cd "$ref" && cargo test -q --release -p mako-client-v774 --lib crowd_bench -- --ignored --nocapture) | grep kinds
             done
-          } > bench.md
-          {
-            echo '## Render bench'
-            echo
-            echo 'mako-bench, radius 12, 1280x720, software Vulkan (lavapipe) on a shared GitHub runner: draw counts are exact, times are not those of a real GPU.'
-            echo
-            cat bench.md
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Entity mesh bench
-        working-directory: head
+          done | tee bench/crowd.txt
+      - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
+        run: |
+          (cd head && MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft")
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Reports
         run: |
           set -euo pipefail
-          cargo bench -p mako-render --bench crowd | tee ../crowd.txt
-          {
-            echo
-            echo "Entity meshes built on the CPU (\`cargo bench -p mako-render --bench crowd\`, $(nproc) cores):"
-            echo
-            echo '```'
-            cat ../crowd.txt
-            echo '```'
-          } > ../crowd.md
-          cat ../crowd.md >> "$GITHUB_STEP_SUMMARY"
+          work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
+          mkdir -p "$work" "$reports"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+          curl -fsSL "$meta" -o "$work/version.json"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+          curl -fsSL "$url" -o "$work/server.jar"
+          echo "$sha  $work/server.jar" | sha1sum -c -
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+          cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
+      - name: Frames of the hosted flat world
+        env:
+          WGPU_BACKEND: vulkan
+          MAKO_MINECRAFT_DIR: /home/runner/.minecraft
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" python3 perf-compare.py base/target/release/mako-client head/target/release/mako-client --scene 1211 2>&1 | tee bench/1211.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: render-bench-${{ github.run_id }}
           path: bench/
           retention-days: 7
-      - name: Comment on the pull request
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo '## Render bench'
-            echo
-            echo 'mako-bench, radius 12, 1280x720, software Vulkan (lavapipe) on a shared GitHub runner: draw counts are exact, times are not those of a real GPU. `base` is the pull request base, `head` is this pull request.'
-            echo
-            cat bench.md crowd.md
-          } > comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --edit-last --create-if-none --body-file comment.md
