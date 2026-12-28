@@ -3121,14 +3121,12 @@ impl EntitiesV774Client {
                 self.hanging
                     .draw_orb(entity, position, flight.age, axes, flight.light, mesh);
             } else if name == dropped::ITEM_ENTITY {
-                let shown =
-                    self.draw_item(scene.world, entity, position, flight.age, brightness, mesh);
-                if let Some(count) = shown {
+                if self.draw_item(scene.world, entity, position, flight.age, brightness, mesh) {
                     let from = DVec3::from_array(flight.from());
                     let shadow = Shadow {
                         feet: from,
-                        radius: dropped::shadow_radius(count),
-                        strength: 1.0,
+                        radius: dropped::SHADOW_RADIUS,
+                        strength: dropped::SHADOW_STRENGTH,
                         moved: DVec3::from_array(flight.position(partial)) - from,
                         covered: false,
                     };
@@ -3149,7 +3147,7 @@ impl EntitiesV774Client {
         self.pickups = pickups;
     }
 
-    /// Draws a dropped item and says how many it shows, `None` when it holds nothing.
+    /// Draws a dropped item and says whether it holds anything.
     fn draw_item(
         &mut self,
         world: &World,
@@ -3158,9 +3156,12 @@ impl EntitiesV774Client {
         age: f32,
         brightness: f32,
         mesh: &mut EntityMeshV774,
-    ) -> Option<i32> {
-        let stack = stack_of(entity)?;
-        let item = item_look(world, stack)?;
+    ) -> bool {
+        let Some((stack, item)) =
+            stack_of(entity).and_then(|stack| Some((stack, item_look(world, stack)?)))
+        else {
+            return false;
+        };
         let item = item.as_ref();
         let look = ItemLook {
             count: stack.count,
@@ -3184,7 +3185,7 @@ impl EntitiesV774Client {
                 self.dropped.draw_glint(mesh);
             }
         }
-        Some(stack.count)
+        true
     }
 
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
@@ -3828,12 +3829,11 @@ impl EntitiesV774Client {
             return;
         }
         if let Role::Item = kind.role {
-            let shown = self.draw_item(world, entity, position, pose.age, brightness, mesh);
-            if let Some(count) = shown {
+            if self.draw_item(world, entity, position, pose.age, brightness, mesh) {
                 let shadow = Shadow {
                     feet: absolute,
-                    radius: dropped::shadow_radius(count),
-                    strength: 1.0,
+                    radius: dropped::SHADOW_RADIUS,
+                    strength: dropped::SHADOW_STRENGTH,
                     covered: false,
                     moved: DVec3::ZERO,
                 };
