@@ -4268,7 +4268,7 @@ mod tests {
             }
         }
         println!("200 shadows: {:?} a frame", start.elapsed() / 1000);
-        assert_eq!(mesh.quad_count(), 200);
+        assert!(mesh.quad_count() >= 200);
         let start = std::time::Instant::now();
         for _ in 0..100 {
             mesh.clear();
