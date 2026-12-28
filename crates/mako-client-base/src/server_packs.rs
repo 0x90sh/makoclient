@@ -100,10 +100,8 @@ pub struct Flow {
     running: Option<Running>,
     max_packs: usize,
     max_bytes: u64,
-    /// Play state: when the only pack of the connection is required and fails to download, the
-    /// client says nothing and stays (recorded: `play_forced_bad_hash` in
-    /// `traces/1.21.11-server-play/packserver.json`; in configuration state it sends
-    /// FAILED_DOWNLOAD and leaves).
+    /// Play state: nobody leaves because a required pack fails to download (recorded:
+    /// `lone_required_bad` in `traces/1.21.11-server-play/pack_prompts.json`).
     play: bool,
 }
 
@@ -230,13 +228,10 @@ impl Flow {
     /// pack the server requires; it just leaves (recorded: `forced_decline` in
     /// `traces/1.21.11-packs/packserver.json`).
     fn refuse(&self, offer: &Offer, status: i32, steps: &mut Vec<Step>) {
-        if self.play && offer.forced && status == FAILED_DOWNLOAD {
-            return;
-        }
         if !(offer.forced && status == DECLINED) {
             steps.push(Step::Reply(offer.uuid, status));
         }
-        if offer.forced {
+        if offer.forced && !(self.play && status == FAILED_DOWNLOAD) {
             steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
         }
     }
@@ -263,11 +258,12 @@ impl Flow {
             return steps;
         }
         match self.consent {
-            Consent::Denied => self.refuse(&offer, DECLINED, &mut steps),
             Consent::Allowed => {
                 self.accept(offer, &mut steps);
             }
-            Consent::Ask => {
+            Consent::Denied if !offer.forced => self.refuse(&offer, DECLINED, &mut steps),
+            // A required pack is asked about even after a no (`declined_then_required`).
+            Consent::Ask | Consent::Denied => {
                 self.entries.push(Entry {
                     offer: offer.clone(),
                     state: State::Asking,
@@ -293,8 +289,11 @@ impl Flow {
     }
 
     /// The player answered the consent screen. The answer counts for the rest of the connection.
-    /// Whoever turns down a required pack leaves without a word about the optional ones asked for
-    /// with it (recorded: `optional_then_required_declined` in `required_packs.json`).
+    ///
+    /// One question covers all packs that wait for it, and the last of them decides what it says:
+    /// its message, and whether a no leaves the server without a word or declines them all, required
+    /// ones too (recorded: `optional_then_required_declined` in `required_packs.json` and
+    /// `required_then_optional_declined` in `pack_prompts.json`).
     pub fn answer(&mut self, uuid: u128, accept: bool) -> Vec<Step> {
         let mut steps = Vec::new();
         self.consent = if accept {
@@ -302,33 +301,30 @@ impl Flow {
         } else {
             Consent::Denied
         };
-        let pending: Vec<u128> = self
-            .entries
-            .iter()
-            .filter(|entry| entry.state == State::Asking)
-            .map(|entry| entry.offer.uuid)
-            .collect();
-        let leaves = !accept
-            && self
+        let _ = uuid;
+        let asked = |entry: &Entry| entry.state == State::Asking;
+        if accept {
+            let pending: Vec<Offer> = self
                 .entries
                 .iter()
-                .any(|entry| entry.state == State::Asking && entry.offer.forced);
-        if leaves {
-            self.entries.retain(|entry| entry.state != State::Asking);
-            steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
+                .filter(|entry| asked(entry))
+                .map(|entry| entry.offer.clone())
+                .collect();
+            for offer in pending {
+                self.accept(offer, &mut steps);
+            }
             return steps;
         }
-        for id in pending {
-            let Some(i) = self.position(id) else { continue };
-            let offer = self.entries[i].offer.clone();
-            if accept {
-                self.accept(offer, &mut steps);
-            } else {
-                self.entries.remove(i);
-                self.refuse(&offer, DECLINED, &mut steps);
-            }
+        let (declined, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(asked);
+        self.entries = kept;
+        if declined.last().is_some_and(|entry| entry.offer.forced) {
+            steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
+        } else {
+            let declined = declined.iter().map(|entry| entry.offer.uuid);
+            steps.extend(declined.map(|uuid| Step::Reply(uuid, DECLINED)));
         }
-        let _ = uuid;
         steps
     }
 
@@ -372,18 +368,9 @@ impl Flow {
             .into_iter()
             .partition(|entry| matches!(entry.state, State::Fetched | State::Failed));
         self.entries = kept;
-        let alone = settled.len() == 1
-            && !self
-                .entries
-                .iter()
-                .any(|entry| matches!(entry.state, State::Active | State::Applying));
         for entry in settled {
             if entry.state == State::Fetched {
                 steps.push(Step::Reply(entry.offer.uuid, DISCARDED));
-            } else if self.play && !alone {
-                // Together with others, or with some on the stack, a required pack gets its status
-                // too, and nobody leaves (`required_one_bad`, `required_active_then_bad_then_good`).
-                steps.push(Step::Reply(entry.offer.uuid, FAILED_DOWNLOAD));
             } else {
                 self.refuse(&entry.offer, FAILED_DOWNLOAD, steps);
             }
@@ -622,6 +609,13 @@ mod tests {
         }
     }
 
+    fn required(uuid: u128) -> Offer {
+        Offer {
+            forced: true,
+            ..numbered(uuid)
+        }
+    }
+
     fn allowed(mut flow: Flow) -> Flow {
         flow.push(numbered(1000));
         flow.answer(1000, true);
@@ -630,35 +624,46 @@ mod tests {
     }
 
     #[test]
-    fn declining_a_required_pack_says_nothing_about_the_optional_one() {
+    fn the_last_pack_asked_about_decides_what_a_no_means() {
+        let leaves = [Step::Disconnect(REQUIRED_DISCONNECT.into())];
+        let stays = [Step::Reply(1, DECLINED), Step::Reply(2, DECLINED)];
+        for (first, second, steps) in [
+            (numbered(1), required(2), &leaves[..]),
+            (required(1), required(2), &leaves[..]),
+            (required(1), numbered(2), &stays[..]),
+            (numbered(1), numbered(2), &stays[..]),
+        ] {
+            let mut flow = Flow::new();
+            flow.push(first);
+            flow.push(second);
+            assert_eq!(flow.answer(1, false), steps);
+        }
+    }
+
+    #[test]
+    fn a_required_pack_is_asked_about_after_a_no() {
         let mut flow = Flow::new();
         flow.push(numbered(1));
-        flow.push(Offer {
-            forced: true,
-            ..numbered(2)
-        });
-        let steps = flow.answer(1, false);
+        flow.answer(1, false);
+        assert_eq!(flow.push(required(2)), [Step::Ask(required(2))]);
+        let steps = flow.answer(2, false);
         assert_eq!(steps, [Step::Disconnect(REQUIRED_DISCONNECT.into())]);
     }
 
-    /// `play_forced_bad_hash` and `required_active_then_bad_then_good`.
+    /// `lone_required_bad_twice` and `required_active_then_bad_then_good`.
     #[test]
-    fn a_required_pack_that_fails_in_play_is_reported_when_another_is_loaded() {
-        let required = |uuid: u128| Offer {
-            forced: true,
-            ..numbered(uuid)
-        };
+    fn nobody_leaves_in_play_because_a_required_pack_fails() {
         let mut flow = Flow::new();
         flow.enter_play();
         flow.push(required(1));
         flow.answer(1, true);
-        assert!(flow.downloaded(1, Err("hash".into())).is_empty());
-        flow.push(required(2));
-        flow.downloaded(2, Ok(pack()));
-        flow.reloaded(true);
-        flow.push(required(3));
-        let steps = flow.downloaded(3, Err("hash".into()));
-        assert_eq!(steps, [Step::Reply(3, FAILED_DOWNLOAD)]);
+        for uuid in [1, 2] {
+            let steps = flow.downloaded(uuid, Err("hash".into()));
+            assert_eq!(steps, [Step::Reply(uuid, FAILED_DOWNLOAD)]);
+            flow.push(required(uuid + 1));
+        }
+        flow.downloaded(3, Ok(pack()));
+        assert_eq!(flow.reloaded(true), [Step::Reply(3, LOADED)]);
     }
 
     fn downloads(steps: &[Step]) -> Vec<u128> {
