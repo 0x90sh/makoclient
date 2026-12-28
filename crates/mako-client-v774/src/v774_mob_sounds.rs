@@ -1,7 +1,7 @@
 //! The sounds mobs make on the client alone, without a packet: bees, guardians, blazes, breezes,
 //! phantoms, sniffers, wardens, ender dragons and what the player rides (`1.21.11-mob-noises`, run
-//! 52216255206, `1.21.11-mob-sounds`, run 52305178140, and `1.21.11-dragon-sounds`, run
-//! 52332745507).
+//! 52216255206, `1.21.11-mob-sounds`, run 52305178140, `1.21.11-dragon-sounds`, run
+//! 52332745507, and `1.21.11-dragon-growls`, run 52340511944).
 //!
 //! What a server can start is limited: a few loops of each kind, the nearest ones.
 
@@ -13,7 +13,7 @@ use mako_world_v774::World;
 use mako_world_v774::block_sounds::{Role, group_of_state};
 use mako_world_v774::entities::Entity;
 use mako_world_v774::flight::dragon_sits;
-use mako_world_v774::motion::{Motions, is_dead};
+use mako_world_v774::motion::Motions;
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::sizes::baby_metadata_index;
 use rustc_hash::FxHashMap;
@@ -189,7 +189,8 @@ impl Breath {
     }
 }
 
-/// When a dragon growls: it counts the ticks in which it neither sits nor hovers.
+/// When a dragon growls: it counts the ticks in which it neither sits nor hovers, also while it
+/// dies.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Growl {
     waited: u32,
@@ -585,7 +586,7 @@ impl MobSounds {
             .map_or(life.strokes, |flight| flight.strokes());
         let flaps = strokes != life.strokes;
         life.strokes = strokes;
-        let growls = !is_dead(entity) && life.growl.tick(dragon_sits(entity), sounds.roll());
+        let growls = life.growl.tick(dragon_sits(entity), sounds.roll());
         if away >= Mob::Dragon.reach() || is_silent(entity) {
             return;
         }
