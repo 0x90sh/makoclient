@@ -70,6 +70,7 @@ use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inac
 use crate::net_types::{Target, parse_uuid};
 use crate::startup::mark;
 use crate::v774_ambient::{self, Ambient};
+use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -1149,6 +1150,8 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    /// The noises of this tick, on their way to the sound engine.
+    block_noises: Vec<v774_block_noises::Noise>,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1547,6 +1550,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            block_noises: Vec::new(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -9185,7 +9189,7 @@ impl Game {
         }
     }
 
-    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    /// The particles and noises blocks make by themselves (bubble columns, firefly bushes, fire).
     fn tick_ambient(&mut self) {
         if !self.in_world_view() {
             return;
@@ -9215,7 +9219,16 @@ impl Game {
             biome_name: &biome_name,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
-        ambient.tick(world, registry, &mut self.effects, &sample);
+        ambient.tick(
+            world,
+            registry,
+            &mut self.effects,
+            &sample,
+            &mut self.block_noises,
+        );
+        for noise in self.block_noises.drain(..) {
+            self.sounds.play_noise(&noise);
+        }
     }
 
     /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
