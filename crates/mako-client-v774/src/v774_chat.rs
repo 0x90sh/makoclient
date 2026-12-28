@@ -1593,11 +1593,14 @@ impl ChatOverlay {
 
     /// Key P in a world of one's own that nobody else can join (`social_alone`).
     pub fn no_social_interactions(&mut self, now: Instant) {
-        let text = compound(vec![(
-            "translate",
-            Nbt::String("multiplayer.socialInteractions.not_available".into()),
-        )]);
-        self.set_action_bar(&text, now);
+        let text = self
+            .lang
+            .get("multiplayer.socialInteractions.not_available")
+            .map_or(
+                "Social Interactions are only available in Multiplayer worlds",
+                String::as_str,
+            );
+        self.set_action_bar(&Nbt::String(text.to_owned()), now);
     }
 
     pub fn player_chat(&mut self, chat: &PlayerChat, now: Instant) {
