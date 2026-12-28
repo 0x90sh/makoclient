@@ -418,6 +418,7 @@ impl Hanging {
         position: Vec3,
         age: f32,
         axes: (Vec3, Vec3),
+        (brightness, tint): (f32, [f32; 3]),
         mesh: &mut EntityMeshV774,
     ) {
         orb_quad(
@@ -427,17 +428,25 @@ impl Hanging {
             orb_value(entity),
             &mut self.front,
         );
+        mesh.set_light_tint(Some(tint));
         mesh.push_alpha(
             &self.front,
             false,
             cell_slot(ORB_CELL),
             self.fixed[usize::from(ORB_CELL)],
-            1.0,
+            brightness,
             false,
             orb_tint(age),
             ORB_ALPHA,
         );
+        mesh.set_light_tint(None);
     }
+}
+
+/// The block light an orb is lit with where the world has `block`: seven levels more. The real one
+/// at light 0 to 8 is as bright as things are at 7 to 15 (`1.21.11-shots-orb-light`, run 52193386819).
+pub fn orb_light(block: u8) -> u8 {
+    (block + 7).min(15)
 }
 
 /// The right and up axes of a camera looking along `forward`.
@@ -464,6 +473,11 @@ mod tests {
         );
         assert_eq!(kind_of("minecraft:experience_orb"), Some(Kind::Orb));
         assert_eq!(kind_of("minecraft:item"), None);
+    }
+
+    #[test]
+    fn an_orb_brings_seven_levels_of_light() {
+        assert_eq!([0, 4, 8, 15].map(orb_light), [7, 11, 15, 15]);
     }
 
     #[test]

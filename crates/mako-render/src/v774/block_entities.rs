@@ -906,7 +906,7 @@ fn chain_plane(
         },
         ShapeQuad {
             corners: [tr, br, bl, tl],
-            uvs,
+            uvs: [uvs[3], uvs[2], uvs[1], uvs[0]],
             direction: front ^ 1,
         },
     ]
@@ -930,8 +930,9 @@ fn chains(y0: f32, y1: f32, attached: bool) -> Vec<ShapeQuad> {
         for x in [-5.0, 5.0] {
             let bottom = [x, y0, 0.0];
             let top = [x, y1, 0.0];
-            quads.extend(chain_plane(bottom, top, 45.0, (0.0, 6.0, 3.0, y1 - y0)));
-            quads.extend(chain_plane(bottom, top, -45.0, (6.0, 6.0, 3.0, y1 - y0)));
+            // Which plane has the closed link shows from the side (`bd_hanging`, run 52190467461).
+            quads.extend(chain_plane(bottom, top, -45.0, (0.0, 6.0, 3.0, y1 - y0)));
+            quads.extend(chain_plane(bottom, top, 45.0, (6.0, 6.0, 3.0, y1 - y0)));
         }
     }
     quads
@@ -1203,10 +1204,15 @@ pub fn dragon_head_quads(
     }
 }
 
-/// A box whose top and side strips meet the front at its edges in the texture. Measured on the icon
-/// and the worn head of the real client (oracle runs 52142511949 and 52153611156).
 fn head_box(min: [f32; 3], u: f32, w: f32) -> Vec<ShapeQuad> {
-    let mut quads = model_box(min, u, 0.0, w, 8.0, 8.0);
+    true_box(min, [u, 0.0], [w, 8.0, 8.0])
+}
+
+/// A box whose top and side strips meet the front at its edges in the texture. Measured on the icon
+/// and the worn head of the real client (oracle runs 52142511949 and 52153611156) and on a banner
+/// in the hand (52185731957).
+fn true_box(min: [f32; 3], [u, v]: [f32; 2], [w, h, d]: [f32; 3]) -> Vec<ShapeQuad> {
+    let mut quads = model_box(min, u, v, w, h, d);
     for quad in &mut quads {
         let axis = match quad.direction {
             UP => 1,
@@ -1371,14 +1377,8 @@ pub fn banner_quads_waving(
     let (turn_sin, turn_cos) = rotation_degrees(properties).to_radians().sin_cos();
     let flag = quads.len() - FLAG.len();
     for (quad, model) in quads[flag..].iter_mut().zip(FLAG.iter()) {
-        quad.corners = model.corners.map(|[x, y, z]| {
-            let (down, ahead) = (y - 44.0, z - 1.0);
-            let leaning = [
-                x,
-                44.0 + down * cos - ahead * sin,
-                1.0 + ahead * cos + down * sin,
-            ];
-            let placed = place_point(leaning, SIGN_SCALE, banner_offset(wall));
+        quad.corners = model.corners.map(|corner| {
+            let placed = place_point(lean(corner, sin, cos), SIGN_SCALE, banner_offset(wall));
             if wall {
                 turn_point(placed, turns)
             } else {
@@ -1387,6 +1387,29 @@ pub fn banner_quads_waving(
         });
     }
     quads
+}
+
+/// A banner as an item: a standing one whose flag leans as little as a block's does at time 0.
+pub fn banner_item_quads() -> Vec<ShapeQuad> {
+    let mut quads = true_box([-1.0, 0.0, -1.0], [44.0, 0.0], [2.0, 42.0, 2.0]);
+    quads.extend(true_box([-10.0, 42.0, -1.0], [0.0, 42.0], [20.0, 2.0, 2.0]));
+    let (sin, cos) = (banner_wave([0; 3], 0.0) * std::f32::consts::PI).sin_cos();
+    let flag = true_box([-10.0, 4.0, 1.0], [0.0; 2], [20.0, 40.0, 1.0]);
+    quads.extend(flag.into_iter().map(|quad| ShapeQuad {
+        corners: quad.corners.map(|corner| lean(corner, sin, cos)),
+        ..quad
+    }));
+    place(quads, SIGN_SCALE, banner_offset(false))
+}
+
+/// A corner of a flag that leans about its top edge.
+fn lean([x, y, z]: [f32; 3], sin: f32, cos: f32) -> [f32; 3] {
+    let (down, ahead) = (y - 44.0, z - 1.0);
+    [
+        x,
+        44.0 + down * cos - ahead * sin,
+        1.0 + ahead * cos + down * sin,
+    ]
 }
 
 fn banner_flag() -> Vec<ShapeQuad> {
@@ -1994,6 +2017,21 @@ mod tests {
         let arch = shape_of("oak_hanging_sign", &props(&[("attached", "true")])).unwrap();
         assert_eq!(arch.quads.len(), 6 + 4);
         assert_eq!(straight.quads.len(), 6 + 8);
+    }
+
+    /// From behind it is the same arch: the halves meet in the middle at the top.
+    #[test]
+    fn a_plane_of_a_chain_shows_the_same_from_both_sides() {
+        for attached in ["false", "true"] {
+            let properties = props(&[("rotation", "2"), ("attached", attached)]);
+            let shape = shape_of("oak_hanging_sign", &properties).unwrap();
+            for pair in shape.quads[6..].chunks(2) {
+                for (corner, uv) in pair[0].corners.iter().zip(pair[0].uvs) {
+                    let behind = pair[1].corners.iter().position(|c| c == corner).unwrap();
+                    assert_eq!(pair[1].uvs[behind], uv, "{attached}");
+                }
+            }
+        }
     }
 
     #[test]

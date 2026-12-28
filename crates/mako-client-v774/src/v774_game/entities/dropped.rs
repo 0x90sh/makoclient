@@ -38,12 +38,15 @@ pub const OFF_HAND: u8 = 1;
 
 /// Models kept, more than there is room to show at once.
 const MAX_BAKED: usize = 1024;
-const FLAT_SCALE: f32 = 0.5;
-const BLOCK_SCALE: f32 = 0.25;
 const BOB_AMPLITUDE: f32 = 0.1;
 const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
 const COPY_SPREAD: f32 = 0.075;
+/// How much farther away, squared, an item must be to give its room to another: two at nearly one
+/// distance would change places with every step.
+const FARTHER: f32 = 1.3;
+/// So many models that found no room are remembered in a frame.
+const MOST_FAILED: usize = 32;
 
 /// The first texture cell for items.
 pub fn item_ring_start() -> u16 {
@@ -55,9 +58,10 @@ pub fn bob(age: f32, phase: f32) -> f32 {
     (age / BOB_TICKS + phase).sin() * BOB_AMPLITUDE + BOB_AMPLITUDE
 }
 
-/// Measured against the real client (66 frames of a resting sword, centre 4.4 px lower in ours at
-/// 114 px per block): about 0.04 block lower than the real item, so lift by this.
-const REST_FIT: f32 = 0.05;
+/// How high the lowest point of an item rests above the ground when it bobs lowest: with 0.05 all of
+/// 17 items were 0.011 to 0.015 block lower than in the real client (oracle run 52201436892, shot
+/// run 52204031113, 18 pictures each).
+const REST_FIT: f32 = 0.0625;
 
 /// The spin angle in radians: one turn every 40 pi ticks, about 6 seconds.
 pub fn spin(age: f32, phase: f32) -> f32 {
@@ -141,22 +145,25 @@ fn copy_spread() -> f32 {
     COPY_SPREAD
 }
 
-/// Places a model of the unit cube: scaled to its ground size, turned about
-/// the vertical axis, resting on `position` plus the bobbing height.
-#[cfg(test)]
-pub fn model_matrix(position: Vec3, age: f32, phase: f32, block: bool) -> Mat4 {
-    model_matrix_at(position, Vec3::ZERO, age, phase, block)
+/// Places a model on `position` plus the bobbing height, turned about the vertical axis: its
+/// `ground` display `display`, moved up or down until its lowest point `lowest` rests there. In the
+/// real client heads, blocks, a slab, an anvil, a statue and a conduit all rest at one height
+/// (oracle run 52201436892, 18 pictures of one bobbing). `shift` is the offset of a copy, which
+/// turns with the item.
+fn resting(look: &ItemLook, shift: Vec3, display: Mat4, lowest: f32) -> Mat4 {
+    let phase = phase_of(look.uuid);
+    let lift = Vec3::Y * (bob(look.age, phase) + REST_FIT - lowest);
+    Mat4::from_translation(look.position + lift)
+        * Mat4::from_rotation_y(spin(look.age, phase))
+        * Mat4::from_translation(shift)
+        * display
 }
 
-/// [`model_matrix`] with the copy offset `shift`, which turns with the item.
-fn model_matrix_at(position: Vec3, shift: Vec3, age: f32, phase: f32, block: bool) -> Mat4 {
-    let scale = if block { BLOCK_SCALE } else { FLAT_SCALE };
-    let lift = Vec3::Y * (bob(age, phase) + scale * 0.5 + REST_FIT);
-    Mat4::from_translation(position + lift)
-        * Mat4::from_rotation_y(spin(age, phase))
-        * Mat4::from_translation(shift)
-        * Mat4::from_scale(Vec3::splat(scale))
-        * Mat4::from_translation(Vec3::splat(-0.5))
+/// The lowest of `points` under `matrix`.
+pub fn lowest_point(matrix: &Mat4, points: impl Iterator<Item = Vec3>) -> Option<f32> {
+    points
+        .map(|point| matrix.transform_point3(point).y)
+        .reduce(f32::min)
 }
 
 /// The stack an item entity carries, once its metadata arrived.
@@ -193,10 +200,10 @@ impl Bake {
     }
 }
 
-type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
+pub type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
 
-/// The display contexts of an item display, 0 (none) to 8 (fixed).
-const CONTEXTS: usize = 9;
+/// The display contexts of an item display, 0 (none) to 9 (on a shelf).
+const CONTEXTS: usize = 10;
 const GROUND: u8 = 7;
 const FIXED: u8 = 8;
 
@@ -215,13 +222,23 @@ struct Baked {
     bounds: Option<(Vec3, Vec3)>,
     /// See [`closed`].
     closed: bool,
+    /// The lowest point of the model in its `ground` display.
+    lowest: f32,
 }
 
 impl Baked {
-    fn new(key: &str, sprite: Option<HeldSprite>) -> Self {
+    fn new(key: &str, mut sprite: Option<HeldSprite>) -> Self {
+        if let Some(sprite) = &mut sprite {
+            turn_inner_sides(sprite);
+        }
         let known = sprite.as_ref();
         let special = known.and_then(|sprite| sprite.special.as_ref());
+        let lowest = known.and_then(|sprite| {
+            let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
+            lowest_point(&context_matrix(sprite, GROUND), corners.map(Vec3::from))
+        });
         Self {
+            lowest: lowest.unwrap_or_default(),
             key: key.into(),
             skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
             trident: special.is_some_and(|special| special.kind == "trident"),
@@ -315,6 +332,22 @@ fn closed(sprite: &HeldSprite) -> bool {
         .all(|quad| alphas(&sprite.atlas, quad.uv).all(|alpha| alpha.is_some_and(fine)))
 }
 
+/// A spawner or a vault has a second box written from its far corner to its near one, so that its sides
+/// show from inside: their corners go round the other way than their normal says. They are seen and
+/// lit as their corners go round (`do-item_spawner`, run 52206662997).
+fn turn_inner_sides(sprite: &mut HeldSprite) {
+    let turned = |quad: &HeldQuad| {
+        let [a, b, c, _] = quad.corners.map(Vec3::from);
+        (b - a).cross(c - a).dot(Vec3::from(quad.normal)) > 0.0
+    };
+    let quads = &mut sprite.model.quads;
+    if sprite.model.block && !quads.iter().all(turned) {
+        for quad in quads.iter_mut().filter(|quad| turned(quad)) {
+            quad.normal = quad.normal.map(|v| -v);
+        }
+    }
+}
+
 /// Whether the quad is the whole side of the box around `middle` that its normal points out of.
 fn covers_box_side(quad: &HeldQuad, middle: Vec3, half: Vec3) -> bool {
     let normal = Vec3::from(quad.normal);
@@ -371,10 +404,15 @@ pub struct DroppedItems {
     ordered: FxHashSet<String>,
     tiles: Tiles,
     frame: u64,
-    /// The last frame in which everything on the sheet was in view and still something found no
-    /// room, and the last with too many models.
-    full: Option<u64>,
+    /// The models that found no room in frame `failed_in`, and how far away they are, squared.
+    failed: Vec<(f32, usize)>,
+    failed_in: u64,
+    /// The last frame with too many models.
     crowded: Option<u64>,
+    /// Something left the sheet since the last search for room for a finer model.
+    room: bool,
+    /// How far the entity is that asks for items now, squared; 0 for the player's own.
+    asking: f32,
     uploads: Vec<([u32; 2], Image)>,
     /// Scratch for the key of a block state that is not there yet.
     key: String,
@@ -393,9 +431,25 @@ pub struct Onlooker {
     pub view: Frustum,
 }
 
+/// Which sides of a model are drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sides {
+    /// All that may show, also the inside of a model around the camera.
+    Both,
+    /// Those of a display: only the ones whose front looks at the camera. The real client draws
+    /// nothing of a display that the camera is in, be it stone or glass, an item or a block, and shows
+    /// the inside of the far sides of a mirrored one (`1.21.11-shots-inside-displays`, runs
+    /// 52205634942 and 52206662997).
+    Front,
+}
+
 /// How far behind a side the camera must be before the side is left out: the drawn view bobs
 /// around it by less.
 const SIDE_SWAY: f32 = 0.25;
+/// A model out of view for this many frames makes room for a finer one.
+const IDLE: u64 = 200;
+/// So often a finer model looks for room though nothing left the sheet.
+const SEARCH: u64 = 64;
 
 impl DroppedItems {
     /// Leaves out what `viewer` cannot see from now on, or nothing.
@@ -425,6 +479,7 @@ impl DroppedItems {
             if distance > range * range {
                 continue;
             }
+            self.asking = distance as f32;
             // Held items first: a full sheet skips what comes last.
             for hand in [MAIN_HAND, OFF_HAND, super::worn_head::HEAD] {
                 if let Some(name) = entity
@@ -509,6 +564,15 @@ impl DroppedItems {
                 self.ensure(&name, bake);
             }
         }
+        // What is asked for after this is the player's own.
+        self.asking = 0.0;
+    }
+
+    /// [`Self::ensure`] for something `near` away, squared, that is no entity.
+    pub fn ensure_from(&mut self, name: &str, near: f32, bake: Baker<'_>) {
+        self.asking = near;
+        self.ensure(name, bake);
+        self.asking = 0.0;
     }
 
     /// [`Self::ensure`] for the `choice`th model of a block state.
@@ -531,7 +595,7 @@ impl DroppedItems {
         self.key = key;
     }
 
-    /// Draws a block display's model: the block's 1x1x1 model under `pose`.
+    /// Draws a block's 1x1x1 model under `pose`.
     pub fn draw_state(
         &mut self,
         state: i32,
@@ -539,12 +603,34 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        self.push_state(state, pose, brightness, Sides::Both, mesh);
+    }
+
+    /// The same for a block display.
+    pub fn draw_displayed_state(
+        &mut self,
+        state: i32,
+        pose: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        self.push_state(state, pose, brightness, Sides::Front, mesh);
+    }
+
+    fn push_state(
+        &mut self,
+        state: i32,
+        pose: Mat4,
+        brightness: f32,
+        sides: Sides,
+        mesh: &mut EntityMeshV774,
+    ) {
         self.quads.clear();
         if let Some(baked) = self.models.of_state(state, 0)
             && let Some((item, slot)) = baked.drawable()
             && baked.in_view(&pose, self.viewer)
         {
-            push_quads(baked, item, pose, self.viewer, &mut self.quads);
+            push_quads(baked, item, pose, sides, self.viewer, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
@@ -580,7 +666,14 @@ impl DroppedItems {
         if let Some(baked) = baked
             && let Some((item, slot)) = baked.drawable()
         {
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                matrix,
+                Sides::Both,
+                self.viewer,
+                &mut self.quads,
+            );
             mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
         }
     }
@@ -602,7 +695,14 @@ impl DroppedItems {
         if let Some(baked) = self.models.of_state(state, choice)
             && let Some((item, slot)) = baked.drawable()
         {
-            push_quads(baked, item, Mat4::IDENTITY, None, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                Mat4::IDENTITY,
+                Sides::Both,
+                None,
+                &mut self.quads,
+            );
             for quad in &mut self.quads {
                 if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
                     continue;
@@ -620,15 +720,39 @@ impl DroppedItems {
         }
     }
 
-    /// Draws an item display's model, centred on `pose`, with the item's transform for the display
+    /// Draws an item's model, centred on `pose`, with the item's transform for the display
     /// `context` (0 none, 1 and 2 third person left and right hand, 3 and 4 first person, 5 head,
-    /// 6 gui, 7 ground, 8 fixed).
+    /// 6 gui, 7 ground, 8 fixed, 9 on a shelf).
     pub fn draw_display_item(
         &mut self,
         name: &str,
         context: u8,
         pose: Mat4,
         brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        self.push_in_context(name, context, pose, brightness, Sides::Both, mesh);
+    }
+
+    /// The same for an item display.
+    pub fn draw_displayed_item(
+        &mut self,
+        name: &str,
+        context: u8,
+        pose: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        self.push_in_context(name, context, pose, brightness, Sides::Front, mesh);
+    }
+
+    fn push_in_context(
+        &mut self,
+        name: &str,
+        context: u8,
+        pose: Mat4,
+        brightness: f32,
+        sides: Sides,
         mesh: &mut EntityMeshV774,
     ) {
         // A glint drawn next must not cover the item before this one.
@@ -642,7 +766,7 @@ impl DroppedItems {
             if !baked.in_view(&matrix, self.viewer) {
                 return;
             }
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(baked, item, matrix, sides, self.viewer, &mut self.quads);
             self.textures = Arc::clone(&item.sprite.textures);
             push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         }
@@ -677,6 +801,7 @@ impl DroppedItems {
                     old.hide(&mut self.tiles);
                 }
                 self.models.baked[id] = baked;
+                self.failed.clear();
                 id
             }
             None => {
@@ -711,6 +836,7 @@ impl DroppedItems {
             return false;
         };
         // The others get new numbers.
+        self.failed.clear();
         let old = std::mem::take(&mut self.models);
         let mut numbers = vec![None; old.baked.len()];
         for (baked, number) in old.baked.into_iter().zip(&mut numbers) {
@@ -730,10 +856,13 @@ impl DroppedItems {
 
     /// Notes that model `id` is wanted this frame and puts its textures on the sheet.
     fn keep(&mut self, id: usize) {
+        let asking = self.asking;
         if let Some(item) = &mut self.models.baked[id].item {
+            let again = item.used == self.frame;
+            item.near = if again { item.near.min(asking) } else { asking };
             item.used = self.frame;
             if !item.shown {
-                self.show(id);
+                self.show(id, asking);
             }
         }
     }
@@ -744,43 +873,202 @@ impl DroppedItems {
         baked.is_some_and(|baked| baked.drawable().is_some())
     }
 
-    /// Puts the textures of a model on the sheet, in place of what no longer is in view if they
-    /// find no room. What was drawn in the last frame counts as in view: it may be yet to come in
-    /// this one.
-    fn show(&mut self, id: usize) {
-        if self.full == Some(self.frame) && self.tiles.are_full() {
+    /// Puts the textures of a model on the sheet, as fine as there is room: first what no longer is
+    /// in view makes room, then it gets coarser itself, then the largest one in view does, and in the
+    /// end what is clearly farther away than `near` goes, if that is enough. What was drawn in the
+    /// last frame counts as in view: it may be yet to come in this one.
+    fn show(&mut self, id: usize, near: f32) {
+        if self.failed_in != self.frame {
+            self.failed_in = self.frame;
+            self.failed.clear();
+        }
+        // Then only a gap is left for it.
+        let hopeless = self.is_hopeless(id, near);
+        if hopeless && self.tiles.are_full() {
             return;
         }
-        let start = item_ring_start();
-        loop {
-            let Some(item) = &mut self.models.baked[id].item else {
+        let mut times = 1;
+        while !self.place(id, times) {
+            if !hopeless && self.hide_unused() {
+                continue;
+            }
+            let finer = self.models.baked[id].item.as_ref();
+            if finer.is_some_and(|item| item.is_finer(times)) {
+                times *= 2;
+            } else if hopeless {
                 return;
-            };
-            if item.show(&mut self.tiles, start, &mut self.uploads) || self.full == Some(self.frame)
-            {
+            } else if !self.coarsen_largest() {
+                self.take_place(id, near, times);
                 return;
             }
-            let items = self.models.baked.iter_mut();
-            let unused = items
-                .filter_map(|baked| baked.item.as_mut())
-                .filter(|item| item.shown && item.used + 1 < self.frame)
-                .min_by_key(|item| item.used);
-            let Some(unused) = unused else {
-                self.full = Some(self.frame);
-                return;
-            };
-            unused.hide(&mut self.tiles);
         }
+    }
+
+    /// Puts a model in the place of farther ones, if that is room enough.
+    fn take_place(&mut self, id: usize, near: f32, times: u32) {
+        let Some(place) = self.make_place(id, near) else {
+            if self.failed.len() < MOST_FAILED {
+                self.failed.push((near, id));
+            }
+            return;
+        };
+        let baked = &mut self.models.baked;
+        for item in baked.iter_mut().filter_map(|baked| baked.item.as_mut()) {
+            if item.shown && item.lies_on(&place) {
+                item.hide(&mut self.tiles);
+            }
+        }
+        self.place(id, times);
+        self.room = true;
+    }
+
+    /// Whether something nearer that needs no more room found none in this frame.
+    fn is_hopeless(&self, id: usize, near: f32) -> bool {
+        let item = |id: usize| self.models.baked[id].item.as_ref();
+        self.failed.iter().any(|&(nearest, other)| {
+            let pair = item(id).zip(item(other));
+            near >= nearest && pair.is_some_and(|(item, other)| item.needs_as_much_as(other))
+        })
+    }
+
+    /// The tiles for a model that finds no room, when as few as possible give way.
+    fn make_place(&self, id: usize, near: f32) -> Option<Tiles> {
+        let item = self.models.baked[id].item.as_ref()?;
+        let shown = || {
+            let items = self.models.baked.iter();
+            let items = items.filter_map(|baked| baked.item.as_ref());
+            items.filter(|item| item.shown)
+        };
+        let gives_way = |item: &&Item| item.near > near * FARTHER;
+        // The farthest first.
+        let order = |a: &&Item, b: &&Item| b.near.total_cmp(&a.near);
+        let without = |gone: &mut dyn Iterator<Item = &Item>| {
+            let mut tiles = self.tiles;
+            gone.for_each(|item| item.leave(&mut tiles));
+            item.place(tiles)
+        };
+        // One is enough in most cases, and all are not enough in most others.
+        let first = shown().filter(gives_way).min_by(order)?;
+        if let Some(place) = without(&mut std::iter::once(first)) {
+            return Some(place);
+        }
+        without(&mut shown().filter(gives_way))?;
+        let mut all: Vec<&Item> = shown().filter(gives_way).collect();
+        all.sort_unstable_by(order);
+        let (mut few, mut enough) = (1, all.len());
+        while few + 1 < enough {
+            let middle = few.midpoint(enough);
+            match without(&mut all[..middle].iter().copied()) {
+                Some(_) => enough = middle,
+                None => few = middle,
+            }
+        }
+        without(&mut all[..enough].iter().copied())
+    }
+
+    fn place(&mut self, id: usize, times: u32) -> bool {
+        let item = self.models.baked[id].item.as_mut();
+        item.is_none_or(|item| {
+            item.show(times, &mut self.tiles, item_ring_start(), &mut self.uploads)
+        })
+    }
+
+    /// Takes everything off the sheet that is out of view for long.
+    fn hide_idle(&mut self) -> bool {
+        let mut any = false;
+        let items = self.models.baked.iter_mut();
+        for item in items.filter_map(|baked| baked.item.as_mut()) {
+            if item.shown && item.used + IDLE < self.frame {
+                item.hide(&mut self.tiles);
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Takes the model off the sheet that is out of view the longest.
+    fn hide_unused(&mut self) -> bool {
+        let items = self.models.baked.iter_mut();
+        let unused = items
+            .filter_map(|baked| baked.item.as_mut())
+            .filter(|item| item.shown && item.used + 1 < self.frame)
+            .min_by_key(|item| item.used);
+        let Some(unused) = unused else {
+            return false;
+        };
+        unused.hide(&mut self.tiles);
+        self.room = true;
+        true
+    }
+
+    /// Shows the model with the most room in half its size, unless all are as coarse as may be.
+    fn coarsen_largest(&mut self) -> bool {
+        let models = self.models.baked.iter().enumerate();
+        let largest = models
+            .filter_map(|(id, baked)| Some((id, baked.item.as_ref()?)))
+            .filter(|(_, item)| item.shown && item.is_finer(item.times))
+            .max_by_key(|(_, item)| item.tiles())
+            .map(|(id, item)| (id, item.times * 2));
+        let Some((id, times)) = largest else {
+            return false;
+        };
+        // A new place first, so that the old one is whole again. Else a part of the old one.
+        if !self.place(id, times) {
+            if let Some(item) = &mut self.models.baked[id].item {
+                item.hide(&mut self.tiles);
+            }
+            self.place(id, times);
+        }
+        self.room = true;
+        true
+    }
+
+    /// One model a frame that is coarser than its pack has it gets finer, if there is room beside
+    /// all that is in view. No other gives way for it, so they do not take turns.
+    pub fn refine(&mut self) {
+        let search = self.room || self.frame.is_multiple_of(SEARCH);
+        let full = self.failed_in == self.frame && !self.failed.is_empty();
+        if full || !search {
+            return;
+        }
+        let mut waits = false;
+        for id in 0..self.models.baked.len() {
+            let Some(item) = &self.models.baked[id].item else {
+                continue;
+            };
+            if item.shown && item.times > 1 && item.used == self.frame {
+                if self.place(id, item.times / 2) {
+                    return;
+                }
+                waits = true;
+            }
+        }
+        self.room = waits && self.hide_idle();
+    }
+
+    /// Forgets every model: the resource packs changed.
+    pub fn forget(&mut self) {
+        self.models = Models::default();
+        self.ordered.clear();
+        self.tiles = Tiles::default();
+        self.uploads.clear();
+        self.failed.clear();
+        self.crowded = None;
     }
 
     /// The sheet pixel where the first 16 by 16 texture of an item starts, one pixel in from its
     /// tile's corner.
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
-        let [x, y] = self.models.named(name)?.drawable()?.0.origin();
+        let [x, y] = self.models.named(name)?.drawable()?.0.icon();
         let [left, top] = cell_origin(item_ring_start());
         // The first cell is not the leftmost of its row, so a later one can lie further left.
-        let along = |start: u32, shift: f32| (start as f32 + shift) as u32 + 1;
+        let along = |start: u32, shift: f32| (start as f32 + shift) as u32;
         Some((along(left, x), along(top, y)))
+    }
+
+    /// How many texels of the sheet that texture is wide.
+    pub fn icon_span(&self, name: &str) -> Option<f32> {
+        Some(self.models.named(name)?.drawable()?.0.span())
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
@@ -808,7 +1096,14 @@ impl DroppedItems {
         };
         let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
-        push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+        push_quads(
+            baked,
+            item,
+            matrix,
+            Sides::Both,
+            self.viewer,
+            &mut self.quads,
+        );
         self.textures = Arc::clone(&item.sprite.textures);
         push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         if glint {
@@ -846,24 +1141,52 @@ impl DroppedItems {
         self.draw_display_item(name, FIXED, pose, brightness, mesh);
     }
 
+    /// From where to where an item reaches on a shelf, in item models from the slot's middle. An icon
+    /// counts as a whole square. A skull reaches over `skull` blocks of its model.
+    pub fn shelf_reach(&self, name: &str, skull: [f32; 2]) -> [f32; 2] {
+        let (name, _) = split_colour(name);
+        let Some((baked, sprite)) = self
+            .models
+            .named(name)
+            .and_then(|baked| Some((baked, baked.sprite()?)))
+        else {
+            return [0.0; 2];
+        };
+        if let Some(special) = sprite.special.as_ref().filter(|_| baked.skull.is_some()) {
+            let placed = display_matrix(&special.on_shelf);
+            return skull.map(|y| placed.transform_point3(Vec3::new(0.5, y, 0.5)).y);
+        }
+        if !sprite.model.block {
+            return [0.0, 1.0]
+                .map(|y| baked.contexts[9].transform_point3(Vec3::new(0.5, y, 0.5)).y);
+        }
+        let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
+        corners
+            .map(|corner| baked.contexts[9].transform_point3(Vec3::from(corner)).y)
+            .map(|y| [y, y])
+            .reduce(|[low, high], [y, _]| [low.min(y), high.max(y)])
+            .unwrap_or([0.0; 2])
+    }
+
     /// The skull a baked item draws, if it is one.
     pub fn skull(&self, name: &str) -> Option<HeadKind> {
         self.models.named(name)?.skull
     }
 
     /// Where a skull lying on the ground is, copy `copy` of a stack: the item's `ground` display
-    /// under the bobbing and the turn.
-    pub fn skull_ground(&self, name: &str, look: &ItemLook, copy: usize) -> Option<Mat4> {
+    /// under the bobbing and the turn. `lowest` gives the lowest point of the skull so displayed.
+    pub fn skull_ground(
+        &self,
+        name: &str,
+        look: &ItemLook,
+        copy: usize,
+        lowest: impl Fn(&Mat4) -> f32,
+    ) -> Option<Mat4> {
         let special = self.models.named(name)?.sprite()?.special.as_ref()?;
         let n = copies(look.count);
         let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
-        let phase = phase_of(look.uuid);
-        Some(
-            Mat4::from_translation(look.position + Vec3::Y * (bob(look.age, phase) + 0.25))
-                * Mat4::from_rotation_y(spin(look.age, phase))
-                * Mat4::from_translation(shift)
-                * display_matrix(&special.ground),
-        )
+        let display = display_matrix(&special.ground);
+        Some(resting(look, shift, display, lowest(&display)))
     }
 
     /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
@@ -896,6 +1219,7 @@ impl DroppedItems {
             6 => &special.gui,
             7 => &special.ground,
             8 => &special.fixed,
+            9 => &special.on_shelf,
             _ => return Some(pose * Mat4::from_translation(Vec3::splat(-0.5))),
         };
         Some(pose * display_matrix(display))
@@ -931,7 +1255,7 @@ impl DroppedItems {
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);
         self.quads.clear();
-        push_quads(baked, item, matrix, None, &mut self.quads);
+        push_quads(baked, item, matrix, Sides::Both, None, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
@@ -949,7 +1273,14 @@ impl DroppedItems {
         if let Some(baked) = self.models.named(name)
             && let Some((item, slot)) = baked.drawable()
         {
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                matrix,
+                Sides::Both,
+                self.viewer,
+                &mut self.quads,
+            );
             self.textures = Arc::clone(&item.sprite.textures);
             push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         }
@@ -964,11 +1295,7 @@ impl DroppedItems {
     /// without a texture cell are skipped.
     pub fn draw(&mut self, name: &str, look: &ItemLook, mesh: &mut EntityMeshV774) {
         let ItemLook {
-            count,
-            uuid,
-            position,
-            age,
-            brightness,
+            count, brightness, ..
         } = *look;
         self.quads.clear();
         let (name, colour) = split_colour(name);
@@ -979,13 +1306,20 @@ impl DroppedItems {
             return;
         };
         let sprite = &item.sprite;
-        let phase = phase_of(uuid);
         let n = copies(count);
         let shifts = copy_offsets(n);
+        let display = baked.contexts[usize::from(GROUND)];
         self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
-            let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            let matrix = resting(look, *shift, display, baked.lowest);
+            push_quads(
+                baked,
+                item,
+                matrix,
+                Sides::Both,
+                self.viewer,
+                &mut self.quads,
+            );
         }
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
@@ -997,6 +1331,7 @@ fn push_quads(
     baked: &Baked,
     item: &Item,
     matrix: Mat4,
+    sides: Sides,
     viewer: Option<Onlooker>,
     out: &mut Vec<MobQuad>,
 ) {
@@ -1008,22 +1343,34 @@ fn push_quads(
         for quad in &mut out[first..] {
             quad.uvs = quad.uvs.map(|[u, v]| [u + x, v + y]);
         }
+    } else if let Some(viewer) = viewer.filter(|_| sides == Sides::Front) {
+        // Mirroring turns every side over.
+        let facing = matrix.determinant().signum();
+        let seen = (viewer.eye, 0.0, facing);
+        push_seen_quads(model, matrix, size, seen, out);
     } else if let Some(viewer) =
         viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
     {
-        push_seen_quads(model, matrix, size, viewer.eye, out);
+        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY, 1.0), out);
     } else {
         held_quads(matrix, model, size, Mat3::IDENTITY, out);
     }
 }
 
-/// [`held_quads`] of the sides that `eye` is not behind.
-fn push_seen_quads(model: &HeldModel, matrix: Mat4, size: f32, eye: Vec3, out: &mut Vec<MobQuad>) {
+/// [`held_quads`] of the sides that `eye` is not further behind than `sway`, or in front of with a
+/// `facing` of -1.
+fn push_seen_quads(
+    model: &HeldModel,
+    matrix: Mat4,
+    size: f32,
+    (eye, sway, facing): (Vec3, f32, f32),
+    out: &mut Vec<MobQuad>,
+) {
     let normals = Mat3::from_mat4(matrix).inverse().transpose();
     for quad in &model.quads {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
-        if normal.dot(eye - corner) < -SIDE_SWAY {
+        if normal.dot(eye - corner) * facing < -sway {
             continue;
         }
         out.push(MobQuad {
@@ -1095,6 +1442,7 @@ fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
         6 => display_matrix(&contexts.gui),
         7 => display_matrix(&contexts.ground),
         8 => display_matrix(&contexts.fixed),
+        9 => display_matrix(&contexts.on_shelf),
         _ => Mat4::from_translation(Vec3::splat(-0.5)),
     }
 }
@@ -1251,29 +1599,51 @@ mod tests {
         assert_eq!(copies(0), 1);
     }
 
+    /// A model of the unit cube cut off at `low` and `high`, displayed on the ground as `scale` and
+    /// `translation` (in pixels) say.
+    fn on_the_ground(age: f32, [low, high]: [f32; 2], scale: f32, translation: [f32; 3]) -> Mat4 {
+        let display = display_matrix(&ItemDisplay {
+            rotation: [0.0; 3],
+            translation: translation.map(|pixels| pixels / 16.0),
+            scale: [scale; 3],
+        });
+        let points = [low, high].map(|y| Vec3::new(0.5, y, 0.5));
+        let lowest = lowest_point(&display, points.into_iter()).unwrap();
+        let look = ItemLook {
+            count: 1,
+            uuid: 0,
+            position: Vec3::new(10.0, 64.0, -3.0),
+            age,
+            brightness: 1.0,
+        };
+        resting(&look, Vec3::ZERO, display, lowest)
+    }
+
     #[test]
-    fn a_flat_item_rests_on_the_ground_and_a_block_is_smaller() {
-        let origin = Vec3::new(10.0, 64.0, -3.0);
-        let flat = model_matrix(origin, 0.0, 0.0, false);
-        let low = flat.transform_point3(Vec3::new(0.5, 0.0, 0.5));
-        let high = flat.transform_point3(Vec3::new(0.5, 1.0, 0.5));
-        assert!((high.y - low.y - 0.5).abs() < 1e-5, "half a block tall");
-        assert!(
-            (low.y - (64.0 + 0.1 + REST_FIT)).abs() < 1e-5,
-            "bottom at ground + bob + rest fit"
-        );
-        assert!((low.x - 10.0).abs() < 1e-5 && (low.z + 3.0).abs() < 1e-5);
-        let block = model_matrix(origin, 0.0, 0.0, true);
-        let size = block.transform_point3(Vec3::ONE) - block.transform_point3(Vec3::ZERO);
-        assert!((size.x.abs() - 0.25).abs() < 1e-5 || (size.z.abs() - 0.25).abs() < 1e-5);
-        assert!((size.y - 0.25).abs() < 1e-5);
+    fn every_model_rests_with_its_lowest_point_at_one_height() {
+        let height = 64.0 + 0.1 + REST_FIT;
+        for (range, scale, translation) in [
+            ([0.0, 1.0], 0.5, [0.0, 2.0, 0.0]),
+            ([0.0, 1.0], 0.25, [0.0, 3.0, 0.0]),
+            ([0.0, 0.5], 0.25, [0.0, 3.0, 0.0]),
+            ([0.3, 0.7], 0.5, [0.0, 3.0, 0.0]),
+            ([-0.5, 1.5], 0.25, [2.0, 4.0, 2.0]),
+        ] {
+            let placed = on_the_ground(0.0, range, scale, translation);
+            let [low, high] = range.map(|y| placed.transform_point3(Vec3::new(0.5, y, 0.5)));
+            assert!((low.y - height).abs() < 1e-5, "{range:?}: {}", low.y);
+            assert!((high.y - low.y - scale * (range[1] - range[0])).abs() < 1e-5);
+            let aside = [translation[0], translation[2]].map(|pixels| pixels / 16.0);
+            assert!(
+                (low.x - 10.0 - aside[0]).abs() < 1e-5 && (low.z + 3.0 - aside[1]).abs() < 1e-5
+            );
+        }
     }
 
     #[test]
     fn the_model_turns_about_its_own_centre() {
-        let origin = Vec3::new(1.0, 2.0, 3.0);
-        let before = model_matrix(origin, 0.0, 0.0, false);
-        let after = model_matrix(origin, 40.0, 0.0, false);
+        let [before, after] =
+            [0.0, 40.0].map(|age| on_the_ground(age, [0.0, 1.0], 0.5, [0.0, 2.0, 0.0]));
         let centre = |m: Mat4| m.transform_point3(Vec3::splat(0.5));
         let (a, b) = (centre(before), centre(after));
         assert!((a.x - b.x).abs() < 1e-5 && (a.z - b.z).abs() < 1e-5);
@@ -1297,6 +1667,11 @@ mod tests {
             .collect();
         assert_eq!(places.len(), names.len());
         assert_eq!(items.drain_uploads().count(), names.len());
+        // The large atlas each came with is given back.
+        assert!(!sprite(false).atlas.rgba.is_empty());
+        let kept = items.models.baked.iter().filter_map(Baked::sprite);
+        let empty = kept.filter(|sprite| sprite.atlas.rgba.capacity() == 0);
+        assert_eq!(empty.count(), names.len());
         items.frame = 2;
         for name in &names {
             items.ensure(name, &mut bake);
@@ -1306,6 +1681,164 @@ mod tests {
             0,
             "nothing moves in the next frame"
         );
+    }
+
+    /// An item of a resource pack whose texture is `side` texels wide.
+    fn fine(side: u32) -> HeldSprite {
+        let mut out = sprite(false);
+        let far = side as f32;
+        out.textures = Arc::from([HeldTexture {
+            name: "minecraft:item/x".into(),
+            at: [1.0; 2],
+            span: far,
+        }]);
+        out.model.quads[0].uv = [
+            [1.0, 1.0],
+            [far + 1.0, 1.0],
+            [far + 1.0; 2],
+            [1.0, far + 1.0],
+        ];
+        let size = side + 2;
+        out.atlas = Image {
+            width: size,
+            height: size,
+            rgba: vec![255; (size * size * 4) as usize],
+        };
+        out
+    }
+
+    #[test]
+    fn a_fine_pack_gets_coarser_but_no_item_goes() {
+        for side in [24, 32, 64] {
+            let mut items = DroppedItems::default();
+            let mut bake = |_: &str| Bake::done(Some(fine(side)));
+            let names: Vec<_> = (0..600).map(|n| format!("minecraft:item_{n}")).collect();
+            let frame = |items: &mut DroppedItems, bake: Baker<'_>, count: usize| {
+                items.frame += 1;
+                for name in &names[..count] {
+                    items.ensure(name, bake);
+                }
+                items.refine();
+            };
+            let spans = |items: &DroppedItems, count: usize| -> Vec<f32> {
+                let span = |name: &String| items.icon_span(name).expect("every item is there");
+                names[..count].iter().map(span).collect()
+            };
+            // A few are as fine as the pack has them.
+            frame(&mut items, &mut bake, 5);
+            assert_eq!(spans(&items, 5), [side as f32; 5], "{side}");
+            // Everything finds room, whatever it takes from the size.
+            frame(&mut items, &mut bake, names.len());
+            assert!(spans(&items, names.len()).iter().all(|span| *span >= 16.0));
+            let places: std::collections::HashSet<_> = names
+                .iter()
+                .filter_map(|name| items.icon_origin(name))
+                .collect();
+            assert_eq!(places.len(), names.len());
+            // Then nothing moves any more.
+            for _ in 0..names.len() {
+                frame(&mut items, &mut bake, names.len());
+            }
+            items.uploads.clear();
+            for _ in 0..2 * SEARCH {
+                frame(&mut items, &mut bake, names.len());
+            }
+            assert!(items.uploads.is_empty(), "{side}");
+            // Once the others are gone for a while, those that stay are fine again.
+            for _ in 0..2 * IDLE {
+                frame(&mut items, &mut bake, 5);
+            }
+            assert_eq!(spans(&items, 5), [side as f32; 5], "{side}");
+        }
+    }
+
+    /// A wall of a fine pack from near to far: what is near gets coarser before what is far goes,
+    /// and only a box for which that is not enough takes the place of the farthest.
+    #[test]
+    fn the_near_ones_get_coarser_before_a_far_one_goes() {
+        let mut items = DroppedItems::default();
+        let names: Vec<_> = (0..600).map(|n| format!("minecraft:item_{n}")).collect();
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        let look = |items: &mut DroppedItems, boxes: usize| {
+            items.frame += 1;
+            for (n, name) in names.iter().enumerate() {
+                items.asking = (1.0 + n as f32 * 0.1).powi(2);
+                items.ensure(name, &mut |_| Bake::done(Some(fine(64))));
+            }
+            items.asking = 1.0;
+            for n in 0..boxes {
+                items.ensure(&format!("state:{n}"), &mut |_| {
+                    Bake::done(Some(large.clone()))
+                });
+            }
+            items.refine();
+            items.drain_uploads().count()
+        };
+        let gone = |items: &DroppedItems| -> Vec<usize> {
+            let gone = |n: &usize| !items.has(&names[*n]);
+            (0..names.len()).filter(gone).collect()
+        };
+        look(&mut items, 0);
+        look(&mut items, 0);
+        assert_eq!(gone(&items), [0; 0], "all of them have room at 16 texels");
+        for _ in 0..20 {
+            look(&mut items, 12);
+        }
+        assert!((0..12).all(|n| items.has(&format!("state:{n}"))));
+        let first = gone(&items);
+        assert!(
+            !first.is_empty() && first.iter().all(|n| *n > 300),
+            "{first:?}"
+        );
+        for _ in 0..2 * SEARCH {
+            assert_eq!(look(&mut items, 12), 0, "nothing moves any more");
+        }
+        assert_eq!(gone(&items), first);
+    }
+
+    #[test]
+    fn a_change_of_packs_forgets_every_model() {
+        let mut items = DroppedItems {
+            frame: 1,
+            ..Default::default()
+        };
+        items.ensure("minecraft:apple", &mut |_| Bake::done(Some(fine(32))));
+        items.ensure("minecraft:bread", &mut |_| Bake::Ordered);
+        items.forget();
+        assert_eq!(items.icon_origin("minecraft:apple"), None);
+        assert_eq!(items.drain_uploads().count(), 0);
+        // Both are asked for again, and the whole sheet is free.
+        let mut asked = 0;
+        for name in ["minecraft:apple", "minecraft:bread"] {
+            items.ensure(name, &mut |_| {
+                asked += 1;
+                Bake::done(Some(fine(16)))
+            });
+        }
+        assert_eq!(asked, 2);
+        assert_eq!(items.icon_span("minecraft:apple"), Some(16.0));
+    }
+
+    /// What found no room is forgotten with the models: its number means another one now, or none.
+    #[test]
+    fn a_change_of_packs_on_a_full_sheet_forgets_what_found_no_room() {
+        let mut items = DroppedItems::default();
+        items.frame = 1;
+        let small = &mut |_: &str| Bake::done(Some(sprite(false)));
+        for n in 0..686 {
+            items.ensure(&format!("minecraft:item_{n}"), small);
+        }
+        items.asking = 9.0;
+        items.ensure("minecraft:apple", small);
+        assert!(!items.has("minecraft:apple") && !items.failed.is_empty());
+        items.forget();
+        for name in ["minecraft:bread", "minecraft:apple"] {
+            items.ensure(name, small);
+            assert!(items.has(name), "{name}");
+        }
     }
 
     /// A server that shows ever new things neither fills the memory nor makes anything flicker,
@@ -1342,6 +1875,35 @@ mod tests {
         );
     }
 
+    /// A wall of more kinds than the sheet has room for: the nearest are there, also after a step.
+    #[test]
+    fn the_nearest_kinds_win_when_the_sheet_is_full() {
+        let mut items = DroppedItems::default();
+        let mut bake = |_: &str| Bake::done(Some(sprite(false)));
+        let names: Vec<_> = (0..900).map(|n| format!("minecraft:item_{n}")).collect();
+        let mut look = |items: &mut DroppedItems, frame, at: f32| {
+            items.frame = frame;
+            for (n, name) in names.iter().enumerate() {
+                items.asking = (n as f32 + 1.0 - at).powi(2);
+                items.ensure(name, &mut bake);
+            }
+            items.drain_uploads().count()
+        };
+        look(&mut items, 1, 900.0);
+        look(&mut items, 2, 900.0);
+        let shown = |items: &DroppedItems, n: usize| items.has(&names[n]);
+        assert!((300..900).all(|n| shown(&items, n)));
+        assert_eq!(
+            look(&mut items, 3, 900.0),
+            0,
+            "nothing moves without a step"
+        );
+        assert_eq!(look(&mut items, 4, 899.5), 0, "nor with a small one");
+        look(&mut items, 5, 0.0);
+        look(&mut items, 6, 0.0);
+        assert!((0..500).all(|n| shown(&items, n)));
+    }
+
     /// Chests on block displays fill the sheet: there is still room for an apple between them.
     #[test]
     fn a_large_kind_without_room_does_not_keep_small_ones_out() {
@@ -1358,6 +1920,121 @@ mod tests {
         assert_eq!(items.icon_origin("state:59"), None);
         items.ensure("minecraft:apple", &mut |_| Bake::done(Some(sprite(false))));
         assert!(items.icon_origin("minecraft:apple").is_some());
+    }
+
+    /// A shop wall of shulker boxes, chests and beds near the camera, and behind it a player with a
+    /// sword. The nearest boxes fill the sheet; one more finds no room, whatever goes.
+    #[test]
+    fn a_large_kind_without_room_takes_nothing_away() {
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        let boxes: Vec<_> = (0..40).map(|n| format!("state:{n}")).collect();
+        for sword_first in [true, false] {
+            let mut items = DroppedItems::default();
+            let look = |items: &mut DroppedItems, frame| {
+                items.frame = frame;
+                let sword = |items: &mut DroppedItems| {
+                    items.asking = 12.0f32.powi(2);
+                    let bake = &mut |_: &str| Bake::done(Some(sprite(false)));
+                    items.ensure("minecraft:diamond_sword", bake);
+                };
+                if sword_first {
+                    sword(items);
+                }
+                for (n, name) in boxes.iter().enumerate() {
+                    // All within the same few blocks, so none of them gives way for another.
+                    items.asking = (3.0 + n as f32 * 0.01).powi(2);
+                    items.ensure(name, &mut |_| Bake::done(Some(large.clone())));
+                }
+                if !sword_first {
+                    sword(items);
+                }
+                items.drain_uploads().count()
+            };
+            look(&mut items, 1);
+            let shown = |items: &DroppedItems| boxes.iter().filter(|name| items.has(name)).count();
+            assert_eq!(shown(&items), 28, "more boxes than there is room for");
+            for frame in 2..10 {
+                assert_eq!(look(&mut items, frame), 0, "{sword_first} {frame}");
+                assert!(items.has("minecraft:diamond_sword"), "{sword_first}");
+                assert_eq!(shown(&items), 28);
+            }
+        }
+    }
+
+    /// A farther small item still gets the place of one that is even farther, though a large one
+    /// before it found none.
+    #[test]
+    fn what_found_no_room_does_not_stop_smaller_ones() {
+        let mut items = DroppedItems::default();
+        let small = &mut |_: &str| Bake::done(Some(sprite(false)));
+        items.frame = 1;
+        for n in 0..686 {
+            items.asking = if n % 2 == 0 { 1.0 } else { 900.0 };
+            items.ensure(&format!("minecraft:item_{n}"), small);
+        }
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        items.asking = 9.0;
+        items.ensure("state:1", &mut |_| Bake::done(Some(large.clone())));
+        assert!(!items.has("state:1"));
+        let there = |items: &DroppedItems| {
+            let names = (0..686).map(|n| format!("minecraft:item_{n}"));
+            names.filter(|name| items.has(name)).count()
+        };
+        assert_eq!(there(&items), 686, "nothing went for it");
+        items.asking = 144.0;
+        items.ensure("minecraft:diamond_sword", small);
+        assert!(items.has("minecraft:diamond_sword"));
+        assert_eq!(there(&items), 685, "one went");
+    }
+
+    /// Food on a campfire and items on a shelf count with their distance, not as the player's own.
+    #[test]
+    fn what_lies_in_a_block_takes_nothing_from_what_is_nearer() {
+        let mut items = DroppedItems::default();
+        let small = &mut |_: &str| Bake::done(Some(sprite(false)));
+        items.frame = 1;
+        for n in 0..686 {
+            items.asking = 100.0;
+            items.ensure(&format!("minecraft:item_{n}"), small);
+        }
+        let there = |items: &DroppedItems| {
+            let names = (0..686).map(|n| format!("minecraft:item_{n}"));
+            names.filter(|name| items.has(name)).count()
+        };
+        items.ensure_from("minecraft:apple", 144.0, small);
+        assert_eq!((items.has("minecraft:apple"), there(&items)), (false, 686));
+        items.ensure_from("minecraft:apple", 9.0, small);
+        assert_eq!((items.has("minecraft:apple"), there(&items)), (true, 685));
+        assert_eq!(items.asking, 0.0, "the player's own come next");
+    }
+
+    /// Only what lies where the large one goes gives way, the farthest first.
+    #[test]
+    fn as_few_as_possible_make_room() {
+        let mut items = DroppedItems::default();
+        let small = &mut |_: &str| Bake::done(Some(sprite(false)));
+        items.frame = 1;
+        for n in 0..686 {
+            items.asking = 100.0 + n as f32;
+            items.ensure(&format!("minecraft:item_{n}"), small);
+        }
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        items.asking = 9.0;
+        items.ensure("state:1", &mut |_| Bake::done(Some(large.clone())));
+        assert!(items.has("state:1"));
+        let gone = |n: &usize| !items.has(&format!("minecraft:item_{n}"));
+        let gone: Vec<_> = (0..686).filter(gone).collect();
+        assert_eq!(gone.len(), 12, "4 by 3 tiles");
+        assert!(gone.iter().all(|n| *n >= 686 - 49), "{gone:?}");
     }
 
     #[test]
@@ -1474,7 +2151,12 @@ mod tests {
             for side in [0.0, 1.0] {
                 let mut normal = [0.0; 3];
                 normal[axis] = side * 2.0 - 1.0;
-                let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[s, t]| {
+                // Clockwise from outside, as models are read.
+                let mut round = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+                if side == 1.0 {
+                    round.reverse();
+                }
+                let corners = round.map(|[s, t]| {
                     let mut corner = [0.0; 3];
                     corner[axis] = side;
                     corner[(axis + 1) % 3] = s;
@@ -1521,7 +2203,7 @@ mod tests {
         let view = crate::v774_displays::wide_view(&camera, 1.0);
         let normals = |matrix: Mat4, viewer: Option<Onlooker>| {
             let mut quads = Vec::new();
-            push_quads(&baked, item, matrix, viewer, &mut quads);
+            push_quads(&baked, item, matrix, Sides::Both, viewer, &mut quads);
             quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
         };
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
@@ -1543,6 +2225,63 @@ mod tests {
         assert_eq!(inside.len(), 6, "the inside of a block around the eye");
     }
 
+    /// `do-item_spawner`, run 52206662997: the far sides of the cage show through the near ones.
+    #[test]
+    fn the_inside_of_a_cage_shows() {
+        let side = |z: f32, corners: [[f32; 2]; 4]| HeldQuad {
+            corners: corners.map(|[x, y]| [x, y, z]),
+            uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+            normal: [0.0, 0.0, 1.0],
+            tint: 255,
+        };
+        // Clockwise from outside, as models are read, and the same side turned over.
+        let round = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let mut back = round;
+        back.reverse();
+        let mut cage = sprite(true);
+        cage.model.quads = vec![side(1.0, round), side(0.0, back)];
+        turn_inner_sides(&mut cage);
+        let normals = |cage: &HeldSprite| {
+            cage.model
+                .quads
+                .iter()
+                .map(|q| q.normal[2])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(normals(&cage), [1.0, -1.0]);
+        turn_inner_sides(&mut cage);
+        assert_eq!(normals(&cage), [1.0, -1.0]);
+    }
+
+    #[test]
+    fn a_display_shows_only_the_front_of_its_sides() {
+        let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+        let Some(view) = crate::v774_displays::wide_view(&camera, 1.0) else {
+            return;
+        };
+        for texel in [255, 0] {
+            let baked = Baked::new("minecraft:stone", Some(boxed([1.0; 3], texel)));
+            let normals = |matrix: Mat4, eye: Vec3| {
+                let mut quads = Vec::new();
+                let viewer = Some(Onlooker { eye, view });
+                let item = baked.item.as_ref().unwrap();
+                push_quads(&baked, item, matrix, Sides::Front, viewer, &mut quads);
+                quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
+            };
+            let outside = Vec3::splat(5.0);
+            let plain = Mat4::IDENTITY;
+            assert_eq!(normals(plain, outside), [Vec3::X, Vec3::Y, Vec3::Z]);
+            for eye in [Vec3::splat(0.5), Vec3::new(0.5, 0.5, 0.95)] {
+                assert!(normals(plain, eye).is_empty(), "from inside");
+            }
+            assert!(normals(Mat4::from_scale(Vec3::splat(4.0)), Vec3::splat(2.0)).is_empty());
+            // Mirrored, the inside of the far sides shows (`do-block_stone_flip`).
+            let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+            let seen = normals(mirrored, outside);
+            assert_eq!(seen, [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]);
+        }
+    }
+
     #[test]
     fn the_seen_sides_keep_the_colour_of_their_stack() {
         let mut potion = boxed([1.0; 3], 255);
@@ -1559,7 +2298,8 @@ mod tests {
             Mat3::IDENTITY,
             &mut all,
         );
-        push_seen_quads(&potion.model, Mat4::IDENTITY, size, eye, &mut seen);
+        let viewer = (eye, SIDE_SWAY, 1.0);
+        push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &mut seen);
         let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
         all.retain(|quad| quad.normal.min_element() >= 0.0);
         assert_eq!(parts(&seen), parts(&all));
