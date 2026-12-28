@@ -597,6 +597,7 @@ pub struct WorldRenderer {
     atlas_copies: Option<u8>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
+    texture_filter: TextureFilter,
     pages: Vec<Page>,
     spare_page: Option<SparePage>,
     trim_at: Option<Instant>,
@@ -777,14 +778,39 @@ fn tile_table(atlas_tiles: &HashMap<String, UvRect>, fancy: bool) -> [[f32; 4]; 
     out
 }
 
+/// The Texture Filtering option of 1.21.11. Terrain of 1.8.9 has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextureFilter {
+    None,
+    #[default]
+    Rgss,
+    /// At most two to the power of this many reads (1 to 3).
+    Anisotropic(u8),
+}
+
+impl TextureFilter {
+    /// As `terrain.wgsl` reads it.
+    fn number(self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::Rgss => 1.0,
+            Self::Anisotropic(bits) => 1.0 + f32::from(bits.clamp(1, 3)),
+        }
+    }
+}
+
+/// `terrain.wgsl` packs the side of a tile into 14 bits.
+const _: () = assert!(mako_assets::MAX_ATLAS_SIZE < 1 << 14);
+
 /// The tile table as the terrain shader in use reads it. The 1.21.11 one wants the outer texel edges
 /// of each tile, and in the last entry the side of the atlas and the smallest copy to use, as powers
-/// of two. `copies` is how many smaller copies came with a 1.21.11 atlas.
+/// of two, and the [`TextureFilter`]. `copies` is how many smaller copies came with a 1.21.11 atlas.
 fn shader_tiles(
     mut tiles: [[f32; 4]; MAX_TILES],
     copies: Option<u8>,
     atlas: &wgpu::Texture,
     settings: &TerrainSettings,
+    filter: TextureFilter,
 ) -> [[f32; 4]; MAX_TILES] {
     let Some(copies) = copies else {
         return tiles;
@@ -797,7 +823,12 @@ fn shader_tiles(
         *v1 = (*v1 * height + 0.5).round();
     }
     let smallest = copies.min(settings.mipmap_levels);
-    tiles[MAX_TILES - 1] = [atlas.width().ilog2() as f32, f32::from(smallest), 0.0, 0.0];
+    tiles[MAX_TILES - 1] = [
+        atlas.width().ilog2() as f32,
+        f32::from(smallest),
+        filter.number(),
+        0.0,
+    ];
     tiles
 }
 
@@ -1227,6 +1258,7 @@ impl WorldRenderer {
                 atlas_copies,
                 &atlas_texture,
                 &terrain,
+                TextureFilter::default(),
             ),
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1365,6 +1397,7 @@ impl WorldRenderer {
             atlas_copies,
             tile_override: None,
             terrain,
+            texture_filter: TextureFilter::default(),
             pages: Vec::new(),
             spare_page: None,
             trim_at: None,
@@ -2244,6 +2277,13 @@ impl WorldRenderer {
         }
     }
 
+    pub fn set_texture_filter(&mut self, filter: TextureFilter) {
+        if filter != self.texture_filter {
+            self.texture_filter = filter;
+            self.update_tiles();
+        }
+    }
+
     fn view_atlas(&mut self) {
         let (view, sampler) = atlas_view_and_sampler(
             &self.device,
@@ -2301,6 +2341,7 @@ impl WorldRenderer {
             atlas_tiles: _,
             atlas_copies: _,
             terrain: _,
+            texture_filter: _,
             pages: _,
             spare_page: _,
             palettes: _,
@@ -2408,7 +2449,13 @@ impl WorldRenderer {
             }
             None => tile_table(&self.atlas_tiles, self.terrain.fancy),
         };
-        let tiles = shader_tiles(tiles, self.atlas_copies, &self.atlas_texture, &self.terrain);
+        let tiles = shader_tiles(
+            tiles,
+            self.atlas_copies,
+            &self.atlas_texture,
+            &self.terrain,
+            self.texture_filter,
+        );
         let statics = StaticsUniform { tiles };
         self.queue
             .write_buffer(&self.statics_buffer, 0, bytemuck::bytes_of(&statics));
@@ -3634,12 +3681,14 @@ mod tests {
         let (width, height) = (old.image.width, old.image.height);
         let [w, h] = [width, height].map(|side| side as f32);
         let tiles = [[0.5 / w, 0.5 / h, 15.5 / w, 15.5 / h]; MAX_TILES];
-        let table =
-            |copies, levels| shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels));
+        let table = |copies, levels| {
+            let filter = TextureFilter::Anisotropic(9);
+            shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels), filter)
+        };
         assert_eq!(table(None, 4), tiles);
         assert_eq!(table(Some(2), 4)[0], [0.0, 0.0, 16.0, 16.0]);
         let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
-        assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 0.0, 0.0]);
+        assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 4.0, 0.0]);
         assert_eq!(last(Some(2), 1)[1], 1.0);
         r.set_atlas(&old);
         assert!(!r.see_through_hides());
