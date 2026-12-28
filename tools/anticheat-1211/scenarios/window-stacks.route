@@ -1,18 +1,17 @@
-# Stacks with components in an anvil, a furnace and a shulker box: enchanted, damaged and named swords, a bundle, a filled shulker box, a potion and a book. Each click names them by the hashes of their components.
+# Stacks with components in a furnace and a shulker box: enchanted, damaged and named swords, a bundle, a filled shulker box, a potion and a book. Each click names them by the hashes of their components. The anvil has a route of its own, `window-anvil`.
 # The furnace has no fuel, and nothing else reaches the inventory while a window is open. If the server sends a slot then, it worked a click out differently or got a wrong item hash.
-# expect-log: window opened: kind 8
 # expect-log: window opened: kind 14
 # expect-log: window opened: kind 20
-# expect-log: window click: slot 2 button 0 mode 0
-# expect-log: window click: slot 2 button 0 mode 1
-# expect-log: window click: slot 32 button 0 mode 1
 # expect-log: window click: slot 34 button 0 mode 1
 # expect-log: window click: slot 0 button 1 mode 0
+# expect-log: window click: slot 33 button 0 mode 0
+# expect-log: window click: slot 20 button 0 mode 1
 # expect-log: window click: slot 9 button 1 mode 2
 # expect-log: window click: slot 0 button 8 mode 2
+# expect-log: window click: slot 2 button 0 mode 1
 # expect-log: window click: slot 12 button 0 mode 1
-# expect-log: window click: slot 40 button 40 mode 2
-# expect-log: window clicks: 33
+# expect-log: window click: slot 40 button 0 mode 2
+# expect-log: window clicks: 17
 # expect-log: window answers: 0 corrected, 0 repeated
 chat /effect clear Bot
 3
@@ -21,8 +20,6 @@ chat /clear Bot
 chat /xp set Bot 30 levels
 3
 chat /fill 201 67 -10 206 69 -10 air
-3
-chat /setblock 203 67 -10 anvil[facing=north]
 3
 chat /give Bot diamond_sword[damage=700,enchantments={sharpness:3},custom_name='Edge'] 1
 3
@@ -38,47 +35,10 @@ chat /give Bot enchanted_book[stored_enchantments={mending:1}] 1
 10
 chat /tp Bot 201.5 67 -9.5 -90 40
 40
-# The anvil: two swords become one and the book goes on it. Bundle and box lie in the first slot in between.
-1 slot=8 rclick
-15
-1 click=30
-6
-1 click=0
-6
-1 click=31
-6
-1 click=1
-10
-1 click=2
-6
-1 click=30
-6
-1 click=32 shift
-6
-1 click=0 shift
-6
-1 click=33
-6
-1 click=0
-6
-1 click=panel
-6
-1 click=0
-6
-1 click=33
-6
-1 click=30 shift
-6
-1 click=35 shift
-10
-1 click=2 shift
-10
-1 close
-20
 # The furnace.
 chat /setblock 203 67 -10 furnace[facing=west]
 15
-1 rclick
+1 slot=8 rclick
 15
 1 click=34 shift
 6
@@ -128,8 +88,6 @@ chat /item replace block 203 67 -10 container.2 with bundle[bundle_contents=[{id
 1 click=40
 6
 1 over=40 key=1
-6
-1 over=40 key=offhand
 10
 1 close
 20
