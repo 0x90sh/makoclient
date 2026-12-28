@@ -5,6 +5,9 @@
 //!
 //! The mobs with cells of their own, the clothes of villagers, armour and arrows lie in these cells in the
 //! size of the game's own. If a pack has them finer, a copy lies here beside the others while there is room.
+//!
+//! The pictures of paintings lie here too. A server can send any number of them: they never take a mob its
+//! texture, but its fineness, and those that find no room are not drawn.
 
 use mako_assets::{Image, decode_png};
 use mako_render::v774::{
@@ -13,9 +16,9 @@ use mako_render::v774::{
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::dragon_slot;
+use super::{dragon_slot, hanging};
 use crate::v774_game::sheet::Area;
-use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, POOL_CELLS, SheetPool, Upload};
 
 type Read<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 
@@ -65,6 +68,8 @@ const NEARER: u32 = 4;
 const TRIES: usize = 8;
 /// A texture that was in view this many frames ago makes room for a finer one.
 const IDLE: u64 = 200;
+/// Textures that are remembered: a server can name any number of pictures. More than have room at once.
+const MAX_KNOWN: usize = 2048;
 
 /// What is known of a texture since it was first read.
 #[derive(Debug, Clone, Copy)]
@@ -129,6 +134,15 @@ fn note(list: &mut FxHashMap<Box<str>, (u32, [u32; 2])>, path: &str, own: [u32; 
     }
 }
 
+/// Whether `far` is so much farther away than `rank` that it gives its room to it.
+fn is_much_farther(far: u32, rank: u32) -> bool {
+    match (far.checked_sub(DECORATION), rank.checked_sub(DECORATION)) {
+        (Some(far), Some(rank)) => far / NEARER > rank,
+        (None, Some(_)) => false,
+        _ => far / NEARER > rank,
+    }
+}
+
 fn texels([width, height]: [u32; 2]) -> u64 {
     u64::from(width) * u64::from(height)
 }
@@ -149,6 +163,8 @@ pub struct Textures {
     uploads: Vec<Upload>,
     /// Texels and pictures read in this frame.
     read: (u64, usize),
+    /// Something of this frame found no room, though all others are as coarse as they may be.
+    crowded: bool,
 }
 
 impl Default for Textures {
@@ -164,15 +180,18 @@ impl Default for Textures {
             copies: FxHashMap::default(),
             uploads: Vec::new(),
             read: (0, 0),
+            crowded: false,
         }
     }
 }
 
 impl Textures {
+    /// A new frame. All that it shows has to be asked for before [`Self::load`].
     pub fn begin(&mut self) {
         self.pool.begin();
         self.dying = None;
         self.read = (0, 0);
+        self.crowded = false;
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
@@ -244,6 +263,11 @@ impl Textures {
                 self.load_one(&path, own, rank, read);
             }
         }
+        if self.crowded {
+            // What got finer now would have to get coarser again in the next frame.
+            self.copies.clear();
+            return;
+        }
         self.load_copies(read);
         if self.read.1 == 0 {
             self.refine(read);
@@ -263,7 +287,7 @@ impl Textures {
                 return;
             }
             // This one would only have to give the room back to a nearer one.
-            if rank / NEARER > waiting || tries == TRIES {
+            if is_much_farther(rank, waiting) || tries == TRIES {
                 return;
             }
             let picture = if self.known.contains_key(&*path) {
@@ -272,8 +296,7 @@ impl Textures {
                 let Some(image) = self.open(&path, read) else {
                     continue;
                 };
-                let known = Known::new(&path, [image.width, image.height], own);
-                self.known.insert(path.clone(), known);
+                self.learn(&path, &image, own);
                 Some(image)
             };
             let Some(known) = self.known.get_mut(&*path) else {
@@ -321,12 +344,20 @@ impl Textures {
     /// Makes the farthest finer texture coarser, if it is much farther away than `rank`.
     fn gives_way(&mut self, rank: u32, read: &mut Read<'_>) -> bool {
         match self.farthest_finer() {
-            Some((finer, far)) if far / NEARER > rank => {
+            Some((finer, far)) if is_much_farther(far, rank) => {
                 self.coarsen(&finer, read);
                 true
             }
             _ => false,
         }
+    }
+
+    fn learn(&mut self, path: &str, image: &Image, own: [u32; 2]) {
+        if self.known.len() >= MAX_KNOWN {
+            self.known.retain(|path, _| self.pool.get(path).is_some());
+        }
+        let known = Known::new(path, [image.width, image.height], own);
+        self.known.insert(path.into(), known);
     }
 
     fn load_one(&mut self, path: &str, own: [u32; 2], rank: u32, read: &mut Read<'_>) {
@@ -335,8 +366,7 @@ impl Textures {
             let Some(image) = self.open(path, read) else {
                 return;
             };
-            let known = Known::new(path, [image.width, image.height], own);
-            self.known.insert(path.into(), known);
+            self.learn(path, &image, own);
             picture = Some(image);
         }
         if let Some(known) = self.known.get_mut(path) {
@@ -358,6 +388,7 @@ impl Textures {
         let at = at.or_else(|| self.make_room(path, rank, read));
         // Without room the texture is not read again in every frame.
         let Some(at) = at else {
+            self.crowded = true;
             return;
         };
         let Some(image) = picture.or_else(|| self.open(path, read)) else {
@@ -432,7 +463,7 @@ impl Textures {
         let mut waiting = u32::MAX;
         for (rank, path, times) in coarse {
             // This one would only have to give the room back to a nearer one.
-            if rank / NEARER > waiting {
+            if is_much_farther(rank, waiting) {
                 return;
             }
             let Some(size) = self.known.get(&path).map(|known| known.at(times)) else {
@@ -521,6 +552,9 @@ impl Textures {
 
 /// The picture at `path` as it is in the file, or the part of it that is drawn.
 fn open(path: &str, read: &mut Read<'_>) -> Option<Image> {
+    if !path.starts_with("assets/") {
+        return Some(hanging::picture(path, read));
+    }
     let image = decode_png(&read(path)?).ok()?;
     if path == DRAGON_EYES {
         let [x, y] = DRAGON_EYES_AT;
@@ -593,22 +627,25 @@ mod tests {
         let mut textures = Textures::default();
         for _ in 0..3 {
             textures.begin();
-            for (rank, path) in ["cow", "large", "none", "cow"].into_iter().enumerate() {
+            for (rank, path) in ["assets/cow", "assets/large", "assets/none", "assets/cow"]
+                .into_iter()
+                .enumerate()
+            {
                 textures.want(path, [64, 64], rank as u32);
             }
             textures.load(&mut |path| {
                 reads += 1;
                 match path {
-                    "none" => None,
-                    "large" => Some(png(512)),
+                    "assets/none" => None,
+                    "assets/large" => Some(png(512)),
                     _ => Some(png(64)),
                 }
             });
         }
         assert_eq!(reads, 3);
-        assert_eq!(textures.get("cow").unwrap().size, [64, 64]);
-        assert_eq!(textures.get("large").unwrap().size, [256, 256]);
-        assert!(textures.get("none").is_none());
+        assert_eq!(textures.get("assets/cow").unwrap().size, [64, 64]);
+        assert_eq!(textures.get("assets/large").unwrap().size, [256, 256]);
+        assert!(textures.get("assets/none").is_none());
         let (_, large) = &textures.uploads[1];
         assert_eq!([large.rgba[4], large.rgba[8]], [3, 5]);
     }
@@ -620,14 +657,14 @@ mod tests {
         let mut textures = Textures::default();
         for _ in 0..5 {
             textures.begin();
-            textures.want("huge", [64, 64], 0);
+            textures.want("assets/huge", [64, 64], 0);
             textures.load(&mut |_| {
                 reads += 1;
                 Some(png(1100))
             });
         }
         assert_eq!(reads, 1);
-        let [width, _] = textures.get("huge").unwrap().size;
+        let [width, _] = textures.get("assets/huge").unwrap().size;
         assert!((32..=64).contains(&width), "{width}");
     }
 
@@ -686,6 +723,134 @@ mod tests {
             }
         }
         assert_eq!(textures.get("cow").unwrap().size, [256, 256]);
+    }
+
+    /// One frame of `mobs` and of `pictures`, each with its size in the game and its rank.
+    fn frame(
+        textures: &mut Textures,
+        mobs: &[(String, u32)],
+        pictures: &[(String, u32)],
+        read: &mut Read<'_>,
+    ) {
+        textures.begin();
+        for (asset, rank) in pictures {
+            textures.want(asset, [64, 64], DECORATION + rank);
+        }
+        for (path, rank) in mobs {
+            textures.want(path, [64, 64], *rank);
+        }
+        textures.load(read);
+    }
+
+    fn names(count: u32, path: &str, end: &str) -> Vec<(String, u32)> {
+        let name = |n| (format!("{path}{n}{end}"), 100 + n);
+        (0..count).map(name).collect()
+    }
+
+    fn sides(textures: &Textures, names: &[(String, u32)]) -> Vec<u32> {
+        let side = |(path, _): &(String, u32)| textures.get(path).map_or(0, |place| place.size[0]);
+        names.iter().map(side).collect()
+    }
+
+    /// Mobs with fine textures fill the pool, and then a painting comes into view.
+    #[test]
+    fn fine_textures_give_way_to_a_painting() {
+        let mut textures = Textures::default();
+        let mobs = names(40, "assets/minecraft/textures/entity/mob_", ".png");
+        let read = &mut |_: &str| Some(png(256));
+        for _ in 0..60 {
+            frame(&mut textures, &mobs, &[], read);
+        }
+        let before = sides(&textures, &mobs);
+        assert!(before.iter().all(|&side| side >= 64));
+        assert!(before.iter().filter(|&&side| side == 256).count() > 10);
+        let painting = [("minecraft:kebab".to_string(), 5)];
+        for _ in 0..3 {
+            frame(&mut textures, &mobs, &painting, read);
+        }
+        assert!(sides(&textures, &painting)[0] >= 64);
+        for _ in 0..60 {
+            frame(&mut textures, &mobs, &painting, read);
+            assert!(sides(&textures, &mobs).iter().all(|&side| side >= 64));
+            assert!(sides(&textures, &painting)[0] >= 64);
+        }
+        // Then all stay as they are.
+        textures.uploads.clear();
+        frame(&mut textures, &mobs, &painting, read);
+        assert!(textures.uploads.is_empty());
+    }
+
+    /// A gallery with all of the game's own paintings and as many of a server's, in the size of the
+    /// game's own and in one of a pack that has not room for all.
+    #[test]
+    fn a_hundred_different_paintings_hang_at_once_and_stay() {
+        let pictures = names(102, "shop:picture_", "");
+        for side in [64, 128, 256] {
+            let mut textures = Textures::default();
+            let mut reads = 0;
+            for _ in 0..300 {
+                let before = reads;
+                frame(&mut textures, &[], &pictures, &mut |_| {
+                    reads += 1;
+                    Some(png(side))
+                });
+                assert!(reads - before <= 2 * LOADS);
+            }
+            let places: FxHashSet<_> = pictures
+                .iter()
+                .map(|(asset, _)| textures.get(asset).unwrap())
+                .map(|place| (place.slot, place.shift))
+                .collect();
+            assert_eq!(places.len(), pictures.len(), "{side}");
+            if side == 64 {
+                assert_eq!(reads, pictures.len(), "each picture is read once");
+            }
+            textures.uploads.clear();
+            frame(&mut textures, &[], &pictures, &mut |_| Some(png(side)));
+            assert!(textures.uploads.is_empty(), "{side}");
+        }
+    }
+
+    /// A server's endless large pictures leave the mobs their textures, and once there is no room
+    /// left nothing is read any more.
+    #[test]
+    fn paintings_never_take_the_place_of_a_mob() {
+        let mut textures = Textures::default();
+        let mobs = names(30, "assets/minecraft/textures/entity/mob_", ".png");
+        let pictures = names(200, "shop:large_", "");
+        let mut reads = 0;
+        for n in 0..400 {
+            if n == 390 {
+                reads = 0;
+            }
+            textures.begin();
+            for (asset, rank) in &pictures {
+                textures.want(asset, [256, 256], DECORATION + rank);
+            }
+            for (path, rank) in &mobs {
+                textures.want(path, [64, 64], 5000 + rank);
+            }
+            textures.load(&mut |_| {
+                reads += 1;
+                Some(png(256))
+            });
+            // Eight pictures of this size are read in a frame, those of the mobs first.
+            assert!(n < 4 || !sides(&textures, &mobs).contains(&0), "{n}");
+        }
+        assert_eq!(reads, 0);
+        let shown = sides(&textures, &pictures);
+        assert!(shown.iter().filter(|&&side| side == 256).count() > 15);
+    }
+
+    #[test]
+    fn a_server_cannot_fill_the_memory_with_names_of_pictures() {
+        let mut textures = Textures::default();
+        for n in 0..3 * MAX_KNOWN as u32 / 16 {
+            let pictures: Vec<_> = (0..16).map(|i| (format!("shop:{n}_{i}"), i)).collect();
+            frame(&mut textures, &[], &pictures, &mut |_| None);
+        }
+        assert!(textures.known.len() <= MAX_KNOWN);
+        assert!(textures.failed.is_empty());
     }
 
     #[test]
