@@ -945,7 +945,7 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 
 /// A potion by its name or `custom_color` and the dye of leather, from a command's item components.
 /// The components of a command that change the shape or the cloth of a special item: banner patterns,
-/// a shield's colour, a pot's sherds and a statue's pose.
+/// a shield's colour, a pot's sherds, a statue's pose and a compass's lodestone.
 fn shape_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
     let list = |key: &str| {
         let (_, rest) = components.split_once(key)?;
@@ -984,10 +984,16 @@ fn shape_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent
     });
     let pose = quoted(components, "copper_golem_pose")
         .map(|pose| DataComponent::BlockState(vec![("copper_golem_pose".to_string(), pose)]));
-    [patterns, base, sherds, pose]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        patterns,
+        base,
+        sherds,
+        pose,
+        lodestone_component(components),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<DataComponent> {
@@ -1049,6 +1055,32 @@ fn lodestone_mark(components: &str) -> Option<String> {
     let dimension = after(rest, "dimension:\"", '"')?;
     let at = after(rest, "pos:[I;", ']')?.replace(',', "|");
     Some(format!("{LODESTONE_MARK}{dimension}|{at}"))
+}
+
+fn lodestone_tracker(dimension: String, at: [i64; 3]) -> DataComponent {
+    let target = mako_protocol::v774::play::GlobalPos {
+        dimension,
+        position: packed_block(at),
+    };
+    DataComponent::LodestoneTracker(Box::new(mako_protocol::v774::slot::LodestoneTracker {
+        target: Some(target),
+        tracked: true,
+    }))
+}
+
+fn packed_block([x, y, z]: [i64; 3]) -> i64 {
+    ((x & 0x3FF_FFFF) << 38) | ((z & 0x3FF_FFFF) << 12) | (y & 0xFFF)
+}
+
+/// The lodestone tracker of an item in the data of an entity.
+fn lodestone_component(components: &str) -> Option<DataComponent> {
+    let mark = lodestone_mark(components)?;
+    let (dimension, at) = mark.strip_prefix(LODESTONE_MARK)?.split_once('|')?;
+    let mut place = [0; 3];
+    for (value, text) in place.iter_mut().zip(at.split('|')) {
+        *value = text.trim().parse().ok()?;
+    }
+    Some(lodestone_tracker(dimension.to_string(), place))
 }
 
 /// The `minecraft:profile` of a player head in a command: its id, `textures` value and body texture.
@@ -2947,20 +2979,7 @@ impl Shots {
                 for value in &mut at {
                     *value = parts.next()?.parse().ok()?;
                 }
-                let position =
-                    ((at[0] & 0x3FF_FFFF) << 38) | ((at[2] & 0x3FF_FFFF) << 12) | (at[1] & 0xFFF);
-                (
-                    name,
-                    Some(DataComponent::LodestoneTracker(Box::new(
-                        mako_protocol::v774::slot::LodestoneTracker {
-                            target: Some(mako_protocol::v774::play::GlobalPos {
-                                dimension,
-                                position,
-                            }),
-                            tracked: true,
-                        },
-                    ))),
-                )
+                (name, Some(lodestone_tracker(dimension, at)))
             }
             None => (name, None),
         };
@@ -4463,6 +4482,23 @@ impl Shots {
             }
             // Our world is always at noon, the time the oracle's scenarios set.
             ("time", _) => {}
+            ("setworldspawn", _) => {
+                let at = |i: usize| {
+                    word(i)
+                        .parse::<i64>()
+                        .context("setworldspawn needs a block")
+                };
+                let [x, y, z] = [at(1)?, at(2)?, at(3)?];
+                let spawn = play_cb::SetDefaultSpawnPosition {
+                    global_pos: mako_protocol::v774::play::GlobalPos {
+                        dimension: "minecraft:overworld".into(),
+                        position: packed_block([x, y, z]),
+                    },
+                    yaw: 0.0,
+                    pitch: 0.0,
+                };
+                out.push(PlayEvent::SpawnPosition(Box::new(spawn)));
+            }
             ("fake", _) => self.fake(rest(line, 1), &mut out)?,
             ("tablist", _) => {
                 let json: Value = serde_json::from_str(rest(line, 1)).context("tab list JSON")?;
@@ -4786,9 +4822,7 @@ impl Shots {
                     Slot::empty()
                 } else {
                     let count = word(7).parse().unwrap_or(1);
-                    let lodestone = lodestone_mark(components).unwrap_or_default();
-                    Self::item_slot(items, &format!("{item}{lodestone}"), count)
-                        .context("unknown item")?
+                    Self::item_slot(items, item, count).context("unknown item")?
                 };
                 Self::glint_override(&mut stack, components);
                 stack.added.extend(camera_overlay_component(components));
