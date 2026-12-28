@@ -190,7 +190,7 @@ impl Layout {
                 };
                 match machine {
                     Machine::Cartography if menu == 0 => listed && has_map_number(stack),
-                    Machine::Grindstone => listed || is_enchanted(stack),
+                    Machine::Grindstone => listed && !is_unbreakable(stack) || is_enchanted(stack),
                     _ => listed,
                 }
             }
@@ -352,6 +352,10 @@ fn is_shulker_box(items: &ItemRegistry, stack: &Slot) -> bool {
 fn has_map_number(stack: &Slot) -> bool {
     let number = |component: &DataComponent| matches!(component, DataComponent::MapId(_));
     stack.added.iter().any(number)
+}
+
+fn is_unbreakable(stack: &Slot) -> bool {
+    stack.added.contains(&DataComponent::Unbreakable)
 }
 
 fn is_enchanted(stack: &Slot) -> bool {
@@ -541,14 +545,20 @@ impl<'a> MenuCopy<'a> {
         }
         let mut changed = Vec::new();
         for (menu, slot) in self.slots.iter().enumerate() {
-            if *slot == before[menu] {
-                continue;
+            // A result worked out before the click is not among its changes, but is shown too.
+            let shown = match self.layout {
+                Layout::Player => inventory.player_slots.get(menu),
+                _ => inventory.menu_slot(menu),
+            };
+            if shown.map_or(!slot.is_empty(), |shown| shown != slot) {
+                match self.layout {
+                    Layout::Player => inventory.player_slots[menu] = slot.clone(),
+                    _ => inventory.set_menu_slot(menu, slot.clone()),
+                }
             }
-            match self.layout {
-                Layout::Player => inventory.player_slots[menu] = slot.clone(),
-                _ => inventory.set_menu_slot(menu, slot.clone()),
+            if *slot != before[menu] {
+                changed.push(menu as i16);
             }
-            changed.push(menu as i16);
         }
         if self.layout != Layout::Player {
             inventory.player_slots[PLAYER_OFFHAND] = self.offhand.clone();
