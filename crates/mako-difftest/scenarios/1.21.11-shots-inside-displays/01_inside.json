@@ -1,0 +1,653 @@
+{
+ "name": "di",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 30.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    7
+   ],
+   "to": [
+    7,
+    9,
+    7
+   ],
+   "state": "minecraft:red_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -6
+   ],
+   "to": [
+    -8,
+    9,
+    7
+   ],
+   "state": "minecraft:lime_concrete"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -6
+   ],
+   "to": [
+    8,
+    9,
+    7
+   ],
+   "state": "minecraft:blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 0.0 {block_state:{Name:\"minecraft:stone\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 117,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 -0.45 {block_state:{Name:\"minecraft:stone\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -1.5 {block_state:{Name:\"minecraft:stone\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -3.45 {block_state:{Name:\"minecraft:stone\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 0.0 {block_state:{Name:\"minecraft:glass\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 -0.45 {block_state:{Name:\"minecraft:glass\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -1.5 {block_state:{Name:\"minecraft:glass\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 159,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -3.45 {block_state:{Name:\"minecraft:glass\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 0.0 {block_state:{Name:\"minecraft:oak_leaves\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 173,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 -0.45 {block_state:{Name:\"minecraft:oak_leaves\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -1.5 {block_state:{Name:\"minecraft:oak_leaves\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 187,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -3.45 {block_state:{Name:\"minecraft:oak_leaves\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 0.0 {block_state:{Name:\"minecraft:ice\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 201,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 0.0 5.12 -0.45 {block_state:{Name:\"minecraft:ice\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -1.5 {block_state:{Name:\"minecraft:ice\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 215,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display -1.5 3.9 -3.45 {block_state:{Name:\"minecraft:ice\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.62 0.5 {item:{id:\"minecraft:stone\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 229,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.62 0.04999999999999999 {item:{id:\"minecraft:stone\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 236,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.9 0.5 {item:{id:\"minecraft:stone\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 243,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.9 -1.4500000000000002 {item:{id:\"minecraft:stone\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 250,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.62 0.5 {item:{id:\"minecraft:glass\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 257,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.62 0.04999999999999999 {item:{id:\"minecraft:glass\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 264,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.9 0.5 {item:{id:\"minecraft:glass\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 271,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.9 -1.4500000000000002 {item:{id:\"minecraft:glass\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 278,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.62 0.5 {item:{id:\"minecraft:ice\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 285,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.62 0.04999999999999999 {item:{id:\"minecraft:ice\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 292,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.9 0.5 {item:{id:\"minecraft:ice\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  },
+  {
+   "tick": 299,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_display 0.5 5.9 -1.4500000000000002 {item:{id:\"minecraft:ice\",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 110,
+   "keys": "",
+   "f1": true,
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oak_leaves_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oak_leaves_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oak_leaves_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oak_leaves_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_item_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_item_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_item_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "stone_item_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_item_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_item_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_item_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_item_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_item_middle",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_item_near",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_item_large",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 30.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_item_edge",
+   "yaw": 30.0,
+   "pitch": 10.0
+  }
+ ]
+}
