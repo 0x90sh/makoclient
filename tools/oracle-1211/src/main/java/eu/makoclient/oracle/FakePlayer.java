@@ -321,7 +321,11 @@ final class FakePlayer {
 				player.stopUsingItem();
 			}
 			InteractionHand hand = spec.use.endsWith("off") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-			player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+			if (player.getItemInHand(hand).is(net.minecraft.world.item.Items.BRUSH)) {
+				player.startUsingItem(hand);
+			} else {
+				player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+			}
 		}
 	}
 

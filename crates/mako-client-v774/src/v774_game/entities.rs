@@ -80,6 +80,7 @@ pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
 use mako_physics_v774::{Collector, CollisionWorld, baby_metadata, grown_factor};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 pub use shot_objects::{boosted_by, shot_object_cells};
+pub use using::active_hand;
 use visibility::{Body, Viewer};
 
 use super::sheet::{Area, COLUMNS};
@@ -2248,8 +2249,7 @@ impl EntitiesV774Client {
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
-            let ready =
-                using::active_hand(entity).is_some() || using::holds_crossbow(world, entity);
+            let ready = active_hand(entity).is_some() || using::holds_crossbow(world, entity);
             if ready && near(0) && near(1) && near(2) {
                 let using = self.motions.sample(entity.id).and_then(|pose| pose.using);
                 for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
@@ -2374,6 +2374,32 @@ impl EntitiesV774Client {
     pub fn forget_worn_textures(&mut self) {
         self.trims = trims::Trims::default();
         self.custom_armour = custom_armour::CustomArmour::default();
+    }
+
+    /// Where an entity's body is shown after the last tick, and where it looks (yaw, pitch). For
+    /// somebody who moves that is a few ticks behind the server's last word.
+    pub fn place_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
+        self.motions
+            .get(entity.id)
+            .map_or((entity.position, entity.yaw, entity.pitch), |motion| {
+                let turn = motion.raw();
+                (motion.position(), turn.yaw, turn.pitch)
+            })
+    }
+
+    /// The eyes of a player at [`Self::place_shown`]. The crumbs of a player who walks and turns while
+    /// it eats are born there, within 0.001 blocks and 0.02 degrees in six bites
+    /// (`1.21.11-other-players/bot_moves_eats`, oracle run 52301040892).
+    pub fn eyes_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
+        let ([x, y, z], yaw, pitch) = self.place_shown(entity);
+        let height = crate::v774_spectator_view::eye_height("minecraft:player", entity)
+            * f64::from(self.attribute_scale(entity));
+        ([x, y + height, z], yaw, pitch)
+    }
+
+    /// Who used an item since the last call ([`Motions::drain_used`]).
+    pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
+        self.motions.drain_used()
     }
 
     pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
