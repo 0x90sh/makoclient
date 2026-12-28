@@ -1851,7 +1851,7 @@ impl EntitiesV774Client {
 
     /// The resource packs changed.
     pub fn forget_hanging_pictures(&mut self) {
-        self.hanging.clear();
+        self.hanging.clear(self.passive.pool());
     }
 
     pub fn clear(&mut self) {
@@ -1860,7 +1860,7 @@ impl EntitiesV774Client {
         self.shot_objects.clear();
         self.bobbers.clear();
         self.falling.clear();
-        self.hanging.clear();
+        self.hanging.clear(self.passive.pool());
         self.known_maps.clear();
     }
 
@@ -2171,8 +2171,10 @@ impl EntitiesV774Client {
         self.dropped.drain_uploads()
     }
 
-    /// Loads what the paintings, item frames and orbs near `center` need;
-    /// `read` returns a file of the player's jar.
+    /// Loads what the paintings, item frames and orbs near `center` need; `read` returns a file of
+    /// the player's jar. It comes before [`Self::prepare_passive`], and [`Self::load_paintings`]
+    /// after it: all that a frame shows holds its place on the sheet before anything new is put
+    /// there.
     pub fn prepare_hanging(
         &mut self,
         world: &World,
@@ -2180,10 +2182,17 @@ impl EntitiesV774Client {
         range: f64,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        self.hanging.prepare(world, center, range, read);
+        let pool = self.passive.pool();
+        pool.begin();
+        self.hanging.prepare(world, center, range, pool, read);
     }
 
-    pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    /// Reads the pictures of paintings that are not on the sheet yet.
+    pub fn load_paintings(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
+        self.hanging.load_missing(self.passive.pool(), read);
+    }
+
+    pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
         self.hanging.drain_uploads()
     }
 
@@ -2909,8 +2918,9 @@ impl EntitiesV774Client {
                             let sky = world.sky_light(x, y, z).unwrap_or(15);
                             lighting.levels(sky, world.block_light(x, y, z).unwrap_or(0))
                         };
+                        let pool = self.passive.pool();
                         self.hanging
-                            .draw_painting(world, entity, position, light, mesh);
+                            .draw_painting(world, entity, position, pool, light, mesh);
                     }
                     hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame => {
                         let stack = hanging::frame_stack(entity);

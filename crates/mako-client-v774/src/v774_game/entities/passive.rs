@@ -292,6 +292,11 @@ pub struct Passive {
 }
 
 impl Passive {
+    /// Where the textures of the mobs and the pictures of paintings lie on the sheet.
+    pub fn pool(&mut self) -> &mut SheetPool {
+        &mut self.textures.pool
+    }
+
     /// Lists who rides what; call once per frame (the list is reused).
     pub fn collect_riders(&mut self, world: &World) {
         self.riders.clear();
@@ -615,7 +620,6 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let textures = &mut self.passive.textures;
-        textures.pool.begin();
         self.passive.models.begin();
         for entity in world.entities.iter() {
             let name = || world.entity_kind_name(entity.kind);

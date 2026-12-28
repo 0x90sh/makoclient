@@ -6627,6 +6627,8 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.read(path),
             );
+            self.entities
+                .load_paintings(&mut |path| files.packed(|jar| jar.read(path).ok()));
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
                 .set_scale_attribute(self.local.scale_attribute_id());
@@ -6774,12 +6776,8 @@ impl Game {
             for (at, image) in self.entities.drain_passive_uploads() {
                 gfx.renderer.write_entity_v774_region(at, &image);
             }
-            for (slot, image) in self.entities.drain_hanging_uploads() {
-                gfx.renderer.write_entity_v774_texture(
-                    slot,
-                    [image.width, image.height],
-                    &image.rgba,
-                );
+            for (at, image) in self.entities.drain_hanging_uploads() {
+                gfx.renderer.write_entity_v774_region(at, &image);
             }
             for (hash, face, hat) in self.entities.drain_faces() {
                 self.server_hud.heads.accept(hash, face, hat);
