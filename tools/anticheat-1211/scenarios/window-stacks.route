@@ -101,7 +101,13 @@ chat /setblock 203 67 -10 furnace[facing=west]
 1 close
 20
 # The shulker box. A shulker box does not go into another one.
-chat /setblock 203 67 -10 shulker_box[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_pickaxe",count:1,components:{"minecraft:damage":100,"minecraft:enchantments":{"minecraft:efficiency":4}}},{Slot:1b,id:"minecraft:potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:strong_healing"}}},{Slot:2b,id:"minecraft:bundle",count:1,components:{"minecraft:bundle_contents":[{id:"minecraft:apple",count:3}]}}]}
+chat /setblock 203 67 -10 shulker_box[facing=up]
+3
+chat /item replace block 203 67 -10 container.0 with diamond_pickaxe[damage=100,enchantments={efficiency:4}]
+3
+chat /item replace block 203 67 -10 container.1 with potion[potion_contents={potion:"minecraft:strong_healing"}]
+3
+chat /item replace block 203 67 -10 container.2 with bundle[bundle_contents=[{id:"minecraft:apple",count:3}]]
 15
 1 rclick
 15
