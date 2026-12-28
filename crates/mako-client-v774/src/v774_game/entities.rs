@@ -4189,6 +4189,7 @@ impl EntitiesV774Client {
                 GuardianPose::default()
             },
             nose_rate: entity.id.rem_euclid(10) as f32 * 0.01,
+            beat: mako_render::v774::phantom_beat(entity.id, pose.age),
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;

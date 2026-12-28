@@ -6,8 +6,8 @@ use glam::{Mat4, Vec3};
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
-    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
+    AxolotlLook, DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook,
+    drop_lower_lip, is_dragon, keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -540,6 +540,12 @@ impl EntitiesV774Client {
             sneeze: panda.sneeze,
             eats: panda.eats,
             sulks: panda.sulks,
+        };
+        look.axolotl = AxolotlLook {
+            dead: mood.axolotl.dead,
+            water: mood.axolotl.water,
+            ground: mood.axolotl.ground,
+            moving: mood.axolotl.moving,
         };
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {

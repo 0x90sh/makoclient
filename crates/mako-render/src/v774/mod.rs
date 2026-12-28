@@ -1,4 +1,5 @@
 mod animal_poses;
+pub mod axolotl;
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
@@ -52,6 +53,7 @@ mod walks;
 mod young;
 
 pub use animal_poses::panda_paws;
+pub use axolotl::AxolotlLook;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
@@ -76,7 +78,7 @@ pub use mesher::{
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, GuardianPose,
     MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
-    VILLAGER_TEX_SIZE, build_quads, mob_model, villager_layer_quads,
+    VILLAGER_TEX_SIZE, build_quads, mob_model, phantom_beat, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, PandaLook, passive_model};
