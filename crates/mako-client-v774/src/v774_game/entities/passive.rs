@@ -755,7 +755,11 @@ impl EntitiesV774Client {
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
-                radius: radius * pose.scale,
+                radius: if super::grows_shadow(name) {
+                    radius * pose.scale
+                } else {
+                    radius
+                },
                 strength: 1.0,
             };
             super::push_shadow(
