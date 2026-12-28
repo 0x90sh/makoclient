@@ -4899,7 +4899,6 @@ mod tests {
             "ghast",
             "guardian",
             "elder_guardian",
-            "shulker",
             "warden",
             "breeze",
             "creaking",

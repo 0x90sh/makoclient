@@ -56,7 +56,7 @@ static COW_PARTS: [PPart; 12] = [
     pp("left_hind_leg", &LONG_LEG, [4.0, 12.0, 7.0]).limb(PI, LEG_SWING),
     pp("right_front_leg", &LONG_LEG, [-4.0, 12.0, -5.0]).limb(PI, LEG_SWING),
     pp("left_front_leg", &LONG_LEG, [4.0, 12.0, -5.0]).limb(0.0, LEG_SWING),
-    pp("horns", &COW_HORNS, [0.0; 3]).of(0).mask(DECOR),
+    pp("common_horns", &COW_HORNS, [0.0; 3]).of(0).mask(DECOR),
     pp("cold_muzzle", &COLD_COW_MUZZLE, [0.0; 3])
         .of(0)
         .mask(COLD),
@@ -100,8 +100,12 @@ static CHICKEN_PARTS: [PPart; 10] = [
     pp("left_leg", &CHICKEN_LEG, [1.0, 19.0, 1.0]).limb(PI, LEG_SWING),
     pp("right_wing", &CHICKEN_WING_R, [-4.0, 13.0, 0.0]),
     pp("left_wing", &CHICKEN_WING_L, [4.0, 13.0, 0.0]),
-    pp("crest", &COLD_CHICKEN_CREST, [0.0; 3]).of(0).mask(COLD),
-    pp("tail", &COLD_CHICKEN_TAIL, [0.0; 3]).of(1).mask(COLD),
+    pp("cold_crest", &COLD_CHICKEN_CREST, [0.0; 3])
+        .of(0)
+        .mask(COLD),
+    pp("cold_tail", &COLD_CHICKEN_TAIL, [0.0; 3])
+        .of(1)
+        .mask(COLD),
 ];
 
 fn chicken_layers(look: &Look, out: &mut Layers) {

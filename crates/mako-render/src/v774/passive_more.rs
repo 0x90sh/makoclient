@@ -970,7 +970,9 @@ static PIG_PARTS: [PPart; 8] = [
     pp("saddle", &PIG_SADDLE, [0.0, 11.0, 2.0])
         .rot(HALF_PI, 0.0, 0.0)
         .mask(SADDLE),
-    pp("coat", &COLD_PIG_COAT, [0.0; 3]).of(1).mask(STATE_A),
+    pp("cold_coat", &COLD_PIG_COAT, [0.0; 3])
+        .of(1)
+        .mask(STATE_A),
 ];
 
 fn pig_layers(look: &Look, out: &mut Layers) {
