@@ -631,28 +631,41 @@ mod tests {
         assert!((32..=64).contains(&width), "{width}");
     }
 
-    /// The area is full of fine textures when a near kind comes whose picture is as large as all that may
-    /// be read in a frame: something gets coarser, and nobody loses the body.
+    /// The area is full when a near kind comes whose picture is as large as all that may be read in a frame:
+    /// something fine gets coarser, and nobody loses the body.
     #[test]
     fn a_new_kind_with_a_large_picture_takes_no_other_its_body() {
-        let far: Vec<String> = (0..28).map(|n| format!("far {n}")).collect();
+        // Three rows of eight large ones, and two rows of 32 small ones in what is left below them.
+        let fine = (0..24).map(|n| (format!("fine {n}"), 256));
+        let plain = (0..64).map(|n| (format!("plain {n}"), 64));
+        let far: Vec<(String, u32)> = fine.chain(plain).collect();
         let mut textures = Textures::default();
         for frame in 0..100 {
             textures.begin();
-            for (i, path) in far.iter().enumerate() {
+            for (i, (path, _)) in far.iter().enumerate() {
                 textures.want(path, [64, 64], 1000 + i as u32);
             }
             if frame == 99 {
-                assert!(
-                    far.iter()
-                        .all(|path| textures.get(path).unwrap().size == [256, 256])
-                );
+                for (path, side) in &far {
+                    let size = textures.get(path).map(|place| place.size);
+                    assert_eq!(size, Some([*side; 2]), "{path}");
+                }
                 textures.want("near", [64, 64], 1);
             }
-            textures.load(&mut |path| Some(png(if path == "near" { 1024 } else { 256 })));
+            textures.load(&mut |path| {
+                let kind = path.split(' ').next();
+                let side = match kind {
+                    Some("near") => 1024,
+                    Some("fine") => 256,
+                    _ => 64,
+                };
+                Some(png(side))
+            });
         }
         assert!(textures.get("near").is_some());
-        assert!(far.iter().all(|path| textures.get(path).is_some()));
+        for (path, _) in &far {
+            assert!(textures.get(path).is_some(), "{path}");
+        }
     }
 
     #[test]
