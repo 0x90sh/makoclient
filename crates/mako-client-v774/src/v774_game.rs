@@ -145,7 +145,7 @@ use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
-use crate::v774_weather::{Weather, stops_rain};
+use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -9709,7 +9709,7 @@ impl Game {
             }
         });
         let entities = on(DebugEntry::EntityRenderStats).then(|| EntityCounts {
-            all: self.world.entities.len(),
+            all: self.world.entities.len() + 1,
             simulation: self.simulation_distance,
         });
         // Only the server knows how long players were in a chunk; our own does not count it.
@@ -9731,17 +9731,7 @@ impl Game {
             .then(|| {
                 let (registry, table) = (&self.assets.registry, &self.assets.physics);
                 Heights::of(&self.world, x, z, |state| {
-                    let motion = stops_rain(table.get(registry, state).kind);
-                    let wet = !table.fluid(registry, state).is_empty()
-                        || registry.block_name(state) == Some("minecraft:lava");
-                    Counted {
-                        surface: !registry.is_air(state),
-                        floor: motion && !wet,
-                        motion,
-                        leaves: registry
-                            .block_name(state)
-                            .is_some_and(|name| name.ends_with("_leaves")),
-                    }
+                    Counted::of(registry, table, state)
                 })
             })
             .flatten();
