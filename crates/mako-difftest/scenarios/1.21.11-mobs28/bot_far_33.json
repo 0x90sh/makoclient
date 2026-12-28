@@ -1,0 +1,87 @@
+{
+ "name": "bot_far_33",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    14,
+    2,
+    70
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    14,
+    3,
+    70
+   ],
+   "state": "minecraft:sand"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p"
+   ],
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "gamemode survival Bot",
+    "effect give Bot minecraft:hunger 2 255",
+    "item replace entity Bot weapon.mainhand with minecraft:bread 3",
+    "tp Bot 0.5 4 33.5 180 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "use": "main"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 82,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_particles": true,
+ "record_model": true
+}

@@ -1,0 +1,112 @@
+{
+ "name": "ms_riders",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:zombie_horse -2.5 4 6 {NoAI:1b,Silent:1b,Tame:1b,Rotation:[200f,0f],Tags:[\"m\"],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Rotation:[200f,0f],Tags:[\"m\",\"k0\"],equipment:{mainhand:{id:\"minecraft:iron_spear\",count:1},head:{id:\"minecraft:leather_helmet\",count:1}}}]}",
+    "summon minecraft:camel_husk 2.5 4 6 {NoAI:1b,Silent:1b,Rotation:[200f,0f],Tags:[\"m\"],Passengers:[{id:\"minecraft:husk\",NoAI:1b,Silent:1b,Rotation:[200f,0f],Tags:[\"m\",\"k1\"],equipment:{mainhand:{id:\"minecraft:iron_spear\",count:1}}},{id:\"minecraft:parched\",NoAI:1b,Silent:1b,Rotation:[200f,0f],Tags:[\"m\",\"k2\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}]}"
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 15,
+     "value": "4"
+    },
+    {
+     "tag": "k1",
+     "index": 15,
+     "value": "4"
+    }
+   ]
+  },
+  {
+   "tick": 50,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 8,
+     "value": "1"
+    },
+    {
+     "tag": "k1",
+     "index": 8,
+     "value": "1"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "angry"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "use20"
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true,
+ "entity_state": true
+}

@@ -1,0 +1,255 @@
+{
+ "name": "bot_moves_brush",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    14,
+    2,
+    70
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    14,
+    3,
+    70
+   ],
+   "state": "minecraft:sand"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p"
+   ],
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "gamemode survival Bot",
+    "effect give Bot minecraft:hunger 2 255",
+    "item replace entity Bot weapon.mainhand with minecraft:brush",
+    "tp Bot -5 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "use": "main"
+   }
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp Bot -4.60 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp Bot -4.20 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "tp Bot -3.80 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp Bot -3.40 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp Bot -3.00 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "tp Bot -2.60 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp Bot -2.20 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp Bot -1.80 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 69,
+   "commands": [
+    "tp Bot -1.40 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp Bot -1.00 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "tp Bot -0.60 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp Bot -0.20 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tp Bot 0.20 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "tp Bot 0.60 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "tp Bot 1.00 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp Bot 1.40 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 77,
+   "commands": [
+    "tp Bot 1.80 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "tp Bot 2.20 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "tp Bot 2.60 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp Bot 3.00 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "tp Bot 3.40 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp Bot 3.80 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "tp Bot 4.20 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "tp Bot 4.60 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "tp Bot 5.00 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "tp Bot 5.40 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 87,
+   "commands": [
+    "tp Bot 5.80 4 6 180 60"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp Bot 6.20 4 6 180 60"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 82,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_particles": true,
+ "record_model": true
+}
