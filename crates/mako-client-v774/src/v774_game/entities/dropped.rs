@@ -45,6 +45,8 @@ const COPY_SPREAD: f32 = 0.075;
 /// How much farther away, squared, an item must be to give its room to another: two at nearly one
 /// distance would change places with every step.
 const FARTHER: f32 = 1.3;
+/// So many models that found no room are remembered in a frame.
+const MOST_FAILED: usize = 32;
 
 /// The first texture cell for items.
 pub fn item_ring_start() -> u16 {
@@ -383,9 +385,10 @@ pub struct DroppedItems {
     ordered: FxHashSet<String>,
     tiles: Tiles,
     frame: u64,
-    /// The last frame in which everything on the sheet was in view and still something found no
-    /// room, and the last with too many models.
-    full: Option<(u64, f32)>,
+    /// The models that found no room in frame `failed_in`, and how far away they are, squared.
+    failed: Vec<(f32, usize)>,
+    failed_in: u64,
+    /// The last frame with too many models.
     crowded: Option<u64>,
     /// How far the entity is that asks for items now, squared; 0 for the player's own.
     asking: f32,
@@ -699,6 +702,7 @@ impl DroppedItems {
                     old.hide(&mut self.tiles);
                 }
                 self.models.baked[id] = baked;
+                self.failed.clear();
                 id
             }
             None => {
@@ -733,6 +737,7 @@ impl DroppedItems {
             return false;
         };
         // The others get new numbers.
+        self.failed.clear();
         let old = std::mem::take(&mut self.models);
         let mut numbers = vec![None; old.baked.len()];
         for (baked, number) in old.baked.into_iter().zip(&mut numbers) {
@@ -769,44 +774,90 @@ impl DroppedItems {
         baked.is_some_and(|baked| baked.drawable().is_some())
     }
 
-    /// Puts the textures of a model on the sheet, in place of what no longer is in view if they
-    /// find no room, then in place of what is clearly farther away than `near`. What was drawn in the
-    /// last frame counts as in view: it may be yet to come in this one.
+    /// Puts the textures of a model on the sheet. If they find no room, what is out of view makes
+    /// some, the longest unused first, then what is clearly farther away than `near`. Where even
+    /// that is not enough nothing goes. What was drawn in the last frame counts as in view: it may
+    /// be yet to come in this one.
     fn show(&mut self, id: usize, near: f32) {
-        let frame = self.frame;
-        let hopeless = |full: Option<(u64, f32)>| {
-            full.is_some_and(|(at, nearest)| at == frame && near >= nearest)
-        };
-        if hopeless(self.full) && self.tiles.are_full() {
+        if self.failed_in != self.frame {
+            self.failed_in = self.frame;
+            self.failed.clear();
+        }
+        let hopeless = self.is_hopeless(id, near);
+        if hopeless && self.tiles.are_full() {
             return;
         }
         let start = item_ring_start();
-        loop {
-            let Some(item) = &mut self.models.baked[id].item else {
-                return;
-            };
-            if item.show(&mut self.tiles, start, &mut self.uploads) || hopeless(self.full) {
-                return;
-            }
-            let items = self.models.baked.iter_mut();
-            // The longest unused, else the farthest.
-            let least = items
-                .filter_map(|baked| baked.item.as_mut())
-                .filter(|item| item.shown)
-                .min_by(|a, b| {
-                    let kept = |item: &Item| item.used + 1 >= frame;
-                    match (kept(a), kept(b)) {
-                        (true, true) => b.near.total_cmp(&a.near),
-                        _ => a.used.cmp(&b.used),
-                    }
-                })
-                .filter(|item| item.used + 1 < frame || item.near > near * FARTHER);
-            let Some(least) = least else {
-                self.full = Some((frame, near));
-                return;
-            };
-            least.hide(&mut self.tiles);
+        let baked = &mut self.models.baked;
+        let Some(item) = &mut baked[id].item else {
+            return;
+        };
+        if item.show(&mut self.tiles, start, &mut self.uploads) || hopeless {
+            return;
         }
+        let Some(place) = self.make_place(id, near) else {
+            if self.failed.len() < MOST_FAILED {
+                self.failed.push((near, id));
+            }
+            return;
+        };
+        let baked = &mut self.models.baked;
+        for item in baked.iter_mut().filter_map(|baked| baked.item.as_mut()) {
+            if item.shown && item.lies_on(&place) {
+                item.hide(&mut self.tiles);
+            }
+        }
+        if let Some(item) = &mut baked[id].item {
+            item.show(&mut self.tiles, start, &mut self.uploads);
+        }
+    }
+
+    /// Whether something nearer that needs no more room found none in this frame.
+    fn is_hopeless(&self, id: usize, near: f32) -> bool {
+        let item = |id: usize| self.models.baked[id].item.as_ref();
+        self.failed.iter().any(|&(nearest, other)| {
+            let pair = item(id).zip(item(other));
+            near >= nearest && pair.is_some_and(|(item, other)| item.needs_as_much_as(other))
+        })
+    }
+
+    /// The tiles for a model that finds no room, when as few as possible give way.
+    fn make_place(&self, id: usize, near: f32) -> Option<Tiles> {
+        let item = self.models.baked[id].item.as_ref()?;
+        let shown = || {
+            let items = self.models.baked.iter();
+            let items = items.filter_map(|baked| baked.item.as_ref());
+            items.filter(|item| item.shown)
+        };
+        let unused = |item: &Item| item.used + 1 < self.frame;
+        let gives_way = |item: &&Item| unused(item) || item.near > near * FARTHER;
+        // The longest unused, then the farthest.
+        let order = |a: &&Item, b: &&Item| match (unused(a), unused(b)) {
+            (false, false) => b.near.total_cmp(&a.near),
+            _ => a.used.cmp(&b.used),
+        };
+        let without = |gone: &mut dyn Iterator<Item = &Item>| {
+            let mut tiles = self.tiles;
+            gone.for_each(|item| item.leave(&mut tiles));
+            item.place(tiles)
+        };
+        // One is enough in most cases, and all are not enough in most others.
+        let first = shown().filter(gives_way).min_by(order)?;
+        if let Some(place) = without(&mut std::iter::once(first)) {
+            return Some(place);
+        }
+        without(&mut shown().filter(gives_way))?;
+        let mut all: Vec<&Item> = shown().filter(gives_way).collect();
+        all.sort_unstable_by(order);
+        let (mut few, mut enough) = (1, all.len());
+        while few + 1 < enough {
+            let middle = few.midpoint(enough);
+            match without(&mut all[..middle].iter().copied()) {
+                Some(_) => enough = middle,
+                None => few = middle,
+            }
+        }
+        without(&mut all[..enough].iter().copied())
     }
 
     /// The sheet pixel where the first 16 by 16 texture of an item starts, one pixel in from its
@@ -1445,6 +1496,100 @@ mod tests {
         assert_eq!(items.icon_origin("state:59"), None);
         items.ensure("minecraft:apple", &mut |_| Bake::done(Some(sprite(false))));
         assert!(items.icon_origin("minecraft:apple").is_some());
+    }
+
+    /// A shop wall of shulker boxes, chests and beds near the camera, and behind it a player with a
+    /// sword. The nearest boxes fill the sheet; one more finds no room, whatever goes.
+    #[test]
+    fn a_large_kind_without_room_takes_nothing_away() {
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        let boxes: Vec<_> = (0..40).map(|n| format!("state:{n}")).collect();
+        for sword_first in [true, false] {
+            let mut items = DroppedItems::default();
+            let look = |items: &mut DroppedItems, frame| {
+                items.frame = frame;
+                let sword = |items: &mut DroppedItems| {
+                    items.asking = 12.0f32.powi(2);
+                    let bake = &mut |_: &str| Bake::done(Some(sprite(false)));
+                    items.ensure("minecraft:diamond_sword", bake);
+                };
+                if sword_first {
+                    sword(items);
+                }
+                for (n, name) in boxes.iter().enumerate() {
+                    // All within the same few blocks, so none of them gives way for another.
+                    items.asking = (3.0 + n as f32 * 0.01).powi(2);
+                    items.ensure(name, &mut |_| Bake::done(Some(large.clone())));
+                }
+                if !sword_first {
+                    sword(items);
+                }
+                items.drain_uploads().count()
+            };
+            look(&mut items, 1);
+            let shown = |items: &DroppedItems| boxes.iter().filter(|name| items.has(name)).count();
+            assert_eq!(shown(&items), 28, "more boxes than there is room for");
+            for frame in 2..10 {
+                assert_eq!(look(&mut items, frame), 0, "{sword_first} {frame}");
+                assert!(items.has("minecraft:diamond_sword"), "{sword_first}");
+                assert_eq!(shown(&items), 28);
+            }
+        }
+    }
+
+    /// A farther small item still gets the place of one that is even farther, though a large one
+    /// before it found none.
+    #[test]
+    fn what_found_no_room_does_not_stop_smaller_ones() {
+        let mut items = DroppedItems::default();
+        let small = &mut |_: &str| Bake::done(Some(sprite(false)));
+        items.frame = 1;
+        for n in 0..686 {
+            items.asking = if n % 2 == 0 { 1.0 } else { 900.0 };
+            items.ensure(&format!("minecraft:item_{n}"), small);
+        }
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        items.asking = 9.0;
+        items.ensure("state:1", &mut |_| Bake::done(Some(large.clone())));
+        assert!(!items.has("state:1"));
+        let there = |items: &DroppedItems| {
+            let names = (0..686).map(|n| format!("minecraft:item_{n}"));
+            names.filter(|name| items.has(name)).count()
+        };
+        assert_eq!(there(&items), 686, "nothing went for it");
+        items.asking = 144.0;
+        items.ensure("minecraft:diamond_sword", small);
+        assert!(items.has("minecraft:diamond_sword"));
+        assert_eq!(there(&items), 685, "one went");
+    }
+
+    /// Only what lies where the large one goes gives way, the farthest first.
+    #[test]
+    fn as_few_as_possible_make_room() {
+        let mut items = DroppedItems::default();
+        let small = &mut |_: &str| Bake::done(Some(sprite(false)));
+        items.frame = 1;
+        for n in 0..686 {
+            items.asking = 100.0 + n as f32;
+            items.ensure(&format!("minecraft:item_{n}"), small);
+        }
+        let mut large = sprite(true);
+        for quad in &mut large.model.quads {
+            quad.uv = [[0.0, 0.0], [71.0, 0.0], [71.0, 53.0], [0.0, 53.0]];
+        }
+        items.asking = 9.0;
+        items.ensure("state:1", &mut |_| Bake::done(Some(large.clone())));
+        assert!(items.has("state:1"));
+        let gone = |n: &usize| !items.has(&format!("minecraft:item_{n}"));
+        let gone: Vec<_> = (0..686).filter(gone).collect();
+        assert_eq!(gone.len(), 12, "4 by 3 tiles");
+        assert!(gone.iter().all(|n| *n >= 686 - 49), "{gone:?}");
     }
 
     #[test]

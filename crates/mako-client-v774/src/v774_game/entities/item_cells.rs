@@ -36,7 +36,7 @@ impl Block {
 }
 
 /// Which tiles are taken.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct Tiles([u64; ITEM_CELLS]);
 
 impl Tiles {
@@ -72,6 +72,10 @@ impl Tiles {
     fn give(&mut self, block: Block) {
         self.0[block.cell] &= !block.mask();
     }
+
+    fn has(&self, block: &Block) -> bool {
+        self.0[block.cell] & block.mask() != 0
+    }
 }
 
 /// A part of an item's own atlas that is copied to the sheet.
@@ -81,6 +85,13 @@ struct Part {
     from: [f32; 2],
     image: Image,
     block: Option<Block>,
+}
+
+impl Part {
+    /// How many tiles it needs across and down.
+    fn size(&self) -> [u32; 2] {
+        [self.image.width, self.image.height].map(|side| side.div_ceil(TILE))
+    }
 }
 
 /// An item with its model, whose texture coordinates count from the first cell for items, in
@@ -122,8 +133,7 @@ impl Item {
         uploads: &mut Vec<([u32; 2], Image)>,
     ) -> bool {
         for part in &mut self.parts {
-            let size = [part.image.width, part.image.height].map(|side| side.div_ceil(TILE));
-            part.block = tiles.take(size);
+            part.block = tiles.take(part.size());
             if part.block.is_none() {
                 self.hide(tiles);
                 return false;
@@ -174,6 +184,42 @@ impl Item {
             }
         }
         self.shown = false;
+    }
+
+    /// The tiles [`Self::show`] would take of these.
+    pub fn place(&self, mut tiles: Tiles) -> Option<Tiles> {
+        let mut own = Tiles::default();
+        for part in &self.parts {
+            let block = tiles.take(part.size())?;
+            own.0[block.cell] |= block.mask();
+        }
+        Some(own)
+    }
+
+    /// Gives its tiles back on a copy of the sheet's.
+    pub fn leave(&self, tiles: &mut Tiles) {
+        let blocks = self.parts.iter().filter_map(|part| part.block);
+        blocks.for_each(|block| tiles.give(block));
+    }
+
+    pub fn lies_on(&self, tiles: &Tiles) -> bool {
+        let mut blocks = self.parts.iter().filter_map(|part| part.block.as_ref());
+        blocks.any(|block| tiles.has(block))
+    }
+
+    /// Whether there is no room for this one either when there is none for `other`.
+    pub fn needs_as_much_as(&self, other: &Self) -> bool {
+        match &other.parts[..] {
+            [one] => {
+                let [w, h] = one.size();
+                let mut sizes = self.parts.iter().map(Part::size);
+                sizes.any(|size| size[0] >= w && size[1] >= h)
+            }
+            parts => parts
+                .iter()
+                .map(Part::size)
+                .eq(self.parts.iter().map(Part::size)),
+        }
     }
 
     /// Where its first texture starts, from the first cell for items.
