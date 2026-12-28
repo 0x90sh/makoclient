@@ -1,0 +1,492 @@
+{
+ "name": "c1_cutouts",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "time set 6000",
+  "fill -35 3 -4 34 3 60 minecraft:air",
+  "fill -35 9 -3 34 9 -3 minecraft:air"
+ ],
+ "options": {
+  "textureFiltering": 0,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -35,
+    3,
+    -4
+   ],
+   "to": [
+    -26,
+    3,
+    60
+   ],
+   "state": "minecraft:jungle_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -30,
+    9,
+    -3
+   ],
+   "to": [
+    -30,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -25,
+    3,
+    -4
+   ],
+   "to": [
+    -16,
+    3,
+    60
+   ],
+   "state": "minecraft:acacia_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -20,
+    9,
+    -3
+   ],
+   "to": [
+    -20,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -15,
+    3,
+    -4
+   ],
+   "to": [
+    -6,
+    3,
+    60
+   ],
+   "state": "minecraft:dark_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -10,
+    9,
+    -3
+   ],
+   "to": [
+    -10,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    60
+   ],
+   "state": "minecraft:mangrove_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    9,
+    -3
+   ],
+   "to": [
+    0,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    5,
+    3,
+    -4
+   ],
+   "to": [
+    14,
+    3,
+    60
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    10,
+    9,
+    -3
+   ],
+   "to": [
+    10,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    15,
+    3,
+    -4
+   ],
+   "to": [
+    24,
+    3,
+    60
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    20,
+    9,
+    -3
+   ],
+   "to": [
+    20,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    25,
+    3,
+    -4
+   ],
+   "to": [
+    34,
+    3,
+    60
+   ],
+   "state": "minecraft:azalea_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    30,
+    9,
+    -3
+   ],
+   "to": [
+    30,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -29.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @p -29.5 10 -2.5 0 35.0"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p -19.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "tp @p -19.5 10 -2.5 0 35.0"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "tp @p -9.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @p -9.5 10 -2.5 0 35.0"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "tp @p 0.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 224,
+   "commands": [
+    "tp @p 0.5 10 -2.5 0 35.0"
+   ]
+  },
+  {
+   "tick": 236,
+   "commands": [
+    "tp @p 10.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 248,
+   "commands": [
+    "tp @p 10.5 10 -2.5 0 35.0"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "tp @p 20.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 272,
+   "commands": [
+    "tp @p 20.5 10 -2.5 0 35.0"
+   ]
+  },
+  {
+   "tick": 284,
+   "commands": [
+    "tp @p 30.5 4 -1.5 0 12.0"
+   ]
+  },
+  {
+   "tick": 296,
+   "commands": [
+    "tp @p 30.5 10 -2.5 0 35.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "0n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "0h"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "1n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "1h"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "2n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "2h"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "3n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "3h"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "4n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "4h"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "5n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "5h"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "6n"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "6h"
+  }
+ ]
+}

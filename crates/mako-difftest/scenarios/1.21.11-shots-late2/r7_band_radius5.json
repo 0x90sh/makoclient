@@ -1,0 +1,267 @@
+{
+ "name": "r7_band_radius5",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "shot_after_frame": true,
+ "creative": true,
+ "record_particles": true,
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 0 -14 14 31 14 minecraft:the_void",
+  "fillbiome -14 32 -14 14 68 14 minecraft:the_void",
+  "fill -14 3 -14 14 40 14 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "fillbiome -14 0 -14 14 31 14 minecraft:plains"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "setblock 0 5 0 minecraft:barrier",
+    "tp @p 0.5 6 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "setblock 0 6 0 minecraft:barrier",
+    "tp @p 0.5 7 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "setblock 0 7 0 minecraft:barrier",
+    "tp @p 0.5 8 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 270,
+   "commands": [
+    "setblock 0 8 0 minecraft:barrier",
+    "tp @p 0.5 9 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "setblock 0 9 0 minecraft:barrier",
+    "tp @p 0.5 10 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "setblock 0 10 0 minecraft:barrier",
+    "tp @p 0.5 11 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 360,
+   "commands": [
+    "setblock 0 11 0 minecraft:barrier",
+    "tp @p 0.5 12 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 390,
+   "commands": [
+    "setblock 0 12 0 minecraft:barrier",
+    "tp @p 0.5 13 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 420,
+   "commands": [
+    "setblock 0 13 0 minecraft:barrier",
+    "tp @p 0.5 14 0.5 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s4"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s6"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s7"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s8"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s9"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s10"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s11"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s12"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s14"
+  }
+ ],
+ "options": {
+  "particles": 0,
+  "cloudStatus": 0,
+  "weatherRadius": 5
+ }
+}
