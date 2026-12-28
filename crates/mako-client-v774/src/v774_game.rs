@@ -500,17 +500,20 @@ fn refresh_map_preview(
     let under = slot(1)
         .filter(|stack| !stack.is_empty())
         .and_then(|stack| world.item_name(stack.item_id));
-    let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
-        containers.set_map_shown(None);
-        return;
-    };
-    containers.set_map_shown(Some(match under {
-        Some("minecraft:paper") if entry.locked => CartographyPreview::Refused,
+    let map = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry)));
+    let preview = match under {
+        Some("minecraft:paper") if map.is_some_and(|(_, entry)| entry.locked) => {
+            CartographyPreview::Refused
+        }
         Some("minecraft:paper") => CartographyPreview::Zoom,
         Some("minecraft:map") => CartographyPreview::Clone,
         Some("minecraft:glass_pane") => CartographyPreview::Lock,
         _ => CartographyPreview::Plain,
-    }));
+    };
+    containers.set_map_shown(preview, map.is_some());
+    let Some((id, entry)) = map else {
+        return;
+    };
     if *shown != Some((id, entry.revision)) {
         *shown = Some((id, entry.revision));
         textures.write_dynamic(
