@@ -86,15 +86,25 @@ fn tadpole_layers(_: &Look, out: &mut Layers) {
     out.push(Layer::base(tex!("tadpole/tadpole.png"), [16, 16]));
 }
 
-// net: axolotl/axolotl_wild.png
-const AXO_BODY: [Cube; 1] = [c([0.0, 11.0], [-4.0, -2.0, -9.0], [8.0, 4.0, 10.0])];
+// net: axolotl/axolotl_wild.png. The gills and the fin are fitted to a real picture with a marked texture
+// (`1.21.11-shots-axolotl/ax_box`, oracle run 52328175524).
+const AXO_BODY: [Cube; 2] = [
+    c([0.0, 11.0], [-4.0, -2.0, -9.0], [8.0, 4.0, 10.0]),
+    c([2.0, 17.0], [0.0, -3.0, -8.0], [0.0, 5.0, 9.0]),
+];
 const AXO_HEAD: [Cube; 1] = [c([0.0, 1.0], [-4.0, -3.0, -5.0], [8.0, 5.0, 5.0])];
 const AXO_TAIL: [Cube; 1] = [c([2.0, 19.0], [0.0, -3.0, 0.0], [0.0, 5.0, 12.0])];
-const AXO_LEG: [Cube; 1] = [c([2.0, 13.0], [-2.0, 0.0, 0.0], [3.0, 5.0, 0.0])];
-const AXO_LEG_L: [Cube; 1] = [c([2.0, 13.0], [-1.0, 0.0, 0.0], [3.0, 5.0, 0.0]).flip()];
-const AXO_TOP_GILLS: [Cube; 1] = [c([3.0, 37.0], [-4.0, -3.0, 0.0], [8.0, 3.0, 0.0])];
-const AXO_LEFT_GILLS: [Cube; 1] = [c([11.0, 40.0], [-3.0, -3.0, 0.0], [3.0, 7.0, 0.0])];
-const AXO_RIGHT_GILLS: [Cube; 1] = [c([0.0, 40.0], [0.0, -3.0, 0.0], [3.0, 7.0, 0.0]).flip()];
+/// Legs and gills are thin but not flat: in the recorded picture each shows the side that is turned to the
+/// eye, while the two sides of the tail, a true plane, fight for every pixel.
+const AXO_HAIR: f32 = 0.001;
+const AXO_LEG: [Cube; 1] = [c([2.0, 13.0], [-2.0, 0.0, 0.0], [3.0, 5.0, 0.0]).grow(AXO_HAIR)];
+const AXO_LEG_L: [Cube; 1] = [c([2.0, 13.0], [-1.0, 0.0, 0.0], [3.0, 5.0, 0.0]).grow(AXO_HAIR)];
+const AXO_TOP_GILLS: [Cube; 1] =
+    [c([3.0, 37.0], [-4.0, -3.0, 0.0], [8.0, 3.0, 0.0]).grow(AXO_HAIR)];
+const AXO_LEFT_GILLS: [Cube; 1] =
+    [c([0.0, 40.0], [-3.0, -5.0, 0.0], [3.0, 7.0, 0.0]).grow(AXO_HAIR)];
+const AXO_RIGHT_GILLS: [Cube; 1] =
+    [c([11.0, 40.0], [0.0, -5.0, 0.0], [3.0, 7.0, 0.0]).grow(AXO_HAIR)];
 
 static AXOLOTL_PARTS: [PPart; 11] = [
     pp("body", &AXO_BODY, [0.0, 20.0, 5.0]),
