@@ -7,6 +7,7 @@ use mako_protocol::v774::slot::clientbound::{
 use mako_protocol::v774::slot::{MAX_CONTAINER_SLOTS, Slot};
 use rustc_hash::FxHashMap;
 
+use crate::bundle::BundleSound;
 use crate::menus::MenuKind;
 use crate::registry::{ItemRegistry, RegistryLookups};
 
@@ -158,6 +159,8 @@ pub struct InventoryState {
     pub bundle_selected: Option<(i16, usize)>,
     /// The menu slot of the bundle the pointer is on.
     pub bundle_hover: Option<i16>,
+    /// What the last click did to a bundle, until the sound is played.
+    pub bundle_sound: Option<BundleSound>,
     /// The player menu as the creative screen last told the server.
     pub creative_sent: Vec<Slot>,
 }
@@ -176,6 +179,7 @@ impl Default for InventoryState {
             selected_trade: None,
             bundle_selected: None,
             bundle_hover: None,
+            bundle_sound: None,
             creative_sent: vec![Slot::empty(); PLAYER_MENU_SLOTS],
         }
     }

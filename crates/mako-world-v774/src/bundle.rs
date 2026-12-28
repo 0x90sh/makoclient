@@ -114,16 +114,24 @@ fn may_hold(items: &ItemRegistry, stack: &Slot) -> bool {
         .is_some_and(|name| name.ends_with("shulker_box"))
 }
 
-/// Moves as much of `from` as fits into `bundle`, newest first.
-pub fn insert(items: &ItemRegistry, bundle: &mut Slot, from: &mut Slot) {
+/// What a click on a bundle sounds like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundleSound {
+    Insert,
+    InsertFail,
+    Remove,
+}
+
+/// Moves as much of `from` as fits into `bundle`, newest first. Whether anything did.
+pub fn insert(items: &ItemRegistry, bundle: &mut Slot, from: &mut Slot) -> bool {
     if from.is_empty() || !may_hold(items, from) {
-        return;
+        return false;
     }
     let mut held = contents(bundle).to_vec();
     let room = UNITS.saturating_sub(weight(items, &held)) / unit_weight(items, from, 0).max(1);
     let moved = i32::try_from(room).unwrap_or(i32::MAX).min(from.count);
     if moved <= 0 {
-        return;
+        return false;
     }
     let mut stack = from.clone();
     stack.count = moved;
@@ -138,6 +146,7 @@ pub fn insert(items: &ItemRegistry, bundle: &mut Slot, from: &mut Slot) {
     if from.count <= 0 {
         *from = Slot::empty();
     }
+    true
 }
 
 /// Takes the selected stack out of `bundle`, the first without a selection.

@@ -13,6 +13,7 @@ use mako_physics_v774::EntityUse;
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::slot::{DataComponent, EitherHolder, RegistryHolder, Slot};
 use mako_world_v774::RegistryLookups;
+use mako_world_v774::bundle::BundleSound;
 use serde_json::{Map, Value};
 
 const REGISTRY_INSTRUMENT: &str = "minecraft:instrument";
@@ -34,7 +35,10 @@ impl From<&'static str> for Event {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Manner {
     /// Its volume and the range its pitch is rolled in.
-    Plain { volume: f32, pitch: [f32; 2] },
+    Plain {
+        volume: f32,
+        pitch: [f32; 2],
+    },
     /// Like a bite or a sip.
     Eat,
     Drink,
@@ -54,12 +58,33 @@ const IGNITE: Manner = Manner::Plain {
     pitch: [0.8, 1.2],
 };
 
+/// Something going into a bundle or out of it.
+const STUFF: Manner = Manner::Plain {
+    volume: 0.8,
+    pitch: [0.8, 1.2],
+};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClickSound {
     pub event: Event,
     pub category: Category,
     pub manner: Manner,
     pub at: [f64; 3],
+}
+
+/// A click in a menu that puts something into a bundle or takes it out, heard at the player's feet.
+pub fn on_bundle(sound: BundleSound, feet: [f64; 3]) -> ClickSound {
+    let (event, manner) = match sound {
+        BundleSound::Insert => ("item.bundle.insert", STUFF),
+        BundleSound::InsertFail => ("item.bundle.insert_fail", PLAIN),
+        BundleSound::Remove => ("item.bundle.remove_one", STUFF),
+    };
+    ClickSound {
+        event: event.into(),
+        category: Category::Player,
+        manner,
+        at: feet,
+    }
 }
 
 /// Where a block click sounds.
@@ -186,13 +211,17 @@ pub fn on_block<'a>(
     }
     match item {
         "honeycomb" => plain("item.honeycomb.wax_on"),
-        "shears" if matches!(block, "kelp" | "weeping_vines" | "twisting_vines" | "cave_vines") => {
+        "shears"
+            if matches!(
+                block,
+                "kelp" | "weeping_vines" | "twisting_vines" | "cave_vines"
+            ) =>
+        {
             plain("block.growing_plant.crop")
         }
         "flint_and_steel" if block != "tnt" => {
             let lights = block.ends_with("campfire") || block.contains("candle");
-            let unlit =
-                property("lit") == Some("false") && property("waterlogged") != Some("true");
+            let unlit = property("lit") == Some("false") && property("waterlogged") != Some("true");
             Some(OnBlock {
                 event: "item.flintandsteel.use".into(),
                 manner: IGNITE,
@@ -224,9 +253,7 @@ pub fn on_entity(
         pitch: [1.0, 1.0],
     };
     Some(match (mob, item) {
-        ("cow" | "mooshroom", Some("bucket")) => {
-            ("entity.cow.milk", Category::Player, PLAIN, true)
-        }
+        ("cow" | "mooshroom", Some("bucket")) => ("entity.cow.milk", Category::Player, PLAIN, true),
         ("goat", Some("bucket")) => ("entity.goat.milk", Category::Player, PLAIN, true),
         ("sheep", Some(dye)) if dye.ends_with("_dye") => {
             ("item.dye.use", Category::Player, PLAIN, false)
@@ -293,7 +320,12 @@ fn from_player(event: Event, category: Category, volume: f32, feet: [f64; 3]) ->
 }
 
 /// A bite or sip of an item whose sound is not the ordinary one.
-pub fn consume(slot: &Slot, sounds: &ItemSounds, drink: bool, feet: [f64; 3]) -> Option<ClickSound> {
+pub fn consume(
+    slot: &Slot,
+    sounds: &ItemSounds,
+    drink: bool,
+    feet: [f64; 3],
+) -> Option<ClickSound> {
     let event = component_event(
         slot,
         |component| match component {
@@ -434,12 +466,7 @@ pub fn emptied(bucket: &str, at: [i32; 3]) -> Option<ClickSound> {
 
 /// An empty bucket or bottle takes the liquid of `block`. Both take water out of a waterlogged
 /// block as well, a bucket also powder snow (Minecraft Wiki, Bucket and Glass Bottle).
-pub fn filled(
-    item: &str,
-    block: &str,
-    waterlogged: bool,
-    feet: [f64; 3],
-) -> Option<ClickSound> {
+pub fn filled(item: &str, block: &str, waterlogged: bool, feet: [f64; 3]) -> Option<ClickSound> {
     let water = waterlogged || matches!(block, "water" | "bubble_column");
     let (event, category) = match (item.strip_prefix("minecraft:").unwrap_or(item), block) {
         ("glass_bottle", _) if water => ("item.bottle.fill", Category::Neutral),

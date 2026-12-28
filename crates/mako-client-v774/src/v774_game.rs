@@ -4520,7 +4520,9 @@ impl Game {
             }
             PlayEvent::TakeItemEntity(take) => {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
-                    self.sounds.on_item_pickup(entity.position);
+                    let orb = self.world.registries.entity_type_name(entity.kind)
+                        == Some(entities::hanging::EXPERIENCE_ORB);
+                    self.sounds.on_pickup(entity.position, orb);
                 }
             }
             PlayEvent::ResourcePackPush(push) => {

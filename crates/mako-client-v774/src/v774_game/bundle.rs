@@ -7,6 +7,7 @@ use mako_world_v774::bundle::{self, Selection};
 use mako_world_v774::menu_click::{MODE_QUICK_MOVE, MODE_SWAP};
 
 use super::*;
+use crate::v774_click_sounds::on_bundle;
 
 impl Game {
     /// The menu slot under the pointer, whatever screen is showing it.
@@ -95,6 +96,10 @@ impl Game {
 
     /// A click takes from or places on the stack under the pointer.
     pub(super) fn bundle_after_click(&mut self) {
+        if let Some(sound) = self.world.inventory.bundle_sound.take() {
+            let at = self.local.physics().position;
+            self.sounds.play_click(&on_bundle(sound, at));
+        }
         let hovered = self.bundle_hovered();
         bundle::after_click(&mut self.world.inventory, hovered);
         self.bundle_follow_pointer();

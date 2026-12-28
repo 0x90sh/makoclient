@@ -23,6 +23,7 @@ use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::clientbound::{ContainerSetSlot, SetCursorItem, SetPlayerInventory};
 use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_world_v774::bundle::BundleSound;
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, bundle};
 use serde_json::Value;
 use winit::keyboard::KeyCode;
@@ -302,6 +303,15 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
     Ok(out)
 }
 
+fn bundle_sounds(tick: &Value) -> Vec<&str> {
+    let sounds = tick["sounds"].as_array().map_or(&[][..], Vec::as_slice);
+    sounds
+        .iter()
+        .filter_map(|sound| sound["id"].as_str())
+        .filter(|id| id.starts_with("minecraft:item.bundle."))
+        .collect()
+}
+
 fn select(out: &mut Vec<Sent>, creative: bool, selection: Option<bundle::Selection>) {
     if let Some((menu, index)) = selection {
         let slot = if creative { 0 } else { i32::from(menu) };
@@ -324,6 +334,7 @@ struct Player<'a> {
     /// The operator tab is shown.
     operator: bool,
     binds: Binds,
+    bundle_sounds: Vec<BundleSound>,
 }
 
 impl Player<'_> {
@@ -587,9 +598,11 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         is_creative: true,
         operator: false,
         binds: Binds::default(),
+        bundle_sounds: Vec::new(),
     };
     let mut failures = Vec::new();
     let mut packets = 0;
+    let mut sounds = 0;
     for name in &names {
         let mut failed = false;
         let scenario: Value = serde_json::from_slice(&fs::read(
@@ -626,6 +639,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
             let number = tick["tick"].as_i64().ok_or("tick")?;
             let mut ours = std::mem::take(&mut player.later);
+            player.bundle_sounds.clear();
             for p in tick["packets"].as_array().ok_or("packets")? {
                 match p["type"].as_str().ok_or("type")? {
                     "recv_container_set_slot" => {
@@ -650,7 +664,26 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
                 if event["ui"].is_object() {
                     ours.extend(player.act(&event["ui"])?);
+                    player
+                        .bundle_sounds
+                        .extend(player.inventory.bundle_sound.take());
                 }
+            }
+            let heard = bundle_sounds(tick);
+            sounds += heard.len();
+            let made: Vec<&str> = player
+                .bundle_sounds
+                .drain(..)
+                .map(|s| match s {
+                    BundleSound::Insert => "minecraft:item.bundle.insert",
+                    BundleSound::InsertFail => "minecraft:item.bundle.insert_fail",
+                    BundleSound::Remove => "minecraft:item.bundle.remove_one",
+                })
+                .collect();
+            if made != heard {
+                failures.push(format!(
+                    "{name} tick {number}: sounds {made:?}, real {heard:?}"
+                ));
             }
             let real = recorded(tick)?;
             packets += real.len();
@@ -663,7 +696,10 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             }
         }
     }
-    println!("{set}: {} scenarios, {packets} packets", names.len());
+    println!(
+        "{set}: {} scenarios, {packets} packets, {sounds} bundle sounds",
+        names.len()
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     Ok((names.len(), packets))
 }

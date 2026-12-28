@@ -24,6 +24,8 @@ const DEATH_EVENT: &str = "entity.player.death";
 pub const HURT_VOLUME: f32 = 1.0;
 const PICKUP_EVENT: &str = "entity.item.pickup";
 const PICKUP_VOLUME: f32 = 0.2;
+const ORB_EVENT: &str = "entity.experience_orb.pickup";
+const ORB_VOLUME: f32 = 0.1;
 const END_FLASH_EVENT: &str = "weather.end_flash";
 /// A range no sound thins out over.
 const EVERYWHERE: f32 = 1.0e6;
@@ -319,13 +321,18 @@ impl Sounds {
         });
     }
 
-    /// The soft pop of an item flying into a player's inventory.
-    pub fn on_item_pickup(&mut self, at: [f64; 3]) {
-        let pitch = pickup_pitch(self.roll(), self.roll());
+    /// The soft pop of an item flying into a player's inventory, or the ring of an experience orb.
+    pub fn on_pickup(&mut self, at: [f64; 3], orb: bool) {
+        let (a, b) = (self.roll(), self.roll());
+        let (event, volume, pitch) = if orb {
+            (ORB_EVENT, ORB_VOLUME, orb_pitch(a, b))
+        } else {
+            (PICKUP_EVENT, PICKUP_VOLUME, pickup_pitch(a, b))
+        };
         self.play(PlayRequest {
-            event: PICKUP_EVENT.to_string(),
+            event: event.to_string(),
             at: Some(at),
-            volume: PICKUP_VOLUME,
+            volume,
             pitch,
             category: Some(Category::Player),
             seed: None,
@@ -663,6 +670,12 @@ fn valid_resource_location(name: &str) -> bool {
 /// Between 0.6 and 3.4, most often near 2.
 fn pickup_pitch(a: f32, b: f32) -> f32 {
     ((a - b) * 0.7 + 1.0) * 2.0
+}
+
+/// 634 orbs of the recordings sound between 0.574 and 1.205, most of them in the middle: the
+/// difference of two rolls fits them, a single roll does not.
+fn orb_pitch(a: f32, b: f32) -> f32 {
+    (a - b) * 0.35 + 0.9
 }
 
 #[cfg(test)]
