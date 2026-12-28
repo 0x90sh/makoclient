@@ -452,10 +452,7 @@ pub fn light_opacity(registry: &BlockRegistry) -> LightOpacity {
     let table = LightTable::get();
     if table.covers(registry.state_count()) {
         return (0..registry.state_count() as BlockState)
-            .map(|state| {
-                let profile = table.profile(state);
-                profile.dampening | if profile.shaped() { SHAPED } else { 0 }
-            })
+            .map(|state| opacity_in(table, state))
             .collect();
     }
     (0..registry.state_count() as BlockState)
@@ -475,6 +472,11 @@ pub fn light_opacity(registry: &BlockRegistry) -> LightOpacity {
             BlockRenderClass::Opaque => 15,
         })
         .collect()
+}
+
+fn opacity_in(table: &LightTable, state: BlockState) -> u8 {
+    let profile = table.profile(state);
+    profile.dampening | if profile.shaped() { SHAPED } else { 0 }
 }
 
 pub(super) fn opacity_of(
@@ -1205,6 +1207,32 @@ mod tests {
         assert_eq!(sky_at(&arrays, 0, 9, 2, 8), 6);
         assert_eq!(sky_at(&arrays, 0, 15, 1, 8), 0);
         assert_eq!(sky_at(&arrays, 0, 9, 4, 8), 15, "above the roof");
+    }
+
+    /// Shafts in solid stone, one block wide and ten deep, with one block (or two) across them two
+    /// blocks under the top: the sky light on the way down, as the real client has it.
+    #[test]
+    fn sky_light_under_62_lids_is_the_real_one() {
+        const STONE: BlockState = 1;
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-light-lids/shafts.json"
+        ))
+        .unwrap();
+        let shafts = recorded["shafts"].as_array().unwrap();
+        assert_eq!(shafts.len(), 62);
+        let table = LightTable::get();
+        for shaft in shafts {
+            let mut section = Section::Uniform(STONE);
+            for y in 5..16 {
+                section.set(5, y, 5, AIR);
+            }
+            for (lid, y) in shaft["states"].as_array().unwrap().iter().zip([12, 11]) {
+                section.set(5, y, 5, lid.as_u64().unwrap() as BlockState);
+            }
+            let arrays = sky_arrays(&[section], &|state| opacity_in(table, state));
+            let ours: Vec<u8> = (5..15).rev().map(|y| sky_at(&arrays, 0, 5, y, 5)).collect();
+            assert_eq!(serde_json::json!(ours), shaft["sky"], "{}", shaft["blocks"]);
+        }
     }
 
     /// In a shaft one block wide nothing comes in from the side, so the light under a leaf loses a
