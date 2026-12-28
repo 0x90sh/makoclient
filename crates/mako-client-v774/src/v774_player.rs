@@ -58,6 +58,7 @@ use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
+use crate::v774_hand::SWING_TICKS;
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
@@ -533,6 +534,9 @@ impl DigData {
         let mut held = v774_item_use::patched(base, slot);
         held.charge_ticks =
             v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
+        held.spear = self
+            .item_name(slot.item_id, lookups)
+            .and_then(|name| v774_item_use::spear_windows(name, slot));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -568,6 +572,18 @@ struct DigEffects {
     haste: u16,
     conduit_power: u16,
     mining_fatigue: u16,
+}
+
+impl DigEffects {
+    /// Read off the hand in ten scenes with a sword (`1.21.11-shots-blow/h_*`, oracle run 52324386624).
+    fn blow_ticks(self) -> i32 {
+        let haste = i32::from(self.haste.max(self.conduit_power));
+        if haste > 0 {
+            (SWING_TICKS - haste).max(1)
+        } else {
+            SWING_TICKS + 2 * i32::from(self.mining_fatigue)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2662,7 +2678,7 @@ impl LocalPlayer {
                     remaining: BRUSH_USE_TICKS - drawn + 1.0,
                 },
                 Some(HeldTool::Horn) => HandUse::Horn,
-                None => return None,
+                None => HandUse::Spear(v774_item_use::spear_use(held.spear?, drawn)),
             },
             UseAction::Bow => HandUse::Bow { drawn },
             UseAction::Crossbow { .. } => HandUse::Crossbow {
@@ -3095,6 +3111,15 @@ impl LocalPlayer {
             || leather(LEGS_MENU_SLOT, "leggings");
     }
 
+    fn active_spear(&self, offhand: bool) -> Option<[i32; 4]> {
+        let held = if offhand {
+            self.offhand_use
+        } else {
+            self.held_use
+        };
+        held.spear
+    }
+
     fn active_use(&self) -> HeldUse {
         if self.using_offhand {
             self.offhand_use
@@ -3155,6 +3180,11 @@ impl LocalPlayer {
         !short.ends_with("_sword")
             && !short.ends_with("_spear")
             && !matches!(short, "trident" | "mace" | "debug_stick")
+    }
+
+    /// How many ticks an own blow takes that is not a stab.
+    pub fn blow_ticks(&self) -> i32 {
+        self.dig_effects.blow_ticks()
     }
 
     fn dig_speed(&self, world: &impl CollisionWorld, hit: Option<&BlockHit>) -> f32 {
@@ -4363,7 +4393,10 @@ impl LocalPlayer {
     }
 
     fn start_use(&mut self, offhand: bool) {
-        self.hand_motion.used(offhand);
+        // A spear is levelled from where it is (`first_netherite`).
+        if self.active_spear(offhand).is_none() {
+            self.hand_motion.used(offhand);
+        }
         self.using_offhand = offhand;
         self.using_id = if offhand {
             self.offhand.item_id
@@ -4771,6 +4804,7 @@ impl LocalPlayer {
             hands_busy: self.hands_busy,
             attacks: self.interactor.attacks(),
             selected: self.selected_slot(),
+            stays_up: self.held_use.spear.is_some(),
         });
     }
 
@@ -6513,6 +6547,30 @@ mod tests {
     #[test]
     fn scale_attribute_network_id_is_resolved_with_the_report_names() {
         assert_eq!(dig_data().scale_attribute, Some(25));
+    }
+
+    /// `1.21.11-shots-blow/h_*`, oracle run 52324386624; with haste V the hand did not move at all.
+    #[test]
+    fn blows_take_as_long_as_recorded_under_haste_and_fatigue() {
+        for (haste, conduit_power, mining_fatigue, ticks) in [
+            (0, 0, 0, 6),
+            (1, 0, 0, 5),
+            (2, 0, 0, 4),
+            (3, 0, 0, 3),
+            (5, 0, 0, 1),
+            (0, 0, 1, 8),
+            (0, 0, 3, 12),
+            (0, 1, 0, 5),
+            (2, 0, 1, 4),
+            (1, 3, 0, 3),
+        ] {
+            let effects = DigEffects {
+                haste,
+                conduit_power,
+                mining_fatigue,
+            };
+            assert_eq!(effects.blow_ticks(), ticks, "{effects:?}");
+        }
     }
 
     #[test]
