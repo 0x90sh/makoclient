@@ -668,7 +668,7 @@ fn run_tick(
         let how = if bot.walked { "walking" } else { "standing" };
         log::info!("sat down while {how} in tick {number}");
     }
-    bot.walked = input.forward || input.back || input.left || input.right;
+    bot.walked = input.forward || input.backward || input.left || input.right;
     bot.local.commit_predicted_placements(&mut bot.world);
     let steered = bot.local.controlled_vehicle();
     if let Some((id, position, yaw)) = steered {
