@@ -5792,7 +5792,7 @@ mod tests {
         }
     }
 
-    /// In all 15 pictures of `own_from_outside` that show it and all 16 of `own_in_inventory` (oracle run
+    /// In all 17 pictures of `own_from_outside` that show it and all 16 of `own_in_inventory` (oracle run
     /// 52359882306) the compass in the player's own hand is on the frame of its slot, also where the
     /// needle swings beside its target.
     #[test]
