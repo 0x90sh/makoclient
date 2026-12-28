@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::login::{ProfileProperty, read_properties_bounded, write_properties_bounded};
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::BlockPos;
@@ -884,6 +886,14 @@ pub mod clientbound {
                         operation: read_i8(s)?,
                     });
                 }
+                // The real client leaves with "Network Protocol Error" when a modifier comes twice
+                // (`1.21.11-attribute-same-id`, run 52207150881).
+                if modifiers.len() > 1 {
+                    let ids: HashSet<&str> = modifiers.iter().map(|m| m.id.as_str()).collect();
+                    if ids.len() < modifiers.len() {
+                        return Err(Error::InvalidPacket);
+                    }
+                }
                 attributes.push(EntityAttribute {
                     id,
                     base,
@@ -1338,6 +1348,33 @@ mod tests {
             cb::PlayerInfoRemove::decode(&raw),
             Err(Error::TooManyEntries { len: 2, max: 1 })
         ));
+    }
+
+    #[test]
+    fn a_modifier_twice_in_one_attribute_is_an_error() {
+        let modifier = |id: &str, amount| cb::AttributeModifier {
+            id: id.into(),
+            amount,
+            operation: 0,
+        };
+        let attribute = |id, modifiers| cb::EntityAttribute {
+            id,
+            base: 1.0,
+            modifiers,
+        };
+        let decode = |attributes| {
+            let packet = cb::UpdateAttributes {
+                entity_id: 1,
+                attributes,
+            };
+            cb::UpdateAttributes::decode(&packet.encode().unwrap())
+        };
+        let twice = vec![modifier("mako:a", 0.3), modifier("mako:a", 0.7)];
+        assert!(decode(vec![attribute(3, twice)]).is_err());
+        // The same modifier on two attributes, and one attribute twice, are fine.
+        let one = || vec![modifier("mako:a", 0.3), modifier("mako:b", 0.7)];
+        assert!(decode(vec![attribute(3, one()), attribute(4, one())]).is_ok());
+        assert!(decode(vec![attribute(3, one()), attribute(3, one())]).is_ok());
     }
 
     #[test]
