@@ -109,7 +109,11 @@ fn set_damage(stack: &mut Slot, damage: i32) {
 
 /// The enchantments on `stack`, or in it if it is a book of them.
 fn enchantments(stack: &Slot, book: bool) -> Vec<(i32, i32)> {
-    let id = if book { STORED_ENCHANTMENTS } else { ENCHANTMENTS };
+    let id = if book {
+        STORED_ENCHANTMENTS
+    } else {
+        ENCHANTMENTS
+    };
     match component(stack, id) {
         Some(DataComponent::Enchantments(all) | DataComponent::StoredEnchantments(all)) => {
             all.clone()
@@ -245,7 +249,9 @@ impl Rules<'_> {
             return Repair::default();
         }
         let only_name = work == 0;
-        let mut cost = before.saturating_add(work).saturating_add(i32::from(renamed));
+        let mut cost = before
+            .saturating_add(work)
+            .saturating_add(i32::from(renamed));
         if only_name {
             cost = cost.min(TOO_EXPENSIVE - 1);
         }

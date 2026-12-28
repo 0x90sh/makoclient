@@ -1801,17 +1801,15 @@ impl RegistryLookups {
 
     /// Whether the enchantment goes on the item.
     pub fn enchantment_supports(&self, id: i32, item: i32) -> bool {
-        self.enchantment_rule(id).is_some_and(|rule| {
-            self.is_member("minecraft:item", &rule.supported_items, item)
-        })
+        self.enchantment_rule(id)
+            .is_some_and(|rule| self.is_member("minecraft:item", &rule.supported_items, item))
     }
 
     /// Whether the two enchantments exclude each other.
     pub fn enchantments_exclude(&self, a: i32, b: i32) -> bool {
         let excludes = |a: i32, b: i32| {
-            self.enchantment_rule(a).is_some_and(|rule| {
-                self.is_member("minecraft:enchantment", &rule.exclusive_set, b)
-            })
+            self.enchantment_rule(a)
+                .is_some_and(|rule| self.is_member("minecraft:enchantment", &rule.exclusive_set, b))
         };
         excludes(a, b) || excludes(b, a)
     }

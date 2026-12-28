@@ -2872,12 +2872,13 @@ impl ContainerScreen {
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (point.0 - left, point.1 - top);
-        let container_id = self.open.map_or(0, |(id, _)| id);
         if kind == MenuKind::Anvil {
             self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
                 && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
         }
-        if button == 0 && self.press_widget(inventory, items, textures, kind, local, player, &mut out) {
+        if button == 0
+            && self.press_widget(inventory, items, textures, kind, local, player, &mut out)
+        {
             return out;
         }
         let outside = !inside(local, 0.0, 0.0, frame.width, frame.height);
@@ -2886,25 +2887,7 @@ impl ContainerScreen {
             None if outside => OUTSIDE,
             None => return out,
         };
-        if kind == MenuKind::Crafter
-            && (0..9).contains(&slot)
-            && inventory
-                .menu_slot(slot as usize)
-                .is_some_and(Slot::is_empty)
-        {
-            let disabled = Self::property(inventory, slot) == 1;
-            if disabled || inventory.cursor.is_empty() {
-                if let Some(open) = &mut inventory.open_container {
-                    open.properties.insert(slot, i16::from(!disabled));
-                }
-                out.push(ContainerPacket::SlotState(ContainerSlotStateChanged {
-                    slot_id: i32::from(slot),
-                    container_id,
-                    state: disabled,
-                }));
-                return out;
-            }
-        }
+        out.extend(self.toggle_slot(inventory, slot));
         out.extend(
             self.menu_press(inventory, items, slot, button, shift)
                 .into_iter()
@@ -2913,6 +2896,30 @@ impl ContainerScreen {
         out
     }
 
+    /// A press on an empty slot of the crafter's grid turns it off or on. The click itself follows.
+    pub fn toggle_slot(
+        &self,
+        inventory: &mut InventoryState,
+        slot: i16,
+    ) -> Option<ContainerPacket> {
+        let (container_id, _) = self.open.filter(|&(_, kind)| kind == MenuKind::Crafter)?;
+        if !(0..9).contains(&slot) || !inventory.menu_slot(slot as usize)?.is_empty() {
+            return None;
+        }
+        let disabled = Self::property(inventory, slot) == 1;
+        if !disabled && !inventory.cursor.is_empty() {
+            return None;
+        }
+        let open = inventory.open_container.as_mut()?;
+        open.properties.insert(slot, i16::from(!disabled));
+        Some(ContainerPacket::SlotState(ContainerSlotStateChanged {
+            slot_id: i32::from(slot),
+            container_id,
+            state: disabled,
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn press_widget(
         &mut self,
         inventory: &mut InventoryState,
