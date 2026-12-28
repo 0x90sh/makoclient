@@ -428,7 +428,7 @@ impl Ambient {
                 self.pick(world, effects, sample, &mut airs, at, noises);
             }
         }
-        self.block_entities(world, registry, effects, sample);
+        self.block_entities(world, registry, effects, sample, noises);
     }
 
     fn pick(
@@ -1002,6 +1002,7 @@ impl Ambient {
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
+        noises: &mut Vec<Noise>,
     ) {
         let [px, py, pz] = sample.feet;
         near::walk(world, sample.feet, ENTITY_REACH, |at, id| {
@@ -1053,6 +1054,9 @@ impl Ambient {
                     effects.spawn_id(ID_FLAME, pos, [0.0; 3]);
                 }
                 "trial_spawner" => {
+                    if let Some(noise) = v774_block_noises::of_spawner(registry, id) {
+                        noise.pick(effects, at, noises);
+                    }
                     let flame = if registry.property(id, "ominous") == Some("true") {
                         ID_SOUL_FIRE_FLAME
                     } else {

@@ -129,6 +129,19 @@ pub const CANDLE: Kind = Kind {
     ..FIRE
 };
 const WICK_OFFSET: f64 = 0.5;
+/// Every tick, not only when the sampler picks it: 843 times in 43,167 ticks of a spawner.
+const TRIAL_SPAWNER: Kind = Kind {
+    event: "block.trial_spawner.ambient",
+    chance: 0.02,
+    volume: [0.75, 0.25],
+    pitch: [0.5, 1.0],
+    place: Place::Middle,
+    category: Category::Block,
+};
+const OMINOUS_TRIAL_SPAWNER: Kind = Kind {
+    event: "block.trial_spawner.ambient_ominous",
+    ..TRIAL_SPAWNER
+};
 
 /// The noise a pick of this block state makes, apart from lava and candles.
 pub fn of_state(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
@@ -150,6 +163,21 @@ pub fn of_state(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
         "bubble_column" if property("drag") == Some("true") => &BUBBLES_DOWN,
         "bubble_column" => &BUBBLES_UP,
         _ => return None,
+    })
+}
+
+/// The noise of a trial spawner that waits for players or fights them.
+pub fn of_spawner(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
+    if !matches!(
+        registry.property(id, "trial_spawner_state"),
+        Some("waiting_for_players" | "active")
+    ) {
+        return None;
+    }
+    Some(if registry.property(id, "ominous") == Some("true") {
+        &OMINOUS_TRIAL_SPAWNER
+    } else {
+        &TRIAL_SPAWNER
     })
 }
 
@@ -262,6 +290,7 @@ mod tests {
             (&LAVA, 35, 7_208),
             (&WET_GHAST, 157, 6_879),
             (&CANDLE, 9_212, 55_080),
+            (&TRIAL_SPAWNER, 843, 43_167),
         ] {
             let real = f64::from(heard) / f64::from(of);
             let ours = picks(kind, 200_000).len() as f64 / 200_000.0;
