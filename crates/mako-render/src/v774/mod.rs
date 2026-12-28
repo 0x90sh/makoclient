@@ -46,6 +46,7 @@ pub mod vehicles;
 mod walks;
 mod young;
 
+pub use animal_poses::panda_paws;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
@@ -72,7 +73,7 @@ pub use mob_models::{
     VILLAGER_TEX_SIZE, build_quads, mob_model, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
-pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};
+pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, PandaLook, passive_model};
 pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,

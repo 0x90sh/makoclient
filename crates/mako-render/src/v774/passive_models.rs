@@ -198,6 +198,7 @@ pub struct Look {
     pub arms: f32,
     pub tilt: f32,
     pub roll: f32,
+    pub panda: PandaLook,
     /// How far a stuck fox has paddled, in radians.
     pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
@@ -233,6 +234,19 @@ pub struct Look {
     pub horns: u8,
 }
 
+/// What a panda does: how far it has sat down, lain down on its back and curled up (0 to 1), and for how many
+/// ticks it has rolled and sneezed.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PandaLook {
+    pub sits: f32,
+    pub lies: f32,
+    pub curls: f32,
+    pub roll: f32,
+    pub sneeze: u8,
+    pub eats: bool,
+    pub sulks: bool,
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -247,6 +261,7 @@ impl Default for Look {
             arms: 0.0,
             tilt: 0.0,
             roll: 0.0,
+            panda: PandaLook::default(),
             body_colour: 0,
             pattern_colour: 0,
             body_item: 0,

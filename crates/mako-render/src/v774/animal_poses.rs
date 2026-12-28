@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI
 use glam::{Mat4, Vec3};
 
 use super::mob_models::MobPose;
-use super::passive_models::{Look, PPart};
+use super::passive_models::{Look, PPart, PandaLook};
 use crate::player_model::Joint;
 
 pub type Act = fn(&mut Rig<'_>, &MobPose, &Look);
@@ -486,6 +486,101 @@ pub fn squid(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     ] {
         rig.with(arm, |j| j.angles.x = look.arms);
     }
+}
+
+/// How a panda sits, eats, sulks, sneezes, lies on its back and rolls over: the recorded parts and matrices
+/// of 14 pandas, five of them babies (`1.21.11-model-mobs/e4_frog_panda`, oracle run 52117287179, and
+/// `1.21.11-shots-kinds4/panda_moods`, 52212233401), all within 0.0002.
+pub fn panda(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let panda = look.panda;
+    rig.lean = panda_lean(panda, pose.baby);
+    if panda.sulks {
+        let shake = 0.35 * (pose.age * 0.6).sin();
+        let beat = 0.75 * (pose.age * 0.3).sin();
+        rig.with("head", |j| (j.angles.y, j.angles.z) = (shake, shake));
+        rig.pair("front_leg", |j, side| j.angles.x = side * beat);
+    }
+    if (1..20).contains(&panda.sneeze) {
+        let back = f32::from(panda.sneeze.min(14)) / 14.0;
+        rig.with("head", |j| j.angles.x = -FRAC_PI_4 * back);
+    }
+    let bowed = |rig: &mut Rig<'_>, angle: f32, share: f32| {
+        rig.with("head", |j| j.angles.x += (angle - j.angles.x) * share);
+    };
+    if panda.sits > 0.0 {
+        rig.with("body", |j| j.angles.x += 0.17 * panda.sits);
+        bowed(rig, FRAC_PI_2, panda.sits);
+        rig.pair("front_leg", |j, side| j.angles.z = side * 0.2708);
+        rig.pair("hind_leg", |j, side| j.angles.z = side * -0.5708);
+        if panda.eats {
+            let bite = 0.2 * (pose.age * 0.6).sin();
+            rig.with("head", |j| j.angles.x = FRAC_PI_2 + bite);
+            rig.pair("front_leg", |j, _| j.angles.x = -0.4 - bite);
+        }
+    }
+    if panda.lies > 0.0 {
+        let (front, hind) = ((pose.age * 0.25).sin() * 0.3, (pose.age * 0.15).sin() * 0.6);
+        bowed(rig, FRAC_PI_2, panda.lies);
+        rig.pair("front_leg", |j, side| j.angles.x = -side * front);
+        rig.pair("hind_leg", |j, side| j.angles.x = side * hind);
+    }
+    if panda.curls > 0.0 && !pose.baby {
+        let kick = 0.5 * (pose.age * 0.5).sin();
+        bowed(rig, 2.0562, panda.curls);
+        rig.pair("front_leg", |j, side| j.angles.x = -side * kick);
+        rig.pair("hind_leg", |j, side| j.angles.x = side * kick);
+    }
+}
+
+/// How the whole panda is turned and lifted, in blocks, seen from its feet.
+fn panda_lean(panda: PandaLook, baby: bool) -> Mat4 {
+    let up = |y: f32| Mat4::from_translation(Vec3::Y * y);
+    let turned = |degrees: f32| Mat4::from_rotation_x(degrees.to_radians());
+    let mut lean = Mat4::IDENTITY;
+    if panda.roll > 0.0 {
+        lean *= up(roll_height(panda.roll, baby)) * turned(-roll_angle(panda.roll));
+    }
+    if panda.sits > 0.0 {
+        lean *= up(0.8 * panda.sits) * turned(90.0 * panda.sits) * up(-panda.sits);
+    }
+    if panda.lies > 0.0 {
+        let high = if baby { 0.5 } else { 1.3 };
+        lean *= up(high * panda.lies) * turned(180.0 * panda.lies);
+    }
+    lean
+}
+
+/// Where a panda that sits holds what it eats, seen from its feet and before its paws; a baby has it at the
+/// same place. From the recorded matrices of `1.21.11-shots-kinds4/panda_moods`.
+pub fn panda_paws(panda: PandaLook, age: f32, baby: bool) -> Mat4 {
+    let bite = 0.2 * (age * 0.6).sin();
+    let place = Vec3::new(0.15, 0.2258 + 0.45 * bite, -1.05 - bite);
+    panda_lean(panda, baby) * Mat4::from_translation(place)
+}
+
+/// Four quarters of a turn in seven ticks each, with a tick of rest after each.
+fn quarter(ticks: f32) -> (usize, f32) {
+    let quarter = (ticks / 8.0).floor().min(4.0);
+    let share = (ticks - 8.0 * quarter) / 7.0;
+    if quarter < 4.0 {
+        (quarter as usize, share.min(1.0))
+    } else {
+        (4, 0.0)
+    }
+}
+
+fn roll_angle(ticks: f32) -> f32 {
+    let (quarter, share) = quarter(ticks);
+    90.0 * (quarter as f32 + share)
+}
+
+/// How high the feet are then, in blocks.
+fn roll_height(ticks: f32, baby: bool) -> f32 {
+    const GROWN: [f32; 6] = [0.0, 1.0, 1.6, 0.8, 0.0, 0.0];
+    const BABY: [f32; 6] = [0.0, 0.5, 0.6, 0.3, 0.0, 0.0];
+    let heights = if baby { BABY } else { GROWN };
+    let (quarter, share) = quarter(ticks);
+    heights[quarter] + (heights[quarter + 1] - heights[quarter]) * share
 }
 
 /// A dolphin points where it looks and waves its body, tail and fluke up and down while it swims. Exact
