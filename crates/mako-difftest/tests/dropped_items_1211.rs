@@ -371,18 +371,29 @@ fn the_server_moves_an_item_at_once() -> Result {
     stays(&["corrections"], usize::MAX)
 }
 
+/// The server says how fast an explosion throws things; ours fly on from there like the real ones
+/// (oracle run 52209141794).
 #[test]
-fn show_new() -> Result {
-    for name in [
-        "boom_tnt",
-        "boom_tnt_two",
-        "boom_orbs",
-        "lava_burning",
-        "lava_running",
-        "column_down",
+fn explosions_throw_items_and_orbs() -> Result {
+    stays(&["boom_tnt", "boom_tnt_two", "boom_orbs"], usize::MAX)
+}
+
+/// What is not exact yet, and by how much. An orb hops out of lava at random in the real client; the
+/// recording has three such hops, too few to measure how far. Ours sinks until the server's next word.
+#[test]
+fn lava_and_a_column_down() -> Result {
+    const ORB_IN_LAVA: i32 = 83;
+    for (name, exact, off_at_most) in [
+        ("lava_burning", 9, EXACT),
+        ("lava_running", 7, 0.035),
+        ("column_down", 26, 0.051),
     ] {
+        stays(&[name], exact)?;
         for (id, ticks, worst, off) in replay(name, usize::MAX)? {
             println!("{name:18} {id:4} ticks {ticks:4} worst {off:.2e} at {worst}");
+            if id != ORB_IN_LAVA {
+                assert!(off <= off_at_most, "{name}: {id} is {off} blocks off");
+            }
         }
     }
     Ok(())
