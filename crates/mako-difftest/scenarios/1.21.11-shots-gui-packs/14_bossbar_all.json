@@ -1,0 +1,111 @@
+{
+ "name": "bossbar_all",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "bossbar add mako:b0 {\"text\":\"Pink solid\",\"color\":\"white\"}",
+    "bossbar set mako:b0 color pink",
+    "bossbar set mako:b0 style progress",
+    "bossbar set mako:b0 max 100",
+    "bossbar set mako:b0 value 25",
+    "bossbar set mako:b0 players @a",
+    "bossbar add mako:b1 {\"text\":\"Blue six\",\"color\":\"white\"}",
+    "bossbar set mako:b1 color blue",
+    "bossbar set mako:b1 style notched_6",
+    "bossbar set mako:b1 max 100",
+    "bossbar set mako:b1 value 50",
+    "bossbar set mako:b1 players @a",
+    "bossbar add mako:b2 {\"text\":\"Red twelve\",\"color\":\"white\"}",
+    "bossbar set mako:b2 color red",
+    "bossbar set mako:b2 style notched_12",
+    "bossbar set mako:b2 max 100",
+    "bossbar set mako:b2 value 75",
+    "bossbar set mako:b2 players @a",
+    "bossbar add mako:b3 {\"text\":\"Green twenty\",\"color\":\"white\"}",
+    "bossbar set mako:b3 color green",
+    "bossbar set mako:b3 style notched_20",
+    "bossbar set mako:b3 max 100",
+    "bossbar set mako:b3 value 100",
+    "bossbar set mako:b3 players @a"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "bossbar remove mako:b0",
+    "bossbar remove mako:b1",
+    "bossbar remove mako:b2",
+    "bossbar remove mako:b3",
+    "bossbar add mako:b4 {\"text\":\"Yellow ten\",\"color\":\"white\"}",
+    "bossbar set mako:b4 color yellow",
+    "bossbar set mako:b4 style notched_10",
+    "bossbar set mako:b4 max 100",
+    "bossbar set mako:b4 value 33",
+    "bossbar set mako:b4 players @a",
+    "bossbar add mako:b5 {\"text\":\"Purple solid\",\"color\":\"white\"}",
+    "bossbar set mako:b5 color purple",
+    "bossbar set mako:b5 style progress",
+    "bossbar set mako:b5 max 100",
+    "bossbar set mako:b5 value 66",
+    "bossbar set mako:b5 players @a",
+    "bossbar add mako:b6 {\"text\":\"White twenty\",\"color\":\"white\"}",
+    "bossbar set mako:b6 color white",
+    "bossbar set mako:b6 style notched_20",
+    "bossbar set mako:b6 max 100",
+    "bossbar set mako:b6 value 1",
+    "bossbar set mako:b6 players @a",
+    "bossbar add mako:b7 {\"text\":\"Pink empty\",\"color\":\"white\"}",
+    "bossbar set mako:b7 color pink",
+    "bossbar set mako:b7 style progress",
+    "bossbar set mako:b7 max 100",
+    "bossbar set mako:b7 value 0",
+    "bossbar set mako:b7 players @a"
+   ]
+  }
+ ],
+ "cleanup": [
+  "bossbar remove mako:b0",
+  "bossbar remove mako:b1",
+  "bossbar remove mako:b2",
+  "bossbar remove mako:b3",
+  "bossbar remove mako:b4",
+  "bossbar remove mako:b5",
+  "bossbar remove mako:b6",
+  "bossbar remove mako:b7"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}
