@@ -7,6 +7,7 @@ mod cages;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
+mod enderman;
 pub(crate) mod falling;
 pub mod fine_cells;
 mod fishing;
@@ -25,6 +26,7 @@ mod pickups;
 pub(crate) mod projectiles;
 mod shadow_size;
 pub(super) mod shot_objects;
+mod skin_parts;
 pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
@@ -51,6 +53,8 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::riptide;
+use mako_render::v774::skin_layers;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::use_arms::{ArmUse, settled};
 use mako_render::v774::{
@@ -100,12 +104,6 @@ const CULL_ABOVE: f32 = 3.0;
 const DISTANCE_MARGIN: f32 = 16.0;
 const MAX_LOADED_SKINS: usize = 256;
 const MAX_PARSED_SKINS: usize = 1024;
-/// How far the leather overlay and the trim stand off their armour, in model pixels. A piece's
-/// boxes overlap in one plane (the leggings' waist and legs), where rounding decides between them;
-/// without this a leg's plain armour covers the trim of the waist (real frames, run 51050061287).
-/// The glint is laid on each layer, since it covers only the depth it is drawn at.
-const ARMOUR_OVERLAY_GROW: f32 = 0.01;
-const ARMOUR_TRIM_GROW: f32 = 0.02;
 
 /// Half the size of the box that culls a projectile: a trident's pole reaches
 /// 1.7 blocks behind its position.
@@ -912,9 +910,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         return radius;
     }
     let base = match short {
-        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
-        "armor_stand" | "item" | "item_frame" => 0.0,
+        "item" | "item_frame" => 0.0,
         _ => 0.5,
     };
     if baby { base * 0.5 } else { base }
@@ -955,15 +952,6 @@ fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
 
 /// Size of a cape or elytra texture.
 const CAPE_TEX_SIZE: [u32; 2] = [64, 32];
-
-/// Whether the displayed skin parts of `entity` include the cape (a mannequin shows it always).
-fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
-    model == "minecraft:mannequin"
-        || !matches!(
-            entity.metadata.get(&META_PLAYER_SKIN_PARTS),
-            Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE == 0
-        )
-}
 
 /// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
 /// elytra`, the namespace and the `.png` left off), with its size.
@@ -1042,10 +1030,7 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
             .players
             .get(entity.uuid)
             .is_some_and(|info| is_upside_down_name(&info.name))
-            && matches!(
-                entity.metadata.get(&META_PLAYER_SKIN_PARTS),
-                Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
-            );
+            && skin_parts::shows_cape(kind, entity);
     }
     plain_name(entity).is_some_and(is_upside_down_name)
 }
@@ -1067,9 +1052,6 @@ pub fn plain_name(entity: &mako_world_v774::Entity) -> Option<&str> {
     }
 }
 
-/// The player's displayed skin parts (entity data index 17) and the cape bit.
-const META_PLAYER_SKIN_PARTS: u8 = 16;
-const SKIN_PART_CAPE: i8 = 0x01;
 const META_CUSTOM_NAME: u8 = 2;
 /// Mixed into a wearer's uuid to cache the profile of the player head it wears apart from its
 /// own skin.
@@ -1607,8 +1589,8 @@ pub struct PreviewHands {
     pub left_handed: bool,
     /// The skin is not drawn (invisible or spectator); armour and held items are.
     pub hidden: bool,
-    /// The Cape option of Skin Customization.
-    pub cape: bool,
+    /// The outer layers of the skin that are on in Skin Customization.
+    pub layers: u8,
 }
 
 /// The local player as the entity pass sees it: one entity of its own, so it moves, turns,
@@ -1666,6 +1648,7 @@ pub struct EntitiesV774Client {
     custom_armour: custom_armour::CustomArmour,
     /// The swing of the own cape in step with the walk, in degrees.
     own_cape_step: f32,
+    tremble: enderman::Tremble,
     fine: fine_cells::FineCells,
     passive: passive::Passive,
     pub motions: Motions,
@@ -2167,7 +2150,7 @@ impl EntitiesV774Client {
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
         entity.metadata.insert(
-            META_PLAYER_SKIN_PARTS,
+            skin_parts::META_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
         let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1))
@@ -2490,7 +2473,7 @@ impl EntitiesV774Client {
             !hands.hidden && chest.is_some_and(|stack| armour::wears_wings(worn_item(6), stack));
         let cape = self
             .own_cape(world, uuid)
-            .filter(|_| hands.cape && !hands.hidden)
+            .filter(|_| hands.layers & skin_layers::CAPE != 0 && !hands.hidden)
             .map(|cell| (cell, [64, 64]));
         let pose = MobPose {
             body_yaw: look.body_yaw,
@@ -2513,6 +2496,7 @@ impl EntitiesV774Client {
                 (false, Some(_)) => 1,
                 (false, None) => 0,
             },
+            layers: hands.layers,
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -2574,15 +2558,15 @@ impl EntitiesV774Client {
                 let mats = &self.part_mats.0;
                 let glint = crate::v774_hud::glints(stack, &world.registries);
                 let layers = self.custom_armour.layers(id, piece);
-                for (index, layer) in layers.iter().enumerate() {
-                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                for (over, layer) in (0u8..=u8::MAX).zip(layers) {
                     let (Some(cell), Some(tint)) =
                         (self.trims.cell(layer.look()), layer.tint(stack))
                     else {
                         continue;
                     };
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
                     place(&mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, None);
                     let quads = &self.armour_quads;
                     mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false, tint);
                     if glint {
@@ -2593,9 +2577,10 @@ impl EntitiesV774Client {
                 let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
                     .filter(|_| !layers.is_empty());
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
-                    let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let over = u8::try_from(layers.len()).unwrap_or(u8::MAX).max(2);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
                     place(&mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, None);
                     let quads = &self.armour_quads;
                     mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
                     if glint {
@@ -2629,19 +2614,14 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
-            let layers = [
-                (worn.overlay, ARMOUR_OVERLAY_GROW),
-                (
-                    trim.and_then(|look| self.trims.cell(look)),
-                    ARMOUR_TRIM_GROW,
-                ),
-            ];
-            for (cell, grow) in layers {
+            let layers = [worn.overlay, trim.and_then(|look| self.trims.cell(look))];
+            for (layer, cell) in (1u8..).zip(layers) {
                 let Some(cell) = cell else {
                     continue;
                 };
-                model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
                 place(&mut self.armour_quads);
+                armour::lay_over(&mut self.armour_quads, layer, None);
                 mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
                 if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
@@ -2878,7 +2858,7 @@ impl EntitiesV774Client {
 
     /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
     /// the attribute's range of 0.0625 to 16.
-    fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
+    pub fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
         self.scale_attribute
             .and_then(|id| entity.attributes.get(&id))
             .map_or(1.0, |scale| {
@@ -3881,7 +3861,7 @@ impl EntitiesV774Client {
         // cape or a texture already in the entity sheet, named by the profile.
         let mut cape: Option<(u16, [u32; 2])> = None;
         let mut wings: Option<(u16, [u32; 2])> = None;
-        let shows_cape = |_: &&str| model_shows_cape(model.name, entity);
+        let shows_cape = |_: &&str| skin_parts::shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
@@ -4114,8 +4094,10 @@ impl EntitiesV774Client {
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let carried_block = carried_block(name, entity);
+        let raises_head = enderman::is_angry(name, entity);
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
+            raises_head,
             lying,
             // Its arm only goes up with a use that was seen to begin.
             spyglass: spyglass.map(|eye| eye && pose.using.is_some()),
@@ -4140,6 +4122,8 @@ impl EntitiesV774Client {
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
+            } else if raises_head {
+                position + self.tremble.next()
             } else {
                 position
             },
@@ -4174,6 +4158,7 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
+            layers: skin_parts::shown_layers(name, entity),
             cape: cape_swing(
                 pose.cape_lag,
                 pose.body_yaw,
@@ -4230,6 +4215,12 @@ impl EntitiesV774Client {
             accessories,
             ..mob_pose
         };
+        // Around an invisible player too (`1.21.11-shots-swirl/r3_invisible`, oracle run 52301566226).
+        if mob_pose.spinning && matches!(name, "minecraft:player" | "minecraft:mannequin") {
+            let eye = camera.eye_offset();
+            riptide::swirl_quads(model, &mob_pose, eye, &mut self.accessory_quads);
+            shot_objects::push_swirl(&mut self.accessory_quads, brightness, mesh);
+        }
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         self.accessory_quads.clear();
         if elytra.is_some() && model.wears_wings() {
@@ -4388,7 +4379,12 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, eyes, tex_size, 1.0, false);
                 mesh.set_light_tint(tint);
             } else if model.name != "minecraft:creaking" || awake() {
-                mesh.push_emissive(&self.quads, eyes, tex_size);
+                let mut quads = &self.quads;
+                if enderman::HIDDEN_FROM_BEHIND.contains(&name) {
+                    enderman::outer_sides(quads, camera.eye_offset(), &mut self.accessory_quads);
+                    quads = &self.accessory_quads;
+                }
+                mesh.push_emissive(quads, eyes, tex_size);
             }
         }
         mesh.toggle_worn();
@@ -4459,14 +4455,14 @@ impl EntitiesV774Client {
                 let mats = &self.part_mats.0;
                 let glint = crate::v774_hud::glints(stack, &world.registries);
                 let layers = self.custom_armour.layers(id, piece);
-                for (index, layer) in layers.iter().enumerate() {
-                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                for (over, layer) in (0u8..=u8::MAX).zip(layers) {
                     let (Some(cell), Some(tint)) =
                         (self.trims.cell(layer.look()), layer.tint(stack))
                     else {
                         continue;
                     };
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, Some(camera.eye_offset()));
                     let quads = &self.armour_quads;
                     mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false, tint);
                     if glint {
@@ -4477,8 +4473,9 @@ impl EntitiesV774Client {
                 let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
                     .filter(|_| !layers.is_empty());
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
-                    let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let over = u8::try_from(layers.len()).unwrap_or(u8::MAX).max(2);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, Some(camera.eye_offset()));
                     let quads = &self.armour_quads;
                     mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false);
                     if glint {
@@ -4512,18 +4509,13 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
-            let layers = [
-                (worn.overlay, ARMOUR_OVERLAY_GROW),
-                (
-                    trim.and_then(|look| self.trims.cell(look)),
-                    ARMOUR_TRIM_GROW,
-                ),
-            ];
-            for (cell, grow) in layers {
+            let layers = [worn.overlay, trim.and_then(|look| self.trims.cell(look))];
+            for (layer, cell) in (1u8..).zip(layers) {
                 let Some(cell) = cell else {
                     continue;
                 };
-                model.armour_quads(&self.part_mats.0, piece, grow, &mut self.armour_quads);
+                model.armour_quads(&self.part_mats.0, piece, 0.0, &mut self.armour_quads);
+                armour::lay_over(&mut self.armour_quads, layer, Some(camera.eye_offset()));
                 mesh.push(
                     &self.armour_quads,
                     false,
@@ -4587,7 +4579,10 @@ impl EntitiesV774Client {
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
-            self.dropped.draw_state(state, matrix, brightness, mesh);
+            // Only the fronts of its sides (`1.21.11-shots-carried/ender_flowers`, oracle run
+            // 52306416297).
+            self.dropped
+                .draw_displayed_state(state, matrix, brightness, mesh);
         }
         for (item, used) in hands.iter_mut().zip(used) {
             // Its texture may still be on the way.
@@ -5360,7 +5355,7 @@ mod tests {
             mako_physics_v774::pose::remote_pose(entity),
             mako_physics_v774::Pose::FallFlying
         );
-        assert!(!model_shows_cape("minecraft:player", entity));
+        assert!(!skin_parts::shows_cape("minecraft:player", entity));
     }
 
     #[test]
@@ -5563,6 +5558,11 @@ mod tests {
             .entities
             .spawn(&spawn(4, 13, zombie, 500.0, 64.0, 0.0));
         world
+    }
+
+    /// A player whose server has not named any skin layer: only the six parts of the body.
+    fn bare_player_quads() -> usize {
+        mob_model("minecraft:player").unwrap().quad_count() / 2
     }
 
     /// An item of one face that takes the colour of its stack.
@@ -5853,7 +5853,7 @@ mod tests {
     fn fill_skips_unknown_kinds_the_local_player_and_out_of_range_entities() {
         let world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count();
+        let player_quads = bare_player_quads();
 
         let mut client = EntitiesV774Client::default();
         let facing_entities =
@@ -6306,7 +6306,7 @@ mod tests {
     fn fill_culls_beyond_render_distance_and_tracks_spawns_and_removes() {
         let mut world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count();
+        let player_quads = bare_player_quads();
         let mut client = EntitiesV774Client::default();
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
         let mut mesh = EntityMeshV774::default();
@@ -7118,10 +7118,10 @@ mod tests {
             },
             &mut mesh,
         );
-        // Existing zombie(36+1) + player(72+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
+        // Existing zombie(36+1) + player without layers(36+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
         assert_eq!(
             mesh.quad_count(),
-            (36 + 1) + (72 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
+            (36 + 1) + (36 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);

@@ -4928,6 +4928,7 @@ dependencies = [
 name = "mako-physics-v774"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "log",
  "mako-protocol",
  "mako-world-v774",
@@ -5008,6 +5009,8 @@ dependencies = [
  "log",
  "windows-sys 0.61.2",
  "winit",
+ "x11-dl",
+ "xkeysym",
 ]
 
 [[package]]
