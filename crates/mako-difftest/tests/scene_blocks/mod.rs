@@ -10,7 +10,7 @@ use mako_world_v774::BlockRegistry;
 #[path = "../game_blocks/mod.rs"]
 mod game_blocks;
 
-fn registry() -> Option<&'static BlockRegistry> {
+pub fn registry() -> Option<&'static BlockRegistry> {
     static REGISTRY: OnceLock<Option<BlockRegistry>> = OnceLock::new();
     REGISTRY
         .get_or_init(|| game_blocks::game().ok().map(|game| game.registry))

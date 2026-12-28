@@ -8,7 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_player::{LocalPlayer, Outgoing};
-use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, FluidState, Input, MovePacket};
+use mako_physics_v774::{
+    Aabb, BlockPhysics, CollisionWorld, FluidState, Input, MovePacket, WorldCollider,
+};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
     MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SetPassengers,
@@ -124,6 +126,34 @@ impl CollisionWorld for Grid {
 
     fn is_loaded(&self, _: i32, _: i32) -> bool {
         true
+    }
+}
+
+/// The blocks of the scene with the entities the server sent, which the client follows itself.
+struct Scene<'a> {
+    grid: &'a Grid,
+    entities: WorldCollider<'a>,
+}
+
+impl CollisionWorld for Scene<'_> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        self.grid.block_physics(x, y, z)
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.grid.block_boxes(x, y, z, out);
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.grid.fluid_state(x, y, z)
+    }
+
+    fn is_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+
+    fn dig_world(&self) -> Option<WorldCollider<'_>> {
+        Some(self.entities)
     }
 }
 
@@ -381,6 +411,7 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         spawns.push_back(kinds.id(vehicle["name"].as_str().ok_or("name")?)?);
     }
 
+    let blocks = scene_blocks::registry().ok_or("block registry")?;
     let mut world = World::new(Dimension::OVERWORLD);
     for (index, entity) in scenario["entities"]
         .as_array()
@@ -519,7 +550,11 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             let degrees = |v: &Value| Ok::<_, Box<dyn Error>>((num(v)? / 0.15) as f32 * 0.15);
             local.turn(degrees(&turn[0])?, degrees(&turn[1])?);
         }
-        local.advance(TICK, input_of(step.value), &grid, &mut out);
+        let scene = Scene {
+            grid: &grid,
+            entities: WorldCollider::new(&world, blocks),
+        };
+        local.advance(TICK, input_of(step.value), &scene, &mut out);
         if let Some((id, position, vehicle_yaw)) = local.controlled_vehicle() {
             world.entities.place(id, position, vehicle_yaw);
         }
