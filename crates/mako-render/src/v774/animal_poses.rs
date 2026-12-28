@@ -316,7 +316,8 @@ pub fn bee(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     rig.pair("wing", |j, side| j.angles.z = -side * beat);
     let wave = (pose.age * 0.18).cos();
     let legs = if look.angry {
-        [0.0; 3]
+        // All 580 frames of angry bees (`1.21.11-shots-anger/an_bees`, oracle run 52362720135).
+        [FRAC_PI_4; 3]
     } else {
         [
             FRAC_PI_8 - wave * 0.3142,
