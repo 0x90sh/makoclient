@@ -1,5 +1,6 @@
 # Stand still and receive knockback from sprint hits and jump hits.
 # target: attack
+# expect-log: knockback received
 chat /effect clear Bot
 3
 chat /clear Bot

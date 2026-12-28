@@ -1,5 +1,6 @@
 # Raise and lower a shield between sword hits on the target.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot

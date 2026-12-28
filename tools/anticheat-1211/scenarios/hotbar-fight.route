@@ -1,5 +1,6 @@
 # Switch the hotbar slot between hits.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot
