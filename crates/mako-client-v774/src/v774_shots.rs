@@ -754,8 +754,6 @@ pub struct Shots {
     knots: HashMap<[i32; 3], i32>,
     /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
     with_uuid: Vec<i32>,
-    /// What the camera player sits on.
-    own_vehicle: Option<i32>,
     /// The game mode id of the last `gamemode`, which a respawn keeps.
     game_mode: i8,
     /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
@@ -1759,7 +1757,6 @@ impl Shots {
             summoned_at: HashMap::new(),
             knots: HashMap::new(),
             with_uuid: Vec::new(),
-            own_vehicle: None,
             game_mode: 0,
             bolts: Vec::new(),
             weather: WeatherRamp::default(),
@@ -4256,7 +4253,7 @@ impl Shots {
                     .iter()
                     .find(|(.., tags)| tag.is_some_and(|tag| tags.iter().any(|t| t == tag)))
                     .map(|(id, ..)| *id);
-                if let Some(old) = std::mem::replace(&mut self.own_vehicle, mounted) {
+                if let Some(old) = std::mem::replace(&mut self.mount_id, mounted) {
                     out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                         entity_id: old,
                         passengers: Vec::new(),
