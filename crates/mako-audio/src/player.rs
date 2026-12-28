@@ -1,12 +1,13 @@
 use std::sync::Arc;
-use std::sync::mpsc::{Sender, channel, sync_channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel, sync_channel};
+use std::time::Duration;
 
 use crossbeam_queue::ArrayQueue;
 
 use crate::category::{Category, Volumes};
 use crate::core::Command;
 use crate::decode::Sample;
-use crate::engine::{SharedListener, open_output};
+use crate::engine::{Idle, SharedListener, open_output};
 use crate::mixer::{MAX_VOICES, Voice};
 
 /// A sound output for short interface sounds: opens the default device on its own thread and plays decoded
@@ -41,10 +42,26 @@ impl Player {
                     }
                 };
                 let _ = ready.send(Ok(()));
-                for (sample, gain) in queue {
-                    let voice =
-                        Voice::sample(sample, output.rate, 1.0, gain, Category::Master, None);
-                    let _ = commands.push(Command::Play(voice));
+                let mut idle = Idle::new();
+                loop {
+                    let wait = if idle.paused() { 3600 } else { 1 };
+                    let asked = match queue.recv_timeout(Duration::from_secs(wait)) {
+                        Ok((sample, gain)) => {
+                            let voice = Voice::sample(
+                                sample,
+                                output.rate,
+                                1.0,
+                                gain,
+                                Category::Master,
+                                None,
+                            );
+                            let _ = commands.push(Command::Play(voice));
+                            true
+                        }
+                        Err(RecvTimeoutError::Timeout) => false,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    };
+                    idle.update(&output, asked || !commands.is_empty());
                 }
                 drop(output);
             })

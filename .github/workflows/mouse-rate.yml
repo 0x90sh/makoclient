@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'crates/mako-rawinput/**'
+      - 'crates/mako-sysmem/examples/mouse_rate.rs'
+      - 'crates/mako-sysmem/src/raw_mouse/**'
+      - 'crates/mako-sysmem/src/raw_mouse.rs'
       - '.github/workflows/mouse-rate.yml'
 
 permissions:
@@ -22,8 +24,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p mako-rawinput
-      - run: cargo build --release -p mako-rawinput --example mouse_rate
+      - run: cargo test -p mako-sysmem
+      - run: cargo build --release -p mako-sysmem --example mouse_rate
       - name: Measure
         shell: bash
         run: |
@@ -31,12 +33,14 @@ jobs:
           table() {
             echo "Mouse reports sent with SendInput; a frame is 500 us of busy work."
             echo
-            echo '| loop | rate asked | sent/s | reports read/s | CursorMoved/s | frames/s | us of event handling per frame | focused |'
-            echo '| --- | --- | --- | --- | --- | --- | --- | --- |'
-            for round in 1 2 3; do
-              for rate in 0 1000 8000; do
-                for mode in winit batched; do
-                  ./target/release/examples/mouse_rate.exe "$mode" "$rate"
+            echo '| loop | frame limit | rate asked | sent/s | reports read/s | CursorMoved/s | wakes/s | frames/s | focused |'
+            echo '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+            for round in 1 2; do
+              for limit in 0 240; do
+                for rate in 0 1000 8000; do
+                  for mode in winit batched; do
+                    ./target/release/examples/mouse_rate.exe "$mode" "$rate" "$limit"
+                  done
                 done
               done
             done

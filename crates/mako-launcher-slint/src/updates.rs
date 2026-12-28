@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex, Weak as ArcWeak};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
+#[cfg(target_os = "macos")]
+use mako_launcher_core::app_bundle::{self, AppBundle};
 use mako_launcher_core::update::{self, InstallKind, Installed, Phase, Updates, View};
 use mako_launcher_core::{account, crash, delta, update_feed};
 use slint::{ComponentHandle, Weak};
@@ -27,6 +29,7 @@ use crate::launcher::{self, Handle};
 use crate::ui::{AppWindow, CrashState, Page, PillKind, UpdateState};
 
 const TICK: Duration = Duration::from_secs(1);
+const HIDDEN_TICK: Duration = Duration::from_secs(15);
 const UP_TO_DATE_TIME: Duration = Duration::from_secs(5);
 const NOTICE_TIME: Duration = Duration::from_secs(8);
 
@@ -118,7 +121,7 @@ pub fn pill(view: &View, ctx: &Context) -> Pill {
                 PillKind::Available,
                 format!("Version {version} is available"),
             );
-            pill.title = "This install cannot update itself. Download the new version.".into();
+            pill.title = cannot_update_text().into();
             pill
         }
         Phase::Available { version } => {
@@ -179,6 +182,15 @@ pub fn pill(view: &View, ctx: &Context) -> Pill {
         action.disabled = true;
     }
     pill
+}
+
+/// On macOS this is an app on the disk image or in a folder the player may not change.
+fn cannot_update_text() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Mako Client cannot update itself from here. Move it to the Applications folder and open it from there."
+    } else {
+        "This install cannot update itself. Download the new version."
+    }
 }
 
 /// The notice at the top of the window (`renderUpdate`): the web page shows it on every page but Settings.
@@ -258,7 +270,7 @@ pub enum Start {
     Run,
     /// A delta update is being finished by its helper: this launcher is not the one to run.
     Exit,
-    /// A delta update was undone in place: start again from the restored files.
+    /// An update was undone in place: start again from the restored files.
     Restart,
 }
 
@@ -322,13 +334,37 @@ pub fn boot(config_dir: &Path) -> Result<Boot> {
             Err(error) => eprintln!("Could not check the last delta update: {error}"),
         }
     }
+    let updates = Updates::new(settings(), can_self_update, version).with_delta_dir(delta_dir);
+    #[cfg(target_os = "macos")]
+    let updates = resume_app(updates, &mut start);
     Ok(Boot {
-        updates: Arc::new(
-            Updates::new(settings(), can_self_update, version).with_delta_dir(delta_dir),
-        ),
+        updates: Arc::new(updates),
         updated_to,
         start,
     })
+}
+
+/// The start protocol of an update that replaced the whole app: undo it when its first start never got to the
+/// window, and keep the old app until this one does.
+#[cfg(target_os = "macos")]
+fn resume_app(updates: Updates, start: &mut Start) -> Updates {
+    let Some(app) = AppBundle::current().filter(AppBundle::replaceable) else {
+        return updates;
+    };
+    match app.resume(updates.current_version()) {
+        Ok(app_bundle::Resumed::RolledBack) => *start = Start::Restart,
+        Ok(_) => {}
+        Err(error) => eprintln!("Could not check the last update: {error}"),
+    }
+    let version = updates.current_version().to_owned();
+    updates.with_rollback(
+        app.failed_version(),
+        Box::new(move || {
+            if let Err(error) = app.confirm(&version) {
+                eprintln!("Could not remove the app from before the update: {error}");
+            }
+        }),
+    )
 }
 
 const EXIT_RESTART: u8 = 1;
@@ -342,6 +378,10 @@ fn finish_with(code: u8) {
 
 /// Starts the launcher again, from the file that was just replaced (the AppImage, not its mount).
 pub fn restart() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    if let Some(app) = AppBundle::current() {
+        return reopen(&app);
+    }
     let exe = std::env::var_os("APPIMAGE")
         .filter(|path| !path.is_empty())
         .map(std::path::PathBuf::from)
@@ -352,6 +392,19 @@ pub fn restart() -> Result<()> {
         .spawn()
         .context("start the updated launcher")?;
     Ok(())
+}
+
+/// Opens the app from its own place, which is not where a translocated launcher runs from. When macOS refuses to
+/// open an updated app, the old one comes back.
+#[cfg(target_os = "macos")]
+fn reopen(app: &AppBundle) -> Result<()> {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let Err(error) = app.open(&args) else {
+        return Ok(());
+    };
+    eprintln!("macOS could not open the updated launcher: {error}");
+    app.undo().context("put the old launcher back")?;
+    app.open(&args).context("open the launcher again")
 }
 
 /// Runs after the event loop ended and the single-instance name is free: an installed update restarts the
@@ -433,6 +486,9 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     let _ = slint::invoke_from_event_loop(move || confirmed.confirm_start());
     if let Some(version) = updated_to {
         updater.toast(&format!("Updated to Mako Launcher {version}."));
+    }
+    if cfg!(target_os = "macos") && updates.enabled() && !updates.can_install() {
+        updater.toast(cannot_update_text());
     }
     std::thread::spawn(move || updater.run());
 }
@@ -655,7 +711,8 @@ impl Updater {
                 );
             }
             self.show_crash(crashed);
-            std::thread::sleep(TICK);
+            // Downloads go on while the game runs, so the schedule only slows down.
+            crate::pages::awake::wait_at_most(TICK, HIDDEN_TICK);
         }
     }
 

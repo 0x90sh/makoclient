@@ -117,11 +117,13 @@ fn open_listener() -> std::io::Result<UdpSocket> {
         Ipv4Addr::UNSPECIFIED,
         PORT,
     )))?;
-    socket.join_multicast_v4(&GROUP, &Ipv4Addr::UNSPECIFIED)?;
-    let _ = socket.join_multicast_v4(&GROUP, &Ipv4Addr::LOCALHOST);
-    for interface in interface_addresses() {
-        let _ = socket.join_multicast_v4(&GROUP, &interface);
+    // Without a default route (offline, or some VPNs on macOS) the first join fails, but games on this computer
+    // and on the other interfaces can still be heard.
+    let mut joined = socket.join_multicast_v4(&GROUP, &Ipv4Addr::UNSPECIFIED);
+    for interface in std::iter::once(Ipv4Addr::LOCALHOST).chain(interface_addresses()) {
+        joined = joined.or(socket.join_multicast_v4(&GROUP, &interface));
     }
+    joined?;
     socket.set_multicast_loop_v4(true)?;
     socket.set_read_timeout(Some(READ_TIMEOUT))?;
     Ok(socket.into())
@@ -152,7 +154,9 @@ fn listen(socket: UdpSocket, sender: Sender<Game>, stop: Arc<AtomicBool>) {
             Err(error)
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
                 ) =>
             {
                 continue;
