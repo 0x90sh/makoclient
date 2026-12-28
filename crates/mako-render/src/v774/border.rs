@@ -18,8 +18,8 @@ pub const GROWS: [u8; 3] = [64, 255, 128];
 /// Blocks a tile of the texture covers, and the seconds in which it moves by one.
 const TILE: f64 = 2.0;
 const SCROLL_SECONDS: f64 = 3.0;
-/// How many tiles the texture lies further down than sideways: 0.69 in 72 pictures of two runs, with
-/// the eye at -108 to -88, at 8, 12 and 16 chunks.
+/// How many tiles the texture lies further down than sideways: 0.69 in 74 pictures of two runs, with
+/// the eye between -108 and 192, at 8, 12 and 16 chunks.
 const DOWN: f64 = 0.692;
 /// How far the wall goes up and down from the eye. In the real client it goes on for more than
 /// 1700 blocks.
