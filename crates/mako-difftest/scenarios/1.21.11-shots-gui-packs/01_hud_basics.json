@@ -1,0 +1,40 @@
+{
+ "name": "hud_basics",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}],
+ "food": 14,
+ "selected": 0,
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:iron_sword"},
+  {"slot": 1, "item": "minecraft:bow"},
+  {"slot": 2, "item": "minecraft:golden_apple", "count": 3},
+  {"slot": 3, "item": "minecraft:stone", "count": 64},
+  {"slot": 4, "item": "minecraft:torch", "count": 16},
+  {"slot": 8, "item": "minecraft:arrow", "count": 40}
+ ],
+ "armor": [
+  {"slot": 0, "item": "minecraft:iron_boots"},
+  {"slot": 1, "item": "minecraft:diamond_leggings"},
+  {"slot": 2, "item": "minecraft:iron_chestplate"},
+  {"slot": 3, "item": "minecraft:golden_helmet"}
+ ],
+ "events": [
+  {"tick": 0, "commands": [
+   "effect give @p minecraft:poison 1000 0",
+   "effect give @p minecraft:speed 1000 1",
+   "effect give @p minecraft:strength 1000 0",
+   "effect give @p minecraft:night_vision 1000 0"
+  ]},
+  {"tick": 30, "commands": [
+   "damage @p 8 minecraft:generic",
+   "effect give @p minecraft:absorption 1000 1"
+  ]},
+  {"tick": 60, "server_block": {"pos": [0, 4, 0], "state": "minecraft:water[level=0]"}},
+  {"tick": 60, "server_block": {"pos": [0, 5, 0], "state": "minecraft:water[level=0]"}}
+ ],
+ "cleanup": ["effect clear @p", "fill -1 4 -1 1 6 1 minecraft:air"],
+ "steps": [
+  {"ticks": 60, "keys": "", "screenshot": "basics"},
+  {"ticks": 80, "keys": "", "screenshot": "air"}
+ ]
+}
