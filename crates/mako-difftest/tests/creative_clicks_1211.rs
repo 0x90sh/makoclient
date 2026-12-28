@@ -58,6 +58,7 @@ const GLFW_ESCAPE: i64 = 256;
 /// it, until the real client throws no more.
 const LIMIT_SET: &str = "1.21.11-creative-drop-limit";
 const DROPS_SET: &str = "1.21.11-creative-drops";
+const RESPAWN_SET: &str = "1.21.11-creative-throws-respawn";
 
 /// The ticks of the client between a scene and the one before it, which no trace shows: read off the
 /// first throw the real client did not do there. Every later one has to follow from the count.
@@ -65,6 +66,7 @@ fn ticks_before(scene: &str) -> u32 {
     match scene {
         "b_limit_and_world" => 25,
         "c_limit_and_clicks" => 22,
+        "b_end_and_back" => 23,
         _ => 0,
     }
 }
@@ -655,6 +657,15 @@ fn stacks_thrown_too_fast_stay_like_in_the_real_client() -> Result {
     Ok(())
 }
 
+/// Into another dimension and back: the player is a new one, so it may throw again at once, and the
+/// server is told all slots again when the screen opens.
+#[test]
+fn a_new_player_throws_and_tells_its_slots_anew() -> Result {
+    let (scenarios, packets) = replay(RESPAWN_SET)?;
+    assert!(scenarios == 2 && packets > 230, "{scenarios} {packets}");
+    Ok(())
+}
+
 /// Returns the scenarios and recorded packets compared.
 fn replay(set: &str) -> Result<(usize, usize)> {
     let traces = dir("traces", set);
@@ -737,6 +748,8 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             player.inventory.tick_creative_throws();
         }
         let dropped = drop_key_ticks(&scenario);
+        // A screen opens only after the player stands in the world again.
+        let (mut loading, mut waiting) = (false, None);
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
             let number = tick["tick"].as_i64().ok_or("tick")?;
             player.inventory.tick_creative_throws();
@@ -764,6 +777,20 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_content(&packet, player.items);
                     }
+                    // The first thing the server sends to the new player.
+                    "recv_container_set_content" if set == RESPAWN_SET => {
+                        let packet =
+                            body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
+                        player.inventory.new_player();
+                        player.inventory.apply_content(&packet, player.items);
+                        loading = true;
+                    }
+                    _ if p["class"] == "ServerboundPlayerLoadedPacket" => {
+                        loading = false;
+                        if let Some(open) = waiting.take() {
+                            ours.extend(player.act(open)?);
+                        }
+                    }
                     "recv_set_player_inventory" => {
                         let packet = body::<SetPlayerInventory>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_player_inventory(&packet);
@@ -778,7 +805,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                 }
             }
             for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
-                if event["ui"].is_object() {
+                if loading && event["ui"]["open"].is_string() {
+                    waiting = Some(&event["ui"]);
+                } else if event["ui"].is_object() {
                     ours.extend(player.act(&event["ui"])?);
                 }
             }

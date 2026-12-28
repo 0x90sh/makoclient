@@ -269,11 +269,13 @@ impl InventoryState {
         self.creative_sent[hotbar.clone()].clone_from_slice(&self.player_slots[hotbar]);
     }
 
-    /// A new player entity (join, respawn): nothing on the cursor, nothing told.
+    /// A new player entity (join, respawn, another dimension): nothing on the cursor, nothing told and
+    /// nothing thrown.
     pub fn new_player(&mut self) {
         self.cursor = Slot::empty();
         self.own_cursor = Slot::empty();
         self.creative_sent.fill(Slot::empty());
+        self.creative_throws = 0;
     }
 
     /// Keeps the item sets the menus' shift-click rules use from a recipe update.
