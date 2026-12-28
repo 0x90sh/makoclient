@@ -173,7 +173,7 @@ pub(crate) mod maps;
 mod mesh_pool;
 mod mouse_look;
 pub(crate) mod near;
-mod picture;
+pub(crate) mod picture;
 mod sheet;
 mod sheet_pool;
 mod signs;
@@ -702,7 +702,7 @@ fn refresh_player_preview(
         .and_then(|stack| world.item_name(stack.item_id));
     if let Some(name) = held {
         entities.item_icon_origin(name, &mut |name| {
-            files.packed(|jar| jar.held_item_v774(name))
+            files.plain(|jar| jar.held_item_v774(name))
         });
     }
     let Some(place) = input.place else {
@@ -2250,9 +2250,10 @@ fn load_pictures(
         .read("assets/minecraft/textures/misc/shadow.png")
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the ground shadow: {error}"))
-        .ok()
-        .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
-        .map_or_else(entities::shadow_texture, |image| image.rgba);
+        .map_or_else(
+            |()| entities::shadow_texture(),
+            |image| picture::fitted(image, [entities::SHADOW_CELL; 2]).rgba,
+        );
     let portal_frames = load_portal_frames(&mut jar);
     let mut end_picture = |name: &str| {
         jar.read(&format!("assets/minecraft/textures/{name}.png"))
@@ -2355,9 +2356,12 @@ fn load_portal_frames(jar: &mut VersionJar) -> Vec<mako_assets::Image> {
     let Ok(strip) = strip else {
         return Vec::new();
     };
-    if strip.width != 16 {
+    // A strip of square frames, in a pack's own size.
+    if strip.width == 0 || strip.height < strip.width {
         return Vec::new();
     }
+    let frames = strip.height / strip.width;
+    let strip = picture::fitted(strip, [16, 16 * frames]);
     strip
         .rgba
         .as_chunks::<{ 16 * 16 * 4 }>()
@@ -4876,7 +4880,7 @@ impl Game {
     fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
         let (registry, files) = (&self.assets.registry, &self.assets.files);
         let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
-            files.packed(|jar| {
+            files.plain(|jar| {
                 if let Some(model) = name.strip_prefix("model:") {
                     jar.held_model_v774(model)
                 } else if let Some(state) = name.strip_prefix("state:") {
