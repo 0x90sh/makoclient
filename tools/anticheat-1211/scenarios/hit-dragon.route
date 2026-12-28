@@ -31,7 +31,7 @@ chat /tp Bot 212.5 67 -174.5 180 0
 end
 chat /execute as @e[tag=d] run data get entity @s Health
 3
-chat /execute if entity @e[tag=d] unless entity @e[tag=d,nbt={Health:200.0f}] run say the dragon is hurt
+chat /execute if entity @e[tag=d] unless entity @e[tag=d,nbt={Health:200.0f}] run tellraw Bot "the dragon is hurt"
 10
 chat /tp @e[tag=d] 212.5 -200 -181.5
 3
