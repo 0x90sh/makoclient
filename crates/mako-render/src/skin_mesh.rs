@@ -9,9 +9,11 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 
+use mako_assets::HeldQuad;
 use mako_world::SkinModel;
 
-use crate::player_model::{PartKind, skin_boxes};
+use crate::held_models::{PartFaces, part_faces};
+use crate::player_model::{PIXEL, PartKind, skin_boxes};
 
 /// Sixteenths of a skin pixel per pixel, the unit of the mod's boxes.
 pub const SUBPIXELS: i32 = 16;
@@ -43,6 +45,22 @@ pub struct MeshFace {
 pub struct SkinMesh {
     faces: Vec<MeshFace>,
     parts: u8,
+    /// The same faces in blocks, for the GPU. Their one tint is the colour of the skin.
+    models: PartFaces,
+}
+
+impl MeshFace {
+    /// Where on the skin its corners are: around the middle of the pixel, so that filtering
+    /// never reaches a neighbour.
+    pub(crate) fn uv(&self) -> [[f32; 2]; 4] {
+        let [u, v] = self.texel.map(f32::from);
+        [
+            [u + 0.25, v + 0.25],
+            [u + 0.75, v + 0.25],
+            [u + 0.75, v + 0.75],
+            [u + 0.25, v + 0.75],
+        ]
+    }
 }
 
 fn part_bit(part: PartKind) -> u8 {
@@ -107,11 +125,28 @@ impl SkinMesh {
                 });
             }
         }
-        SkinMesh { faces, parts }
+        let models = part_faces(faces.iter().map(|face| {
+            let quad = HeldQuad {
+                corners: face.corners.map(|c| (c * PIXEL).to_array()),
+                uv: face.uv(),
+                normal: face.normal.to_array(),
+                tint: 0,
+            };
+            (face.part, quad)
+        }));
+        SkinMesh {
+            faces,
+            parts,
+            models,
+        }
     }
 
     pub fn faces(&self) -> &[MeshFace] {
         &self.faces
+    }
+
+    pub(crate) fn models(&self) -> &PartFaces {
+        &self.models
     }
 
     /// Whether the mesh replaces `part`'s flat outer layer.

@@ -1008,20 +1008,16 @@ impl ContainerTextures {
         language: &HashMap<String, String>,
         title: Option<&str>,
     ) {
-        let text = |key: &str, fallback: &'static str| -> String {
-            language
-                .get(key)
-                .cloned()
-                .unwrap_or_else(|| fallback.into())
-        };
+        let text =
+            |key: &str, fallback: &'static str| language.get(key).map_or(fallback, String::as_str);
         let crafting = text("container.crafting", "Crafting");
         if table {
-            let title = title.unwrap_or(&crafting);
+            let title = title.unwrap_or(crafting);
             label(ui, origin.0 + 29.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
-            label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
+            label(ui, origin.0 + 8.0, origin.1 + 72.0, inventory, TEXT, false);
         } else {
-            label(ui, origin.0 + 97.0, origin.1 + 6.0, &crafting, TEXT, false);
+            label(ui, origin.0 + 97.0, origin.1 + 6.0, crafting, TEXT, false);
         }
     }
 }
@@ -3401,7 +3397,7 @@ fn draw_background(
 }
 
 /// Writes `value` into `buf` without allocating.
-fn digits(value: i32, buf: &mut [u8; 12]) -> &str {
+pub(crate) fn digits(value: i32, buf: &mut [u8; 12]) -> &str {
     let mut n = value.unsigned_abs();
     let mut i = buf.len();
     loop {

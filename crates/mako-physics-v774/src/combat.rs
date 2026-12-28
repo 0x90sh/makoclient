@@ -238,6 +238,10 @@ pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
     }
 }
 
+/// More than any box of the size table reaches from its entity's position on one axis: the
+/// giant is 12 blocks tall, the ender dragon 16 wide.
+const LARGEST_REACH: f64 = 16.0;
+
 /// How much larger than its entry in the size table an entity says it is: slimes and magma cubes
 /// and phantoms by their size, a pufferfish by how far it is puffed up (`size_*` traces).
 fn grown_factor(name: &str, entity: &Entity) -> f32 {
@@ -308,28 +312,28 @@ fn hanging_bounds(name: &str, entity: &Entity, block: [f64; 3]) -> Option<Aabb> 
 const WIND_CHARGE_DROP: f64 = 0.15;
 
 impl PickTarget {
-    /// At least half the width of the entity's box, without looking at most of its data: for
-    /// leaving out what is too far away.
-    pub fn half_width(name: &str, entity: &Entity, scale_attribute: Option<i32>) -> f64 {
-        let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        let varies = matches!(
-            short,
-            "interaction"
-                | "slime"
-                | "magma_cube"
-                | "phantom"
-                | "player"
-                | "mannequin"
-                | "item_frame"
-                | "glow_item_frame"
-                | "painting"
-                | "leash_knot"
-        ) || scale_attribute.is_some_and(|id| entity.attributes.contains_key(&id));
-        if varies {
-            return f64::INFINITY;
-        }
-        mako_world_v774::sizes::entity_size(name)
-            .map_or(0.0, |size| f64::from(size.width) / 2.0 + pick_margin(short))
+    /// Whether the box `from_entity` gives may come within `reach` of `at`. It costs far less
+    /// than the box, and most entities in view are too far away. One that the scale attribute or
+    /// its own data can make larger always may.
+    pub fn may_reach(
+        name: &str,
+        entity: &Entity,
+        position: [f64; 3],
+        scale_attribute: Option<i32>,
+        at: [f64; 3],
+        reach: f64,
+    ) -> bool {
+        let far = (0..3).any(|axis| (position[axis] - at[axis]).abs() > reach + LARGEST_REACH);
+        let grows = || {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            matches!(short, "slime" | "magma_cube" | "phantom" | "interaction")
+        };
+        let unscaled = || {
+            scale_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .is_none_or(|attribute| attribute.value() as f32 <= 1.0)
+        };
+        !far || grows() || !unscaled()
     }
 
     /// The crosshair target for one client entity, resolving its metadata and scale attribute
@@ -589,7 +593,10 @@ pub fn target_bounds(
 
 #[cfg(test)]
 mod tests {
+    use mako_world_v774::AttributeInstance;
+
     use super::*;
+    use crate::pose::tests::entity;
 
     #[test]
     fn the_hit_point_is_on_the_box_face() {
@@ -603,6 +610,66 @@ mod tests {
             entity_hit_point(inside, NORTH_TO_SOUTH, 4.5, &bounds),
             inside
         );
+    }
+
+    #[test]
+    fn an_entity_out_of_reach_has_no_box_in_reach() {
+        const SCALE: i32 = 7;
+        let reach = 3.0;
+        let mut entity = entity();
+        let mut skipped = 0;
+        for name in [
+            "giant",
+            "ender_dragon",
+            "zombie",
+            "player",
+            "item_frame",
+            "slime",
+            "minecraft:interaction",
+        ] {
+            // A slime of the largest size and an interaction entity 40 blocks wide and tall.
+            let data = match name {
+                "slime" => vec![(16, EntityDataValue::Int(127))],
+                "minecraft:interaction" => [8, 9]
+                    .map(|side| (side, EntityDataValue::Float(40.0)))
+                    .into(),
+                _ => Vec::new(),
+            };
+            entity.metadata = data.into_iter().collect();
+            for scale in [
+                None,
+                Some(0.5),
+                Some(1.0),
+                Some(1.5),
+                Some(16.0),
+                Some(f64::NAN),
+            ] {
+                entity.attributes.clear();
+                if let Some(base) = scale {
+                    let modifiers = Default::default();
+                    let attribute = AttributeInstance { base, modifiers };
+                    entity.attributes.insert(SCALE, attribute);
+                }
+                for step in -80..=80 {
+                    for axis in 0..3 {
+                        let mut at = EYE;
+                        at[axis] += f64::from(step) * 0.5;
+                        if PickTarget::may_reach(name, &entity, at, Some(SCALE), EYE, reach) {
+                            continue;
+                        }
+                        skipped += 1;
+                        let target =
+                            PickTarget::from_entity(name, &entity, at, Some(SCALE)).unwrap();
+                        assert!(
+                            target.bounds.distance_to_point_sq(EYE[0], EYE[1], EYE[2])
+                                > (reach + 1.0) * (reach + 1.0),
+                            "{name} at {at:?}, scale {scale:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(skipped > 0);
     }
 
     #[test]

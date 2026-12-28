@@ -15,21 +15,8 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const USAGE: &str = "usage: mako-bench [--cpu-only] [--frames N] [--radius R] [--size WxH] [--vsync] [--low-latency] [--scene hills|caves] [--no-occlusion] [--stream sync|queued] [--far CHUNKS]";
 
-pub fn peak_rss_kb() -> Option<u64> {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|kb| kb.parse().ok())
-}
-
-fn cpu_model() -> Option<String> {
-    std::fs::read_to_string("/proc/cpuinfo")
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix("model name"))
-        .map(|rest| rest.trim_start_matches([' ', '\t', ':']).to_string())
+pub fn mebibytes(bytes: u64) -> f64 {
+    bytes as f64 / 1_048_576.0
 }
 
 fn commit() -> Option<String> {
@@ -251,6 +238,8 @@ fn main() -> Result<()> {
     let gpu_part = if cpu_only {
         Value::Null
     } else {
+        // As in the game, whose frame rate and memory this part stands for.
+        mako_sysmem::start_returning_memory();
         gpu::run(&settings, &world, &positions, started)
             .unwrap_or_else(|error| json!({ "error": format!("{error:#}") }))
     };
@@ -258,7 +247,7 @@ fn main() -> Result<()> {
 
     let report = json!({
         "commit": commit(),
-        "cpu": cpu_model(),
+        "cpu": mako_sysmem::cpu().map(|cpu| cpu.name),
         "session": std::env::var("XDG_SESSION_TYPE").ok(),
         "world": {
             "radius": settings.radius,
@@ -270,7 +259,7 @@ fn main() -> Result<()> {
         "cpu_part": cpu_part,
         "sim_part": sim::run(&world, settings.radius),
         "gpu_part": gpu_part,
-        "peak_rss_mb_whole_process": peak_rss_kb().map(|kb| kb as f64 / 1024.0),
+        "peak_rss_mb_whole_process": mako_sysmem::peak_memory().map(mebibytes),
     });
     table(&report);
     println!("{report}");

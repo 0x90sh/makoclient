@@ -1,19 +1,20 @@
 use std::sync::OnceLock;
 
 use glam::Vec3;
-use mako_render::OriginFrustum;
 use mako_render::world_renderer::WorldStats;
+use mako_render::{OriginFrustum, rgb};
 use mako_world::blocks::block_def;
 use mako_world::{BlockState, Entity, EntityKind, OBJECT_ITEM, World, mob_size, object_size};
 
 use crate::block_properties::{Property, properties};
+use crate::chat::{self, Span};
+use crate::font::BitmapFont;
 use crate::hud::HudInfo;
 use crate::picking::block_outline;
+use crate::text::spans_width;
 
 pub const VERSION: &str = "Minecraft 1.8.9 (Mako Client)";
 pub const MEGABYTE: u64 = 1024 * 1024;
-#[cfg(target_os = "linux")]
-const PAGE_BYTES: u64 = 4096;
 const PLAYER_BOX: (f32, f32) = (0.6, 1.8);
 const SMALL_BOX: (f32, f32) = (0.5, 0.5);
 
@@ -175,37 +176,15 @@ pub fn system() -> &'static System {
     SYSTEM.get_or_init(|| System {
         cpu: cpu_name(),
         cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
-        ram: total_ram(),
+        ram: mako_sysmem::total_memory(),
     })
 }
 
 fn cpu_name() -> String {
-    let from_cpuinfo = std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("model name"))
-                .and_then(|rest| rest.split_once(':'))
-                .map(|(_, name)| name.trim().to_string())
-        });
-    from_cpuinfo
+    mako_sysmem::cpu()
+        .map(|cpu| cpu.name)
         .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())
         .unwrap_or_else(|| "unknown".into())
-}
-
-fn total_ram() -> Option<u64> {
-    let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
-        return mako_sysmem::total_memory();
-    };
-    let kilobytes: u64 = text
-        .lines()
-        .find_map(|line| line.strip_prefix("MemTotal:"))?
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse()
-        .ok()?;
-    Some(kilobytes * 1024)
 }
 
 pub fn process_memory() -> Option<u64> {
@@ -222,19 +201,10 @@ pub fn process_memory() -> Option<u64> {
         {
             return value;
         }
-        let value = read_process_memory();
+        let value = mako_sysmem::process_memory();
         cell.set(Some((now, value)));
         value
     })
-}
-
-fn read_process_memory() -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    if let Ok(text) = std::fs::read_to_string("/proc/self/statm") {
-        let resident: u64 = text.split_whitespace().nth(1)?.parse().ok()?;
-        return Some(resident * PAGE_BYTES);
-    }
-    mako_sysmem::process_memory()
 }
 
 pub fn facing_name(yaw: f32) -> &'static str {
@@ -477,6 +447,158 @@ pub fn right(info: &HudInfo) -> Vec<String> {
     lines
 }
 
+/// Everything `left` reads, so its lines are only written again when one of them changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LeftKey {
+    font: u64,
+    fps: (u32, u32),
+    target_fps: Option<u32>,
+    chunk_updates: usize,
+    sections: SectionCounts,
+    entities: (usize, usize),
+    block_entities: usize,
+    items: usize,
+    particles: usize,
+    chunks: usize,
+    position: Option<(f64, f64, f64)>,
+    look: (f32, f32),
+    biome: u8,
+    light: Option<(u8, u8)>,
+    local_difficulty: Option<(f32, u64)>,
+    target: Option<Target>,
+    flags: (bool, bool),
+}
+
+impl LeftKey {
+    fn new(font: &BitmapFont, info: &HudInfo) -> Self {
+        let debug = &info.debug;
+        Self {
+            font: font.generation(),
+            fps: (info.fps, info.fps_shown),
+            target_fps: debug.target_fps,
+            chunk_updates: debug.chunk_updates,
+            sections: debug.sections,
+            entities: (debug.world.entities_rendered, info.entities),
+            block_entities: debug.world.block_entities,
+            items: debug.world.items,
+            particles: debug.particles,
+            chunks: info.chunks,
+            position: info.position,
+            look: (info.yaw, info.pitch),
+            biome: debug.world.biome,
+            light: debug.world.light,
+            local_difficulty: debug.world.local_difficulty,
+            target: debug.world.target,
+            flags: (info.flying, info.reduced_debug),
+        }
+    }
+}
+
+/// Everything `right` reads besides the machine, which does not change.
+#[derive(Debug)]
+struct RightKey {
+    font: u64,
+    room: f32,
+    memory: Option<u64>,
+    system: bool,
+    display: (u32, u32),
+    target: Option<Target>,
+    properties: Vec<Property>,
+    gpu: Option<(String, String)>,
+    server: Option<String>,
+}
+
+impl RightKey {
+    fn matches(&self, font: &BitmapFont, info: &HudInfo, room: f32) -> bool {
+        let debug = &info.debug;
+        self.font == font.generation()
+            && self.room == room
+            && self.memory == debug.process_memory
+            && self.system == debug.system.is_some()
+            && self.display == debug.display
+            && self.target == debug.world.target
+            && self.properties == debug.world.properties
+            && self.gpu == debug.gpu
+            && self.server == info.server
+    }
+}
+
+/// The debug screen's lines with their widths, kept between frames.
+#[derive(Debug, Default)]
+pub struct DebugLines {
+    left_key: Option<LeftKey>,
+    left: Vec<(String, f32)>,
+    left_width: f32,
+    right_key: Option<RightKey>,
+    right: Vec<(Vec<Span>, f32)>,
+}
+
+impl DebugLines {
+    pub fn update_left(&mut self, font: &BitmapFont, info: &HudInfo) {
+        let key = LeftKey::new(font, info);
+        if self.left_key == Some(key) {
+            return;
+        }
+        self.left_key = Some(key);
+        self.left.clear();
+        self.left.extend(left(info).into_iter().map(|line| {
+            let width = font.width(&line);
+            (line, width)
+        }));
+        self.left_width = self.left.iter().map(|line| line.1).fold(0.0, f32::max);
+    }
+
+    /// `fit` shortens a line that is wider than `room`.
+    pub fn update_right(
+        &mut self,
+        font: &BitmapFont,
+        info: &HudInfo,
+        room: f32,
+        fit: impl Fn(&str) -> String,
+    ) {
+        if let Some(key) = &self.right_key
+            && key.matches(font, info, room)
+        {
+            return;
+        }
+        let debug = &info.debug;
+        self.right_key = Some(RightKey {
+            font: font.generation(),
+            room,
+            memory: debug.process_memory,
+            system: debug.system.is_some(),
+            display: debug.display,
+            target: debug.world.target,
+            properties: debug.world.properties.clone(),
+            gpu: debug.gpu.clone(),
+            server: info.server.clone(),
+        });
+        self.right.clear();
+        let base = rgb(0xe0e0e0);
+        self.right.extend(right(info).iter().map(|line| {
+            let mut spans = chat::legacy(line, base);
+            let plain = chat::plain(&spans);
+            if font.width(&plain) > room {
+                spans = chat::legacy(&fit(&plain), base);
+            }
+            let width = spans_width(font, &spans);
+            (spans, width)
+        }));
+    }
+
+    pub fn left(&self) -> &[(String, f32)] {
+        &self.left
+    }
+
+    pub fn left_width(&self) -> f32 {
+        self.left_width
+    }
+
+    pub fn right(&self) -> &[(Vec<Span>, f32)] {
+        &self.right
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,6 +632,23 @@ mod tests {
             pitch,
             ..HudInfo::default()
         }
+    }
+
+    #[test]
+    fn cached_lines_follow_the_values_they_show() {
+        let font = BitmapFont::from_atlas(&[]);
+        let mut lines = DebugLines::default();
+        let mut shown = info(0.0, 0.0, (1.0, 2.0, 3.0));
+        lines.update_left(&font, &shown);
+        lines.update_right(&font, &shown, 200.0, str::to_owned);
+        assert_eq!(lines.left().len(), left(&shown).len());
+        assert_eq!(lines.right().len(), right(&shown).len());
+        shown.fps = 30;
+        shown.server = Some("example.com".into());
+        lines.update_left(&font, &shown);
+        lines.update_right(&font, &shown, 200.0, str::to_owned);
+        assert_eq!(lines.left()[1].0, left(&shown)[1]);
+        assert_eq!(lines.right().len(), right(&shown).len());
     }
 
     #[test]

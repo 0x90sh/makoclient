@@ -78,7 +78,12 @@ fn blend(from: [f32; 3], to: [f32; 3], part: f32) -> [f32; 3] {
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
 pub fn wrap_degrees(angle: f32) -> f32 {
-    let a = angle % 360.0;
+    // Nearly every angle is within a turn, where the remainder is the angle itself.
+    let a = if angle.abs() < 360.0 {
+        angle
+    } else {
+        angle % 360.0
+    };
     if a >= 180.0 {
         a - 360.0
     } else if a < -180.0 {
@@ -90,7 +95,11 @@ pub fn wrap_degrees(angle: f32) -> f32 {
 
 /// Vanilla's `Mth.wrapDegrees(double)`.
 fn wrap_degrees_f64(angle: f64) -> f64 {
-    let mut a = angle % 360.0;
+    let mut a = if angle.abs() < 360.0 {
+        angle
+    } else {
+        angle % 360.0
+    };
     if a >= 180.0 {
         a -= 360.0;
     }
@@ -211,9 +220,10 @@ pub struct SwingState {
     pub off_hand: bool,
 }
 
-/// The client's sine table (65536 steps), as in `mako-physics-v774::math` (which this crate cannot
-/// depend on): the real client turns a seat offset with it, so the positions agree bit for bit.
-fn sine_table() -> &'static [f32; 65536] {
+/// The client's sine table (65536 steps). `mako-physics-v774::math` uses this one too: the real
+/// client turns a seat offset with the values it moves the player by, so the positions agree bit for
+/// bit.
+pub fn sine_table() -> &'static [f32; 65536] {
     static TABLE: std::sync::OnceLock<Box<[f32; 65536]>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         let mut table = Box::new([0.0f32; 65536]);
@@ -1352,7 +1362,8 @@ impl Motion {
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
-        if is_dead(entity) {
+        let dead = is_dead(entity);
+        if dead {
             self.limb_amount = 0.0;
             self.limb_swing = 0.0;
         }
@@ -1362,7 +1373,7 @@ impl Motion {
         }
         // A living entity whose health (entity data 9) is zero or less keeps flashing red while
         // the server lets it lie there: the real client counts its death time up every tick.
-        if is_dead(entity) {
+        if dead {
             self.death_time = self.death_time.saturating_add(1);
         }
         self.age = self.age.wrapping_add(1);
@@ -1532,8 +1543,16 @@ pub struct Motions {
     moods: FxHashMap<i32, Moods>,
     /// The item id of the shield, which turns the body of who holds it up.
     shield: Option<i32>,
-    /// Scratch for `seat_riders`: (vehicle, passenger) pairs of the tick.
-    riders: Vec<(i32, i32)>,
+    /// Scratch for `seat_riders`: who rides what this tick.
+    rides: Vec<Ride>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Ride {
+    vehicle: i32,
+    passenger: i32,
+    /// The passenger's place in the vehicle's list when it has company.
+    place: Option<usize>,
 }
 
 impl Motions {
@@ -1652,33 +1671,40 @@ impl Motions {
 
     /// After every entity stepped, seats each passenger of a measured vehicle at its seat.
     fn seat_riders(&mut self, entities: &EntityStore) {
-        self.riders.clear();
+        self.rides.clear();
         for (id, motion) in &self.motions {
             if motion.seat.is_some()
                 && let Some(entity) = entities.get(*id)
             {
-                for passenger in &entity.passengers {
-                    self.riders.push((*id, *passenger));
-                }
+                let riders = &entity.passengers;
+                self.rides.extend(riders.iter().map(|passenger| {
+                    Ride {
+                        vehicle: *id,
+                        passenger: *passenger,
+                        place: riders
+                            .iter()
+                            .position(|rider| rider == passenger)
+                            .filter(|_| riders.len() >= 2),
+                    }
+                }));
             }
         }
-        for i in 0..self.riders.len() {
-            let (vehicle, passenger) = self.riders[i];
+        for &Ride {
+            vehicle,
+            passenger,
+            place,
+        } in &self.rides
+        {
             let Some(&driver) = self.motions.get(&vehicle) else {
                 continue;
             };
             let Some(mut seat) = driver.seat else {
                 continue;
             };
-            let count = self.riders.iter().filter(|(v, _)| *v == vehicle).count();
-            if count >= 2 && !seat.seats.is_empty() {
+            if let Some(index) = place
+                && !seat.seats.is_empty()
+            {
                 // The passenger list order gives each rider its place.
-                let index = self
-                    .riders
-                    .iter()
-                    .filter(|(v, _)| *v == vehicle)
-                    .position(|(_, p)| *p == passenger)
-                    .unwrap_or(0);
                 let [x, z] = seat.seats[index.min(seat.seats.len() - 1)];
                 seat.x = x * seat.scale;
                 seat.z = z * seat.scale;
@@ -1858,6 +1884,18 @@ mod tests {
         assert_eq!(wrap_degrees(180.0), -180.0);
         assert_eq!(wrap_degrees(-180.0), -180.0);
         assert_eq!(wrap_degrees(725.0), 5.0);
+        for i in -8000..8000 {
+            let angle = i as f32 * 0.137;
+            let mut slow = angle % 360.0;
+            if slow >= 180.0 {
+                slow -= 360.0;
+            } else if slow < -180.0 {
+                slow += 360.0;
+            }
+            assert_eq!(wrap_degrees(angle).to_bits(), slow.to_bits(), "{angle}");
+        }
+        assert_eq!(wrap_degrees(-0.0).to_bits(), (-0.0f32).to_bits());
+        assert!(wrap_degrees(f32::NAN).is_nan());
         assert_eq!(lerp_angle(170.0, -170.0, 0.5), 180.0);
 
         let mut store = EntityStore::new();
