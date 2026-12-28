@@ -407,9 +407,14 @@ impl Consent {
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
-        // The same shade as behind the menus; the renderer blurs the world.
-        Pause::draw_shade(ui);
+    /// `over_world`: a world is behind it and not the panorama of the screen that waits for one.
+    pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32), over_world: bool) {
+        // The same shade as behind the menus (`consent_*`, run 52332162985); the renderer blurs
+        // the world. The panorama is as bright as behind the screens beside it (`gap_pack`, run
+        // 52337857893), and there the waiting screen has drawn the shade already.
+        if over_world {
+            Pause::draw_shade(ui);
+        }
         let (w, h) = ui.size();
         let room = (w - 50.0).max(100.0);
         let title = Line::plain(ui, self.title().to_owned());
@@ -1862,6 +1867,18 @@ mod tests {
             assert_eq!((first.x, first.y), (xs[2], row), "{name}");
             assert_eq!((second.x, second.y), (xs[2] + 154.0, row), "{name}");
         }
+    }
+
+    #[test]
+    fn the_question_darkens_the_world_but_not_the_panorama() {
+        let consent = Consent::new(offer(false, None), &Lang::new());
+        let quads = |over_world| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            consent.draw(&mut ui, (0.0, 0.0), over_world);
+            ui.vertex_count() / 4
+        };
+        assert_eq!(quads(true), quads(false) + 1);
     }
 
     fn text_of(consent: &Consent) -> String {

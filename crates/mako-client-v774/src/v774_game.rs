@@ -8338,7 +8338,7 @@ impl Game {
                 screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
             }
             if let Some(consent) = &self.consent {
-                consent.draw(ui, cursor);
+                consent.draw(ui, cursor, !self.loading.is_open());
             }
             // A screen the server or a death opened takes the menu's place.
             if (self.death.screen_open() || self.inventory_open || self.server_screens.is_open())
