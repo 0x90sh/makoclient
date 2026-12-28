@@ -179,6 +179,12 @@ fn motion(image: &Image, animation: &Value) -> Option<Motion> {
             .map(|index| (index, usual))
             .collect(),
     };
+    // One step alone does not move, and then it is the first frame of the file that shows, whichever
+    // the step names (`{"frames": [1]}` in runs 52212135877 and 52213793811).
+    let steps = match steps[..] {
+        [(_, time)] => vec![(0, time)],
+        _ => steps,
+    };
     let mut used: Vec<u64> = steps.iter().map(|&(index, _)| index).collect();
     used.sort_unstable();
     used.dedup();
@@ -264,9 +270,13 @@ mod tests {
         assert_eq!(given.frames.len(), 2, "only what is shown");
         assert_eq!(start(&given.frames[1]), [0, 20]);
 
-        let columns = json!({"width": 4, "height": 4, "frames": [3]});
+        let columns = json!({"width": 4, "height": 4, "frames": [3, 0]});
         let columns = motion(&strip, &columns).unwrap();
-        assert_eq!(start(&columns.frames[0]), [4, 4]);
+        assert_eq!(columns.order, [(1, 1), (0, 1)]);
+        assert_eq!(start(&columns.frames[1]), [4, 4]);
+
+        let alone = motion(&strip, &json!({"frames": [2]})).unwrap();
+        assert_eq!((alone.order.len(), start(&alone.frames[0])), (1, [0, 0]));
         assert!(motion(&strip, &json!({"frames": [9]})).is_none());
         assert!(motion(&strip, &json!({"width": 64})).is_none());
     }
