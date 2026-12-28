@@ -1,0 +1,102 @@
+{
+ "name": "ms_spawners_active",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    8,
+    6
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    6,
+    1
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 600
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "difficulty hard",
+    "effect give @p minecraft:resistance 1000 4 true",
+    "effect give @p minecraft:regeneration 1000 4 true",
+    "effect give @p minecraft:fire_resistance 1000 0 true"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "setblock -4 4 9 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 0 4 9 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 4 4 9 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock -4 4 -9 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 0 4 -9 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 4 4 -9 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "gamemode survival @p"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

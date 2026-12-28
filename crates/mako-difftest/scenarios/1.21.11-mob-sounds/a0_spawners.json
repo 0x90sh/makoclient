@@ -1,0 +1,81 @@
+{
+ "name": "ms_spawners",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "setblock -6 4 6 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock -3 4 6 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 0 4 6 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 3 4 6 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 6 4 6 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock -6 4 -6 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock -3 4 -6 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 0 4 -6 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 3 4 -6 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock 6 4 -6 minecraft:trial_spawner[ominous=true]{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}",
+    "setblock -6 4 0 minecraft:trial_spawner",
+    "setblock -8 4 0 minecraft:trial_spawner",
+    "setblock 0 4 15 minecraft:trial_spawner{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "setblock 2 4 2 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\"}}",
+    "setblock -2 4 2 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\"}}",
+    "setblock 8 4 3 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\"}}",
+    "setblock 8 4 -3 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\"}}",
+    "setblock 2 4 -2 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}",
+    "setblock -2 4 -2 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}",
+    "setblock -10 4 3 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}",
+    "setblock -10 4 -3 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

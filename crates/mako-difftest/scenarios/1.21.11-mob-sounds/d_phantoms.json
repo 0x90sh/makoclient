@@ -1,0 +1,62 @@
+{
+ "name": "ms_phantoms",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 400
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:phantom 6 8 0 {NoAI:1b}",
+    "summon minecraft:phantom -6 8 0 {NoAI:1b}",
+    "summon minecraft:phantom 0 8 6 {NoAI:1b}",
+    "summon minecraft:phantom 0 8 -6 {NoAI:1b}",
+    "summon minecraft:phantom 5 8 5 {NoAI:1b}",
+    "summon minecraft:phantom 9.5 8 0.5 {NoAI:1b,Silent:1b}",
+    "summon minecraft:phantom 0.5 8 12.5 {NoAI:1b,size:6}"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

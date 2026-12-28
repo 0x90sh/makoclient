@@ -1,0 +1,83 @@
+{
+ "name": "ms_ghast_ride",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30
+  },
+  {
+   "ticks": 150,
+   "keys": "W"
+  },
+  {
+   "ticks": 60
+  },
+  {
+   "ticks": 60,
+   "keys": "J"
+  },
+  {
+   "ticks": 60
+  },
+  {
+   "ticks": 3,
+   "keys": "N"
+  },
+  {
+   "ticks": 40
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:happy_ghast 0.5 4 5 {Tags:[t],PersistenceRequired:1b,equipment:{body:{id:white_harness,count:1}}}"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "ride @p mount @e[tag=t,limit=1]"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

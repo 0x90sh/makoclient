@@ -1,0 +1,90 @@
+{
+ "name": "ms_nautilus_ride",
+ "start": {
+  "x": 0.5,
+  "y": -4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    -8,
+    -4
+   ],
+   "to": [
+    6,
+    3,
+    90
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -5,
+    -7,
+    -3
+   ],
+   "to": [
+    5,
+    2,
+    89
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30
+  },
+  {
+   "ticks": 150,
+   "keys": "W"
+  },
+  {
+   "ticks": 60
+  },
+  {
+   "ticks": 3,
+   "keys": "N"
+  },
+  {
+   "ticks": 40
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p",
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:nautilus 0.5 -4 3 {Tags:[t],Tame:1b,PersistenceRequired:1b,equipment:{saddle:{id:saddle,count:1}}}"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "ride @p mount @e[tag=t,limit=1]"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

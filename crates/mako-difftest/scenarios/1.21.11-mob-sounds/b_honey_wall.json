@@ -1,0 +1,85 @@
+{
+ "name": "ms_honey_wall",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -1,
+    3,
+    6
+   ],
+   "to": [
+    1,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    150,
+    8
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 1200,
+   "keys": "W"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:resistance 1000 4 true"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "tp @p 0.5 148 7.6 0 0"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": false,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

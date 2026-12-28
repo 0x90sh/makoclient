@@ -1,0 +1,131 @@
+{
+ "name": "ms_bees",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -9
+   ],
+   "to": [
+    9,
+    12,
+    9
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    11,
+    8
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    4,
+    -6
+   ],
+   "state": "minecraft:poppy"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    4,
+    6
+   ],
+   "state": "minecraft:poppy"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    -6,
+    4,
+    6
+   ],
+   "state": "minecraft:dandelion"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:bee 4 6 4",
+    "summon minecraft:bee -4 6 4",
+    "summon minecraft:bee 4 6 -4",
+    "summon minecraft:bee -4 6 -4 {Age:-24000}",
+    "summon minecraft:bee 0 6 6 {Silent:1b}"
+   ]
+  },
+  {
+   "tick": 450,
+   "commands": [
+    "execute as @e[type=minecraft:bee] run data merge entity @s {anger_end_time:1000000000L}"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

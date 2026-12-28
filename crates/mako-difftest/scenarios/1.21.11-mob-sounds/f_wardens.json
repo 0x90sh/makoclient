@@ -1,0 +1,182 @@
+{
+ "name": "ms_wardens",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -2
+   ],
+   "to": [
+    12,
+    8,
+    2
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    9,
+    4,
+    -1
+   ],
+   "to": [
+    11,
+    7,
+    1
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    -2
+   ],
+   "to": [
+    -8,
+    8,
+    2
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -11,
+    4,
+    -1
+   ],
+   "to": [
+    -9,
+    7,
+    1
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    8,
+    12
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    1,
+    7,
+    11
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -12
+   ],
+   "to": [
+    2,
+    8,
+    -8
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -11
+   ],
+   "to": [
+    1,
+    7,
+    -9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -14
+   ],
+   "to": [
+    -14,
+    6,
+    -14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 620
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:villager -11.5 4 -11.5 {NoAI:1b,Invulnerable:1b,UUID:[I;1,2,3,4]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:warden 10.5 4 0.5 {anger:{suspects:[{anger:30,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden -10.5 4 0.5 {anger:{suspects:[{anger:60,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 0.5 4 10.5 {anger:{suspects:[{anger:100,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 0.5 4 -10.5 {anger:{suspects:[{anger:149,uuid:[I;1,2,3,4]}]}}"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

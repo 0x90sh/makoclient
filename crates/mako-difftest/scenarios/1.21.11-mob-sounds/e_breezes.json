@@ -1,0 +1,89 @@
+{
+ "name": "ms_breezes",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -4
+   ],
+   "to": [
+    14,
+    8,
+    4
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    9,
+    4,
+    -3
+   ],
+   "to": [
+    13,
+    7,
+    3
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 800
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:breeze -6.5 4 0.5 {NoAI:1b}",
+    "summon minecraft:breeze 0.5 4 6.5 {NoAI:1b}",
+    "summon minecraft:breeze 0.5 4 -6.5 {NoAI:1b}",
+    "summon minecraft:breeze 5.5 4 5.5 {NoAI:1b}",
+    "summon minecraft:breeze -5.5 4 5.5 {NoAI:1b}",
+    "summon minecraft:breeze 5.5 4 -5.5 {NoAI:1b}",
+    "summon minecraft:breeze -9.5 4 0.5 {NoAI:1b,Silent:1b}",
+    "summon minecraft:breeze 11.5 4 0.5"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}

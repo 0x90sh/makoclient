@@ -1,0 +1,63 @@
+{
+ "name": "ms_sniffers",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    2,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:moss_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2600
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:sniffer 6.5 4 0.5",
+    "summon minecraft:sniffer -6.5 4 0.5",
+    "summon minecraft:sniffer 0.5 4 6.5",
+    "summon minecraft:sniffer 0.5 4 -6.5",
+    "summon minecraft:sniffer 5.5 4 5.5",
+    "summon minecraft:sniffer -5.5 4 5.5",
+    "summon minecraft:sniffer 5.5 4 -5.5",
+    "summon minecraft:sniffer -5.5 4 -5.5"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "difficulty normal"
+ ]
+}
