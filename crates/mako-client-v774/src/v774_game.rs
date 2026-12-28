@@ -3068,12 +3068,17 @@ impl Game {
     /// Turns the view by the mouse motion since the last call. Runs once a frame, before its
     /// ticks, and ahead of a click that aims at once.
     fn apply_look(&mut self) {
+        if self.grabbed && !self.screen_wants_mouse() {
+            self.turn_view();
+        } else {
+            self.look.clear();
+        }
+    }
+
+    fn turn_view(&mut self) {
         let Some((dx, dy)) = self.look.take() else {
             return;
         };
-        if !self.grabbed || self.screen_wants_mouse() {
-            return;
-        }
         if self.freecam {
             self.camera.rotate(dx as f32, dy as f32);
         } else {
@@ -3089,6 +3094,11 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        // The motion before a screen opens still turns the view (`open_inventory`, `open_chat` in
+        // `1.21.11-mouse-look`).
+        if self.grabbed && !grab {
+            self.turn_view();
+        }
         self.look.clear();
         if grab {
             self.set_fullscreen(self.options.fullscreen);

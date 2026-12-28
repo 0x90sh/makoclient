@@ -12,13 +12,17 @@ use crate::game_options::GameOptions;
 use crate::keybinds::{Action, Bind, KeyBinds};
 use crate::v774_settings::{ModernBind, Setting};
 
-// Vanilla look scale: (sensitivity * 0.6 + 0.2)^3 * 8, times 0.15 degrees per pixel.
+// Vanilla look scale: (sensitivity * 0.6 + 0.2)^3 * 8, times 0.15 degrees per pixel. The real client
+// widens these two from single precision and works in double precision up to the last step
+// (`1.21.11-mouse-look`: any other mix misses the last bits of the look in some frames).
+const SENSITIVITY_FACTOR: f64 = 0.6f32 as f64;
+const SENSITIVITY_BASE: f64 = 0.2f32 as f64;
 const DEGREES_PER_UNIT: f32 = 0.15;
 
 #[derive(Debug, Clone)]
 pub struct Controls {
     binds: KeyBinds,
-    sensitivity: f32,
+    sensitivity: f64,
     invert: bool,
     invert_x: bool,
     toggle_sneak: bool,
@@ -66,7 +70,7 @@ impl Controls {
 
     pub fn apply_options(&mut self, options: &GameOptions) {
         self.binds = options.keys.clone();
-        self.sensitivity = options.sensitivity;
+        self.sensitivity = as_written(options.sensitivity);
         self.invert = options.invert_mouse;
         self.invert_x = options.modern.on(Setting::InvertMouseX);
         self.toggle_sneak = options.modern.on(Setting::ToggleCrouch);
@@ -222,18 +226,23 @@ impl Controls {
         self.sprint_key
     }
 
-    pub fn degrees_per_pixel(&self) -> f32 {
-        let f = self.sensitivity * 0.6 + 0.2;
-        f * f * f * 8.0 * DEGREES_PER_UNIT
-    }
-
     /// Yaw and pitch change in degrees for a raw mouse movement in pixels.
     pub fn look(&self, dx: f64, dy: f64) -> (f32, f32) {
-        let scale = self.degrees_per_pixel();
+        let f = self.sensitivity * SENSITIVITY_FACTOR + SENSITIVITY_BASE;
+        let units = f * f * f * 8.0;
         let dy = if self.invert { -dy } else { dy };
         let dx = if self.invert_x { -dx } else { dx };
-        (dx as f32 * scale, dy as f32 * scale)
+        (
+            (dx * units) as f32 * DEGREES_PER_UNIT,
+            (dy * units) as f32 * DEGREES_PER_UNIT,
+        )
     }
+}
+
+/// The number the options file has for this value: 0.73, not the 0.7300000190734863 the single
+/// precision holds.
+fn as_written(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
 }
 
 /// How far one wheel event of `lines` turns a list or a page. Discrete Scrolling counts any
@@ -439,7 +448,6 @@ mod tests {
     #[test]
     fn default_sensitivity_matches_vanilla() {
         let c = controls();
-        assert!((c.degrees_per_pixel() - 0.15).abs() < 1e-6);
         assert_eq!(c.look(10.0, 4.0), (1.5, 0.6));
     }
 
