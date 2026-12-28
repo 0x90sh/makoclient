@@ -6,7 +6,10 @@
 //! ("Debug screen").
 
 use mako_audio::MAX_VOICES;
-use mako_world_v774::{Section, World};
+use mako_physics_v774::BlockPhysicsTable;
+use mako_world_v774::{BlockRegistry, Section, World};
+
+use crate::v774_weather::stops_rain;
 
 /// `C: 18/26136 (s) D: 16, pC: 000, pU: 00, aB: 04`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -182,6 +185,22 @@ pub struct Counted {
     pub floor: bool,
     pub motion: bool,
     pub leaves: bool,
+}
+
+impl Counted {
+    pub fn of(registry: &BlockRegistry, table: &BlockPhysicsTable, state: u32) -> Self {
+        let motion = stops_rain(table.get(registry, state).kind);
+        let wet = !table.fluid(registry, state).is_empty()
+            || registry.block_name(state) == Some("minecraft:lava");
+        Self {
+            surface: !registry.is_air(state),
+            floor: motion && !wet,
+            motion,
+            leaves: registry
+                .block_name(state)
+                .is_some_and(|name| name.ends_with("_leaves")),
+        }
+    }
 }
 
 impl Heights {

@@ -3187,6 +3187,11 @@ impl LocalPlayer {
         dig::destroy_progress(tool, &block, Some(&view.world.registries), &state)
     }
 
+    /// The block that carries the player, `None` in the air.
+    pub fn supporting_block(&self) -> Option<[i32; 3]> {
+        self.player.main_support.filter(|_| self.positioned)
+    }
+
     pub fn crosshair_hit(&self, world: &impl CollisionWorld) -> Option<BlockHit> {
         self.look_ray(world, self.player.attributes.block_interaction_range)
     }

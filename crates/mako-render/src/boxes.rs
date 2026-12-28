@@ -118,6 +118,17 @@ impl Boxes {
         }
     }
 
+    /// A flat face of any place and slant, without shade.
+    pub fn quad(&mut self, corners: [Vec3; 4], color: Color) {
+        if !corners.iter().all(|p| p.is_finite()) {
+            return;
+        }
+        self.vertices.extend(corners.map(|p| BoxVertex {
+            pos: p.to_array(),
+            color,
+        }));
+    }
+
     fn outline(&mut self, min: Vec3, max: Vec3, color: Color) {
         let e = Vec3::splat(EDGE);
         for (a, b) in edges(min, max) {

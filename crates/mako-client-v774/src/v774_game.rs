@@ -91,6 +91,7 @@ use crate::v774_debug_counts::{
 };
 use crate::v774_debug_fluid::{LookedFluid, WithFluids};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
+use crate::v774_debug_shapes;
 use crate::v774_debug_world;
 use crate::v774_demo;
 use crate::v774_dialog::Dialogs;
@@ -145,7 +146,7 @@ use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
-use crate::v774_weather::{Weather, stops_rain};
+use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -1156,6 +1157,7 @@ pub struct Game {
     own_break: Option<([i32; 3], Instant)>,
     hit_ticks: u32,
     debug: DebugScreen,
+    height_marks: v774_debug_shapes::HeightMarks,
     hand: Hand,
     effects: Effects,
     /// The noises of this tick, on their way to the sound engine.
@@ -1558,6 +1560,7 @@ impl Game {
             own_break: None,
             hit_ticks: 0,
             debug: DebugScreen::default(),
+            height_marks: Default::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
             block_noises: Vec::new(),
@@ -6419,6 +6422,26 @@ impl Game {
                 let feet = self.local.position();
                 v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
             }
+            let drawn = |entry| self.debug.on(entry, reduced);
+            let (registry, table) = (&self.assets.registry, &self.assets.physics);
+            let collider = WorldCollider::new(&self.world, registry).with_table(table);
+            if drawn(DebugEntry::VisualizeHeightmap) {
+                let rule = |state| Counted::of(registry, table, state);
+                self.height_marks.draw(boxes, &lines, &self.world, rule);
+            } else {
+                self.height_marks.clear();
+            }
+            if drawn(DebugEntry::CollisionBoxes) {
+                v774_debug_shapes::collision_boxes(boxes, &lines, &collider);
+            }
+            if drawn(DebugEntry::EntitySupportingBlocks)
+                && let Some(block) = self.local.supporting_block()
+            {
+                v774_debug_shapes::supporting_block(boxes, &lines, &collider, block);
+            }
+            if drawn(DebugEntry::SolidFaces) {
+                v774_debug_shapes::solid_faces(boxes, &lines, &self.world, registry);
+            }
             for (slot, image) in self.entities.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -9731,17 +9754,7 @@ impl Game {
             .then(|| {
                 let (registry, table) = (&self.assets.registry, &self.assets.physics);
                 Heights::of(&self.world, x, z, |state| {
-                    let motion = stops_rain(table.get(registry, state).kind);
-                    let wet = !table.fluid(registry, state).is_empty()
-                        || registry.block_name(state) == Some("minecraft:lava");
-                    Counted {
-                        surface: !registry.is_air(state),
-                        floor: motion && !wet,
-                        motion,
-                        leaves: registry
-                            .block_name(state)
-                            .is_some_and(|name| name.ends_with("_leaves")),
-                    }
+                    Counted::of(registry, table, state)
                 })
             })
             .flatten();
