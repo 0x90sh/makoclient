@@ -27,7 +27,7 @@ use mako_protocol::v774::slot::clientbound::{
 use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, bundle};
-use serde_json::Value;
+use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -334,6 +334,8 @@ struct Player<'a> {
     /// The menu slot under the mouse, which only a move changes.
     pointer: Option<i16>,
     last_press: Option<(i16, i8)>,
+    /// Where the last move of the mouse went in the own inventory.
+    mouse: Value,
     /// What the real client sends a tick after the move that caused it.
     later: Vec<Sent>,
     is_creative: bool,
@@ -468,6 +470,19 @@ impl Player<'_> {
             select(&mut out, None, left);
             return Ok(out);
         }
+        // The button alone, through the game's own mouse handler, where the mouse is. Two on one
+        // slot are a double click in every scene that has them.
+        for (list, mouse) in [("buttons_press", "press"), ("buttons_lift", "release")] {
+            if let Some(button) = ui[list][0].as_i64() {
+                let (x, y) = (&self.mouse["x"], &self.mouse["y"]);
+                let event =
+                    json!({"mouse": mouse, "x": x, "y": y, "button": button, "double": true});
+                return self.act_survival(&event);
+            }
+        }
+        if ui["mouse"].as_str() == Some("move") {
+            self.mouse = ui.clone();
+        }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
         let point = match ui["slot"].as_i64() {
             Some(slot) => slot_point(slot).ok_or("no such slot")?,
@@ -592,7 +607,7 @@ fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
 #[test]
 fn clicks_on_bare_panel_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(PANEL_SET)?;
-    assert!(scenarios == 5 && packets > 60, "{scenarios} {packets}");
+    assert!(scenarios == 6 && packets > 90, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -635,6 +650,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         survival: None,
         pointer: None,
         last_press: None,
+        mouse: Value::Null,
         later: Vec::new(),
         is_creative: true,
         operator: false,
@@ -759,6 +775,7 @@ fn stacks_of_the_operator_tab_carry_their_state() -> Result {
         survival: None,
         pointer: None,
         last_press: None,
+        mouse: Value::Null,
         later: Vec::new(),
         is_creative: true,
         operator: true,
