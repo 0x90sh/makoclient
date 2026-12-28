@@ -1,0 +1,171 @@
+{
+ "name": "00_levels_bright",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 1.0,
+ "harness_view_distance": 16,
+ "creative": true,
+ "options": {
+  "gamma": 1.0
+ },
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -3
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    12,
+    -3
+   ],
+   "to": [
+    10,
+    12,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -3
+   ],
+   "to": [
+    -10,
+    11,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -3
+   ],
+   "to": [
+    10,
+    11,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -3
+   ],
+   "to": [
+    10,
+    11,
+    -3
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    9
+   ],
+   "to": [
+    9,
+    11,
+    9
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    6,
+    8
+   ],
+   "to": [
+    -8,
+    6,
+    8
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "summon minecraft:wither 0.5 20 -30 {NoAI:1b,Invulnerable:1b,Silent:1b}"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "off"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "on"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
