@@ -1,0 +1,83 @@
+{
+ "name": "item_shadow_heights",
+ "creative": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item -3.5 4 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item -2.5 4.25 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item -1.5 4.5 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item -0.5 4.75 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item 0.5 5.0 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item 1.5 5.25 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item 2.5 5.5 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item 3.5 6.0 4.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1}}",
+    "summon minecraft:item -3.0 4 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item -2.0 4.5 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item -1.0 5.0 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item 0.0 5.5 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item 1.0 6.0 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item 2.0 7.0 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item 3.0 8.0 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item 4.0 10.0 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
