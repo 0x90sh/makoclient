@@ -148,11 +148,12 @@ impl Overlay {
 }
 
 /// The bar's left edge, top and width: as wide as the screen is high, at most three quarters of
-/// its width, centred, and a sixth of the height and 6 more above the bottom.
+/// its width, and a sixth of the height and 6 more above the bottom. It reaches as far to the left
+/// of the middle as to the right (374 wide in a window of 500 x 900, run 52332162985).
 fn bar_box((w, h): (f32, f32)) -> (f32, f32, f32) {
-    let width = h.min((w * 3.0 / 4.0).floor());
-    let left = (w / 2.0).floor() - (width / 2.0).floor();
-    (left, h - (h / 6.0).floor() - 6.0, width)
+    let half = (h.min((w * 3.0 / 4.0).floor()) / 2.0).floor();
+    let left = (w / 2.0).floor() - half;
+    (left, h - (h / 6.0).floor() - 6.0, 2.0 * half)
 }
 
 #[cfg(test)]
@@ -213,6 +214,8 @@ mod tests {
             ((640.0, 360.0), (140.0, 294.0, 360.0)),
             ((320.0, 240.0), (40.0, 194.0, 240.0)),
             ((320.0, 480.0), (40.0, 394.0, 240.0)),
+            ((500.0, 900.0), (63.0, 744.0, 374.0)),
+            ((640.0, 500.0), (80.0, 411.0, 480.0)),
             ((400.0, 500.0), (50.0, 411.0, 300.0)),
         ] {
             assert_eq!(bar_box(screen), bar);
