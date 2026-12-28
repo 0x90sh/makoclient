@@ -3581,6 +3581,7 @@ mod tests {
     fn a_word_longer_than_a_row_starts_in_a_row_of_its_own() {
         const WHITE: u32 = 0xffffff;
         const RED: u32 = 0xff5555;
+        const AQUA: u32 = 0x55ffff;
         let a = |count: usize| "a".repeat(count);
         let mut ui = Ui::new();
         let width = ui.text_width(&a(53), TEXT_SIZE, Weight::Regular) + 1.0;
@@ -3692,15 +3693,17 @@ mod tests {
         );
         assert_eq!(
             rows(&[
-                (&format!("{} aaa", a(45)), WHITE),
-                ("aaaa", RED),
+                (&format!("{} bbb", a(45)), WHITE),
+                ("cccc", RED),
+                ("dddd", AQUA),
                 (" end", WHITE)
             ]),
             [
                 vec![(a(45), WHITE)],
                 vec![
-                    (" aaa".to_string(), WHITE),
-                    ("aaaa".to_string(), RED),
+                    (" bbb".to_string(), WHITE),
+                    ("cccc".to_string(), RED),
+                    ("dddd".to_string(), AQUA),
                     (" end".to_string(), WHITE)
                 ],
             ]
