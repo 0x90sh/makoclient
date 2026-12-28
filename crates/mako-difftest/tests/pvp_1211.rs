@@ -157,6 +157,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (912, "minecraft:wooden_shovel", shovel),
         (913, "minecraft:wooden_pickaxe", speed(2.0)),
         (934, "minecraft:iron_axe", json!({})),
+        (931, "minecraft:iron_sword", no_creative()),
         (936, "minecraft:diamond_sword", no_creative()),
         (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
@@ -581,6 +582,9 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
+        if let PlayEvent::EntityMotion(motion) = &event {
+            self.world.entities.set_velocity(motion);
+        }
         let consumed = self.local.apply_event(&event, &mut self.out);
         self.local.commit_spent(&mut self.world);
         if consumed {
@@ -603,9 +607,6 @@ impl Game {
             }
             PlayEvent::RotateHead(p) => {
                 entities.rotate_head(&p);
-            }
-            PlayEvent::EntityMotion(p) => {
-                entities.set_velocity(&p);
             }
             PlayEvent::SyncEntityPosition(p) => {
                 entities.sync_position(&p);
