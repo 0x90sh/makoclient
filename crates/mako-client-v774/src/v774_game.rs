@@ -12257,9 +12257,30 @@ fn block_entity_sprite(
         shape_of(short_name, properties)
     }?;
     let path = format!("assets/minecraft/textures/{}.png", shape.texture);
-    let image = decode_png(&jar.read(&path).ok()?).ok()?;
-    held_shape(&shape, &image)
+    let mut image = decode_png(&jar.read(&path).ok()?).ok()?;
+    let hangs = short_name.ends_with("_hanging_sign");
+    if hangs {
+        for texel in image.rgba.as_chunks_mut::<4>().0 {
+            [texel[0], texel[1], texel[2]] = DISPLAYED_HANGING_SIGN;
+        }
+    }
+    let mut sprite = held_shape(&shape, &image)?;
+    if hangs {
+        sprite.special = Some(mako_assets::SpecialItem {
+            kind: entities::dropped::UNLIT.to_string(),
+            ground: Default::default(),
+            fixed: Default::default(),
+            gui: Default::default(),
+            on_shelf: Default::default(),
+        });
+    }
+    Some(sprite)
 }
+
+/// What the real client draws every hanging sign in a block display in, whatever its wood, the hour
+/// and the brightness the display was given (`1.21.11-shots-displays5`, oracle run 52351350761:
+/// twelve signs, at noon and at night).
+const DISPLAYED_HANGING_SIGN: [u8; 3] = [10, 0, 0];
 
 /// `shape` as a held model, its texture at the top left of the model's own atlas.
 fn held_shape(

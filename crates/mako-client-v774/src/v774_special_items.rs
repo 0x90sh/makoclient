@@ -104,7 +104,7 @@ pub fn displayed_look(block: &str) -> Option<String> {
         let colour = colour.strip_suffix("_wall").unwrap_or(colour);
         return Some(format!("{colour}_banner"));
     }
-    if block.ends_with("_head") || block.ends_with("_skull") {
+    if block != "piston_head" && (block.ends_with("_head") || block.ends_with("_skull")) {
         return Some(block.replace("_wall_", "_"));
     }
     (block.ends_with("copper_golem_statue")).then(|| format!("{block}{POSE}standing"))

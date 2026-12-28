@@ -204,6 +204,8 @@ pub type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
 
 /// The display contexts of an item display, 0 (none) to 9 (on a shelf).
 const CONTEXTS: usize = 10;
+/// The special kind of a model that no light changes.
+pub(crate) const UNLIT: &str = "unlit";
 const GROUND: u8 = 7;
 const FIXED: u8 = 8;
 
@@ -214,6 +216,8 @@ struct Baked {
     item: Option<Item>,
     skull: Option<HeadKind>,
     trident: bool,
+    /// No light changes it and no side is darker.
+    unlit: bool,
     /// [`context_matrix`] of every display context.
     contexts: [Mat4; CONTEXTS],
     /// [`held_matrix`] against the right and the left arm.
@@ -242,6 +246,7 @@ impl Baked {
             key: key.into(),
             skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
             trident: special.is_some_and(|special| special.kind == "trident"),
+            unlit: special.is_some_and(|special| special.kind == UNLIT),
             contexts: std::array::from_fn(|context| {
                 known.map_or(Mat4::IDENTITY, |sprite| {
                     context_matrix(sprite, context as u8)
@@ -636,6 +641,15 @@ impl DroppedItems {
             && baked.in_view(&pose, self.viewer)
         {
             push_quads(baked, item, pose, sides, self.viewer, &mut self.quads);
+            let brightness = if baked.unlit {
+                mesh.set_light_tint(None);
+                for quad in &mut self.quads {
+                    quad.normal = Vec3::Y;
+                }
+                1.0
+            } else {
+                brightness
+            };
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
