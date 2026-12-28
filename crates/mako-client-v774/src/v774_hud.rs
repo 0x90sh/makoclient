@@ -15,7 +15,7 @@ pub mod item_bars;
 pub use item_bars::ItemBar;
 
 use crate::v774_chat::{FlatSpan, spans_width};
-use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
+use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite, digits};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::{draw_spans, team_rgb};
 use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
@@ -47,17 +47,18 @@ fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
     if level <= 0 {
         return;
     }
-    let text = level.to_string();
-    let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
+    let mut buf = [0u8; 12];
+    let text = digits(level, &mut buf);
+    let advance = ui.text_width(text, COUNT_SIZE, Weight::Regular);
     let [tx, ty] = level_origin(width, height, advance);
     // A black outline one pixel to each side, no drop shadow.
     for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-        ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+        ui.text(tx + dx, ty + dy, text, COUNT_SIZE, Weight::Regular, rgb(0));
     }
     ui.text(
         tx,
         ty,
-        &text,
+        text,
         COUNT_SIZE,
         Weight::Regular,
         rgb(XP_LEVEL_GREEN),
@@ -130,8 +131,8 @@ const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
-pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
-pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.8);
+pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 42.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -222,6 +223,7 @@ pub fn slot_icon(
         return SlotIcon::EMPTY;
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
         .or_else(|| state_slot_icon(slot, lookups, resolve))
@@ -237,12 +239,15 @@ pub fn slot_icon(
 /// its glint override is on, or it is an item that always glints.
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
+    let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
     for component in &slot.added {
         match component {
             DataComponent::EnchantmentGlintOverride(on) => return *on,
             DataComponent::Enchantments(list) | DataComponent::StoredEnchantments(list) => {
                 glint = Some(glint.unwrap_or(false) || !list.is_empty());
             }
+            // Real frames `lodestones-*` of oracle run 52139258582.
+            DataComponent::LodestoneTracker(_) if compass => glint = Some(true),
             _ => {}
         }
     }
@@ -288,6 +293,51 @@ fn state_slot_icon(
     ))
 }
 
+/// A player head with a profile is asked for as `minecraft:player_head` and `|texture:<path>` for a
+/// texture of its own, which counts first, `|head:<index>:<textures>` for the value of the profile's
+/// `textures` property and the default skin that stands in for it, or `|skin:<index>` for one of the
+/// default skins.
+fn head_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use crate::v774_game::entities::{default_skin_index, default_skin_index_of};
+    use mako_protocol::v774::slot::ProfileKind;
+    const STEVE: usize = 15;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:player_head" {
+        return None;
+    }
+    let profile = slot.added.iter().find_map(|c| match c {
+        DataComponent::Profile(profile) => Some(profile),
+        _ => None,
+    })?;
+    let (uuid, properties) = match &profile.profile {
+        ProfileKind::Partial {
+            uuid, properties, ..
+        } => (*uuid, properties),
+        ProfileKind::Complete {
+            uuid, properties, ..
+        } => (Some(*uuid), properties),
+    };
+    let own = profile.skin_patch.body.as_deref();
+    let default = own.and_then(default_skin_index_of);
+    if let Some(path) = own.filter(|_| default.is_none()) {
+        let rest = format_args!("|texture:{path}");
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let textures = properties.iter().find(|p| p.name == "textures");
+    if let Some(textures) = textures.filter(|_| default.is_none()) {
+        let index = uuid.map_or(STEVE, default_skin_index);
+        let rest = format_args!("|head:{index}:{}", textures.value);
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let index = default.or_else(|| uuid.map(default_skin_index))?;
+    let rest = format_args!("|skin:{index}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
+}
+
 /// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
 /// buffer.
 fn keyed_icon(
@@ -315,16 +365,26 @@ fn keyed_icon(
 }
 
 /// A potion, tipped arrow or piece of dyed leather is asked for as `minecraft:potion|tint:RRGGBB`, so
-/// it shows the colour of its effects or its dye.
+/// it shows the colour of its effects or its dye; armour with a trim with its material; a loaded
+/// crossbow under the name of its model.
 fn coloured_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
     let name = lookups.item_name(slot.item_id)?;
-    let color = crate::v774_hand::stack_colour(name, slot, lookups)?;
-    let rest = format_args!("|tint:{color:06x}");
-    Some(keyed_icon(name, rest, slot.count, resolve))
+    let model = crate::v774_hand::state_model(name, slot, |id| lookups.item_name(id));
+    let look = crate::v774_hand::StackLook::of(name, slot, lookups);
+    if model.is_none() && look.is_plain() {
+        return None;
+    }
+    let model = model.unwrap_or(name);
+    Some(keyed_icon(
+        model,
+        format_args!("{look}"),
+        slot.count,
+        resolve,
+    ))
 }
 
 thread_local! {
@@ -391,16 +451,20 @@ fn lodestone_slot_icon(
     if name != "minecraft:compass" {
         return None;
     }
-    let target = slot.added.iter().find_map(|c| match c {
-        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+    let tracker = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => Some(tracker),
         _ => None,
     })?;
-    let at = target.block_pos();
+    // A lodestone that is gone leaves a tracker without a target: a needle that is lost.
+    let (dimension, x, z) = tracker.target.as_ref().map_or(("none", 0, 0), |target| {
+        let at = target.block_pos();
+        (target.dimension.as_str(), at.x, at.z)
+    });
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        let _ = write!(key, "|lode:{dimension}:{x}:{z}");
         resolve.icon(&key)
     })?;
     Some(SlotIcon {
@@ -513,7 +577,8 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
     }
     item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
-        draw_count(ui, x, y, &icon.count.to_string(), 1.0);
+        let mut buf = [0u8; 12];
+        draw_count(ui, x, y, digits(icon.count, &mut buf), 1.0);
     }
 }
 
@@ -2915,6 +2980,63 @@ mod tests {
         }
     }
 
+    /// Oracle runs 52172422578 (`heads_both`) and 52142511949 (`heads`).
+    #[test]
+    fn a_head_wears_its_own_texture_before_the_skin_of_its_profile() {
+        use mako_protocol::v774::login::ProfileProperty;
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ProfileKind, ResolvableProfile};
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:player_head": {}}"#).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &["minecraft:player_head".to_string()]);
+        let asked = |body: Option<&str>, value: Option<&str>, uuid| {
+            let property = |value: &str| ProfileProperty {
+                name: "textures".into(),
+                value: value.into(),
+                signature: None,
+            };
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: value.map(property).into_iter().collect(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let slot = Slot {
+                count: 1,
+                item_id: 0,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                removed: Vec::new(),
+            };
+            let mut asked = String::new();
+            let _ = slot_icon(&slot, &lookups, &items, &mut |name: &str| {
+                asked = name.to_string();
+                None
+            });
+            asked
+                .trim_start_matches("minecraft:player_head")
+                .to_string()
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(asked(alex, Some("dmFsdWU="), Some(5)), "|skin:0");
+        assert_eq!(asked(alex, None, Some(5)), "|skin:0");
+        assert_eq!(
+            asked(
+                Some("minecraft:block/gold_block"),
+                Some("dmFsdWU="),
+                Some(5)
+            ),
+            "|texture:minecraft:block/gold_block"
+        );
+        assert_eq!(asked(None, Some("dmFsdWU="), Some(5)), "|head:5:dmFsdWU=");
+        assert_eq!(asked(None, Some("dmFsdWU="), None), "|head:15:dmFsdWU=");
+        assert_eq!(asked(None, None, Some(5)), "|skin:5");
+        assert_eq!(asked(None, None, None), "");
+    }
+
     #[test]
     fn icons_resolve_names_from_the_network_then_the_items_report() {
         let report = br#"{"minecraft:stone": {}, "minecraft:dirt": {}, "minecraft:snowball": {}}"#;
@@ -2976,6 +3098,92 @@ mod tests {
         assert_eq!(unknown.slot, None);
         assert_eq!(unknown.rgb, color_of(&50_i32.to_le_bytes()));
         assert_eq!(asked, vec!["minecraft:dirt".to_string()]);
+    }
+
+    /// The pictures of the real slots, frames and the inventory (`1.21.11-use-icons`, `static` and
+    /// `frames`, oracle run 52168178421).
+    #[test]
+    fn a_slot_shows_the_state_of_its_stack() {
+        let mut lookups = RegistryLookups::empty();
+        let names = [
+            "air",
+            "crossbow",
+            "arrow",
+            "firework_rocket",
+            "elytra",
+            "wolf_armor",
+            "shield",
+            "trident",
+            "spyglass",
+            "iron_boots",
+            "leather_boots",
+        ];
+        let names: Vec<String> = names.map(|name| format!("minecraft:{name}")).into();
+        lookups.set_names("minecraft:item", &names);
+        let id = |name: &str| names.iter().position(|n| n[10..] == *name).unwrap() as i32;
+        let items = ItemRegistry::empty();
+        let stack = |name: &str, added: Vec<DataComponent>| Slot {
+            item_id: id(name),
+            count: 1,
+            added,
+            ..Slot::default()
+        };
+        let charge = |with: Option<&str>| {
+            let stacks = with.map(|name| stack(name, Vec::new()));
+            vec![DataComponent::ChargedProjectiles(
+                stacks.into_iter().collect(),
+            )]
+        };
+        lookups.set_names("minecraft:trim_material", &["minecraft:quartz".into()]);
+        let trim = || {
+            vec![DataComponent::Trim(Box::new(
+                mako_protocol::v774::slot::ArmorTrim {
+                    material: RegistryHolder::Registry(0),
+                    pattern: RegistryHolder::Registry(0),
+                },
+            ))]
+        };
+        for (name, added, shown) in [
+            ("crossbow", Vec::new(), "crossbow"),
+            ("crossbow", charge(None), "crossbow"),
+            ("crossbow", charge(Some("arrow")), "crossbow_arrow"),
+            (
+                "crossbow",
+                charge(Some("firework_rocket")),
+                "crossbow_firework",
+            ),
+            ("elytra", vec![DataComponent::Damage(430)], "elytra"),
+            ("elytra", vec![DataComponent::Damage(431)], "elytra_broken"),
+            ("wolf_armor", Vec::new(), "wolf_armor"),
+            (
+                "wolf_armor",
+                vec![DataComponent::DyedColor(255)],
+                "wolf_armor_dyed|tint:0000ff",
+            ),
+            ("iron_boots", trim(), "iron_boots|trim:minecraft:quartz"),
+            (
+                "leather_boots",
+                [trim(), vec![DataComponent::DyedColor(255)]].concat(),
+                "leather_boots|trim:minecraft:quartz|tint:0000ff",
+            ),
+            ("shield", Vec::new(), "shield"),
+            // Only armour has pictures of a trim; a server may put one on anything.
+            ("spyglass", trim(), "spyglass"),
+            (
+                "crossbow",
+                [trim(), charge(Some("arrow"))].concat(),
+                "crossbow_arrow",
+            ),
+            ("trident", vec![DataComponent::Damage(249)], "trident"),
+            ("spyglass", Vec::new(), "spyglass"),
+        ] {
+            let mut asked = Vec::new();
+            slot_icon(&stack(name, added), &lookups, &items, &mut |name: &str| {
+                asked.push(name.to_string());
+                Some(3)
+            });
+            assert_eq!(asked, [format!("minecraft:{shown}")]);
+        }
     }
 
     #[test]

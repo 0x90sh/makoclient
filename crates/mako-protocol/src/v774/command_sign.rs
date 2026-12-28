@@ -1,5 +1,7 @@
+use std::ops::Range;
+
 use super::play::clientbound::Commands;
-use super::play::{COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, CommandNode, CommandProperties};
+use super::play::{COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, CommandProperties};
 
 const PARSER_BOOL: i32 = 0;
 const PARSER_FLOAT: i32 = 1;
@@ -13,79 +15,166 @@ const PARSER_VEC3: i32 = 10;
 const PARSER_VEC2: i32 = 11;
 const PARSER_MESSAGE: i32 = 20;
 const PARSER_ROTATION: i32 = 29;
+const STRING_WORD: i32 = 0;
 const STRING_QUOTABLE: i32 = 1;
 const STRING_GREEDY: i32 = 2;
 const MAX_STEPS: usize = 64;
 
-pub fn signable_arguments(commands: &Commands, line: &str) -> Vec<(String, String)> {
-    let nodes = &commands.nodes;
-    let mut signed = Vec::new();
-    let Some(mut node) = usize::try_from(commands.root)
-        .ok()
-        .and_then(|index| nodes.get(index))
-    else {
-        return signed;
-    };
-    let mut cursor = 0;
-    for _ in 0..MAX_STEPS {
-        if cursor >= line.len() {
-            break;
-        }
-        let children = match node.redirect {
-            Some(target) => match usize::try_from(target).ok().and_then(|i| nodes.get(i)) {
-                Some(target) => &target.children,
-                None => break,
-            },
-            None => &node.children,
-        };
-        let rest = &line[cursor..];
-        let word_end = rest.find(' ').unwrap_or(rest.len());
-        let word = &rest[..word_end];
-        let child = |index: i32| usize::try_from(index).ok().and_then(|i| nodes.get(i));
-        let literal = children.iter().filter_map(|&c| child(c)).find(|candidate| {
-            candidate.kind == COMMAND_NODE_LITERAL && candidate.name.as_deref() == Some(word)
-        });
-        let (next, consumed) = match literal {
-            Some(next) => (next, word_end),
-            None => {
-                let argument = children.iter().filter_map(|&c| child(c)).find_map(|next| {
-                    if next.kind != COMMAND_NODE_ARGUMENT {
-                        return None;
-                    }
-                    consume(next, rest).map(|consumed| (next, consumed))
-                });
-                match argument {
-                    Some(found) => found,
-                    None => break,
-                }
-            }
-        };
-        if next.parser == Some(PARSER_MESSAGE)
-            && let Some(name) = &next.name
-        {
-            signed.push((name.clone(), rest[..consumed].to_string()));
-        }
-        cursor += consumed;
-        if cursor < line.len() {
-            if line.as_bytes()[cursor] != b' ' {
-                break;
-            }
-            cursor += 1;
-        }
-        node = next;
-    }
-    signed
+/// The part of the server's command tree that says which arguments of a command get signed. Large
+/// servers send thousands of nodes, so this keeps no allocation per node.
+#[derive(Default)]
+pub(super) struct SignTree {
+    nodes: Vec<SignNode>,
+    children: Vec<i32>,
+    names: String,
+    root: i32,
 }
 
-fn consume(node: &CommandNode, rest: &str) -> Option<usize> {
+struct SignNode {
+    kind: u8,
+    parser: Option<i32>,
+    string_mode: i32,
+    redirect: Option<i32>,
+    children: Span,
+    /// Only for literals and for the arguments that get signed.
+    name: Option<Span>,
+}
+
+#[derive(Clone, Copy)]
+struct Span {
+    start: u32,
+    end: u32,
+}
+
+impl Span {
+    fn new(start: usize, end: usize) -> Self {
+        Self {
+            start: start as u32,
+            end: end as u32,
+        }
+    }
+
+    fn range(self) -> Range<usize> {
+        self.start as usize..self.end as usize
+    }
+}
+
+impl SignTree {
+    pub(super) fn new(commands: &Commands) -> Self {
+        let signed = |parser: Option<i32>| parser == Some(PARSER_MESSAGE);
+        if !commands.nodes.iter().any(|node| signed(node.parser)) {
+            return Self::default();
+        }
+        let mut tree = Self {
+            nodes: Vec::with_capacity(commands.nodes.len()),
+            root: commands.root,
+            ..Self::default()
+        };
+        for node in &commands.nodes {
+            let first_child = tree.children.len();
+            tree.children.extend_from_slice(&node.children);
+            let name = match &node.name {
+                Some(name) if node.kind == COMMAND_NODE_LITERAL || signed(node.parser) => {
+                    let start = tree.names.len();
+                    tree.names.push_str(name);
+                    Some(Span::new(start, tree.names.len()))
+                }
+                _ => None,
+            };
+            tree.nodes.push(SignNode {
+                kind: node.kind,
+                parser: node.parser,
+                string_mode: match node.properties {
+                    CommandProperties::StringMode(mode) => mode,
+                    _ => STRING_WORD,
+                },
+                redirect: node.redirect,
+                children: Span::new(first_child, tree.children.len()),
+                name,
+            });
+        }
+        tree
+    }
+
+    fn node(&self, index: i32) -> Option<&SignNode> {
+        self.nodes.get(usize::try_from(index).ok()?)
+    }
+
+    fn name(&self, node: &SignNode) -> Option<&str> {
+        node.name.map(|name| &self.names[name.range()])
+    }
+
+    /// The names and values of the arguments in `line` that get signed.
+    pub(super) fn signable(&self, line: &str) -> Vec<(String, String)> {
+        let mut signed = Vec::new();
+        let Some(mut node) = self.node(self.root) else {
+            return signed;
+        };
+        let mut cursor = 0;
+        for _ in 0..MAX_STEPS {
+            if cursor >= line.len() {
+                break;
+            }
+            let parent = match node.redirect {
+                Some(target) => match self.node(target) {
+                    Some(target) => target,
+                    None => break,
+                },
+                None => node,
+            };
+            let children = &self.children[parent.children.range()];
+            let rest = &line[cursor..];
+            let word_end = rest.find(' ').unwrap_or(rest.len());
+            let word = &rest[..word_end];
+            let literal = children
+                .iter()
+                .filter_map(|&c| self.node(c))
+                .find(|candidate| {
+                    candidate.kind == COMMAND_NODE_LITERAL && self.name(candidate) == Some(word)
+                });
+            let (next, consumed) = match literal {
+                Some(next) => (next, word_end),
+                None => {
+                    let argument = children
+                        .iter()
+                        .filter_map(|&c| self.node(c))
+                        .find_map(|next| {
+                            if next.kind != COMMAND_NODE_ARGUMENT {
+                                return None;
+                            }
+                            consume(next, rest).map(|consumed| (next, consumed))
+                        });
+                    match argument {
+                        Some(found) => found,
+                        None => break,
+                    }
+                }
+            };
+            if next.parser == Some(PARSER_MESSAGE)
+                && let Some(name) = self.name(next)
+            {
+                signed.push((name.to_owned(), rest[..consumed].to_owned()));
+            }
+            cursor += consumed;
+            if cursor < line.len() {
+                if line.as_bytes()[cursor] != b' ' {
+                    break;
+                }
+                cursor += 1;
+            }
+            node = next;
+        }
+        signed
+    }
+}
+
+fn consume(node: &SignNode, rest: &str) -> Option<usize> {
     let parser = node.parser?;
     match parser {
         PARSER_MESSAGE => Some(rest.len()),
-        PARSER_STRING => match node.properties {
-            CommandProperties::StringMode(STRING_GREEDY) => Some(rest.len()),
-            CommandProperties::StringMode(STRING_QUOTABLE) if rest.starts_with(['"', '\'']) => {
-                quoted_len(rest)
-            }
+        PARSER_STRING => match node.string_mode {
+            STRING_GREEDY => Some(rest.len()),
+            STRING_QUOTABLE if rest.starts_with(['"', '\'']) => quoted_len(rest),
             _ => token_len(rest),
         },
         PARSER_BOOL => token_len(rest).filter(|&n| matches!(&rest[..n], "true" | "false")),
@@ -159,6 +248,7 @@ fn quoted_len(rest: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::play::CommandNode;
     use super::*;
 
     fn node(
@@ -250,7 +340,7 @@ mod tests {
     }
 
     fn signed(line: &str) -> Vec<(String, String)> {
-        signable_arguments(&tree(), line)
+        SignTree::new(&tree()).signable(line)
     }
 
     fn pair(name: &str, value: &str) -> (String, String) {
@@ -309,12 +399,15 @@ mod tests {
             root: 9,
             nodes: tree().nodes,
         };
-        assert!(signable_arguments(&broken, "say hi").is_empty());
+        assert!(SignTree::new(&broken).signable("say hi").is_empty());
         let dangling = Commands {
             root: 0,
-            nodes: vec![literal("say", &[40], Some(40))],
+            nodes: vec![
+                literal("say", &[40], Some(40)),
+                argument("message", PARSER_MESSAGE, &[]),
+            ],
         };
-        assert!(signable_arguments(&dangling, "say hi").is_empty());
+        assert!(SignTree::new(&dangling).signable("say hi").is_empty());
         assert!(signed("msg @a[name=\"unterminated hi").is_empty());
     }
 }

@@ -82,6 +82,9 @@ export global Theme {
         max(1.5 * rem, min(4 * rem, width * 0.016 + 0.75 * rem))
     }
 
+    /// macOS keeps the system's title bar, see-through over our top bar with the traffic lights on its left
+    /// (`src/macos.rs`). Elsewhere the window has no frame and draws its own buttons.
+    out property <bool> native-title-bar: Platform.os == OperatingSystemType.macos;
     public pure function inline(width: length) -> length {
         max(gutter(width), (width - content) / 2)
     }

@@ -334,7 +334,7 @@ fn dawn_reads_string_values_from_the_selected_profile() {
     let tmp = TempDir::new();
     dawn_fixture(&tmp, "p1");
     let install = find(&tmp, Client::Dawn);
-    assert_eq!(install.game_dir, tmp.0.join(".dawn/profiles/p1/.minecraft"));
+    assert_eq!(install.game_dir, tmp.path(".dawn/profiles/p1/.minecraft"));
     let report = import(&install);
     let fps = change(&report, mako_mods::FPS).unwrap();
     assert_eq!(fps.enabled, Some(true));
@@ -428,7 +428,7 @@ fn dawn_prefers_a_1_8_9_profile_even_when_a_newer_one_exists() {
     assert_eq!(install.minecraft_version.as_deref(), Some("1.8.9"));
     assert_eq!(
         install.game_dir,
-        tmp.0.join(".dawn/profiles/a-old/.minecraft")
+        tmp.path(".dawn/profiles/a-old/.minecraft")
     );
     tmp.write(
         ".dawn/profiles/a-old/.minecraft/feather/configuration/profiles/default.json",
@@ -491,7 +491,7 @@ fn badlion_reads_the_game_folder_it_plays_in() {
     tmp.write_bytes(".minecraft/servers.dat", &hypixel_servers());
     let install = find(&tmp, Client::Badlion);
     assert_eq!(install.support, Support::Supported);
-    assert_eq!(install.game_dir, tmp.0.join(".minecraft"));
+    assert_eq!(install.game_dir, tmp.path(".minecraft"));
     let report = import(&install);
     assert_eq!(
         report.option_lines,
@@ -523,10 +523,7 @@ fn badlion_markers_on_both_systems_are_found() {
     for marker in [".badlion/x", "Badlion Client/x"] {
         let tmp = TempDir::new();
         tmp.write(marker, "");
-        assert_eq!(
-            find(&tmp, Client::Badlion).game_dir,
-            tmp.0.join(".minecraft")
-        );
+        assert_eq!(find(&tmp, Client::Badlion).game_dir, tmp.path(".minecraft"));
     }
 }
 
@@ -688,9 +685,14 @@ fn the_vanilla_folder_is_the_first_one_with_an_options_file() {
     let found = detect(&env);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].game_dir, tmp.0.join("launcher"));
-    tmp.write("appdata/.minecraft/options.txt", "fov:80\n");
+    let standard = if cfg!(target_os = "macos") {
+        "appdata/Library/Application Support/minecraft"
+    } else {
+        "appdata/.minecraft"
+    };
+    tmp.write(&format!("{standard}/options.txt"), "fov:80\n");
     let found = detect(&env);
-    assert_eq!(found[0].game_dir, tmp.0.join("appdata/.minecraft"));
+    assert_eq!(found[0].game_dir, tmp.0.join(standard));
 }
 
 #[test]

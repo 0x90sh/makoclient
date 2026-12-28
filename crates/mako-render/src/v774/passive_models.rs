@@ -7,12 +7,14 @@
 //! numbers); the texture nets (box sizes and UVs) come from the game's own textures.
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI};
+use std::sync::LazyLock;
 
 use glam::{Mat4, Vec3};
 
 use super::animal_poses::{self, Act, Rig};
+use super::by_name::ByName;
 use super::ghast_nautilus::NautilusPart;
-use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, push_cube};
+use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, joint_matrix, push_cube};
 use super::young::{self, Young};
 use crate::mob_parts::{Cube, MAX_PARTS, NO_PARENT, c};
 use crate::player_model::Joint;
@@ -490,7 +492,7 @@ impl PModel {
             } else {
                 mats[usize::from(part.parent)]
             };
-            mats[i] = group * joints[i].matrix();
+            mats[i] = group * joint_matrix(&joints[i]);
             if let Some(young) = young.filter(|_| part.parent == NO_PARENT || part.head) {
                 let size = young.group(part.name, part.head).scale;
                 mats[i] *= Mat4::from_scale(Vec3::from(size));
@@ -1456,10 +1458,12 @@ fn models() -> impl Iterator<Item = &'static PModel> {
         .chain([&super::dragon::DRAGON_MODEL])
 }
 
+static BY_NAME: LazyLock<ByName<PModel>> =
+    LazyLock::new(|| ByName::new(models().map(|model| (model.name, model))));
+
 /// The passive model called `name` (`minecraft:` prefix optional).
 pub fn passive_model(name: &str) -> Option<&'static PModel> {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    models().find(|m| m.name.strip_prefix("minecraft:") == Some(short))
+    BY_NAME.get(name)
 }
 
 #[allow(dead_code)]
@@ -1470,6 +1474,14 @@ fn unused() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_passive_mob_is_found_by_its_name() {
+        for model in models() {
+            let found = passive_model(model.name).unwrap();
+            assert!(std::ptr::eq(found, model), "{}", model.name);
+        }
+    }
 
     #[test]
     fn models_fit_the_part_budget() {

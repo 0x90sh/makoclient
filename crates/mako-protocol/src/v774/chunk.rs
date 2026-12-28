@@ -1,11 +1,8 @@
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::nbt::{Nbt, read_optional_network_nbt, write_network_nbt};
+use super::wire::{read_var_int, take};
 use super::{read_count, write_count};
 use crate::codec::{
-    read_i16, read_i32, read_i64, read_u8, read_var_int, write_i16, write_i32, write_i64, write_u8,
-    write_var_int,
+    read_i16, read_i32, read_u8, write_i16, write_i32, write_i64, write_u8, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -36,7 +33,17 @@ fn count(r: &mut &[u8], max: usize) -> Result<usize> {
 
 fn read_longs(r: &mut &[u8], max: usize) -> Result<Vec<i64>> {
     let n = count(r, max)?;
-    (0..n).map(|_| read_i64(r)).collect()
+    let mut longs = Vec::new();
+    take_longs(r, n, &mut longs)?;
+    Ok(longs)
+}
+
+/// Replaces what `out` holds with the next `n` longs.
+fn take_longs(r: &mut &[u8], n: usize, out: &mut Vec<i64>) -> Result<()> {
+    let (longs, _) = take(r, n * 8)?.as_chunks::<8>();
+    out.clear();
+    out.extend(longs.iter().map(|long| i64::from_be_bytes(*long)));
+    Ok(())
 }
 
 fn write_longs(out: &mut Vec<u8>, longs: &[i64]) {
@@ -62,34 +69,50 @@ pub struct PalettedContainer {
 }
 
 impl PalettedContainer {
+    fn empty(entries: usize) -> Self {
+        Self {
+            bits: 0,
+            palette: Palette::Single(0),
+            data: Vec::new(),
+            entries,
+        }
+    }
+
     pub fn read(r: &mut &[u8], entries: usize, direct_from: u8) -> Result<Self> {
+        let mut container = Self::empty(entries);
+        container.read_over(r, direct_from)?;
+        Ok(container)
+    }
+
+    /// Replaces this container with the next one in `r`, in the same buffers.
+    fn read_over(&mut self, r: &mut &[u8], direct_from: u8) -> Result<()> {
         let bits = read_u8(r)?;
         if bits > MAX_BITS {
             return Err(Error::InvalidChunk("palette bits"));
         }
+        self.bits = bits;
         if bits == 0 {
-            return Ok(Self {
-                bits,
-                palette: Palette::Single(read_var_int(r)?),
-                data: Vec::new(),
-                entries,
-            });
+            self.palette = Palette::Single(read_var_int(r)?);
+            self.data.clear();
+            return Ok(());
         }
-        let palette = if bits < direct_from {
+        let old = std::mem::replace(&mut self.palette, Palette::Direct);
+        if bits < direct_from {
             let n = count(r, MAX_PALETTE)?;
-            Palette::Indirect((0..n).map(|_| read_var_int(r)).collect::<Result<_>>()?)
-        } else {
-            Palette::Direct
-        };
+            let mut ids = match old {
+                Palette::Indirect(ids) => ids,
+                Palette::Single(_) | Palette::Direct => Vec::new(),
+            };
+            ids.clear();
+            // Every id takes at least one byte.
+            ids.reserve(n.min(r.len()));
+            for _ in 0..n {
+                ids.push(read_var_int(r)?);
+            }
+            self.palette = Palette::Indirect(ids);
+        }
         let per_long = 64 / usize::from(bits);
-        let longs = entries.div_ceil(per_long);
-        let data = (0..longs).map(|_| read_i64(r)).collect::<Result<_>>()?;
-        Ok(Self {
-            bits,
-            palette,
-            data,
-            entries,
-        })
+        take_longs(r, self.entries.div_ceil(per_long), &mut self.data)
     }
 
     pub fn write(&self, out: &mut Vec<u8>) {
@@ -143,11 +166,60 @@ pub struct ChunkSection {
 }
 
 impl ChunkSection {
+    fn empty() -> Self {
+        Self {
+            block_count: 0,
+            blocks: PalettedContainer::empty(SECTION_BLOCKS),
+            biomes: PalettedContainer::empty(SECTION_BIOMES),
+        }
+    }
+
+    fn read_over(&mut self, r: &mut &[u8]) -> Result<()> {
+        self.block_count = read_i16(r)?;
+        self.blocks.read_over(r, 9)?;
+        self.biomes.read_over(r, 4)
+    }
+
     pub fn block(&self, x: usize, y: usize, z: usize) -> Option<i32> {
         if x >= 16 || y >= 16 || z >= 16 {
             return None;
         }
         self.blocks.get((y << 8) | (z << 4) | x)
+    }
+}
+
+/// Reads a chunk's sections one after the other into the same buffers, for callers that turn each
+/// one into something else. [`read_sections`] keeps them all.
+pub struct SectionReader<'a> {
+    data: &'a [u8],
+    left: usize,
+    section: ChunkSection,
+}
+
+impl<'a> SectionReader<'a> {
+    pub fn new(data: &'a [u8], sections: usize) -> Result<Self> {
+        if sections > MAX_SECTIONS {
+            return Err(Error::InvalidChunk("too many sections"));
+        }
+        Ok(Self {
+            data,
+            left: sections,
+            section: ChunkSection::empty(),
+        })
+    }
+
+    /// The next section, which the next call overwrites. After the last one comes `None`, or an
+    /// error when there is data left.
+    pub fn next_section(&mut self) -> Result<Option<&ChunkSection>> {
+        if self.left == 0 {
+            if !self.data.is_empty() {
+                return Err(Error::TrailingBytes(self.data.len()));
+            }
+            return Ok(None);
+        }
+        self.left -= 1;
+        self.section.read_over(&mut self.data)?;
+        Ok(Some(&self.section))
     }
 }
 
@@ -158,11 +230,9 @@ pub fn read_sections(data: &[u8], sections: usize) -> Result<Vec<ChunkSection>> 
     let mut r = data;
     let mut out = Vec::with_capacity(sections);
     for _ in 0..sections {
-        out.push(ChunkSection {
-            block_count: read_i16(&mut r)?,
-            blocks: PalettedContainer::read(&mut r, SECTION_BLOCKS, 9)?,
-            biomes: PalettedContainer::read(&mut r, SECTION_BIOMES, 4)?,
-        });
+        let mut section = ChunkSection::empty();
+        section.read_over(&mut r)?;
+        out.push(section);
     }
     if !r.is_empty() {
         return Err(Error::TrailingBytes(r.len()));
@@ -189,30 +259,26 @@ pub struct LightData {
     pub block: Vec<Vec<u8>>,
 }
 
+fn read_light_arrays(r: &mut &[u8]) -> Result<Vec<Vec<u8>>> {
+    let n = count(r, MAX_LIGHT_ARRAYS)?;
+    let mut arrays = Vec::with_capacity(n);
+    for _ in 0..n {
+        if count(r, LIGHT_ARRAY_BYTES)? != LIGHT_ARRAY_BYTES {
+            return Err(Error::InvalidChunk("light array size"));
+        }
+        arrays.push(take(r, LIGHT_ARRAY_BYTES)?.to_vec());
+    }
+    Ok(arrays)
+}
+
 impl LightData {
     pub(super) fn read(r: &mut &[u8]) -> Result<Self> {
         let sky_mask = read_longs(r, MAX_LIGHT_MASK_LONGS)?;
         let block_mask = read_longs(r, MAX_LIGHT_MASK_LONGS)?;
         let empty_sky_mask = read_longs(r, MAX_LIGHT_MASK_LONGS)?;
         let empty_block_mask = read_longs(r, MAX_LIGHT_MASK_LONGS)?;
-        let arrays = |r: &mut &[u8]| -> Result<Vec<Vec<u8>>> {
-            let n = count(r, MAX_LIGHT_ARRAYS)?;
-            (0..n)
-                .map(|_| {
-                    if count(r, LIGHT_ARRAY_BYTES)? != LIGHT_ARRAY_BYTES {
-                        return Err(Error::InvalidChunk("light array size"));
-                    }
-                    let (head, tail) = r.split_at(LIGHT_ARRAY_BYTES.min(r.len()));
-                    if head.len() != LIGHT_ARRAY_BYTES {
-                        return Err(Error::UnexpectedEof);
-                    }
-                    *r = tail;
-                    Ok(head.to_vec())
-                })
-                .collect()
-        };
-        let sky = arrays(r)?;
-        let block = arrays(r)?;
+        let sky = read_light_arrays(r)?;
+        let block = read_light_arrays(r)?;
         Ok(Self {
             sky_mask,
             block_mask,
@@ -256,6 +322,10 @@ impl ChunkData {
     pub fn sections(&self, count: usize) -> Result<Vec<ChunkSection>> {
         read_sections(&self.data, count)
     }
+
+    pub fn section_reader(&self, count: usize) -> Result<SectionReader<'_>> {
+        SectionReader::new(&self.data, count)
+    }
 }
 
 impl Packet for ChunkData {
@@ -285,44 +355,38 @@ impl Packet for ChunkData {
         Ok(())
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        whole_body(r, |s| {
-            let x = read_i32(s)?;
-            let z = read_i32(s)?;
-            let n = count(s, MAX_HEIGHTMAPS)?;
-            let heightmaps = (0..n)
-                .map(|_| Ok((read_var_int(s)?, read_longs(s, MAX_HEIGHTMAP_LONGS)?)))
-                .collect::<Result<_>>()?;
-            let len = count(s, MAX_CHUNK_BYTES)?;
-            if s.len() < len {
-                return Err(Error::UnexpectedEof);
-            }
-            let (data, rest) = s.split_at(len);
-            *s = rest;
-            let data = data.to_vec();
-            // A block entity is at least its packed xz, y, type and an empty tag.
-            let n = read_count(s, 5)?;
-            let mut block_entities = Vec::with_capacity(n.min(64));
-            for _ in 0..n {
-                let packed = read_u8(s)?;
-                block_entities.push(BlockEntity {
-                    x: packed >> 4,
-                    z: packed & 15,
-                    y: read_i16(s)?,
-                    kind: read_var_int(s)?,
-                    data: read_optional_network_nbt(s)?,
-                });
-            }
-            Ok(Self {
-                x,
-                z,
-                heightmaps,
-                data,
-                block_entities,
-                light: LightData::read(s)?,
-            })
+    slice_body!(|s| {
+        let x = read_i32(s)?;
+        let z = read_i32(s)?;
+        let n = count(s, MAX_HEIGHTMAPS)?;
+        let mut heightmaps = Vec::with_capacity(n);
+        for _ in 0..n {
+            heightmaps.push((read_var_int(s)?, read_longs(s, MAX_HEIGHTMAP_LONGS)?));
+        }
+        let len = count(s, MAX_CHUNK_BYTES)?;
+        let data = take(s, len)?.to_vec();
+        // A block entity is at least its packed xz, y, type and an empty tag.
+        let n = read_count(s, 5)?;
+        let mut block_entities = Vec::with_capacity(n.min(64));
+        for _ in 0..n {
+            let packed = read_u8(s)?;
+            block_entities.push(BlockEntity {
+                x: packed >> 4,
+                z: packed & 15,
+                y: read_i16(s)?,
+                kind: read_var_int(s)?,
+                data: read_optional_network_nbt(s)?,
+            });
+        }
+        Ok(Self {
+            x,
+            z,
+            heightmaps,
+            data,
+            block_entities,
+            light: LightData::read(s)?,
         })
-    }
+    });
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,12 +404,10 @@ impl Packet for UnloadChunk {
         Ok(())
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        whole_body(r, |s| {
-            let z = read_i32(s)?;
-            Ok(Self { x: read_i32(s)?, z })
-        })
-    }
+    slice_body!(|s| {
+        let z = read_i32(s)?;
+        Ok(Self { x: read_i32(s)?, z })
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,35 +446,29 @@ impl Packet for ChunkBiomes {
         Ok(())
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        whole_body(r, |s| {
-            // A chunk is at least its two coordinates and a data length.
-            let n = read_count(s, 9)?;
-            let mut chunks = Vec::with_capacity(n.min(256));
-            for _ in 0..n {
-                let z = read_i32(s)?;
-                let x = read_i32(s)?;
-                let len = count(s, MAX_BIOME_DATA_BYTES)?;
-                if s.len() < len {
-                    return Err(Error::UnexpectedEof);
+    slice_body!(|s| {
+        // A chunk is at least its two coordinates and a data length.
+        let n = read_count(s, 9)?;
+        let mut chunks = Vec::with_capacity(n.min(256));
+        for _ in 0..n {
+            let z = read_i32(s)?;
+            let x = read_i32(s)?;
+            let len = count(s, MAX_BIOME_DATA_BYTES)?;
+            let mut data = take(s, len)?;
+            let mut biomes = Vec::new();
+            while !data.is_empty() {
+                if biomes.len() >= MAX_SECTIONS {
+                    return Err(Error::TooManyEntries {
+                        len: biomes.len() + 1,
+                        max: MAX_SECTIONS,
+                    });
                 }
-                let (mut data, rest) = s.split_at(len);
-                *s = rest;
-                let mut biomes = Vec::new();
-                while !data.is_empty() {
-                    if biomes.len() >= MAX_SECTIONS {
-                        return Err(Error::TooManyEntries {
-                            len: biomes.len() + 1,
-                            max: MAX_SECTIONS,
-                        });
-                    }
-                    biomes.push(PalettedContainer::read(&mut data, SECTION_BIOMES, 4)?);
-                }
-                chunks.push(ChunkBiomeData { x, z, biomes });
+                biomes.push(PalettedContainer::read(&mut data, SECTION_BIOMES, 4)?);
             }
-            Ok(Self { chunks })
-        })
-    }
+            chunks.push(ChunkBiomeData { x, z, biomes });
+        }
+        Ok(Self { chunks })
+    });
 }
 
 #[cfg(test)]
@@ -493,6 +549,74 @@ mod tests {
         assert_eq!(read[0].block(16, 0, 0), None);
         assert!(read_sections(&data, 2).is_err());
         assert!(read_sections(&data, 4).is_err());
+    }
+
+    /// Each kind of palette follows each other kind, so nothing of the section before may stay.
+    #[test]
+    fn the_section_reader_gives_the_same_sections_as_reading_them_all() {
+        let container = |bits: u8, palette: Palette, entries: usize| {
+            let highest = match &palette {
+                Palette::Indirect(ids) => ids.len(),
+                Palette::Single(_) | Palette::Direct => 200,
+            };
+            let values: Vec<i32> = (0..entries).map(|i| (i % highest) as i32).collect();
+            PalettedContainer {
+                bits,
+                palette,
+                data: if bits == 0 {
+                    Vec::new()
+                } else {
+                    pack(&values, bits)
+                },
+                entries,
+            }
+        };
+        let blocks = [
+            container(0, Palette::Single(9), SECTION_BLOCKS),
+            container(4, Palette::Indirect(vec![0, 85, 10, 9]), SECTION_BLOCKS),
+            container(5, Palette::Indirect((0..20).collect()), SECTION_BLOCKS),
+            container(15, Palette::Direct, SECTION_BLOCKS),
+        ];
+        let biomes = [
+            container(0, Palette::Single(40), SECTION_BIOMES),
+            container(2, Palette::Indirect(vec![1, 40, 7]), SECTION_BIOMES),
+            container(8, Palette::Direct, SECTION_BIOMES),
+        ];
+        let mut data = Vec::new();
+        let mut written = Vec::new();
+        for first in 0..blocks.len() {
+            for second in 0..blocks.len() {
+                for index in [first, second] {
+                    let section = ChunkSection {
+                        block_count: written.len() as i16,
+                        blocks: blocks[index].clone(),
+                        biomes: biomes[(index + second) % biomes.len()].clone(),
+                    };
+                    write_i16(&mut data, section.block_count);
+                    section.blocks.write(&mut data);
+                    section.biomes.write(&mut data);
+                    written.push(section);
+                }
+            }
+        }
+        assert_eq!(read_sections(&data, written.len()).unwrap(), written);
+        let mut reader = SectionReader::new(&data, written.len()).unwrap();
+        for section in &written {
+            assert_eq!(reader.next_section().unwrap(), Some(section));
+        }
+        assert_eq!(reader.next_section().unwrap(), None);
+
+        let mut short = SectionReader::new(&data, written.len() - 1).unwrap();
+        for _ in 1..written.len() {
+            assert!(short.next_section().unwrap().is_some());
+        }
+        assert!(matches!(short.next_section(), Err(Error::TrailingBytes(_))));
+        let mut long = SectionReader::new(&data, written.len() + 1).unwrap();
+        for _ in 0..written.len() {
+            assert!(long.next_section().unwrap().is_some());
+        }
+        assert!(matches!(long.next_section(), Err(Error::UnexpectedEof)));
+        assert!(SectionReader::new(&data, MAX_SECTIONS + 1).is_err());
     }
 
     #[test]

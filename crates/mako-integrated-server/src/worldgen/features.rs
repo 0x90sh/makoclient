@@ -17,6 +17,8 @@ use super::trees::{self, TreePart, TreeShape};
 const TREE_TRIES: u32 = 64;
 const TREE_DENSITY: f32 = 2.3;
 const LAKE_HALF: i32 = 7;
+const WIDEST_REACH: i32 = 10;
+const WIDEST_ROOM: i32 = 4;
 
 pub struct Ctx<'a> {
     pub g: &'a Gen,
@@ -25,9 +27,9 @@ pub struct Ctx<'a> {
     pub tops: &'a [i16; 256],
 }
 
-fn gap(blocks: &Blocks, x: i32, z: i32) -> i32 {
-    let dx = (blocks.cx * 16 - x).max(x - (blocks.cx * 16 + 15)).max(0);
-    let dz = (blocks.cz * 16 - z).max(z - (blocks.cz * 16 + 15)).max(0);
+fn gap(cx: i32, cz: i32, x: i32, z: i32) -> i32 {
+    let dx = (cx * 16 - x).max(x - (cx * 16 + 15)).max(0);
+    let dz = (cz * 16 - z).max(z - (cz * 16 + 15)).max(0);
     dx.max(dz)
 }
 
@@ -113,7 +115,7 @@ fn lakes(ctx: &Ctx, blocks: &mut Blocks) {
                 let Some(lake) = Lake::roll(ctx.g.salt, sx, sz, lava) else {
                     continue;
                 };
-                if gap(blocks, lake.ax, lake.az) > LAKE_HALF {
+                if gap(cx, cz, lake.ax, lake.az) > LAKE_HALF {
                     continue;
                 }
                 let Some(top) = ctx.region.top_at(lake.ax, lake.az) else {
@@ -323,7 +325,9 @@ fn lakes_around(salt: u32, cx: i32, cz: i32, span: i32) -> Vec<Lake> {
     lakes
 }
 
-fn candidates_around(g: &Gen, cx: i32, cz: i32, span: i32) -> Vec<Candidate> {
+// Only trees within `near` blocks of the chunk can matter, so the biome noise of the others is
+// never computed. Every random draw comes before that test, so the sequence does not change.
+fn candidates_around(g: &Gen, cx: i32, cz: i32, span: i32, near: i32) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     for sz in cz - span..=cz + span {
         for sx in cx - span..=cx + span {
@@ -333,6 +337,9 @@ fn candidates_around(g: &Gen, cx: i32, cz: i32, span: i32) -> Vec<Candidate> {
                 let z = sz * 16 + rng.below(16) as i32;
                 let (accept, roll) = (rng.unit(), rng.unit());
                 let seed = u64::from(rng.next_u32()) << 32 | u64::from(rng.next_u32());
+                if gap(cx, cz, x, z) > near {
+                    continue;
+                }
                 let biome = g.biome(x as f32, z as f32);
                 let Some((rate, shape)) = tree_for(biome, roll) else {
                     continue;
@@ -386,7 +393,7 @@ pub struct CrownColumn {
 
 pub fn crowns(g: &Gen, cx: i32, cz: i32, ground: impl Fn(i32, i32) -> i32) -> Vec<CrownColumn> {
     let lakes = lakes_around(g.salt, cx, cz, 1);
-    let candidates = candidates_around(g, cx, cz, 1);
+    let candidates = candidates_around(g, cx, cz, 1, WIDEST_ROOM);
     let mut out: Vec<CrownColumn> = Vec::new();
     for c in &candidates {
         if c.x.div_euclid(16) != cx
@@ -441,10 +448,10 @@ pub fn crowns(g: &Gen, cx: i32, cz: i32, ground: impl Fn(i32, i32) -> i32) -> Ve
 fn place_trees(ctx: &Ctx, blocks: &mut Blocks) {
     let (cx, cz) = (blocks.cx, blocks.cz);
     let lakes = lakes_around(ctx.g.salt, cx, cz, 2);
-    let candidates = candidates_around(ctx.g, cx, cz, 2);
+    let candidates = candidates_around(ctx.g, cx, cz, 2, WIDEST_REACH + WIDEST_ROOM);
     for c in &candidates {
         if beaten(c, &candidates)
-            || gap(blocks, c.x, c.z) > c.shape.reach()
+            || gap(cx, cz, c.x, c.z) > c.shape.reach()
             || lakes.iter().any(|lake| lake.covers_ground(c.x, c.z))
         {
             continue;
@@ -718,4 +725,39 @@ pub fn populate(ctx: &Ctx, blocks: &mut Blocks) {
     vegetation(ctx, blocks);
     mushrooms_and_pumpkins(ctx, blocks);
     freeze(ctx, blocks);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearby_candidates_are_the_full_list_cut_to_the_area() {
+        let g = Gen::new(8);
+        let near = WIDEST_REACH + WIDEST_ROOM;
+        let key = |c: &Candidate| (c.x, c.z, c.priority, c.seed);
+        let full: Vec<_> = candidates_around(&g, 3, -2, 2, i32::MAX)
+            .iter()
+            .filter(|c| gap(3, -2, c.x, c.z) <= near)
+            .map(key)
+            .collect();
+        let cut: Vec<_> = candidates_around(&g, 3, -2, 2, near)
+            .iter()
+            .map(key)
+            .collect();
+        assert_eq!(full, cut);
+        let shapes = [
+            TreeShape::SmallOak,
+            TreeShape::FancyOak,
+            TreeShape::SwampOak,
+            TreeShape::Birch,
+            TreeShape::Spruce,
+            TreeShape::Pine,
+            TreeShape::SmallJungle,
+            TreeShape::BigJungle,
+            TreeShape::Acacia,
+            TreeShape::DarkOak,
+        ];
+        assert!(shapes.iter().all(|shape| shape.reach() <= WIDEST_REACH));
+    }
 }

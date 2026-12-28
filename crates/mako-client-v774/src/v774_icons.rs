@@ -5,8 +5,10 @@
 //! full cube draw an isometric cube, and anything else falls back to its
 //! `particle` texture. Icons are 64x64 and live in the UI icon atlas.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
@@ -26,7 +28,7 @@ const POT_BASE_TEXTURE: f32 = 32.0;
 const WHITE: u32 = 0xff_ffff;
 const DEFAULT_GRASS: u32 = 0x7c_bd6b;
 const DEFAULT_FOLIAGE: u32 = 0x59_ae30;
-type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
+pub type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
 struct Canvas {
     rgba: Vec<u8>,
@@ -445,6 +447,8 @@ fn draw_elements(
     read: &mut Reader,
     model: &Model,
     tints: &[Value],
+    // Takes the place of every texture (a head's own skin).
+    skin: Option<&Image>,
 ) -> Option<()> {
     if model.elements.is_empty() {
         return None;
@@ -535,7 +539,8 @@ fn draw_elements(
             else {
                 continue;
             };
-            let Some(image) = load_texture(read, texture) else {
+            let loaded = skin.cloned().or_else(|| load_texture(read, texture));
+            let Some(image) = loaded else {
                 continue;
             };
             let uv = face
@@ -1030,10 +1035,14 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
 /// are registry names.
 pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Option<Image> {
     let bag = strip_namespace(bundle);
+    let (item, tint) = match item.split_once("|tint:") {
+        Some((item, tint)) => (item, u32::from_str_radix(tint, 16).ok()),
+        None => (item, None),
+    };
     let mut canvas = Canvas::new();
     for layer in [
         build_frame_icon(read, &format!("item/{bag}_open_back")),
-        build_icon(read, item),
+        build_icon_tinted(read, item, tint),
         build_frame_icon(read, &format!("item/{bag}_open_front")),
     ]
     .into_iter()
@@ -1045,6 +1054,40 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
         }
     }
     Some(canvas.into_image())
+}
+
+fn special_icon(
+    read: &mut Reader,
+    (base, elements): (String, Vec<Value>),
+    skin: Option<&Image>,
+) -> Option<Image> {
+    let mut model = resolve_model(read, &base, 0)?;
+    model.elements = elements;
+    model.generated = false;
+    let mut canvas = Canvas::new();
+    draw_elements(&mut canvas, read, &model, &[], skin)?;
+    Some(canvas.into_image())
+}
+
+/// The icon of a player head whose profile names a texture of the packs or the game, magenta when
+/// there is none (oracle run 52172422578, `heads_both`).
+pub fn build_textured_head_icon(read: &mut Reader, texture: &str) -> Option<Image> {
+    let plain = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.' | '/' | ':');
+    let safe = texture.chars().all(plain) && !texture.contains("..");
+    let skin = safe.then(|| load_texture(read, texture)).flatten();
+    let skin = skin.unwrap_or_else(|| Image {
+        width: 1,
+        height: 1,
+        rgba: vec![248, 0, 248, 255],
+    });
+    build_head_icon(read, &skin)
+}
+
+/// The icon of a player head that wears `skin`.
+pub fn build_head_icon(read: &mut Reader, skin: &Image) -> Option<Image> {
+    let definition = read_json(read, &asset_path("player_head", "items", "json"))?;
+    let special = pick_special(definition.get("model")?)?;
+    special_icon(read, special, Some(skin))
 }
 
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
@@ -1123,19 +1166,39 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
         .collect()
 }
 
+fn with_layers(
+    read: &mut Reader,
+    item: &str,
+    make: impl FnOnce(&mut Reader) -> Option<Image>,
+) -> Option<Built> {
+    let image = make(read)?;
+    Some((image, flat_layers(read, item)))
+}
+
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
-    let definition = read_json(read, &asset_path(item, "items", "json"));
-    if let Some((base, elements)) = definition
+    let (item, trim) = match item.split_once("|trim:") {
+        Some((item, trim)) => (item, Some(trim)),
+        None => (item, None),
+    };
+    let definition = if item == "minecraft:wolf_armor_dyed" {
+        read_json(read, &asset_path("minecraft:wolf_armor", "items", "json")).map(|json| {
+            let dyed = mako_assets::dyed_case(&json);
+            dyed.map(|case| serde_json::json!({"model": case}))
+                .unwrap_or(json)
+        })
+    } else {
+        read_json(read, &asset_path(item, "items", "json"))
+    };
+    let definition = definition.map(|json| {
+        let trimmed = trim.and_then(|trim| mako_assets::trimmed_case(&json, trim));
+        trimmed.cloned().unwrap_or(json)
+    });
+    if let Some(special) = definition
         .as_ref()
         .and_then(|json| pick_special(json.get("model")?))
     {
-        let mut model = resolve_model(read, &base, 0)?;
-        model.elements = elements;
-        model.generated = false;
-        let mut canvas = Canvas::new();
-        draw_elements(&mut canvas, read, &model, &[])?;
-        return Some(canvas.into_image());
+        return special_icon(read, special, None);
     }
     let (model_id, tints) = match definition
         .as_ref()
@@ -1154,7 +1217,14 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
     let mut tints = tints;
     if let Some(tint) = tint {
         let constant = serde_json::json!({"type": "minecraft:constant", "value": tint});
-        match tints.first_mut() {
+        // The first layer of dyed wolf armour has a white tint of its own.
+        let own = |tint: &&mut Value| {
+            tint.get("type")
+                .and_then(Value::as_str)
+                .map(strip_namespace)
+                != Some("constant")
+        };
+        match tints.iter_mut().find(own) {
             Some(first) => *first = constant,
             None => tints.push(constant),
         }
@@ -1167,7 +1237,7 @@ fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
     let mut canvas = Canvas::new();
     if model.generated {
         draw_layers(&mut canvas, read, &model, tints)?;
-    } else if draw_elements(&mut canvas, read, &model, tints).is_none() {
+    } else if draw_elements(&mut canvas, read, &model, tints, None).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }
@@ -1254,10 +1324,31 @@ enum Entry {
     Missing,
 }
 
+/// The icon building time a frame may take before the rest goes to the thread.
+const FRAME_BUDGET: Duration = Duration::from_millis(2);
+/// Built icons kept for their next request.
+const MAX_READY: usize = 256;
+
+/// An icon and the textures it is made of ([`flat_layers`]).
+type Built = (Image, Vec<String>);
+
+struct Spread {
+    jobs: Sender<String>,
+    done: Receiver<(String, Option<Built>)>,
+    pending: HashSet<String>,
+    ready: HashMap<String, Option<Built>>,
+    spent: Duration,
+}
+
+fn lock(read: &Mutex<Reader>) -> MutexGuard<'_, Reader> {
+    read.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Item icons by name, uploaded lazily into the UI icon atlas. When the atlas
 /// is full the least recently drawn icon that was not used this frame goes.
 pub struct ItemIcons {
-    read: Reader,
+    read: Arc<Mutex<Reader>>,
+    spread: Option<Spread>,
     quarters: HashMap<String, Option<[[f32; 3]; 4]>>,
     entries: HashMap<String, Entry>,
     owners: Vec<Option<String>>,
@@ -1279,7 +1370,8 @@ impl ItemIcons {
         slots: u16,
     ) -> Self {
         Self {
-            read: Box::new(read),
+            read: Arc::new(Mutex::new(Box::new(read))),
+            spread: None,
             quarters: HashMap::new(),
             entries: HashMap::new(),
             owners: vec![None; usize::from(slots)],
@@ -1308,18 +1400,88 @@ impl ItemIcons {
         if let Some(known) = self.quarters.get(item) {
             return *known;
         }
-        let colours = build_icon(&mut self.read, item).and_then(|image| quarters_of(&image));
+        let colours = build_icon(&mut lock(&self.read), item).and_then(|image| quarters_of(&image));
         self.quarters.insert(item.to_string(), colours);
         colours
     }
 
+    /// From now on [`Self::slot`] stops building once a frame has spent [`FRAME_BUDGET`] on
+    /// icons and hands the rest to a thread: it answers `None` until the icon is ready, so
+    /// callers must ask again. `MAKO_ICON_THREAD=0` keeps every build on the frame.
+    pub fn spread_builds(&mut self) {
+        if std::env::var_os("MAKO_ICON_THREAD").is_some_and(|value| value == "0") {
+            return;
+        }
+        let (jobs, queue) = channel::<String>();
+        let (ready, done) = channel();
+        let read = Arc::clone(&self.read);
+        let spawned = std::thread::Builder::new()
+            .name("item-icons".into())
+            .spawn(move || {
+                for item in queue {
+                    let built =
+                        with_layers(&mut lock(&read), &item, |read| build_icon(read, &item));
+                    if ready.send((item, built)).is_err() {
+                        break;
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            self.spread = Some(Spread {
+                jobs,
+                done,
+                pending: HashSet::new(),
+                ready: HashMap::new(),
+                spent: Duration::ZERO,
+            });
+        }
+    }
+
     pub fn begin_frame(&mut self) {
         self.frame += 1;
+        let Some(spread) = &mut self.spread else {
+            return;
+        };
+        spread.spent = Duration::ZERO;
+        // Icons nobody asked for again are rebuilt if they are ever wanted.
+        if spread.ready.len() > MAX_READY {
+            spread.ready.clear();
+        }
+        loop {
+            match spread.done.try_recv() {
+                Ok((item, built)) => {
+                    spread.pending.remove(&item);
+                    spread.ready.insert(item, built);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.spread = None;
+                    break;
+                }
+            }
+        }
     }
 
     /// The atlas slot of the item's icon, uploading it with `upload` first
     /// when needed. `None` keeps the colored square fallback.
     pub fn slot(&mut self, item: &str, upload: &mut dyn FnMut(u16, &Image) -> bool) -> Option<u16> {
+        if !self.entries.contains_key(item)
+            && let Some(spread) = &mut self.spread
+        {
+            if let Some(built) = spread.ready.remove(item) {
+                return self.place(item, upload, |_| built);
+            }
+            if spread.pending.contains(item) {
+                return None;
+            }
+            // While the thread works it holds the jar, so the frame queues instead of waiting.
+            if (spread.spent >= FRAME_BUDGET || !spread.pending.is_empty())
+                && spread.jobs.send(item.to_string()).is_ok()
+            {
+                spread.pending.insert(item.to_string());
+                return None;
+            }
+        }
         self.slot_with(item, upload, |read| build_icon(read, item))
     }
 
@@ -1330,6 +1492,15 @@ impl ItemIcons {
         upload: &mut dyn FnMut(u16, &Image) -> bool,
         make: impl FnOnce(&mut Reader) -> Option<Image>,
     ) -> Option<u16> {
+        self.place(item, upload, |read| with_layers(read, item, make))
+    }
+
+    fn place(
+        &mut self,
+        item: &str,
+        upload: &mut dyn FnMut(u16, &Image) -> bool,
+        make: impl FnOnce(&mut Reader) -> Option<Built>,
+    ) -> Option<u16> {
         match self.entries.get(item) {
             Some(Entry::Slot(slot)) => {
                 self.last_used[usize::from(*slot)] = self.frame;
@@ -1338,7 +1509,12 @@ impl ItemIcons {
             Some(Entry::Missing) => return None,
             None => {}
         }
-        let Some(image) = make(&mut self.read) else {
+        let start = self.spread.is_some().then(Instant::now);
+        let made = make(&mut lock(&self.read));
+        if let (Some(start), Some(spread)) = (start, &mut self.spread) {
+            spread.spent += start.elapsed();
+        }
+        let Some((image, layers)) = made else {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         };
@@ -1347,7 +1523,6 @@ impl ItemIcons {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         }
-        let layers = flat_layers(&mut self.read, item);
         let places = layers.iter().filter_map(|name| self.glint.place(name));
         self.placed.push((slot, places.collect()));
         self.owners[usize::from(slot)] = Some(item.to_string());
@@ -1683,5 +1858,22 @@ mod tests {
         let (mut icons, _) = icons_with_slots(2);
         assert_eq!(icons.slot("minecraft:apple", &mut |_, _| false), None);
         assert_eq!(icons.slot("minecraft:apple", &mut |_, _| true), None);
+    }
+
+    #[test]
+    fn a_spent_frame_leaves_the_icon_to_the_thread() {
+        let entries = fixture();
+        let map: HashMap<String, Vec<u8>> = entries.into_iter().collect();
+        let mut icons = ItemIcons::new(move |path| map.get(path).cloned());
+        icons.spread_builds();
+        icons.spread.as_mut().unwrap().spent = FRAME_BUDGET;
+        let mut upload = |_: u16, _: &Image| true;
+        assert_eq!(icons.slot("minecraft:apple", &mut upload), None);
+        let ready = (0..1000).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(5));
+            icons.begin_frame();
+            icons.slot("minecraft:apple", &mut upload)
+        });
+        assert!(ready.is_some());
     }
 }

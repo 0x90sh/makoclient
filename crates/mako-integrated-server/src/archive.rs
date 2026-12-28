@@ -53,20 +53,12 @@ fn pack_grid(grid: &ArenaGrid) -> Vec<u8> {
 }
 
 fn collect_cells(chunk: &ChunkColumn, section_y: usize, cells: &mut Vec<(u16, u16)>) {
-    let base_y = section_y as i32 * 16;
-    for local_y in 0..16 {
-        for local_z in 0..16 {
-            for local_x in 0..16 {
-                let state = chunk.get(
-                    chunk.cx() * 16 + local_x,
-                    base_y + local_y,
-                    chunk.cz() * 16 + local_z,
-                );
-                if state != 0 {
-                    let index = ((local_y as u16) << 8) | ((local_z as u16) << 4) | local_x as u16;
-                    cells.push((index, state));
-                }
-            }
+    let Some(blocks) = chunk.section(section_y) else {
+        return;
+    };
+    for (index, &state) in blocks.iter().enumerate() {
+        if state != 0 {
+            cells.push((index as u16, state));
         }
     }
 }

@@ -17,10 +17,18 @@
 
 Run `mako-bench` before and after, with Low Latency Mode on and off: FPS, frame-time p99 and input-to-present latency. Frame latency 1 with VSync on can lower throughput on some drivers. This change was not built or benchmarked locally; CI with difftest is the check.
 
+## Mice of 1000 to 8000 Hz on Windows (2026-12-27, not measured yet)
+
+- winit 0.30.13 handles every report on its own: `PeekMessageW`, a dispatch, `RedrawWindow` and `WM_PAINT` for its message window, `GetRawInputData`, `DefWindowProcW` and up to three events. `GameLoop` in `mako-client-base` (`platform_input/windows.rs`) sets a message hook that reads all waiting reports with `GetRawInputBuffer` and gives the game one `MouseMotion` with their sum before each frame, click and key. The Windows calls are in `mako-sysmem` (`raw_mouse/windows.rs`), because `mako-client-base` forbids `unsafe`.
+- While a click or a key waits in the queue, the reports are read one at a time, so movement from after it does not count before it.
+- While the game waits for its next frame, the hook sleeps too (at most 4 ms at a time) instead of waking for every report.
+- Reports with a position instead of a movement (tablets, remote desktop, virtual machines) count as the pixels between two positions. winit passes the position on as if it were a movement.
+- `MAKO_RAW_BATCH=0` turns all of this off.
+- Linux needs no batching. Wayland and Xlib read many events from the socket at once, and winit and the game then only make a few calls without a syscall per report. What is left is that each report can wake the loop while a frame limit makes it wait, and winit has no hook to change that there.
+
 ## Remaining ideas
 
 - Try `QUEUED_FRAMES` 2 as a middle value if 1 costs FPS.
-- `GetRawInputBuffer` batching on Windows for 8 kHz mice, so one syscall returns many events.
 - Apply mouse look closer to the present (late latch) after the tick, using the newest accumulator value.
 
 ## Benchmark: low latency mode (2026-11-25)

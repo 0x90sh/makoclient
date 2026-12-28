@@ -185,7 +185,7 @@ impl EntitiesV774Client {
         };
         let item = item.as_ref();
         let glint = crate::v774_hud::glints(stack, &world.registries);
-        let skull = self.dropped.skull(item).map(|(kind, _)| kind);
+        let skull = self.dropped.skull(item);
         match (hold, skull) {
             (Hold::Ground(place), None) => {
                 self.dropped

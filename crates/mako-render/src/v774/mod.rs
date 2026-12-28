@@ -2,6 +2,7 @@ mod animal_poses;
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
+mod by_name;
 pub mod clouds;
 pub mod conduit;
 pub mod dev_pose;
@@ -9,6 +10,7 @@ pub mod dragon;
 pub mod end_crystal;
 pub mod end_flash;
 pub mod entities;
+mod entity_boxes;
 pub mod fishing;
 pub mod flames;
 pub mod fog;
@@ -33,8 +35,11 @@ pub(crate) mod see_through;
 pub mod shot_objects;
 pub mod sky_light;
 pub mod starfield;
+mod still_blocks;
 pub mod stuck;
+mod surroundings;
 mod swim_stroke;
+mod tinter;
 pub mod use_arms;
 pub mod vehicles;
 mod walks;
@@ -52,7 +57,7 @@ pub use end_crystal::{
 pub(crate) use entities::glow::GlowOutline;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
-    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
+    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};
@@ -71,9 +76,15 @@ pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,
 };
+pub use still_blocks::StillBlock;
 pub use vehicles::{
     VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
 };
+
+#[cfg(test)]
+pub(crate) fn entity_shader_source() -> String {
+    entity_boxes::shader_source()
+}
 
 /// The terrain shader with the 1.21.11 passes.
 pub(crate) const TERRAIN_SHADER: &str =

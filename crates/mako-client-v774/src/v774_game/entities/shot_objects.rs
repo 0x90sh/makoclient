@@ -18,6 +18,7 @@ use rustc_hash::FxHashMap;
 
 use super::dropped::stack_of;
 use super::{EntitiesV774Client, EntityScene, item_look};
+use crate::v774_game::sheet::Area;
 use crate::v774_shot_trails::Trail;
 
 const MAX_CATCH_UP_TICKS: u32 = 10;
@@ -58,15 +59,15 @@ const SPIT: Place = place(0, [64, 96], models::SMALL_TEX_SIZE);
 const FANGS: Place = place(1, [0, 0], models::SMALL_TEX_SIZE);
 const DRAGON_FIREBALL: Place = place(1, [64, 0], models::DRAGON_FIREBALL_TEX_SIZE);
 const BOBBER: Place = place(1, [80, 0], fishing::BOBBER_TEX_SIZE);
-const CELLS: u16 = 2;
+pub const CELLS: u16 = 2;
 
 const fn place(cell: u16, at: [u32; 2], size: [u32; 2]) -> Place {
     Place { cell, at, size }
 }
 
-/// The cells of these textures, right below the dragon's.
-fn first_cell() -> u16 {
-    super::dragon_slot() - CELLS
+/// The first cell of these textures.
+pub fn first_cell() -> u16 {
+    Area::ShotObjects.start()
 }
 
 /// The cells with every texture of these objects, as (cell, size, texels). `load` reads one of a
