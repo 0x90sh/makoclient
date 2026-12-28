@@ -4,6 +4,7 @@
 
 use mako_physics_v774::{UseAction, UseEffects};
 use mako_protocol::v774::slot::{DataComponent, KineticCondition, Slot};
+use mako_render::v774::use_arms::SpearUse;
 use serde_json::{Map, Value};
 
 /// Items that work at once when used in the air: the click swings, restarts the hand's rise and
@@ -66,6 +67,8 @@ pub struct HeldUse {
     pub tool: Option<HeldTool>,
     /// Ticks a crossbow takes to load.
     pub charge_ticks: u32,
+    /// The windows of a spear (`spear_windows`).
+    pub spear: Option<[i32; 4]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +173,7 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
             _ => None,
         },
         charge_ticks: CROSSBOW_CHARGE_TICKS,
+        spear: None,
     }
 }
 
@@ -279,6 +283,9 @@ pub fn spear_windows(name: &str, stack: &Slot) -> Option<[i32; 4]> {
     })
 }
 
+/// The `swing_animation` type of an item that is stabbed with (Minecraft Wiki, "Slot data").
+const STAB: i32 = 2;
+
 /// How many ticks a stab with a spear lasts (`swing_animation` in the game's items report).
 pub const STABS: [(&str, i32); 7] = [
     ("minecraft:wooden_spear", 13),
@@ -289,6 +296,36 @@ pub const STABS: [(&str, i32); 7] = [
     ("minecraft:diamond_spear", 21),
     ("minecraft:netherite_spear", 23),
 ];
+
+/// How long a stab with `stack` lasts, `None` for an item that swings.
+pub fn stab_ticks(name: Option<&str>, stack: &Slot) -> Option<i32> {
+    if stack.is_empty() {
+        return None;
+    }
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::SwingAnimation(swing) => Some((swing.kind, swing.duration)),
+        _ => None,
+    });
+    match own {
+        Some((kind, ticks)) => (kind == STAB).then_some(ticks.max(1)),
+        None => STABS
+            .iter()
+            .find(|(spear, _)| Some(*spear) == name)
+            .map(|&(_, ticks)| ticks),
+    }
+}
+
+/// The spear in use for the poses of arm and hand, `ticks` after the use began.
+pub fn spear_use([delay, dismount, knockback, damage]: [i32; 4], ticks: f32) -> SpearUse {
+    let after = |window: i32| delay.saturating_add(window) as f32;
+    SpearUse {
+        ticks,
+        delay: delay as f32,
+        dismount: after(dismount),
+        knockback: after(knockback),
+        damage: after(damage),
+    }
+}
 
 /// The model a loaded crossbow is drawn with, `None` for any other stack.
 pub fn loaded_crossbow_model<'a>(

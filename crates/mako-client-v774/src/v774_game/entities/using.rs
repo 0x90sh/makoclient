@@ -4,13 +4,15 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
-use mako_render::v774::use_arms::{ArmUse, SpearUse};
+use mako_render::v774::use_arms::ArmUse;
 use mako_world_v774::{Entity, World};
 
 use super::LIVING_FLAGS;
 use super::dropped::{MAIN_HAND, OFF_HAND};
 use crate::v774_hand::use_model;
-use crate::v774_item_use::{crossbow_charge_ticks, loaded_crossbow_model, spear_windows};
+use crate::v774_item_use::{
+    crossbow_charge_ticks, loaded_crossbow_model, spear_use, spear_windows,
+};
 
 /// How long the use of a brush lasts, in ticks.
 const BRUSH_TICKS: f32 = 200.0;
@@ -43,14 +45,7 @@ pub fn spear_in_use(
     let ticks = using.filter(|_| active_hand(entity) == Some(hand))?;
     let stack = entity.equipment.get(&hand)?;
     let windows = spear_windows(world.item_name(stack.item_id)?, stack)?;
-    let after = |window: i32| windows[0].saturating_add(window) as f32;
-    Some(SpearUse {
-        ticks,
-        delay: windows[0] as f32,
-        dismount: after(windows[1]),
-        knockback: after(windows[2]),
-        damage: after(windows[3]),
-    })
+    Some(spear_use(windows, ticks))
 }
 
 /// The arm of `hand` and the model its item shows instead of its own while it is used. `using` is

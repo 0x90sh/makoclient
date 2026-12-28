@@ -489,6 +489,9 @@ impl DigData {
         let mut held = v774_item_use::patched(base, slot);
         held.charge_ticks =
             v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
+        held.spear = self
+            .item_name(slot.item_id, lookups)
+            .and_then(|name| v774_item_use::spear_windows(name, slot));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -2524,7 +2527,7 @@ impl LocalPlayer {
                     remaining: BRUSH_USE_TICKS - drawn + 1.0,
                 },
                 Some(HeldTool::Horn) => HandUse::Horn,
-                None => return None,
+                None => HandUse::Spear(v774_item_use::spear_use(held.spear?, drawn)),
             },
             UseAction::Bow => HandUse::Bow { drawn },
             UseAction::Crossbow { .. } => HandUse::Crossbow {
@@ -2952,6 +2955,15 @@ impl LocalPlayer {
             || leather(HEAD_MENU_SLOT, "helmet")
             || leather(CHEST_MENU_SLOT, "chestplate")
             || leather(LEGS_MENU_SLOT, "leggings");
+    }
+
+    fn active_spear(&self, offhand: bool) -> Option<[i32; 4]> {
+        let held = if offhand {
+            self.offhand_use
+        } else {
+            self.held_use
+        };
+        held.spear
     }
 
     fn active_use(&self) -> HeldUse {
@@ -4063,7 +4075,10 @@ impl LocalPlayer {
     }
 
     fn start_use(&mut self, offhand: bool) {
-        self.hand_motion.used(offhand);
+        // A spear is levelled from where it is (`first_netherite`).
+        if self.active_spear(offhand).is_none() {
+            self.hand_motion.used(offhand);
+        }
         self.using_offhand = offhand;
         self.using_id = if offhand {
             self.offhand.item_id
@@ -4439,6 +4454,7 @@ impl LocalPlayer {
             hands_busy: self.hands_busy,
             attacks: self.interactor.attacks(),
             selected: self.selected_slot(),
+            stays_up: self.held_use.spear.is_some(),
         });
     }
 

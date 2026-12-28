@@ -1,6 +1,7 @@
 //! The arm of a player with a spear, seen from outside: at rest, levelled at the enemy while the use key is
-//! down, and stabbing. Read off the parts of the real client's player with all seven spears
-//! (`1.21.11-spear-pose`, oracle runs 52168188984 and 52185235259).
+//! down, and stabbing; and the spear in the own hand. Read off the parts of the real client's player with all
+//! seven spears and off the matrix of the item in the own hand (`1.21.11-spear-pose`, oracle runs 52168188984
+//! and 52185235259).
 
 use glam::{Mat4, Vec3};
 
@@ -127,7 +128,7 @@ fn turned_about(at: Vec3, turn: Mat4) -> Mat4 {
     Mat4::from_translation(at) * turn * Mat4::from_translation(-at)
 }
 
-/// How far a movement goes back before it starts.
+/// How far a movement goes back before it starts, or runs past its end before it settles.
 const BACK: f32 = 1.701_58;
 
 /// How the fist turns a spear that is in use, or at `stab` of a stab, seen from outside: a move of the
@@ -160,6 +161,68 @@ pub fn grip(using: Option<SpearUse>, stab: Option<f32>, left: bool) -> Mat4 {
     let fist = Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
         * Mat4::from_rotation_y(std::f32::consts::PI);
     fist * turned * fist.inverse()
+}
+
+/// From 0 to 1 with a run-up before and a run-out behind the end.
+fn overshoot(at: f32) -> f32 {
+    let back = BACK * 1.525;
+    if at < 0.5 {
+        let t = 2.0 * at;
+        t * t * ((back + 1.0) * t - back) / 2.0
+    } else {
+        let t = 2.0 * at - 2.0;
+        (t * t * ((back + 1.0) * t + back) + 2.0) / 2.0
+    }
+}
+
+/// How the own hand moves a spear in use from its resting place; `side` is 1 for the right hand and -1 for
+/// the left.
+pub(crate) fn levelled_hand(using: SpearUse, side: f32) -> Mat4 {
+    let t = using.ticks - 1.0;
+    if t >= using.damage {
+        return Mat4::IDENTITY;
+    }
+    let raised = share(t, 0.0, using.delay);
+    let from = using.dismount - 20.0;
+    let steady = share(t, from, using.knockback - 40.0);
+    let lowered = share(t, using.damage - LOWER, using.damage);
+    let sway = ((1.0 - (1.0 - steady) * (1.0 - steady)) * (1.0 - lowered * lowered)).sqrt();
+    let slow = (t * 19.0).to_radians().sin() * sway;
+    let fast = (t * 30.0).to_radians().sin() * sway;
+    let lifted = lift(t - (using.knockback - LIFT_LEAD)) / 20.0;
+    let pitch = -(65.0 * overshoot(raised) + 35.0 * lifted) * (1.0 - lowered) - fast;
+    let turn = 90.0 * share(raised, 0.5, 0.55) * (1.0 - steady) - 4.0 * slow;
+    let settled = share(raised, 0.8, 1.0);
+    let shift = Vec3::new(
+        side * (0.15 * raised.min(0.8) - 0.02 * settled - 0.1 * steady + 0.01 * slow),
+        -0.075 * raised.min(0.5) + 0.0525 * share(raised, 0.5, 0.8) - 0.015 * settled + 0.02 * fast,
+        0.1 * raised.min(0.5) - 0.05 * settled + 0.01 * slow,
+    );
+    Mat4::from_translation(shift)
+        * turned_about(
+            Vec3::new(0.0, 0.1, 0.0),
+            Mat4::from_rotation_x(pitch.to_radians()),
+        )
+        * turned_about(
+            Vec3::new(side * 0.15, 0.0, 0.0),
+            Mat4::from_rotation_y((side * turn).to_radians()),
+        )
+}
+
+/// How the own hand moves a spear at `progress` of a stab.
+pub(crate) fn stab_hand(progress: f32, side: f32) -> Mat4 {
+    let [back, forward, rest] = stab_parts(progress);
+    let tipped = back - rest;
+    let left = forward - 1.0;
+    // The thrust runs past its end and settles.
+    let drawn = if forward > 0.0 {
+        -left * left * ((BACK + 1.0) * left + BACK)
+    } else {
+        back
+    };
+    Mat4::from_translation(Vec3::new(side * 0.1 * drawn, -0.075 * tipped, 0.65 * drawn))
+        * Mat4::from_rotation_x((-70.0 * tipped).to_radians())
+        * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.25 * (tipped - drawn)))
 }
 
 #[cfg(test)]

@@ -3411,12 +3411,25 @@ impl Game {
             .menu_drag(&self.world.inventory, &self.assets.items, slot);
     }
 
+    /// Swings the own hand, or stabs with what is in it.
+    fn swing_hand(&mut self, off_hand: bool) {
+        let stack = if off_hand {
+            self.world.inventory.player_slots.get(OFF_HAND_MENU_INDEX)
+        } else {
+            Some(held_stack(&self.world.inventory, &self.local))
+        };
+        let stab = stack.and_then(|stack| {
+            crate::v774_item_use::stab_ticks(self.world.item_name(stack.item_id), stack)
+        });
+        self.hand.swing(off_hand, stab);
+    }
+
     /// Sends a menu click; one that throws a stack out swings the arm first.
     fn send_click(&mut self, click: &ContainerClick) {
         self.bundle_before_click(click);
         if swings(click) {
             self.send(&SwingArm { hand: 0 }, "a swing");
-            self.hand.swing(false);
+            self.swing_hand(false);
             self.entities.own_event(MotionEvent::Swing);
         }
         self.send(click, "a container click");
@@ -3631,7 +3644,7 @@ impl Game {
         for (slot, item) in writes {
             if slot == crate::v774_creative::DROP_SLOT {
                 self.send(&SwingArm { hand: 0 }, "a swing");
-                self.hand.swing(false);
+                self.swing_hand(false);
                 self.entities.own_event(MotionEvent::Swing);
             }
             self.send(&SetCreativeModeSlot { slot, item }, "a creative slot");
@@ -5686,7 +5699,7 @@ impl Game {
             }
             if let Outgoing::Interact(InteractionPacket::Swing(swing)) = &packet {
                 let off_hand = swing.hand == mako_physics_v774::OFF_HAND;
-                self.hand.swing(off_hand);
+                self.swing_hand(off_hand);
                 self.entities.own_event(if off_hand {
                     MotionEvent::SwingOffHand
                 } else {

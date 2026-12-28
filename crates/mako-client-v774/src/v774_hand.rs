@@ -18,26 +18,32 @@ use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
 const TICK_SECONDS: f32 = 0.05;
 const SWING_SECONDS: f32 = 6.0 * TICK_SECONDS;
-/// A swing may restart once it is half over.
-const RESTART_SECONDS: f32 = SWING_SECONDS / 2.0;
 
-/// The attack and use swing: progress 0 to 1 over six ticks.
+/// The attack and use swing: progress 0 to 1 over six ticks, or over those of a stab.
 #[derive(Debug, Default)]
 pub struct Swing {
     elapsed: Option<f32>,
+    stab: Option<f32>,
 }
 
 impl Swing {
-    pub fn trigger(&mut self) {
-        if self.elapsed.is_none_or(|t| t >= RESTART_SECONDS) {
+    fn seconds(&self) -> f32 {
+        self.stab.unwrap_or(SWING_SECONDS)
+    }
+
+    /// `stab` is how many ticks a stab with the item lasts. A swing may restart once it is half over.
+    pub fn trigger(&mut self, stab: Option<i32>) {
+        if self.elapsed.is_none_or(|t| t >= self.seconds() / 2.0) {
             self.elapsed = Some(0.0);
+            self.stab = stab.map(|ticks| ticks as f32 * TICK_SECONDS);
         }
     }
 
     pub fn advance(&mut self, dt: f32) {
+        let seconds = self.seconds();
         if let Some(elapsed) = &mut self.elapsed {
             *elapsed += dt;
-            if *elapsed >= SWING_SECONDS {
+            if *elapsed >= seconds {
                 self.elapsed = None;
             }
         }
@@ -45,7 +51,13 @@ impl Swing {
 
     pub fn progress(&self) -> f32 {
         self.elapsed
-            .map_or(0.0, |t| (t / SWING_SECONDS).clamp(0.0, 1.0))
+            .map_or(0.0, |t| (t / self.seconds()).clamp(0.0, 1.0))
+    }
+
+    fn stab(&self) -> Option<HandUse> {
+        (self.stab.is_some() && self.elapsed.is_some()).then(|| HandUse::Stab {
+            progress: self.progress(),
+        })
     }
 }
 
@@ -375,9 +387,9 @@ pub struct Hand {
 }
 
 impl Hand {
-    /// Starts the swing of one hand.
-    pub fn swing(&mut self, off_hand: bool) {
-        self.swings[usize::from(off_hand)].trigger();
+    /// Starts the swing of one hand, or the stab of `stab` ticks.
+    pub fn swing(&mut self, off_hand: bool, stab: Option<i32>) {
+        self.swings[usize::from(off_hand)].trigger(stab);
     }
 
     /// How far the swing of one hand is, 0 to 1.
@@ -488,7 +500,7 @@ impl Hand {
     ) -> Option<HandUpload> {
         let hand = usize::from(off_hand);
         let side = if off_hand { scene.off } else { scene.main };
-        let using = side_using(scene, off_hand);
+        let using = side_using(scene, off_hand).or_else(|| self.swings[hand].stab());
         let item = side.name.filter(|name| !name.is_empty());
         let left = off_hand != scene.left_handed;
         let pose = HandPose {
@@ -656,7 +668,7 @@ mod tests {
     fn a_swing_runs_six_ticks_and_ends() {
         let mut swing = Swing::default();
         assert_eq!(swing.progress(), 0.0);
-        swing.trigger();
+        swing.trigger(None);
         swing.advance(0.15);
         assert!((swing.progress() - 0.5).abs() < 1e-5);
         swing.advance(0.14);
@@ -666,14 +678,28 @@ mod tests {
     }
 
     #[test]
+    fn a_stab_takes_its_own_time() {
+        let mut swing = Swing::default();
+        swing.trigger(Some(23));
+        swing.advance(0.5);
+        swing.trigger(None);
+        assert!((swing.progress() - 0.5 / 1.15).abs() < 1e-5);
+        assert!(matches!(swing.stab(), Some(HandUse::Stab { .. })));
+        swing.advance(0.66);
+        assert_eq!(swing.stab(), None);
+        swing.trigger(None);
+        assert_eq!(swing.stab(), None);
+    }
+
+    #[test]
     fn a_swing_restarts_only_after_its_half() {
         let mut swing = Swing::default();
-        swing.trigger();
+        swing.trigger(None);
         swing.advance(0.1);
-        swing.trigger();
+        swing.trigger(None);
         assert!((swing.progress() - 0.1 / SWING_SECONDS).abs() < 1e-5);
         swing.advance(0.06);
-        swing.trigger();
+        swing.trigger(None);
         assert_eq!(swing.progress(), 0.0);
     }
 

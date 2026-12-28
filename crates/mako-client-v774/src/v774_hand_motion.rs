@@ -99,6 +99,8 @@ pub struct HandTick<'a> {
     pub attacks: u32,
     /// The selected hotbar slot.
     pub selected: i16,
+    /// The main hand does not dip while its attack recovers: a spear (`first_netherite`).
+    pub stays_up: bool,
 }
 
 /// The hand for one frame.
@@ -174,7 +176,12 @@ impl HandMotion {
         };
         let ratio = (self.since as f32 / (20.0 / speed)).clamp(0.0, 1.0);
         let shrink = self.shrink > 0;
-        self.main.follow(tick.main, ratio * ratio * ratio, shrink);
+        let height = if tick.stays_up {
+            1.0
+        } else {
+            ratio * ratio * ratio
+        };
+        self.main.follow(tick.main, height, shrink);
         self.off.follow(tick.off, 1.0, shrink);
         if changed {
             self.since = 0;
@@ -260,6 +267,7 @@ mod tests {
             hands_busy: busy,
             attacks: 0,
             selected: 0,
+            stays_up: false,
         });
     }
 
@@ -406,6 +414,7 @@ mod tests {
             hands_busy: false,
             attacks: 0,
             selected: 0,
+            stays_up: false,
         });
         let frame = m.main_frame(1.0, 90.0, 0.0);
         assert!((frame.sway[1] - 45.0).abs() < 1e-4);
