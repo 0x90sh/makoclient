@@ -6395,10 +6395,12 @@ impl Game {
                 sky.saturating_sub(sky_lost)
                     .max(self.world.block_light(x, y, z).unwrap_or(0))
             };
-            // The picture harness shoots seconds after joining, when the vignette of the join would
-            // still darken the corners; the real client's frames are taken long after it has faded.
+            // The real client's pictures are taken long after the vignette of the join has faded.
             #[cfg(feature = "dev")]
-            let faded = if self.shots.is_some() { 60.0 } else { dt };
+            let faded = match &self.shots {
+                Some(shots) => shots.easing_time(tick_dt),
+                None => dt,
+            };
             #[cfg(not(feature = "dev"))]
             let faded = dt;
             self.vignette = vignette_next(self.vignette, eye_light, faded);
