@@ -351,7 +351,7 @@ pub struct Assets {
     physics: BlockPhysicsTable,
     block_kinds: Kinds,
     ambient: Ambient,
-    items: ItemRegistry,
+    items: Arc<ItemRegistry>,
     models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
     /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
@@ -360,6 +360,8 @@ pub struct Assets {
     sprites: SpriteSheet,
     locator: LocatorSprites,
     icons: ItemIcons,
+    /// The item definitions of the resource packs.
+    item_definitions: Arc<mako_assets::ItemDefinitions>,
     glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
@@ -410,6 +412,7 @@ impl Assets {
     /// screen drew its own pictures into the icon cells, and the options may have changed.
     fn begin_game(&mut self, locale: &str, fancy: bool, load: impl FnOnce(&str) -> Lang) {
         self.icons.forget_cells();
+        crate::v774_item_looks::use_definitions(&self.item_definitions, &self.items);
         self.tiles = self.models.tile_table(&self.atlas, fancy);
         if self.locale != locale {
             self.language = load(locale);
@@ -2307,6 +2310,7 @@ fn load_pictures(
     let text_font = parts.text_font.finish()?;
     let panorama = parts.panorama.finish()?;
     let glint_sprites = Arc::new(parts.glint_sprites.finish()?);
+    let item_definitions = Arc::new(jar.pack_item_definitions());
     let files = GameFiles::new(jar, packs.to_vec());
     let icon_files = files.clone();
     let icons = ItemIcons::new(move |path| {
@@ -2319,7 +2323,7 @@ fn load_pictures(
         physics: reports.physics,
         block_kinds: reports.block_kinds,
         ambient: reports.ambient,
-        items: reports.items,
+        items: Arc::new(reports.items),
         models: Arc::new(models),
         atlas,
         animations,
@@ -2327,6 +2331,7 @@ fn load_pictures(
         sprites,
         locator,
         icons,
+        item_definitions,
         glint_sprites,
         containers,
         language,
@@ -6503,6 +6508,7 @@ impl Game {
                         .light_at(&self.world, self.local.eye().as_vec3(), 0.0);
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
+                let left_handed = self.options.modern.int(Setting::MainHand) == 0;
                 let view = dial_view(
                     &self.dimension_name,
                     &self.local,
@@ -6510,9 +6516,18 @@ impl Game {
                     [&self.spawn, &self.last_death],
                 );
                 let dials = &mut self.dials;
-                let mut name = |slot: &Slot| {
+                let mut name = |slot: &Slot, off_hand: bool| {
                     if slot.is_empty() {
                         return None;
+                    }
+                    let place = if off_hand == left_handed {
+                        mako_assets::Place::FirstPersonRight
+                    } else {
+                        mako_assets::Place::FirstPersonLeft
+                    };
+                    let look = crate::v774_item_looks::look(slot, &self.world.registries, place);
+                    if let Some(look) = look {
+                        return Some(look.into());
                     }
                     if let Some(dial) = dial_model(slot, &self.world, dials, &view) {
                         return Some(dial.into());
@@ -6524,7 +6539,7 @@ impl Game {
                         &self.world.registries,
                     ))
                 };
-                let (main_name, off_name) = (name(frame.visible), name(off.visible));
+                let (main_name, off_name) = (name(frame.visible, false), name(off.visible, true));
                 let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
                     .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
                 let [main, off_hand] = self.entities.rod_models(
@@ -6544,7 +6559,7 @@ impl Game {
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                         skull: off_skull,
                     },
-                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
+                    left_handed,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     invisible: crate::v774_hand::own_skin_hidden(
@@ -7353,6 +7368,11 @@ impl Game {
                     .player_slots
                     .get(slot)
                     .filter(|slot| !slot.is_empty())
+                    .filter(|slot| {
+                        let lookups = &self.world.registries;
+                        crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)
+                            .is_none()
+                    })
                     .and_then(|slot| self.world.item_name(slot.item_id))
                     .and_then(|name| v774_hand::use_icon(name, using))
                     .and_then(|model| resolve.icon(model));
@@ -8749,6 +8769,7 @@ impl Game {
             assets.icons.spread_builds();
         }
         self.assets = assets;
+        crate::v774_item_looks::use_definitions(&self.assets.item_definitions, &self.assets.items);
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
         self.hand.forget_items();
@@ -12790,7 +12811,7 @@ mod second_game_tests {
             block_kinds: Kinds::new(&registry),
             physics,
             registry: Arc::new(registry),
-            items: ItemRegistry::empty(),
+            items: Arc::new(ItemRegistry::empty()),
             tiles: models.tile_table(&atlas, true),
             models: Arc::new(models),
             atlas,
@@ -12798,6 +12819,7 @@ mod second_game_tests {
             sprites: SpriteSheet::load(&mut jar),
             locator: LocatorSprites::load(&mut jar),
             icons: ItemIcons::new(move |path| reader.read(path).ok()),
+            item_definitions: Default::default(),
             glint_sprites: Default::default(),
             containers: ContainerTextures::empty(),
             language: Lang::from([("key".into(), "English".into())]),
