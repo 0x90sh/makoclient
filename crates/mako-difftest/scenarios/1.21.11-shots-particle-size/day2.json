@@ -1,0 +1,1270 @@
+{
+ "name": "pzd2",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    8
+   ],
+   "to": [
+    14,
+    12,
+    8
+   ],
+   "state": "minecraft:lime_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "particle minecraft:dripping_honey -2.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_honey 2.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_honey 1.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_nectar -0.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_spore_blossom -1.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:ash 3.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:crimson_spore 2.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:warped_spore 0.500 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:spore_blossom_air -1.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_obsidian_tear -2.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_obsidian_tear 2.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_obsidian_tear 1.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:reverse_portal -0.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:white_ash -1.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:small_flame 3.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:snowflake 2.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_lava 0.500 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_lava -1.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_water -2.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_water 2.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow_squid_ink 1.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow -0.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_on -1.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_off 3.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:electric_spark 2.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:scrape 0.500 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:shriek{delay:0} -1.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:egg_crack -2.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_plume 2.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection 1.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection_ominous -0.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:vault_connection -1.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_pillar{block_state:\"minecraft:stone\"} 3.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:ominous_spawning 2.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:raid_omen 0.500 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_omen -1.060 6.690 3.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "particle minecraft:dripping_honey -1.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_honey -2.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_honey 2.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_nectar 1.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_spore_blossom -0.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:ash -1.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:crimson_spore 3.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:warped_spore 2.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:spore_blossom_air 0.500 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_obsidian_tear -1.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_obsidian_tear -2.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_obsidian_tear 2.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:reverse_portal 1.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:white_ash -0.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:small_flame -1.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:snowflake 3.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_lava 2.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_lava 0.500 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_water -1.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_water -2.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow_squid_ink 2.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow 1.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_on -0.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_off -1.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:electric_spark 3.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:scrape 2.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:shriek{delay:0} 0.500 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:egg_crack -1.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_plume -2.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection 2.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection_ominous 1.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:vault_connection -0.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_pillar{block_state:\"minecraft:stone\"} -1.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:ominous_spawning 3.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:raid_omen 2.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_omen 0.500 4.350 3.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "particle minecraft:dripping_honey 0.500 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_honey -1.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_honey -2.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_nectar 2.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_spore_blossom 1.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:ash -0.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:crimson_spore -1.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:warped_spore 3.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:spore_blossom_air 2.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_obsidian_tear 0.500 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_obsidian_tear -1.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_obsidian_tear -2.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:reverse_portal 2.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:white_ash 1.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:small_flame -0.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:snowflake -1.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_lava 3.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_lava 2.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_water 0.500 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_water -1.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow_squid_ink -2.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow 2.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_on 1.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_off -0.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:electric_spark -1.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:scrape 3.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:shriek{delay:0} 2.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:egg_crack 0.500 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_plume -1.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection -2.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection_ominous 2.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:vault_connection 1.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_pillar{block_state:\"minecraft:stone\"} -0.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:ominous_spawning -1.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:raid_omen 3.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_omen 2.060 5.130 3.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "particle minecraft:dripping_honey 2.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_honey 0.500 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_honey -1.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_nectar -2.620 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_spore_blossom 2.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:ash 1.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:crimson_spore -0.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:warped_spore -1.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:spore_blossom_air 3.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_obsidian_tear 2.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_obsidian_tear 0.500 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:landing_obsidian_tear -1.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:reverse_portal -2.620 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:white_ash 2.840 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:small_flame 1.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:snowflake -0.280 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_lava -1.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_lava 3.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:dripping_dripstone_water 2.060 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:falling_dripstone_water 0.500 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow_squid_ink -1.060 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:glow -2.620 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_on 2.840 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:wax_off 1.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:electric_spark -0.280 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:scrape -1.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:shriek{delay:0} 3.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:egg_crack 2.060 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_plume 0.500 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection -1.060 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_spawner_detection_ominous -2.620 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:vault_connection 2.840 6.690 3.5 0 0 0 0 1 force",
+    "particle minecraft:dust_pillar{block_state:\"minecraft:stone\"} 1.280 4.350 3.5 0 0 0 0 1 force",
+    "particle minecraft:ominous_spawning -0.280 5.130 3.5 0 0 0 0 1 force",
+    "particle minecraft:raid_omen -1.840 5.910 3.5 0 0 0 0 1 force",
+    "particle minecraft:trial_omen 3.620 5.910 3.5 0 0 0 0 1 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f00",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f01",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f02",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f03",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f04",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f05",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f06",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f07",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f08",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f09",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f10",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f11",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f12",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f13",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f14",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f15",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f16",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f17",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f18",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f19",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f20",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f21",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f22",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f23",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f24",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f25",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f26",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f27",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f28",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f29",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f30",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f31",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f32",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f33",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f34",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f35",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f36",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f37",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f38",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f39",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f40",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f41",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f42",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f43",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f44",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f45",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f46",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f47",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f48",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f49",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f50",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f51",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f52",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f53",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f54",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f55",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f56",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f57",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f58",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f59",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f60",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f61",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f62",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f63",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f64",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f65",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f66",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f67",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f68",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f69",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f70",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f71",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f72",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f73",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f74",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f75",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f76",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f77",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f78",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f79",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

@@ -650,6 +650,7 @@ struct Names {
     effects: HashMap<String, i32>,
     attributes: HashMap<String, i32>,
     potions: HashMap<String, i32>,
+    particles: HashMap<String, i32>,
 }
 
 pub struct Shots {
@@ -2020,9 +2021,11 @@ impl Shots {
                 "minecraft:attribute",
                 "minecraft:mob_effect",
                 "minecraft:potion",
+                "minecraft:particle_type",
             ],
         )
         .context("cannot read the registries report")?;
+        let particles = lists.pop().unwrap_or_default();
         let potions = lists.pop().unwrap_or_default();
         let effects = lists.pop().unwrap_or_default();
         let attributes = lists.pop().unwrap_or_default();
@@ -2037,6 +2040,7 @@ impl Shots {
             effects: invert(&effects),
             attributes: invert(&attributes),
             potions: invert(&potions),
+            particles: invert(&particles),
         };
         Ok(())
     }
@@ -3972,6 +3976,24 @@ impl Shots {
                         }],
                     }));
                 }
+            }
+            // `particle minecraft:flame x y z dx dy dz speed count`, for the kinds without options.
+            ("particle", kind) if self.names.particles.contains_key(kind) => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                out.push(PlayEvent::LevelParticles(Box::new(
+                    play_cb::LevelParticles {
+                        long_distance: true,
+                        always_show: true,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        offset: [number(5), number(6), number(7)].map(|v| v as f32),
+                        speed: number(8) as f32,
+                        count: number(9) as i32,
+                        particle: Particle {
+                            id: self.names.particles[kind],
+                            data: ParticleData::None,
+                        },
+                    },
+                )));
             }
             ("effect", "clear") => {
                 let ids: Vec<i32> = match self.names.effects.get(word(3)) {
