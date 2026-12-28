@@ -355,47 +355,15 @@ fn format_translation(
     out: &mut Vec<FlatSpan>,
 ) {
     let mut text = String::new();
-    let mut next = 0usize;
-    let mut chars = pattern.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '%' {
-            text.push(c);
-            continue;
-        }
-        let mut digits = String::new();
-        while let Some(d) = chars.peek().filter(|d| d.is_ascii_digit()) {
-            digits.push(*d);
-            chars.next();
-        }
-        if !digits.is_empty() && chars.peek() == Some(&'$') {
-            chars.next();
-        }
-        match chars.next() {
-            Some('s') | Some('d') => {
-                let index = digits
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|i| i.checked_sub(1))
-                    .unwrap_or_else(|| {
-                        next += 1;
-                        next - 1
-                    });
-                if let Some(arg) = args.get(index) {
-                    push_legacy(&text, style, out);
-                    text.clear();
-                    for span in arg.as_ref() {
-                        push_piece(&span.text, &style_of_span(span), out);
-                    }
-                }
+    fill_places(pattern, &mut text, |index, text| {
+        if let Some(arg) = args.get(index) {
+            push_legacy(text, style, out);
+            text.clear();
+            for span in arg.as_ref() {
+                push_piece(&span.text, &style_of_span(span), out);
             }
-            Some('%') => text.push('%'),
-            Some(other) => {
-                text.push('%');
-                text.push(other);
-            }
-            None => text.push('%'),
         }
-    }
+    });
     push_legacy(&text, style, out);
 }
 
@@ -415,6 +383,133 @@ fn arguments_needed(pattern: &str) -> usize {
         }
     }
     plain.max(numbered)
+}
+
+/// What a translated text shows: the text of the language, or the fallback the server gave, or the
+/// key itself (`1.21.11-network/signs`, runs 52197944324 and 52199719732).
+fn pattern_of<'a>(tag: &'a Nbt, key: &'a str, lang: &'a HashMap<String, String>) -> &'a str {
+    let known = lang.get(key).map(String::as_str);
+    known
+        .or_else(|| tag.get("fallback").and_then(Nbt::as_str))
+        .unwrap_or(key)
+}
+
+/// With too few arguments, or a place that is not a `%s`, the real client shows the pattern itself.
+fn shown_as_it_is(pattern: &str, args: usize) -> bool {
+    arguments_needed(pattern) > args || pattern.replace("%%", "").contains("%d")
+}
+
+/// The text of a component without its looks, letter for letter as the real client puts it into the
+/// sign editor: formatting codes stay, and what cannot be written has a name in brackets.
+pub fn bare_text(tag: &Nbt, lang: &HashMap<String, String>) -> String {
+    let mut out = String::new();
+    bare(tag, lang, 0, &mut out);
+    out
+}
+
+/// A sign line holds 384 characters; whatever is longer than this is cut there anyway.
+const MAX_BARE_TEXT: usize = 4096;
+
+fn bare(tag: &Nbt, lang: &HashMap<String, String>, depth: usize, out: &mut String) {
+    if depth > MAX_DEPTH || out.len() >= MAX_BARE_TEXT {
+        return;
+    }
+    match tag {
+        Nbt::String(text) => out.push_str(text),
+        Nbt::Byte(number) => out.push_str(&number.to_string()),
+        Nbt::Short(number) => out.push_str(&number.to_string()),
+        Nbt::Int(number) => out.push_str(&number.to_string()),
+        Nbt::Long(number) => out.push_str(&number.to_string()),
+        Nbt::Float(number) => out.push_str(&format!("{number:?}")),
+        Nbt::Double(number) => out.push_str(&format!("{number:?}")),
+        Nbt::List(items) => {
+            for item in items {
+                bare(item, lang, depth + 1, out);
+            }
+        }
+        Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) => {
+            bare(&entries[0].1, lang, depth + 1, out);
+        }
+        Nbt::Compound(_) => {
+            bare_content(tag, lang, depth, out);
+            if let Some(extra) = tag.get("extra") {
+                bare(extra, lang, depth + 1, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn bare_content(tag: &Nbt, lang: &HashMap<String, String>, depth: usize, out: &mut String) {
+    let named = |key: &str| tag.get(key).and_then(Nbt::as_str);
+    if let Some(text) = named("text") {
+        out.push_str(text);
+    } else if let Some(key) = named("translate") {
+        let mut args = Vec::new();
+        if let Some(Nbt::List(items)) = tag.get("with") {
+            for item in items {
+                let mut arg = String::new();
+                bare(item, lang, depth + 1, &mut arg);
+                args.push(arg);
+            }
+        }
+        let pattern = pattern_of(tag, key, lang);
+        if shown_as_it_is(pattern, args.len()) {
+            out.push_str(pattern);
+        } else {
+            fill_places(pattern, out, |index, out| {
+                if let Some(arg) = args.get(index)
+                    && out.len() < MAX_BARE_TEXT
+                {
+                    out.push_str(arg);
+                }
+            });
+        }
+    } else if let Some(key) = named("keybind") {
+        let name = lang.get(&format!("{KEY_NAME}{key}"));
+        out.push_str(name.map_or(key, String::as_str));
+    } else if let Some(selector) = named("selector") {
+        out.push_str(selector);
+    } else if let Some(sprite) = named("sprite") {
+        let short = |name: &str| name.strip_prefix("minecraft:").unwrap_or(name).to_owned();
+        let atlas = named("atlas").map(short).filter(|atlas| atlas != "blocks");
+        let at = atlas.map(|atlas| format!("@{atlas}")).unwrap_or_default();
+        out.push_str(&format!("[{}{at}]", short(sprite)));
+    } else if let Some(player) = tag.get("player") {
+        let name = player
+            .as_str()
+            .or_else(|| player.get("name").and_then(Nbt::as_str));
+        out.push_str(&format!("[{} head]", name.unwrap_or("unknown player")));
+    }
+}
+
+/// Goes through a translation: its text goes to `out`, and `place` writes each argument there.
+fn fill_places<O: Extend<char>>(pattern: &str, out: &mut O, mut place: impl FnMut(usize, &mut O)) {
+    let mut next = 0;
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.extend([c]);
+            continue;
+        }
+        let mut digits = String::new();
+        while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+            digits.push(digit);
+        }
+        if !digits.is_empty() {
+            chars.next_if_eq(&'$');
+        }
+        match chars.next() {
+            Some('s' | 'd') => {
+                let numbered = digits.parse::<usize>().ok().and_then(|i| i.checked_sub(1));
+                place(numbered.unwrap_or(next), out);
+                next += usize::from(numbered.is_none());
+            }
+            Some('%') => out.extend(['%']),
+            Some(other) => out.extend(['%', other]),
+            None => out.extend(['%']),
+        }
+    }
 }
 
 fn walk(
@@ -464,22 +559,13 @@ fn walk(
                         .collect(),
                     _ => Vec::new(),
                 };
-                match lang.get(key) {
-                    Some(pattern) if !spend_text(pattern.len()) => {}
-                    // Too few arguments: the real client shows the pattern as it is.
-                    Some(pattern) if arguments_needed(pattern) > args.len() => {
-                        push_legacy(pattern, style, out);
-                    }
-                    Some(pattern) => format_translation(pattern, &args, style, out),
-                    None => {
-                        push_legacy(key, style, out);
-                        for arg in &args {
-                            push_piece(" ", style, out);
-                            for span in arg {
-                                push_piece(&span.text, &style_of_span(span), out);
-                            }
-                        }
-                    }
+                let pattern = pattern_of(tag, key, lang);
+                if !spend_text(pattern.len()) {
+                    // The text is long enough already.
+                } else if shown_as_it_is(pattern, args.len()) {
+                    push_legacy(pattern, style, out);
+                } else {
+                    format_translation(pattern, &args, style, out);
                 }
             }
             if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
@@ -2948,15 +3034,19 @@ mod tests {
     }
 
     #[test]
-    fn unknown_translation_keys_print_the_key_and_arguments() {
-        let component = compound(vec![
-            ("translate", text("some.missing.key")),
-            ("with", Nbt::List(vec![text("one"), text("two")])),
-        ]);
-        assert_eq!(
-            spans_plain(&flatten(&component, &lang())),
-            "some.missing.key one two"
-        );
+    fn unknown_translation_keys_print_the_fallback_or_the_key() {
+        let shown = |fallback: Option<&str>| {
+            let mut entries = vec![
+                ("translate", text("some.missing.key")),
+                ("with", Nbt::List(vec![text("one"), text("two")])),
+            ];
+            entries.extend(fallback.map(|fallback| ("fallback", text(fallback))));
+            spans_plain(&flatten(&compound(entries), &lang()))
+        };
+        // Runs 52197944324 and 52199719732 (`1.21.11-network/signs`, `signs_more`).
+        assert_eq!(shown(None), "some.missing.key");
+        assert_eq!(shown(Some("%2$s, %s")), "two, one");
+        assert_eq!(shown(Some("%s %s %s")), "%s %s %s");
     }
 
     fn open_overlay() -> ChatOverlay {

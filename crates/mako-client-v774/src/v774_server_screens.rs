@@ -32,7 +32,7 @@ use winit::keyboard::KeyCode;
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
-use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, shadowed_text, wrap_spans};
+use crate::v774_chat::{FlatSpan, bare_text, draw_tooltip, flatten, shadowed_text, wrap_spans};
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
@@ -138,6 +138,8 @@ struct SignEditor {
     hanging: bool,
     lines: [TextEdit; SIGN_LINES],
     shown: [String; SIGN_LINES],
+    /// Lines the player has written something into, which then have to fit.
+    typed: [bool; SIGN_LINES],
     row: usize,
     opened: Instant,
     /// Advance of every character the font was asked about (GUI pixels), filled when the screen is
@@ -156,7 +158,7 @@ impl SignEditor {
     ) -> Self {
         let mut lines: [TextEdit; SIGN_LINES] = std::array::from_fn(|_| TextEdit::new(384));
         for (edit, line) in lines.iter_mut().zip(&text) {
-            edit.set(line);
+            edit.set_as_given(line);
         }
         Self {
             pos,
@@ -164,6 +166,7 @@ impl SignEditor {
             wood,
             hanging,
             shown: text,
+            typed: [false; SIGN_LINES],
             lines,
             row: 0,
             opened: now,
@@ -203,8 +206,10 @@ impl SignEditor {
             if self.width_of(&self.lines[self.row].text()) > self.limit() {
                 let edit = &mut self.lines[self.row];
                 let cursor = edit.cursor();
-                edit.set(&before);
+                edit.set_as_given(&before);
                 edit.place_cursor(cursor.saturating_sub(1), false);
+            } else {
+                self.typed[self.row] = true;
             }
         }
         self.sync();
@@ -229,10 +234,11 @@ impl SignEditor {
                     ));
                 }
             }
-            if self.width_of(&self.shown[row]) > self.limit() {
+            // What the server wrote may be wider; it goes back as it came.
+            if self.typed[row] && self.width_of(&self.shown[row]) > self.limit() {
                 let mut text = self.lines[row].text();
                 while self.width_of(&text) > self.limit() && text.pop().is_some() {}
-                self.lines[row].set(&text);
+                self.lines[row].set_as_given(&text);
                 self.shown[row] = text;
             }
         }
@@ -1958,7 +1964,7 @@ fn nudge_range(top: &mut DialogScreen, index: usize, rect: Rect, value: f64, dir
 }
 
 /// The four lines a sign's block entity data holds for one side.
-pub fn sign_text(data: Option<&Nbt>, front: bool) -> [String; SIGN_LINES] {
+pub fn sign_text(data: Option<&Nbt>, front: bool, lang: &Lang) -> [String; SIGN_LINES] {
     let side = if front { "front_text" } else { "back_text" };
     let mut out: [String; SIGN_LINES] = Default::default();
     if let Some(Nbt::List(messages)) = data
@@ -1966,29 +1972,10 @@ pub fn sign_text(data: Option<&Nbt>, front: bool) -> [String; SIGN_LINES] {
         .and_then(|s| s.get("messages"))
     {
         for (slot, message) in out.iter_mut().zip(messages) {
-            *slot = message_text(message);
+            *slot = bare_text(message, lang);
         }
     }
     out
-}
-
-/// A sign line from a Block Entity Data message: a string or a text component.
-fn message_text(tag: &Nbt) -> String {
-    match tag {
-        Nbt::String(s) if s.starts_with('"') || s.starts_with('{') => {
-            // The block entity NBT keeps JSON text for messages written by older servers.
-            serde_json_text(s)
-        }
-        other => other.plain_text(),
-    }
-}
-
-fn serde_json_text(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        return inner.replace("\\\"", "\"").replace("\\\\", "\\");
-    }
-    String::new()
 }
 
 fn draw_sign(
@@ -3001,6 +2988,9 @@ fn draw_prompt(
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::packet::Packet;
+    use mako_protocol::v774::nbt::read_network_nbt;
+
     use super::*;
 
     fn s(v: &str) -> Nbt {
@@ -3159,12 +3149,75 @@ mod tests {
             Nbt::List(vec![s("hello"), s(""), s(""), s("")]),
         )]);
         let data = c(vec![("front_text", side.clone()), ("back_text", side)]);
-        screens.open_sign(pos, true, "oak", false, sign_text(Some(&data), true), now());
+        screens.open_sign(
+            pos,
+            true,
+            "oak",
+            false,
+            sign_text(Some(&data), true, &lang()),
+            now(),
+        );
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
         let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
             panic!()
         };
         assert_eq!(p.lines[0], "hello");
+    }
+
+    /// Every line a server can write into a sign, and what the real client sends back when the
+    /// editor closes, unchanged or with a letter typed into the first line (`1.21.11-network/signs`
+    /// and `signs_more`, runs 52197944324 and 52199719732).
+    #[test]
+    fn the_sign_editor_sends_what_the_real_one_sends() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-sign-editor/lines.json"
+        );
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let hex = |value: &serde_json::Value| -> Vec<u8> {
+            let text = value.as_str().unwrap();
+            let byte = |at: usize| u8::from_str_radix(&text[at..at + 2], 16).unwrap();
+            (0..text.len()).step_by(2).map(byte).collect()
+        };
+        let words = [
+            ("block.minecraft.stone", "Stone"),
+            ("block.minecraft.dirt", "Dirt"),
+            ("chat.type.text", "<%s> %s"),
+            (
+                "commands.setblock.success",
+                "Changed the block at %s, %s, %s",
+            ),
+            ("argument.entity.selector.nearestEntity", "Nearest entity"),
+        ];
+        let words = words.map(|(key, word)| (key.to_string(), word.to_string()));
+        let mut chat = crate::v774_chat::ChatOverlay::new(words.into_iter().collect());
+        chat.name_keys(&crate::game_options::GameOptions::default());
+        let lang = chat.lang();
+        assert_eq!(cases.len(), 96);
+        for (index, case) in cases.iter().enumerate() {
+            let data = read_network_nbt(&mut hex(&case["data"]).as_slice()).unwrap();
+            let front = case["front"] == true;
+            let mut screens = ServerScreens::new();
+            let pos = BlockPos { x: 0, y: 4, z: 2 };
+            let text = sign_text(Some(&data), front, lang);
+            screens.open_sign(pos, front, "oak", false, text, now());
+            let typed = case["typed"].as_str().unwrap();
+            if !typed.is_empty() {
+                screens.key(KeyCode::KeyA, Some(typed), false, false, lang, now());
+            }
+            let out = screens.key(KeyCode::Escape, None, false, false, lang, now());
+            let [ScreenSend::UpdateSign(sent)] = out.send.as_slice() else {
+                panic!()
+            };
+            let ours = sent.encode().unwrap();
+            assert_eq!(
+                ours[1..],
+                hex(&case["sent"]),
+                "{index}, {}: {sent:?}",
+                case["case"]
+            );
+        }
     }
 
     #[test]

@@ -4504,7 +4504,8 @@ impl Game {
                     .world
                     .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|entry| entry.data.as_ref());
-                let text = crate::v774_server_screens::sign_text(data, packet.front);
+                let text =
+                    crate::v774_server_screens::sign_text(data, packet.front, self.chat.lang());
                 let name = self
                     .world
                     .block(packet.pos.x, packet.pos.y, packet.pos.z)

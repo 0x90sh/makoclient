@@ -85,6 +85,16 @@ impl TextEdit {
         self.insert(text);
     }
 
+    /// Takes a text as it is, also characters that cannot be typed. The cursor goes to its end.
+    pub fn set_as_given(&mut self, text: &str) {
+        self.chars = text.chars().collect();
+        while units(&self.chars) > self.max_units {
+            self.chars.pop();
+        }
+        self.cursor = self.chars.len();
+        self.anchor = self.cursor;
+    }
+
     pub fn clear(&mut self) {
         self.set("");
     }
