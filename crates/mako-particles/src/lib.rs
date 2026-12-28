@@ -68,12 +68,14 @@ pub enum Growth {
     Burn,
     /// Down to nothing, slowly first (lava sparks).
     Dwindle,
+    /// As large as a block, whatever size it was born with (block markers).
+    Block,
 }
 
 impl Growth {
     pub fn at(self, f: f32) -> f32 {
         match self {
-            Self::None => 1.0,
+            Self::None | Self::Block => 1.0,
             Self::Appear => (f * 32.0).min(1.0),
             Self::Swell => 1.0 - (1.0 - f) * (1.0 - f),
             Self::Shrink => 1.0 - f / 1.5,
@@ -430,6 +432,9 @@ impl ParticleSystem {
                 let share = (p.age as f32 + t as f32) / p.max_age.max(1) as f32;
                 let share = share.clamp(0.0, 1.0);
                 half_size *= p.growth.at(share);
+                if p.growth == Growth::Block {
+                    half_size = 0.5;
+                }
                 if p.kindles {
                     light[1] = light[1].saturating_add((share * 255.0) as u8);
                 }

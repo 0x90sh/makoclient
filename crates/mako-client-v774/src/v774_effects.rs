@@ -389,8 +389,9 @@ impl Effects {
                     particle.gravity = 0.0;
                     particle.collides = false;
                     particle.max_age = MARKER_LIFETIME;
-                    // As large as the block, and as dark as its place.
-                    particle.scale = 5.0;
+                    particle.scale = 1.0 + rng.unit() as f32;
+                    // As dark as its place, too (`pzn0`, run 52199692134).
+                    particle.growth = Growth::Block;
                     particle.sprite = sprite;
                     Some(particle)
                 }
