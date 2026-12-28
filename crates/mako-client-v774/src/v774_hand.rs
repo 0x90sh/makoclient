@@ -14,6 +14,7 @@ use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
+use crate::v774_game::entities::worn_head::{HeadKind, WornHeads};
 use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
 const TICK_SECONDS: f32 = 0.05;
@@ -287,6 +288,8 @@ pub struct HandItem<'a> {
     pub lowered: f32,
     /// The item shows the enchantment glint.
     pub glint: bool,
+    /// The texture cell of a head and its size.
+    pub skull: Option<(u16, [u32; 2])>,
 }
 
 /// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
@@ -379,6 +382,7 @@ pub struct Hand {
     uploaded: [Option<String>; 2],
     /// The name of a raised shield with patterns.
     raised: String,
+    heads: WornHeads,
     quads: Vec<MobQuad>,
 }
 
@@ -555,6 +559,14 @@ impl Hand {
             sprite.model.first_person
         };
         let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        let special = sprite.special.as_ref();
+        if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
+            let (slot, tex) = side.skull?;
+            self.heads
+                .hand_quads(kind, matrix, light, tex, &mut self.quads);
+            mesh.push(&self.quads, false, slot, tex, scene.brightness, false);
+            return None;
+        }
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
         } else {
@@ -647,6 +659,7 @@ mod tests {
                 name: item,
                 lowered: 0.0,
                 glint: false,
+                skull: None,
             },
             off: HandItem::default(),
             left_handed: false,
@@ -852,6 +865,7 @@ mod tests {
         let mut scene = scene(None);
         scene.off = HandItem {
             glint: false,
+            skull: None,
             name: Some("minecraft:crossbow_arrow"),
             lowered: 0.0,
         };
@@ -891,6 +905,39 @@ mod tests {
         assert_eq!(mesh.quad_count(), 12);
     }
 
+    /// `special_main` and `special_off`, oracle run 52185731957: a head shows at the lower edge.
+    #[test]
+    fn a_head_is_drawn_from_its_own_model_in_both_hands() {
+        let mut scene = scene(Some("minecraft:player_head"));
+        scene.main.skull = Some((70, [64, 64]));
+        scene.off = HandItem {
+            name: Some("minecraft:zombie_head"),
+            skull: Some((71, [64, 64])),
+            ..HandItem::default()
+        };
+        let bake = |name: &str| {
+            let kind = match name {
+                "minecraft:player_head" => "player_head",
+                _ => "head:zombie",
+            };
+            let mut head = sprite();
+            head.model.quads.clear();
+            head.special = Some(mako_assets::SpecialItem {
+                kind: kind.to_string(),
+                ground: ItemDisplay::default(),
+                fixed: ItemDisplay::default(),
+                gui: ItemDisplay::default(),
+            });
+            Some(head)
+        };
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
+        assert!(uploads.iter().all(Option::is_none));
+        // A player's head has its hat around it.
+        assert_eq!(mesh.quad_count(), 12 + 6);
+    }
+
     #[test]
     fn the_off_hand_draws_its_item_in_its_own_slot_and_nothing_when_empty() {
         let mut hand = Hand::default();
@@ -900,6 +947,7 @@ mod tests {
             name: Some("minecraft:torch"),
             lowered: 0.0,
             glint: false,
+            skull: None,
         };
         let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
         assert_eq!(main.map(|u| u.slot), Some(60));
