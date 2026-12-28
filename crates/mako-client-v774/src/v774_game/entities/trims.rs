@@ -20,6 +20,9 @@ const DARKER: [&str; 5] = ["copper", "diamond", "gold", "iron", "netherite"];
 /// Before the path of a texture that is taken as it is, in place of a pattern.
 pub const TEXTURE: &str = "texture:";
 
+/// The size of a skin, which a texture as high as wide is drawn at.
+const SKIN: [u32; 2] = [64, 64];
+
 /// The size of an armour texture; bigger ones of a pack are drawn at this size.
 const ARMOUR: [u32; 2] = mako_render::v774::ARMOUR_TEX_SIZE;
 
@@ -154,9 +157,10 @@ impl Trims {
 
 fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Image> {
     if let Some(path) = look.pattern.strip_prefix(TEXTURE) {
-        return decode_png(&read(path)?)
-            .ok()
-            .and_then(|image| fitted(&image));
+        return decode_png(&read(path)?).ok().and_then(|image| {
+            let square = image.height == image.width;
+            fitted(&image, if square { SKIN } else { ARMOUR })
+        });
     }
     let (namespace, name) = look
         .pattern
@@ -174,12 +178,12 @@ fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Op
     let suffix = if look.darker { "_darker" } else { "" };
     let material = format!("{}{suffix}", look.palette);
     paint_trim(&mut image, read, "armor_trims", &material)?;
-    fitted(&image)
+    fitted(&image, ARMOUR)
 }
 
-/// Every texel of an armour texture from the same place of `image`.
-fn fitted(image: &Image) -> Option<Image> {
-    let [width, height] = ARMOUR;
+/// Every texel of a texture of `size` from the same place of `image`.
+fn fitted(image: &Image, size: [u32; 2]) -> Option<Image> {
+    let [width, height] = size;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {

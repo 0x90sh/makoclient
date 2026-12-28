@@ -977,6 +977,24 @@ fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
     })
 }
 
+/// A texture of the jar or a pack named by a resource location, as the cells of [`trims`] know it.
+fn pack_texture(location: &str) -> Option<String> {
+    let (namespace, name) = custom_armour::split(location)?;
+    Some(format!(
+        "{}assets/{namespace}/textures/{name}.png",
+        trims::TEXTURE
+    ))
+}
+
+fn pack_look(key: &str) -> trims::TrimLook<'_> {
+    trims::TrimLook {
+        pattern: key,
+        palette: "",
+        darker: false,
+        leggings: false,
+    }
+}
+
 /// The default skin whose jar texture a resource location (`minecraft:entity/player/wide/kai`,
 /// the namespace and the `.png` left off) names.
 pub(crate) fn default_skin_index_of(location: &str) -> Option<usize> {
@@ -2319,13 +2337,34 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         self.trims.next_frame();
-        let near = world.entities.iter().filter(|entity| {
-            if entity.equipment.is_empty() {
-                return false;
-            }
-            let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
+        let within = |position: [f64; 3]| {
+            let square = |axis: usize| (position[axis] - center[axis]).powi(2);
             square(0) + square(1) + square(2) <= range * range
-        });
+        };
+        // The textures a mannequin's profile names outside the game's own.
+        for entity in world.entities.iter().filter(|e| within(e.position)) {
+            let Some(EntityDataValue::ResolvableProfile(profile)) = entity.metadata.get(&17) else {
+                continue;
+            };
+            let patch = &profile.skin_patch;
+            let skin = patch
+                .body
+                .as_deref()
+                .filter(|l| default_skin_index_of(l).is_none());
+            let others = [patch.cape.as_deref(), patch.elytra.as_deref()]
+                .map(|named| named.filter(|l| sheet_texture(l).is_none()));
+            for key in [skin, others[0], others[1]]
+                .into_iter()
+                .flatten()
+                .filter_map(pack_texture)
+            {
+                self.trims.ensure(pack_look(&key), read);
+            }
+        }
+        let near = world
+            .entities
+            .iter()
+            .filter(|entity| !entity.equipment.is_empty() && within(entity.position));
         let worn = near.flat_map(|entity| {
             ArmourPiece::ALL.into_iter().filter_map(move |piece| {
                 let stack = entity.equipment.get(&armour::equipment_slot(piece))?;
@@ -3920,14 +3959,29 @@ impl EntitiesV774Client {
                 // A texture and model given in the profile itself (`/summon mannequin` with
                 // `profile: {texture, model}`) name one of the jar's default skins.
                 let patch = &resolvable.skin_patch;
+                let trims = &self.trims;
+                let packed = |location: &str, size| {
+                    let key = pack_texture(location)?;
+                    Some((trims.cell(pack_look(&key))?, size))
+                };
+                let named = |location: &str| {
+                    sheet_texture(location).or_else(|| packed(location, CAPE_TEX_SIZE))
+                };
                 cape = match cape_url.filter(shows_cape) {
                     Some(url) => self.textures.cape_slot(url).map(|slot| (slot, [64, 64])),
-                    None => patch.cape.as_deref().and_then(sheet_texture),
+                    None => patch.cape.as_deref().and_then(named),
                 };
-                wings = patch.elytra.as_deref().and_then(sheet_texture);
+                wings = patch.elytra.as_deref().and_then(named);
                 if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
                     slot = Some(default_skin_slot(index));
                     slim = index < 9;
+                } else if let Some((cell, _)) = patch
+                    .body
+                    .as_deref()
+                    .and_then(|location| packed(location, [64, 64]))
+                {
+                    slot = Some(cell);
+                    slim = false;
                 }
                 if let Some(model) = patch.model {
                     slim = model == 1;
