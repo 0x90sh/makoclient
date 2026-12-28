@@ -7,11 +7,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError};
-use mako_protocol::packet::{Packet, packet_id};
+use mako_protocol::packet::{LoginDisconnect, Packet, packet_id};
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
+use mako_protocol::v774::login::LoginStart;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_protocol::v774::slot::Slot;
@@ -29,7 +30,7 @@ use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapo
 use super::registries::{self, item_blocks};
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
-use super::session::{Output, Phase, ServerConfig, Session, SleepConditions};
+use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
 use super::vitals::fall_reset_states;
 use super::weather::Weather;
@@ -96,8 +97,15 @@ fn spawn_payload(session: &Session) -> Option<Vec<u8>> {
     .ok()
 }
 
+/// What the owner of an open world chose for the others who join it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Guests {
+    pub mode: PlayerMode,
+    pub commands: bool,
+}
+
 enum Inbound {
-    Open(u64, Sender<Vec<u8>>),
+    Open(u64, Sender<Vec<u8>>, Option<Guests>),
     Packet(u64, Vec<u8>),
     Close(u64),
     SetBlock(BlockPos, u32),
@@ -243,10 +251,19 @@ impl LocalServer {
     }
 
     pub fn connect(&self) -> Result<LocalConnection, ServerError> {
+        self.connect_as(None)
+    }
+
+    /// Somebody from the network joins: a player of their own, never the owner of the world.
+    pub fn connect_guest(&self, guests: Guests) -> Result<LocalConnection, ServerError> {
+        self.connect_as(Some(guests))
+    }
+
+    fn connect_as(&self, guests: Option<Guests>) -> Result<LocalConnection, ServerError> {
         let peer = self.next_peer.fetch_add(1, Ordering::Relaxed);
         let (tx, from_server) = crossbeam_channel::unbounded();
         self.inbox
-            .send(Inbound::Open(peer, tx))
+            .send(Inbound::Open(peer, tx, guests))
             .map_err(|_| ServerError::Disconnected)?;
         Ok(LocalConnection {
             peer,
@@ -838,6 +855,33 @@ impl State {
         true
     }
 
+    /// Nobody asks Mojang who a guest is, so a guest can't come in under the name of somebody who
+    /// is here already.
+    fn name_is_taken(&self, id: u64, payload: &[u8]) -> bool {
+        let guest = self
+            .peers
+            .get(&id)
+            .is_some_and(|peer| peer.session.is_guest() && peer.session.phase() == Phase::Login);
+        guest
+            && LoginStart::decode(payload).is_ok_and(|start| {
+                self.peers
+                    .iter()
+                    .any(|(other, peer)| *other != id && peer.session.goes_by(&start.name))
+            })
+    }
+
+    fn refuse_name(&mut self, id: u64) {
+        let reason = r#"{"translate":"multiplayer.disconnect.name_taken"}"#;
+        if let Some(peer) = self.peers.remove(&id)
+            && let Ok(payload) = (LoginDisconnect {
+                reason: reason.into(),
+            })
+            .encode()
+        {
+            let _ = peer.tx.send(payload);
+        }
+    }
+
     fn packet(&mut self, id: u64, payload: &[u8]) {
         if packet_id(payload).is_ok_and(|packet| packet == Interact::ID)
             && self
@@ -854,11 +898,15 @@ impl State {
             .values()
             .filter(|p| p.session.phase() == Phase::Play)
             .count();
+        if self.name_is_taken(id, payload) {
+            self.refuse_name(id);
+            return;
+        }
         let Some(peer) = self.peers.get_mut(&id) else {
             return;
         };
         peer.session.set_online(online);
-        if self.config.one_player
+        if peer.session.one_player()
             && peer.session.phase() == Phase::Configuration
             && let Some(target) = &mut self.save
         {
@@ -1244,8 +1292,11 @@ impl State {
 
     fn handle(&mut self, message: Inbound) -> bool {
         match message {
-            Inbound::Open(id, tx) => {
-                let mut session = Session::new(self.config.clone());
+            Inbound::Open(id, tx, guests) => {
+                let mut session = match guests {
+                    Some(guests) => Session::guest(self.config.clone(), guests),
+                    None => Session::new(self.config.clone()),
+                };
                 session.set_entity_id(id as i32);
                 session.set_difficulty(self.mobs.difficulty().index());
                 session.set_time(self.world_age, self.time_of_day);
