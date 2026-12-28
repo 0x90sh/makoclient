@@ -2,6 +2,7 @@ mod backend;
 mod browser;
 mod certificates;
 pub mod channel;
+mod discord;
 mod error;
 mod microsoft;
 mod minecraft;
@@ -26,6 +27,7 @@ pub use backend::{
 };
 pub use browser::BrowserSignIn;
 pub use certificates::PlayerCertificates;
+pub use discord::{DiscordSignIn, DiscordStatus, DiscordUser, LinkError};
 pub use error::{AuthError, XboxProblem};
 pub use mako_protocol::play::players::texture_hash;
 pub use microsoft::{DeviceCode, MicrosoftTokens, Poll, SCOPE};

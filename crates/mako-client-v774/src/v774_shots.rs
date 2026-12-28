@@ -856,6 +856,7 @@ struct Fake {
     entity: Option<i32>,
     tags: Vec<String>,
     skin: Option<String>,
+    cape: Option<String>,
     slim: bool,
     hat: bool,
     /// The skin parts the real server's player has from the start (all shown with `hat`): the
@@ -1952,6 +1953,11 @@ impl Shots {
                 if let Some(code) = json["language"].as_str() {
                     text.push_str(&format!("lang:{code}\n"));
                 }
+                for (bind, key) in json["binds"].as_object().into_iter().flatten() {
+                    if let Some(key) = key.as_str() {
+                        text.push_str(&format!("key_{bind}:{key}\n"));
+                    }
+                }
                 text
             },
             effects_shown: Vec::new(),
@@ -2596,27 +2602,27 @@ fn text(value: &str) -> Nbt {
 }
 
 /// A JSON text component as the network NBT form: objects become compounds, flags become
-/// bytes, and an array becomes an empty text with the parts as `extra`.
+/// bytes, and the first text of an array the parent of the others, which take its style (the
+/// grey bars of `1.21.11-shots-key-names`).
 fn component(json: &Value) -> Nbt {
     match json {
         Value::String(s) => Nbt::String(s.clone()),
         Value::Number(n) => Nbt::String(n.to_string()),
         Value::Bool(b) => Nbt::String(b.to_string()),
         Value::Array(parts) => {
-            let (first, rest) = match parts.split_first() {
-                Some((Value::String(s), rest)) if s.is_empty() => (None, rest),
-                Some((first, rest)) => (Some(first), rest),
-                None => (None, parts.as_slice()),
+            let Some((first, rest)) = parts.split_first() else {
+                return text("");
             };
-            let mut extra: Vec<Nbt> = first.into_iter().map(component).collect();
-            extra.extend(rest.iter().map(component));
-            Nbt::Compound(vec![
-                ("text".to_string(), text("")),
-                (
-                    "extra".to_string(),
-                    Nbt::List(extra.into_iter().map(wrap).collect()),
-                ),
-            ])
+            let mut parent = match wrap(component(first)) {
+                Nbt::Compound(fields) => fields,
+                other => vec![("text".to_string(), other)],
+            };
+            let rest = rest.iter().map(|part| wrap(component(part)));
+            match parent.iter_mut().find(|(key, _)| key == "extra") {
+                Some((_, Nbt::List(extra))) => extra.extend(rest),
+                _ => parent.push(("extra".to_string(), Nbt::List(rest.collect()))),
+            }
+            Nbt::Compound(parent)
         }
         Value::Object(fields) => Nbt::Compound(
             fields
@@ -6231,6 +6237,7 @@ impl Shots {
             };
             for name in names {
                 let skin = json["skin"].as_str().map(str::to_string);
+                let cape = json["cape"].as_str().map(str::to_string);
                 let slim = flag("slim") == Some(true);
                 let mut fake = Fake {
                     uuid: mako_protocol::v774::address::offline_uuid(&name),
@@ -6242,6 +6249,7 @@ impl Shots {
                         .into_iter()
                         .collect(),
                     skin,
+                    cape,
                     slim,
                     hat: flag("hat") == Some(true),
                     parts: match json["parts"].as_i64() {
@@ -6259,15 +6267,23 @@ impl Shots {
                     living: 0,
                     equipment: Default::default(),
                 };
-                let properties = fake.skin.iter().map(|hash| {
-                    let metadata = if fake.slim {
-                        r#","metadata":{"model":"slim"}"#
-                    } else {
-                        ""
-                    };
-                    let textures = format!(
-                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"{metadata}}}}}}}"#
-                    );
+                let address = "http://textures.minecraft.net/texture/";
+                let metadata = if fake.slim {
+                    r#","metadata":{"model":"slim"}"#
+                } else {
+                    ""
+                };
+                let skin = fake.skin.iter();
+                let textures: Vec<String> = skin
+                    .map(|hash| format!(r#""SKIN":{{"url":"{address}{hash}"{metadata}}}"#))
+                    .chain(
+                        fake.cape
+                            .iter()
+                            .map(|hash| format!(r#""CAPE":{{"url":"{address}{hash}"}}"#)),
+                    )
+                    .collect();
+                let properties = (!textures.is_empty()).then(|| {
+                    let textures = format!(r#"{{"textures":{{{}}}}}"#, textures.join(","));
                     mako_protocol::v774::login::ProfileProperty {
                         name: "textures".to_string(),
                         value: base64::engine::general_purpose::STANDARD.encode(textures),
@@ -6285,7 +6301,7 @@ impl Shots {
                     entries: vec![entity_cb::PlayerInfoEntry {
                         uuid: fake.uuid,
                         name: Some(fake.name.clone()),
-                        properties: properties.collect(),
+                        properties: properties.into_iter().collect(),
                         game_mode: Some(0),
                         listed: Some(fake.listed),
                         latency: Some(fake.latency),

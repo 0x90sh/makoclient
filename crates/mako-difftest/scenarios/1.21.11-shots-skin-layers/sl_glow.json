@@ -1,0 +1,154 @@
+{
+ "name": "sl_glow",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Glnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Glsome",
+    "tag": "f",
+    "parts": 66
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Glall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "Ignone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 7,
+   "server_fake_player": {
+    "name": "Igsome",
+    "tag": "f",
+    "parts": 66
+   }
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Igall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "team join hid Glnone",
+    "team join hid Glsome",
+    "team join hid Glall",
+    "team join hid Ignone",
+    "team join hid Igsome",
+    "team join hid Igall"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Glnone 4.25 4 5.0 180 0",
+    "tp Glsome 2.75 4 5.0 180 0",
+    "tp Glall 1.25 4 5.0 180 0",
+    "tp Ignone -0.25 4 5.0 180 0",
+    "tp Igsome -1.75 4 5.0 180 0",
+    "tp Igall -3.25 4 5.0 180 0",
+    "effect give Glnone minecraft:glowing infinite 0 true",
+    "effect give Glsome minecraft:glowing infinite 0 true",
+    "effect give Glall minecraft:glowing infinite 0 true",
+    "effect give Ignone minecraft:glowing infinite 0 true",
+    "effect give Igsome minecraft:glowing infinite 0 true",
+    "effect give Igall minecraft:glowing infinite 0 true",
+    "effect give Ignone minecraft:invisibility infinite 0 true",
+    "effect give Igsome minecraft:invisibility infinite 0 true",
+    "effect give Igall minecraft:invisibility infinite 0 true"
+   ]
+  },
+  {
+   "tick": 78,
+   "server_fake_player": {
+    "all": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "front"
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  }
+ ]
+}
