@@ -5781,10 +5781,10 @@ mod tests {
             },
             &mut mesh,
         );
-        // Existing zombie(36+1) + player(72+1) + slime(36+1, its skin from both sides) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
+        // Existing zombie(36+1) + player(72+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
         assert_eq!(
             mesh.quad_count(),
-            (36 + 1) + (72 + 1) + (36 + 1) + 48 + (72 + 1) + (54 + 180 + 1)
+            (36 + 1) + (72 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
