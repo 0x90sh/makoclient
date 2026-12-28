@@ -4405,6 +4405,11 @@ impl Game {
                 self.world.entities.move_minecart(&p);
             }
             PlayEvent::Passengers(p) => {
+                if sits_down(&self.world.entities, &p, self.local.entity_id()) {
+                    let sneak = self.options.keys.get(Action::Sneak);
+                    let line = dismount_line(sneak, self.chat.lang());
+                    self.chat.set_action_bar(&Nbt::String(line), Instant::now());
+                }
                 self.local.passengers_changed(p.entity_id, &p.passengers);
                 self.world.entities.set_passengers(&p);
             }
@@ -11925,6 +11930,28 @@ fn held_shape(
     })
 }
 
+/// Whether the player `own` is not on the vehicle yet that the packet puts them on.
+fn sits_down(
+    entities: &mako_world_v774::entities::EntityStore,
+    packet: &mako_protocol::v774::entities::clientbound::SetPassengers,
+    own: i32,
+) -> bool {
+    let vehicle = entities.get(packet.entity_id);
+    packet.passengers.contains(&own)
+        && vehicle.is_some_and(|vehicle| !vehicle.passengers.contains(&own))
+}
+
+/// What the real client says above the hotbar to a player who sat down on something
+/// (`1.21.11-shots-mount-hud`, oracle run 52189755187).
+fn dismount_line(sneak: Bind, lang: &std::collections::HashMap<String, String>) -> String {
+    let pattern = lang.get("mount.onboard");
+    let pattern = pattern.map_or("Press %1$s to Dismount", String::as_str);
+    let mut line = String::new();
+    let key = crate::v774_options::bind_name(sneak, lang);
+    crate::v774_options::compose(&mut line, pattern, &[&key]);
+    line
+}
+
 /// A line of the language file about a saved hotbar with the names of its two keys.
 fn hotbar_text(
     lang: &std::collections::HashMap<String, String>,
@@ -11997,6 +12024,68 @@ mod horizon_tests {
     fn a_superflat_world_counts_its_horizon_from_the_floor() {
         assert_eq!(horizon_height(false, -64), 63.0);
         assert_eq!(horizon_height(true, -64), -64.0);
+    }
+}
+
+#[cfg(test)]
+mod mount_tests {
+    use mako_protocol::v774::entities::{
+        LpVec3,
+        clientbound::{SetPassengers, SpawnEntity},
+    };
+
+    use super::*;
+
+    #[test]
+    fn the_line_names_the_sneak_key_in_the_players_language() {
+        let english = std::collections::HashMap::new();
+        let sneak = Bind::Key(KeyCode::ShiftLeft);
+        assert_eq!(
+            dismount_line(sneak, &english),
+            "Press Left Shift to Dismount"
+        );
+        let german = [
+            ("mount.onboard", "Drücke %1$s zum Absteigen"),
+            ("key.mouse.right", "Rechte Maustaste"),
+        ];
+        let german = german
+            .map(|(key, text)| (key.to_string(), text.to_string()))
+            .into();
+        assert_eq!(
+            dismount_line(Bind::Mouse(1), &german),
+            "Drücke Rechte Maustaste zum Absteigen"
+        );
+    }
+
+    #[test]
+    fn only_a_new_seat_says_how_to_get_off() {
+        let mut entities = mako_world_v774::entities::EntityStore::new();
+        entities.spawn(&SpawnEntity {
+            entity_id: 5,
+            uuid: 5,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let packet = |entity_id, passengers: &[i32]| SetPassengers {
+            entity_id,
+            passengers: passengers.to_vec(),
+        };
+        assert!(sits_down(&entities, &packet(5, &[1]), 1));
+        assert!(!sits_down(&entities, &packet(5, &[2]), 1));
+        assert!(
+            !sits_down(&entities, &packet(9, &[1]), 1),
+            "unknown vehicle"
+        );
+        entities.set_passengers(&packet(5, &[1]));
+        assert!(
+            !sits_down(&entities, &packet(5, &[1, 2]), 1),
+            "a second rider"
+        );
     }
 }
 
