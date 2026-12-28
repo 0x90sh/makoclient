@@ -3059,6 +3059,7 @@ impl Game {
         renderer.set_low_latency(self.options.low_latency);
         renderer.set_modern_crumbs(true);
         renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
+        renderer.set_improved_transparency(self.options.modern.on(Setting::ImprovedTransparency));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -11002,6 +11003,8 @@ impl Game {
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
             gfx.renderer.set_cloud_settings(clouds);
+            gfx.renderer
+                .set_improved_transparency(self.options.modern.on(Setting::ImprovedTransparency));
             gfx.renderer
                 .world_mut()
                 .set_texture_filter(texture_filter(&self.options));

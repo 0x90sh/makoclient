@@ -582,6 +582,8 @@ pub struct WorldRenderer {
     /// The same passes for a 1.21.11 atlas, built when one is set.
     pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 4]>>,
     translucent_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
+    /// The same for the terrain of 1.21.11 (`v774::BehindGlass`).
+    glass_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
     color_format: wgpu::TextureFormat,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
@@ -1380,6 +1382,7 @@ impl WorldRenderer {
                 .is_some()
                 .then(|| v774_pipelines(device, &layout, color_format)),
             translucent_depth: Default::default(),
+            glass_depth: Default::default(),
             color_format,
             bind_group,
             layout,
@@ -1496,6 +1499,7 @@ impl WorldRenderer {
         self.companions = [None, None];
         self.checked = [false; 2];
         self.translucent_depth.take();
+        self.glass_depth.take();
     }
 
     /// Starts (or stops) keeping the block of each vertex on the GPU.
@@ -1590,6 +1594,39 @@ impl WorldRenderer {
             entities: false,
         };
         self.draw_kind(pass, TRANSLUCENT, false, Some(&look));
+    }
+
+    /// Whether see-through terrain of 1.21.11 is in view, which hides what is behind it.
+    pub(crate) fn shows_glass(&self) -> bool {
+        self.see_through_hides() && !self.translucent.is_empty()
+    }
+
+    /// Draws only the depth of the see-through terrain of 1.21.11.
+    pub(crate) fn draw_glass_depth(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let look = PackTerrain {
+            pipeline: self.glass_depth.get_or_init(|| {
+                let make = terrain_pipeline_factory(
+                    &self.device,
+                    &self.layout,
+                    self.color_format,
+                    crate::v774::TERRAIN_SHADER.into(),
+                    "vs_v774",
+                );
+                let back = Some(wgpu::Face::Back);
+                let hidden = wgpu::ColorWrites::empty();
+                make(
+                    "glass depth",
+                    "fs_v774_translucent",
+                    back,
+                    None,
+                    true,
+                    hidden,
+                )
+            }),
+            group: 0,
+            entities: false,
+        };
+        self.draw_translucent_with(pass, Some(&look));
     }
 
     /// Finds the sections for `draw_shadow`. `view_proj` maps positions relative to the render origin, and nothing
@@ -2369,6 +2406,7 @@ impl WorldRenderer {
             translucent: _,
             pipelines_v774: _,
             translucent_depth: _,
+            glass_depth: _,
             companion_source: _,
             companions: _,
             checked: _,
