@@ -1802,6 +1802,9 @@ impl ContainerScreen {
                 let input = (!first.is_empty()).then_some(first.item_id);
                 if input != self.stonecutter_input {
                     self.stonecutter_input = input;
+                    if let Some(open) = &mut inventory.open_container {
+                        open.properties.insert(0, -1);
+                    }
                     self.refresh_stonecutter(lookups);
                 }
                 None
@@ -3012,7 +3015,11 @@ impl ContainerScreen {
                 for index in 0..STONECUTTER_VISIBLE {
                     let (x, y) = stonecutter_cell(index);
                     let recipe = first + index;
-                    if recipe < self.stonecutter_list.len() && inside(local, x, y, 16.0, 18.0) {
+                    // The chosen recipe is not chosen again.
+                    if recipe < self.stonecutter_list.len()
+                        && inside(local, x, y, 16.0, 18.0)
+                        && usize::try_from(Self::property(inventory, 0)) != Ok(recipe)
+                    {
                         self.play_out(inventory, items, |menu| menu.choose_cut(recipe));
                         out.push(ContainerPacket::Button(ContainerButtonClick {
                             container_id,
