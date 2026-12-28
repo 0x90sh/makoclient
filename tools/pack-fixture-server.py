@@ -7,7 +7,7 @@ or our client connects once per scenario; the server logs every packet the clien
         [--port 25599] [--http-port 0] [--connections N]
 
 A scenario is {"name", "url": "pack"|"bad", "hash": "good"|"bad"|"none", "forced", "prompt",
-"pop": null|"one"|"all", "timeout": seconds}. The nth connection runs the nth scenario. After the
+"pop": null|"one"|"all", "timeout": seconds}. A prompt is a text or a text component as JSON. The nth connection runs the nth scenario. After the
 push the server reads until the client has sent a final status (loaded, declined, failed
 download, invalid URL, failed reload, discarded), optionally pops the pack, reads a little more,
 and ends the connection with a disconnect. OUT.json holds, per scenario, every client packet
@@ -70,9 +70,30 @@ def frame(packet_id, body=b""):
     return varint(len(payload)) + payload
 
 
+def nbt_tag(value):
+    if isinstance(value, bool):
+        return 1, bytes([value])
+    if isinstance(value, int):
+        return 3, struct.pack(">i", value)
+    if isinstance(value, str):
+        data = value.encode()
+        return 8, struct.pack(">H", len(data)) + data
+    if isinstance(value, list):
+        tags = [nbt_tag(item) for item in value]
+        kind = tags[0][0] if tags else 0
+        assert all(tag[0] == kind for tag in tags), "a list holds tags of one kind"
+        return 9, bytes([kind]) + struct.pack(">i", len(tags)) + b"".join(tag[1] for tag in tags)
+    body = b""
+    for key, item in value.items():
+        kind, data = nbt_tag(item)
+        body += bytes([kind]) + nbt_tag(key)[1] + data
+    return 10, body + b"\0"
+
+
 def text_nbt(text):
-    data = text.encode()
-    return b"\x08" + struct.pack(">H", len(data)) + data
+    """A text component as nameless network NBT: a string, or an object as in JSON."""
+    kind, data = nbt_tag(text)
+    return bytes([kind]) + data
 
 
 class Closed(Exception):
