@@ -381,7 +381,7 @@ const BALL: [Turn; 15] = [
     ("right_hind_leg", Z, &[line(0.0, -2.0)]),
 ];
 
-/// Within 0.06 pixels and 0.7 degrees. No keys were found
+/// Within 0.06 pixels and 1 degree. No keys were found
 /// for the front legs' turns: their recorded curve, a point every 40th of a second and one where the turn starts, stands in.
 const ROLL_OUT: [Turn; 24] = [
     (
