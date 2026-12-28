@@ -106,6 +106,10 @@
    "keys": "W",
    "screenshot": "f5",
    "f5": 2
+  },
+  {
+   "keys": "W",
+   "ticks": 7
   }
  ]
 }
