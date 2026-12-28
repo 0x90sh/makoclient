@@ -1,0 +1,268 @@
+{
+ "name": "12_dark_room",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 12,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "worldborder center 0 0",
+  "worldborder set 59999968",
+  "worldborder warning distance 5",
+  "worldborder warning time 15",
+  "worldborder damage amount 0.2"
+ ],
+ "start": {
+  "x": 30.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    20,
+    3,
+    -12
+   ],
+   "to": [
+    60,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    20,
+    4,
+    -12
+   ],
+   "to": [
+    20,
+    24,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    20,
+    8,
+    -12
+   ],
+   "to": [
+    60,
+    8,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    60,
+    4,
+    -12
+   ],
+   "to": [
+    60,
+    8,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    20,
+    4,
+    -12
+   ],
+   "to": [
+    60,
+    8,
+    -12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    20,
+    4,
+    12
+   ],
+   "to": [
+    60,
+    8,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "worldborder damage amount 0",
+    "worldborder center -460 0",
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 59999968"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "worldborder damage amount 0",
+    "worldborder center -460 0",
+    "worldborder warning distance 10",
+    "worldborder warning time 0",
+    "worldborder set 999.0000"
+   ]
+  },
+  {
+   "tick": 304,
+   "commands": [
+    "worldborder set 995.0000"
+   ]
+  },
+  {
+   "tick": 308,
+   "commands": [
+    "worldborder set 991.0000"
+   ]
+  },
+  {
+   "tick": 312,
+   "commands": [
+    "worldborder set 987.0000"
+   ]
+  },
+  {
+   "tick": 316,
+   "commands": [
+    "worldborder set 983.0000"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "worldborder set 979.0000"
+   ]
+  },
+  {
+   "tick": 324,
+   "commands": [
+    "worldborder set 59999968",
+    "fill 34 4 -4 34 7 4 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 524,
+   "commands": [
+    "worldborder set 991.0000"
+   ]
+  },
+  {
+   "tick": 528,
+   "commands": [
+    "worldborder center 0 0",
+    "worldborder set 59999968",
+    "worldborder warning distance 5",
+    "worldborder warning time 15",
+    "worldborder damage amount 0.2"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "none"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "d09_00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "d07_00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "d05_00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "d03_00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "d01_00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "m01_00"
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "lit"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "lit5"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0
+  }
+ ]
+}
