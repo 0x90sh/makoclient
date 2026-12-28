@@ -3,12 +3,14 @@
 //! An expression becomes a flat list of steps, each using the results of earlier ones. All of them run every
 //! frame, so `smooth` goes on inside branches that are not taken, and nothing recurses but the parser.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::layout::{CUSTOM_UNIFORM_SLOTS, CustomEntry, CustomUniformType, MakoPackGlobals};
 
 /// How deep parentheses, calls and unary operators can go.
 const MAX_NESTING: usize = 64;
+const MAX_ENTRIES: usize = 1024;
+const MAX_STEPS: usize = 1 << 16;
 
 /// A number is in all four components, so it combines with vectors as it is. Vectors have anything in the
 /// components they lack.
@@ -554,7 +556,7 @@ struct Compiler<'a> {
     customs: &'a HashMap<&'a str, (usize, usize)>,
     /// The last id given to a `smooth` without one. They are negative, those in packs are not.
     automatic_id: &'a mut i32,
-    unknown_biomes: Vec<&'a str>,
+    unknown_biomes: BTreeSet<&'a str>,
 }
 
 impl<'a> Compiler<'a> {
@@ -750,8 +752,8 @@ impl<'a> Compiler<'a> {
             self.constant(std::f32::consts::PI)
         } else if let Some(short) = name.strip_prefix("BIOME_") {
             let id = biome(short);
-            if id.is_none() && !self.unknown_biomes.contains(&name) {
-                self.unknown_biomes.push(name);
+            if id.is_none() {
+                self.unknown_biomes.insert(name);
             }
             self.constant(id.unwrap_or(-1) as f32)
         } else {
@@ -951,8 +953,13 @@ impl CustomUniforms {
     pub fn new(entries: &[CustomEntry]) -> Self {
         let mut customs = HashMap::new();
         let mut automatic_id = 0;
-        let mut compiled = Vec::with_capacity(entries.len());
-        for (index, entry) in entries.iter().enumerate() {
+        let count = entries.len().min(MAX_ENTRIES);
+        if count < entries.len() {
+            log::warn!("shaders.properties: only the first {MAX_ENTRIES} expressions are used");
+        }
+        let mut compiled = Vec::with_capacity(count);
+        let mut steps_left = MAX_STEPS;
+        for (index, entry) in entries.iter().take(count).enumerate() {
             let name = entry.name.as_str();
             let mut compiler = Compiler {
                 rest: &entry.expression,
@@ -960,18 +967,28 @@ impl CustomUniforms {
                 steps: Vec::new(),
                 customs: &customs,
                 automatic_id: &mut automatic_id,
-                unknown_biomes: Vec::new(),
+                unknown_biomes: BTreeSet::new(),
             };
             let (steps, result) = match compiler.entry(entry.ty) {
                 Ok(result) => {
                     if !compiler.unknown_biomes.is_empty() {
-                        let biomes = compiler.unknown_biomes.join(", ");
+                        let biomes = Vec::from_iter(compiler.unknown_biomes).join(", ");
                         log::warn!("shaders.properties: {name}: this version has no {biomes}");
                     }
                     (compiler.steps, result)
                 }
                 Err(error) => {
                     log::warn!("shaders.properties: {name} is always 0: {error}");
+                    (Vec::new(), 0)
+                }
+            };
+            let (steps, result) = match steps_left.checked_sub(steps.len()) {
+                Some(left) => {
+                    steps_left = left;
+                    (steps, result)
+                }
+                None => {
+                    log::warn!("shaders.properties: {name} is always 0: too many expressions");
                     (Vec::new(), 0)
                 }
             };
@@ -1021,7 +1038,6 @@ impl CustomUniforms {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
 
     use super::*;
     use crate::properties::Properties;

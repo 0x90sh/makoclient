@@ -13,6 +13,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use mako_shaderpack::expr::CustomUniforms;
 use mako_shaderpack::{CompileOptions, CompiledPack, GBUFFERS, Properties, ShaderPackError, load};
 
 const CASE_ENV: &str = "MAKO_SHADERPACK_LIMITS_CASE";
@@ -189,7 +190,10 @@ fn exercise(packs: &Path) -> (usize, Option<String>) {
     output += pack.language("en_US").option_name("O0").map_or(0, str::len);
     let options = CompileOptions::default();
     match pack.properties(&options) {
-        Ok(properties) => output += properties_size(&properties),
+        Ok(properties) => {
+            CustomUniforms::new(&properties.custom);
+            output += properties_size(&properties);
+        }
         Err(error) => return failure(output, &error),
     }
     match pack.compile(&options) {
@@ -315,6 +319,38 @@ macro_rules! cases {
 }
 
 cases! {
+    // ---- Later findings ----
+
+    extra_many_definitions_of_one_name => |packs| {
+        let definitions = "void f(){}\n".repeat(30_000);
+        final_main(packs, 120, &format!("void z();\n{definitions}"), "");
+        Expect::Bounded
+    };
+
+    extra_struct_declared_inside_a_struct => |packs| {
+        let mut globals = "struct W0 { struct S0 { float x; } m; };\n".to_owned();
+        globals += &lines(10_000, |n| format!("struct W{0} {{ struct S{0} {{ S{n} x; }} m; }};", n + 1));
+        final_main(packs, 120, &globals, "    S10000 s;");
+        Expect::Error
+    };
+
+    extra_struct_name_redeclared_in_a_function => |packs| {
+        let mut globals = "struct S0 { float x; };\n".to_owned();
+        globals += &lines(10_000, |n| {
+            format!("struct S{0} {{ S{n} x; }};\nvoid f{n}() {{ struct S{0} {{ float x; }}; }}", n + 1)
+        });
+        final_main(packs, 120, &globals, "    S10000 s;");
+        Expect::Error
+    };
+
+    extra_many_unknown_biomes => |packs| {
+        let names: Vec<String> = (0..200_000).map(|n| format!("BIOME_N{n}")).collect();
+        let sum = names.join("+");
+        write(packs, "shaders.properties", &format!("uniform.float.u={sum}\n"));
+        plain_final(packs);
+        Expect::Bounded
+    };
+
     // ---- The reviewer's items (pr922-review-2.md) ----
 
     /// Item 1: `if … do …; while (…) else` 50,000 times; the nesting count reset at each `;`.

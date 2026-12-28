@@ -794,12 +794,16 @@ impl Reader<'_> {
                 continue;
             }
             let end = self.after_group(index + 2, self.tokens.len());
+            if (index + 3..end).any(|at| self.is(at, "struct")) {
+                return self.unsupported(index + 1, "a struct is declared inside a struct");
+            }
             let members = (index + 3..end).filter_map(|at| depths.get(self.text(at)));
             let depth = members.max().map_or(1, |deepest| deepest + 1);
             if depth > MAX_NESTING {
                 return self.unsupported(index + 1, "structs are nested too deeply");
             }
-            depths.insert(self.text(index + 1), depth);
+            let known = depths.entry(self.text(index + 1)).or_insert(depth);
+            *known = depth.max(*known);
             index = end;
         }
         Ok(())
@@ -2329,24 +2333,42 @@ fn item_order<'a>(items: &'a [Item], reader: &Reader) -> Vec<&'a Item> {
     let others = items.iter().filter(|item| item.kind == ItemKind::Other);
     let mut order: Vec<&Item> = others.collect();
     let mut seen = HashSet::new();
-    // An item comes up twice: first to put what it calls on top of it, then to be added.
-    let mut stack: Vec<(usize, bool)> = (0..items.len()).rev().map(|at| (at, false)).collect();
-    while let Some((index, ready)) = stack.pop() {
-        let function = items.get(index);
-        let Some(item) = function.filter(|item| item.kind == ItemKind::Function) else {
-            continue;
-        };
-        if ready {
-            order.push(item);
-        } else if seen.insert(index) {
-            stack.push((index, true));
-            let calls = item.range.clone().filter(|at| reader.is(at + 1, "("));
-            for called in calls.filter_map(|at| functions.get(reader.text(at))) {
-                stack.extend(called.iter().map(|index| (*index, false)));
+    let mut stack: Vec<Visit<'_, 'a>> = (0..items.len()).rev().map(Visit::Item).collect();
+    while let Some(visit) = stack.pop() {
+        match visit {
+            Visit::Call(name) => {
+                let Some(definitions) = functions.get_mut(name) else {
+                    continue;
+                };
+                while let Some(index) = definitions.pop() {
+                    if !seen.contains(&index) {
+                        stack.push(Visit::Call(name));
+                        stack.push(Visit::Item(index));
+                        break;
+                    }
+                }
             }
+            Visit::Item(index) => {
+                let function = items.get(index);
+                let Some(item) = function.filter(|item| item.kind == ItemKind::Function) else {
+                    continue;
+                };
+                if seen.insert(index) {
+                    stack.push(Visit::Ready(item));
+                    let calls = item.range.clone().filter(|at| reader.is(at + 1, "("));
+                    stack.extend(calls.map(|at| Visit::Call(reader.text(at))));
+                }
+            }
+            Visit::Ready(item) => order.push(item),
         }
     }
     order
+}
+
+enum Visit<'n, 'a> {
+    Call(&'n str),
+    Item(usize),
+    Ready(&'a Item),
 }
 
 /// `value` in the range of its buffer, if that has one.
