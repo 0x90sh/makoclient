@@ -72,6 +72,7 @@ fn api_name(api: GraphicsApi) -> &'static str {
         GraphicsApi::Dx12 => "DirectX 12",
         GraphicsApi::Vulkan => "Vulkan",
         GraphicsApi::Gl => "OpenGL",
+        GraphicsApi::Metal => "Metal",
     }
 }
 
@@ -349,7 +350,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     std::thread::spawn(move || {
         loop {
             controller.refresh();
-            std::thread::sleep(POLL);
+            super::awake::wait(POLL);
         }
     });
 }

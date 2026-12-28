@@ -636,24 +636,39 @@ pub fn builtin_image(sky: BuiltinSky, edge: u32) -> Image {
     let edge = edge.clamp(1, MAX_BUILTIN_EDGE);
     let (width, height) = (edge * 3, edge * 2);
     let mut rgba = vec![0u8; width as usize * height as usize * 4];
-    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-    for face in 0..6 {
-        let (left, top) = ((face % 3) as u32 * edge, (face / 3) as u32 * edge);
-        for y in 0..edge {
-            for x in 0..edge {
-                let u = (x as f32 + 0.5) / edge as f32;
-                let v = (y as f32 + 0.5) / edge as f32;
-                let [r, g, b, a] =
-                    builtin_color(sky, face_dir(face, u, v), [x as i32, y as i32, face as i32]);
-                let i = ((top + y) as usize * width as usize + (left + x) as usize) * 4;
-                rgba[i..i + 4].copy_from_slice(&[byte(r), byte(g), byte(b), byte(a)]);
-            }
+    // Own threads, not the shared pool: the main thread must not wait behind meshing jobs.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let row_bytes = width as usize * 4;
+    let rows = (height as usize).div_ceil(threads);
+    std::thread::scope(|scope| {
+        for (band, part) in rgba.chunks_mut(rows * row_bytes).enumerate() {
+            scope.spawn(move || {
+                for (offset, row) in part.chunks_mut(row_bytes).enumerate() {
+                    builtin_row(sky, edge, (band * rows + offset) as u32, row);
+                }
+            });
         }
-    }
+    });
     Image {
         width,
         height,
         rgba,
+    }
+}
+
+fn builtin_row(sky: BuiltinSky, edge: u32, row: u32, out: &mut [u8]) {
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    let y = row % edge;
+    let v = (y as f32 + 0.5) / edge as f32;
+    for (column, texel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, face) = (
+            column as u32 % edge,
+            (row / edge * 3 + column as u32 / edge) as usize,
+        );
+        let u = (x as f32 + 0.5) / edge as f32;
+        let [r, g, b, a] =
+            builtin_color(sky, face_dir(face, u, v), [x as i32, y as i32, face as i32]);
+        *texel = [byte(r), byte(g), byte(b), byte(a)];
     }
 }
 

@@ -109,6 +109,7 @@ struct Message {
     at: Instant,
     clock: Option<String>,
     repeats: u32,
+    wrapped: usize,
 }
 
 fn note(text: String) -> Styled {
@@ -218,17 +219,19 @@ impl ChatView {
             last.repeats += 1;
             last.at = now;
             last.clock = clock.or(last.clock.take());
-            self.rebuild(font);
+            self.rewrap_last(font);
             return;
         }
-        let message = Message {
+        let mut message = Message {
             pieces: pieces.to_vec(),
             position,
             at: now,
             clock,
             repeats: 1,
+            wrapped: 0,
         };
         let wrapped = self.wrap_message(font, &message.shown(), position, now);
+        message.wrapped = wrapped.len();
         self.messages.push_back(message);
         while self.messages.len() > style.keep {
             self.messages.pop_front();
@@ -294,11 +297,34 @@ impl ChatView {
         }
     }
 
+    /// A repeated message changes only its own lines, so a server that spams one line does not
+    /// make the whole history wrap again each time.
+    fn rewrap_last(&mut self, font: &BitmapFont) {
+        let Some(last) = self.messages.back() else {
+            return;
+        };
+        let lines = self.wrap_message(font, &last.shown(), last.position, last.at);
+        let kept = self.lines.len().saturating_sub(last.wrapped);
+        self.lines.truncate(kept);
+        if let Some(last) = self.messages.back_mut() {
+            last.wrapped = lines.len();
+        }
+        self.lines.extend(lines);
+        while self.lines.len() > self.settings.style.keep {
+            self.lines.pop_front();
+        }
+        self.clamp_scroll();
+    }
+
     fn rebuild(&mut self, font: &BitmapFont) {
         let mut lines = VecDeque::new();
-        for message in &self.messages {
-            lines.extend(self.wrap_message(font, &message.shown(), message.position, message.at));
+        let mut messages = std::mem::take(&mut self.messages);
+        for message in &mut messages {
+            let wrapped = self.wrap_message(font, &message.shown(), message.position, message.at);
+            message.wrapped = wrapped.len();
+            lines.extend(wrapped);
         }
+        self.messages = messages;
         while lines.len() > self.settings.style.keep {
             lines.pop_front();
         }

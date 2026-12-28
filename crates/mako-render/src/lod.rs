@@ -11,10 +11,14 @@ use crate::frustum::Frustum;
 use crate::lod_cache::{LodCache, LodWorkers};
 use crate::lod_layout::Rect;
 use crate::lod_layout::{LodConfig, TileKey, plan, ring_center_tile};
-use crate::lod_mesh::{LodPalette, QUAD_SIZE, SurfaceSource, TileMesh, included_cells};
+use crate::lod_mesh::{
+    LodPalette, LodQuad, MATERIAL_LIMIT, SurfaceSource, TileMesh, flag, included_cells,
+};
 use crate::queue_gate::GatedQueue;
 
 const UPLOADS_PER_FRAME: usize = 24;
+const FULL_RETRY: Duration = Duration::from_secs(1);
+const QUAD_VERTICES: u32 = 4;
 const VIEW_MARGIN: f32 = 0.15;
 const RERANK_TURN: f32 = 0.26;
 const UNKNOWN_LOW: f32 = -64.0;
@@ -28,6 +32,9 @@ const QUADS_PER_VOXEL_CELL: f64 = 4.0;
 const MIN_QUADS: u64 = 1 << 16;
 const MAX_QUADS: u64 = 1 << 24;
 const SLOT_MARGIN: u32 = 64;
+const MAX_SLOTS: u32 = 1 << 13;
+const MAX_PACKED_HEIGHT: u16 = (1 << 13) - 1;
+const QUAD_SIZE: u64 = std::mem::size_of::<PackedQuad>() as u64;
 const LOADING_NEAR: u32 = 3;
 const ATLAS_LEVELS: u8 = 4;
 const TILE_DATA_SIZE: u64 = std::mem::size_of::<TileData>() as u64;
@@ -57,6 +64,24 @@ struct DrawIndirect {
     instance_count: u32,
     first_vertex: u32,
     first_instance: u32,
+}
+
+/// One quad as the GPU reads it; lod.wgsl unpacks the same bits.
+type PackedQuad = [u32; 4];
+
+fn pack_quad(quad: &LodQuad, slot: u32) -> PackedQuad {
+    let [a, b, run, face] = quad.cell.map(u32::from);
+    let [r, g, bl, flags] = quad.color.map(u32::from);
+    let [low, high] = quad.y.map(|y| u32::from(y.min(MAX_PACKED_HEIGHT)));
+    let material = u32::from(quad.material[0].min(MATERIAL_LIMIT));
+    let water = flags & u32::from(flag::WATER);
+    let rotation = (flags >> flag::ROTATION_SHIFT) & 3;
+    [
+        a | b << 5 | run << 10 | face << 15 | slot << 18 | water << 31,
+        low | high << 13 | rotation << 26 | (material >> 8) << 28,
+        r | g << 8 | bl << 16 | (material & 0xff) << 24,
+        u32::from_le_bytes(quad.light),
+    ]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,7 +121,7 @@ impl LodCapacity {
         let slots = (tiles as u32)
             .saturating_mul(PLANS_RESIDENT)
             .saturating_add(SLOT_MARGIN)
-            .min(u32::from(u16::MAX));
+            .min(MAX_SLOTS);
         Self {
             slots,
             quads: quads as u32,
@@ -389,16 +414,13 @@ impl LodGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: QUAD_SIZE,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Uint8x4,
-                        1 => Uint16x2,
-                        2 => Unorm8x4,
-                        3 => Uint16x2,
-                        4 => Uint8x4,
-                    ],
+                    attributes: &wgpu::vertex_attr_array![0 => Uint32x4],
                 })],
             },
-            primitive: Default::default(),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: formats.1,
                 depth_write_enabled: Some(true),
@@ -439,7 +461,7 @@ impl LodGpu {
         }
     }
 
-    fn upload(&self, queue: &GatedQueue, key: &TileKey, mut mesh: TileMesh) -> Option<GpuTile> {
+    fn upload(&self, queue: &GatedQueue, key: &TileKey, mesh: TileMesh) -> Option<GpuTile> {
         let count = u32::try_from(mesh.quads.len()).ok()?;
         let (slot, quads) = {
             let mut pools = self.pools.lock().ok()?;
@@ -463,13 +485,15 @@ impl LodGpu {
             quads,
         };
         if let Some((offset, _)) = quads {
-            for quad in &mut mesh.quads {
-                quad.material[1] = slot as u16;
-            }
+            let packed: Vec<PackedQuad> = mesh
+                .quads
+                .iter()
+                .map(|quad| pack_quad(quad, slot))
+                .collect();
             queue.write_buffer(
                 &self.quads,
                 u64::from(offset) * QUAD_SIZE,
-                bytemuck::cast_slice(&mesh.quads),
+                bytemuck::cast_slice(&packed),
             );
         }
         let (ox, oz) = key.origin();
@@ -500,6 +524,7 @@ impl LodGpu {
 pub struct LodRenderer {
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
     multi_draw: bool,
+    skip_back_walls: bool,
     gpu: Option<LodGpu>,
     fog: FogUniform,
     cache: LodCache<GpuTile>,
@@ -512,6 +537,7 @@ pub struct LodRenderer {
     draws: Vec<DrawIndirect>,
     uploaded: Vec<DrawIndirect>,
     starved: bool,
+    retry_at: Option<Instant>,
     stats: LodStats,
 }
 
@@ -524,6 +550,7 @@ impl LodRenderer {
         Self {
             formats: (color_format, depth_format),
             multi_draw,
+            skip_back_walls: std::env::var_os("MAKO_LOD_BACKFACE").is_none_or(|v| v != "0"),
             gpu: None,
             fog: FogUniform::disabled(),
             cache: LodCache::default(),
@@ -536,6 +563,7 @@ impl LodRenderer {
             draws: Vec::new(),
             uploaded: Vec::new(),
             starved: false,
+            retry_at: None,
             stats: LodStats::default(),
         }
     }
@@ -574,6 +602,7 @@ impl LodRenderer {
         self.draws.clear();
         self.uploaded.clear();
         self.starved = false;
+        self.retry_at = None;
         self.stats = LodStats::default();
         if let (Some(source), Some(_)) = (&self.source, &self.config) {
             let threads = (mako_sysmem::background::budget() / 3).clamp(MIN_WORKERS, MAX_WORKERS);
@@ -633,6 +662,10 @@ impl LodRenderer {
         let cam_x = camera.x.floor() as i32;
         let cam_z = camera.z.floor() as i32;
         let anchor = ring_center_tile(0, cam_x, cam_z);
+        if self.retry_at.is_some_and(|at| Instant::now() >= at) {
+            self.retry_at = None;
+            self.anchor = None;
+        }
         let turned = self
             .ranked_toward
             .is_some_and(|last| angle_between(last, toward) > RERANK_TURN);
@@ -667,7 +700,9 @@ impl LodRenderer {
                         log::warn!("far terrain buffers are full; tile {key:?} waits");
                         self.starved = true;
                     }
-                    self.anchor = None;
+                    // Asking again at once would rebuild the same tile every frame.
+                    self.retry_at
+                        .get_or_insert_with(|| Instant::now() + FULL_RETRY);
                 }
             }
         }
@@ -735,7 +770,7 @@ impl LodRenderer {
                 continue;
             }
             self.draws.push(DrawIndirect {
-                vertex_count: 6,
+                vertex_count: QUAD_VERTICES,
                 instance_count: tile.quad_count,
                 first_vertex: 0,
                 first_instance: tile.first_quad,
@@ -746,7 +781,12 @@ impl LodRenderer {
         let uniform = LodUniform {
             view_proj: view_proj.to_cols_array_2d(),
             light,
-            camera_block: [block_x as i32, 0, block_z as i32, 0],
+            camera_block: [
+                block_x as i32,
+                i32::from(self.skip_back_walls),
+                block_z as i32,
+                0,
+            ],
             camera_frac: [
                 (cam.x - block_x) as f32,
                 cam.y as f32,
@@ -1049,10 +1089,8 @@ mod tests {
             let starts: HashSet<u32> = lod.draws.iter().map(|d| d.first_instance).collect();
             assert_eq!(starts.len(), lod.draws.len());
             let capacity = LodCapacity::for_config(&config(chunks).unwrap());
-            assert!(
-                lod.draws.iter().all(|d| d.vertex_count == 6
-                    && d.first_instance + d.instance_count <= capacity.quads)
-            );
+            assert!(lod.draws.iter().all(|d| d.vertex_count == QUAD_VERTICES
+                && d.first_instance + d.instance_count <= capacity.quads));
             assert!(stats.gpu_bytes > capacity.total_bytes());
             assert!(stats.quads > 0);
         }
@@ -1145,6 +1183,37 @@ mod tests {
         );
         assert!(capacity.total_bytes() < 128 << 20, "{capacity:?}");
         assert!(LodCapacity::for_config(&config(10_000).unwrap()).total_bytes() < 160 << 20);
-        assert_eq!(QUAD_SIZE, 20);
+        assert_eq!(QUAD_SIZE, 16);
+    }
+
+    #[test]
+    fn the_shader_is_valid() {
+        use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+        let module = wgpu::naga::front::wgsl::parse_str(include_str!("lod.wgsl")).unwrap();
+        Validator::new(ValidationFlags::all(), Capabilities::empty())
+            .validate(&module)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_packed_quad_keeps_every_field() {
+        let quad = LodQuad {
+            cell: [23, 24, 24, 5],
+            y: [5120, 8000],
+            color: [200, 100, 50, flag::WATER | 3 << flag::ROTATION_SHIFT],
+            material: [0xabc, 0],
+            light: [1, 2, 3, 250],
+        };
+        let [w0, w1, w2, w3] = pack_quad(&quad, MAX_SLOTS - 1);
+        assert_eq!(
+            [w0 & 31, w0 >> 5 & 31, w0 >> 10 & 31, w0 >> 15 & 7],
+            [23, 24, 24, 5]
+        );
+        assert_eq!((w0 >> 18 & 0x1fff, w0 >> 31), (MAX_SLOTS - 1, 1));
+        assert_eq!((w1 & 0x1fff, w1 >> 13 & 0x1fff), (5120, 8000));
+        assert_eq!(w1 >> 26 & 3, 3);
+        assert_eq!((w1 >> 28) << 8 | w2 >> 24, 0xabc);
+        assert_eq!(w2.to_le_bytes()[..3], [200, 100, 50]);
+        assert_eq!(w3.to_le_bytes(), quad.light);
     }
 }

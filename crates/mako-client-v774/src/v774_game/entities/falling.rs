@@ -12,6 +12,8 @@ use mako_render::v774::{LoneBlockLight, ModelSetV774, SideLights, primed};
 use mako_world_v774::{BlockRegistry, BlockState, Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
+use super::kinds::ById;
+
 const TNT: &str = "minecraft:tnt";
 const FALLING_BLOCK: &str = "minecraft:falling_block";
 const TNT_CART: &str = "minecraft:tnt_minecart";
@@ -73,6 +75,7 @@ struct Block {
 
 #[derive(Default)]
 pub struct FallingBlocks {
+    kinds: ById<Option<Kind>>,
     blocks: FxHashMap<i32, Block>,
     /// Lit TNT carts: their UUID and the ticks left at the last tick and at this one.
     carts: FxHashMap<i32, (u128, [i32; 2])>,
@@ -107,13 +110,26 @@ fn primed_block(entity: &Entity) -> Option<i32> {
     }
 }
 
-/// The block an entity of type `kind` is drawn with: `Some(None)` is the TNT model, `None` no
-/// entity of this module.
-pub fn block_of(kind: &str, entity: &Entity) -> Option<Option<i32>> {
-    match kind {
-        TNT => Some(primed_block(entity)),
-        FALLING_BLOCK => Some(Some(entity.data)),
+/// The entity types of this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Tnt,
+    Block,
+}
+
+pub fn kind_of(name: &str) -> Option<Kind> {
+    match name {
+        TNT => Some(Kind::Tnt),
+        FALLING_BLOCK => Some(Kind::Block),
         _ => None,
+    }
+}
+
+/// The state of the block an entity of this module is drawn with, `None` for the TNT model.
+pub fn block_of(kind: Kind, entity: &Entity) -> Option<i32> {
+    match kind {
+        Kind::Tnt => primed_block(entity),
+        Kind::Block => Some(entity.data),
     }
 }
 
@@ -168,14 +184,18 @@ impl FallingBlocks {
         let same = |id: &i32, uuid: u128| world.entities.get(*id).is_some_and(|e| e.uuid == uuid);
         self.blocks.retain(|id, block| same(id, block.uuid));
         self.carts.retain(|id, (uuid, _)| same(id, *uuid));
+        self.kinds.begin();
         for entity in world.entities.iter() {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(kind)) = self.kinds.get(entity.kind, name, kind_of) else {
+                continue;
+            };
             if self.blocks.contains_key(&entity.id) {
                 continue;
             }
-            let fuse = match world.entity_name(entity.id) {
-                Some(TNT) => Some([fuse_of(entity); 2]),
-                Some(FALLING_BLOCK) => None,
-                _ => continue,
+            let fuse = match kind {
+                Kind::Tnt => Some([fuse_of(entity); 2]),
+                Kind::Block => None,
             };
             let mut block = Block {
                 uuid: entity.uuid,

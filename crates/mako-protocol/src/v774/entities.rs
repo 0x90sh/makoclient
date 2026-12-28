@@ -1,15 +1,12 @@
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::login::{ProfileProperty, read_properties_bounded, write_properties_bounded};
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::BlockPos;
+use super::wire::{read_byte_array, read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_byte_array, read_f32, read_f64, read_i8, read_i16, read_i32,
-    read_i64, read_string, read_u8, read_uuid, read_var_int, write_bool, write_byte_array,
-    write_f32, write_f64, write_i8, write_i16, write_i32, write_i64, write_string, write_u8,
-    write_uuid, write_var_int,
+    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i16, read_i32, read_i64,
+    read_u8, read_uuid, write_bool, write_byte_array, write_f32, write_f64, write_i8, write_i16,
+    write_i32, write_i64, write_string, write_u8, write_uuid, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -145,21 +142,19 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    uuid: read_uuid(s)?,
-                    kind: read_var_int(s)?,
-                    position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
-                    velocity: LpVec3::read(s)?,
-                    pitch: read_i8(s)?,
-                    yaw: read_i8(s)?,
-                    head_yaw: read_i8(s)?,
-                    data: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                uuid: read_uuid(s)?,
+                kind: read_var_int(s)?,
+                position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                velocity: LpVec3::read(s)?,
+                pitch: read_i8(s)?,
+                yaw: read_i8(s)?,
+                head_yaw: read_i8(s)?,
+                data: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,13 +170,11 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    sequence: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                sequence: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,14 +192,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_i32(s)?,
-                    holder_id: read_i32(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_i32(s)?,
+                holder_id: read_i32(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,13 +213,11 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,14 +235,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_i32(s)?,
-                    status: read_i8(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_i32(s)?,
+                status: read_i8(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -280,18 +267,16 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
-                    motion: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
-                    yaw: read_f32(s)?,
-                    pitch: read_f32(s)?,
-                    on_ground: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                motion: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                yaw: read_f32(s)?,
+                pitch: read_f32(s)?,
+                on_ground: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -309,14 +294,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    yaw: read_f32(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                yaw: read_f32(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,17 +323,15 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    dx: read_i16(s)?,
-                    dy: read_i16(s)?,
-                    dz: read_i16(s)?,
-                    on_ground: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                dx: read_i16(s)?,
+                dy: read_i16(s)?,
+                dz: read_i16(s)?,
+                on_ground: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,19 +359,17 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    dx: read_i16(s)?,
-                    dy: read_i16(s)?,
-                    dz: read_i16(s)?,
-                    yaw: read_i8(s)?,
-                    pitch: read_i8(s)?,
-                    on_ground: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                dx: read_i16(s)?,
+                dy: read_i16(s)?,
+                dz: read_i16(s)?,
+                yaw: read_i8(s)?,
+                pitch: read_i8(s)?,
+                on_ground: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -412,16 +391,14 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    yaw: read_i8(s)?,
-                    pitch: read_i8(s)?,
-                    on_ground: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                yaw: read_i8(s)?,
+                pitch: read_i8(s)?,
+                on_ground: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -456,24 +433,22 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let entity_id = read_var_int(s)?;
-                // Each step is nine floats.
-                let count = read_count(s, 36)?;
-                let mut steps = Vec::with_capacity(count.min(64));
-                for _ in 0..count {
-                    steps.push(MinecartStep {
-                        position: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
-                        velocity: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
-                        yaw: read_f32(s)?,
-                        pitch: read_f32(s)?,
-                        weight: read_f32(s)?,
-                    });
-                }
-                Ok(Self { entity_id, steps })
-            })
-        }
+        slice_body!(|s| {
+            let entity_id = read_var_int(s)?;
+            // Each step is nine floats.
+            let count = read_count(s, 36)?;
+            let mut steps = Vec::with_capacity(count.min(64));
+            for _ in 0..count {
+                steps.push(MinecartStep {
+                    position: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
+                    velocity: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
+                    yaw: read_f32(s)?,
+                    pitch: read_f32(s)?,
+                    weight: read_f32(s)?,
+                });
+            }
+            Ok(Self { entity_id, steps })
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -493,15 +468,13 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    columns: read_var_int(s)?,
-                    entity_id: read_i32(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                columns: read_var_int(s)?,
+                entity_id: read_i32(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -520,15 +493,13 @@ pub mod clientbound {
             write_network_nbt(out, &self.title)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                    kind: read_var_int(s)?,
-                    title: read_network_nbt(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
+                kind: read_var_int(s)?,
+                title: read_network_nbt(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -547,17 +518,15 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                // Each entry starts with a 16 byte UUID.
-                let count = read_count(s, 16)?;
-                let mut players = Vec::with_capacity(count.min(256));
-                for _ in 0..count {
-                    players.push(read_uuid(s)?);
-                }
-                Ok(Self { players })
-            })
-        }
+        slice_body!(|s| {
+            // Each entry starts with a 16 byte UUID.
+            let count = read_count(s, 16)?;
+            let mut players = Vec::with_capacity(count.min(256));
+            for _ in 0..count {
+                players.push(read_uuid(s)?);
+            }
+            Ok(Self { players })
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -637,61 +606,59 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let actions = read_u8(s)?;
-                // Each entry starts with a 16 byte UUID.
-                let count = read_count(s, 16)?;
-                let mut entries = Vec::with_capacity(count.min(256));
-                for _ in 0..count {
-                    let uuid = read_uuid(s)?;
-                    let mut entry = PlayerInfoEntry {
-                        uuid,
-                        ..PlayerInfoEntry::default()
-                    };
-                    if actions & ACTION_ADD_PLAYER != 0 {
-                        entry.name = Some(read_string(s, 16)?);
-                        entry.properties = read_properties_bounded(s, MAX_PLAYER_PROPERTIES)?;
-                    }
-                    if actions & ACTION_INITIALIZE_CHAT != 0 {
-                        entry.chat_session = Some(if read_bool(s)? {
-                            Some(ChatSessionData {
-                                uuid: read_uuid(s)?,
-                                expire_time: read_i64(s)?,
-                                key_bytes: read_byte_array(s, MAX_CHAT_KEY_BYTES)?,
-                                key_signature: read_byte_array(s, MAX_CHAT_KEY_BYTES)?,
-                            })
-                        } else {
-                            None
-                        });
-                    }
-                    if actions & ACTION_UPDATE_GAME_MODE != 0 {
-                        entry.game_mode = Some(read_var_int(s)?);
-                    }
-                    if actions & ACTION_UPDATE_LISTED != 0 {
-                        entry.listed = Some(read_bool(s)?);
-                    }
-                    if actions & ACTION_UPDATE_LATENCY != 0 {
-                        entry.latency = Some(read_var_int(s)?);
-                    }
-                    if actions & ACTION_UPDATE_DISPLAY_NAME != 0 {
-                        entry.display_name = Some(if read_bool(s)? {
-                            Some(read_network_nbt(s)?)
-                        } else {
-                            None
-                        });
-                    }
-                    if actions & ACTION_UPDATE_LIST_ORDER != 0 {
-                        entry.list_order = Some(read_var_int(s)?);
-                    }
-                    if actions & ACTION_UPDATE_HAT != 0 {
-                        entry.show_hat = Some(read_bool(s)?);
-                    }
-                    entries.push(entry);
+        slice_body!(|s| {
+            let actions = read_u8(s)?;
+            // Each entry starts with a 16 byte UUID.
+            let count = read_count(s, 16)?;
+            let mut entries = Vec::with_capacity(count.min(256));
+            for _ in 0..count {
+                let uuid = read_uuid(s)?;
+                let mut entry = PlayerInfoEntry {
+                    uuid,
+                    ..PlayerInfoEntry::default()
+                };
+                if actions & ACTION_ADD_PLAYER != 0 {
+                    entry.name = Some(read_string(s, 16)?);
+                    entry.properties = read_properties_bounded(s, MAX_PLAYER_PROPERTIES)?;
                 }
-                Ok(Self { actions, entries })
-            })
-        }
+                if actions & ACTION_INITIALIZE_CHAT != 0 {
+                    entry.chat_session = Some(if read_bool(s)? {
+                        Some(ChatSessionData {
+                            uuid: read_uuid(s)?,
+                            expire_time: read_i64(s)?,
+                            key_bytes: read_byte_array(s, MAX_CHAT_KEY_BYTES)?,
+                            key_signature: read_byte_array(s, MAX_CHAT_KEY_BYTES)?,
+                        })
+                    } else {
+                        None
+                    });
+                }
+                if actions & ACTION_UPDATE_GAME_MODE != 0 {
+                    entry.game_mode = Some(read_var_int(s)?);
+                }
+                if actions & ACTION_UPDATE_LISTED != 0 {
+                    entry.listed = Some(read_bool(s)?);
+                }
+                if actions & ACTION_UPDATE_LATENCY != 0 {
+                    entry.latency = Some(read_var_int(s)?);
+                }
+                if actions & ACTION_UPDATE_DISPLAY_NAME != 0 {
+                    entry.display_name = Some(if read_bool(s)? {
+                        Some(read_network_nbt(s)?)
+                    } else {
+                        None
+                    });
+                }
+                if actions & ACTION_UPDATE_LIST_ORDER != 0 {
+                    entry.list_order = Some(read_var_int(s)?);
+                }
+                if actions & ACTION_UPDATE_HAT != 0 {
+                    entry.show_hat = Some(read_bool(s)?);
+                }
+                entries.push(entry);
+            }
+            Ok(Self { actions, entries })
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -710,16 +677,14 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let count = read_count(s, 1)?;
-                let mut entity_ids = Vec::with_capacity(count.min(1024));
-                for _ in 0..count {
-                    entity_ids.push(read_var_int(s)?);
-                }
-                Ok(Self { entity_ids })
-            })
-        }
+        slice_body!(|s| {
+            let count = read_count(s, 1)?;
+            let mut entity_ids = Vec::with_capacity(count.min(1024));
+            for _ in 0..count {
+                entity_ids.push(read_var_int(s)?);
+            }
+            Ok(Self { entity_ids })
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -737,14 +702,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    effect_id: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                effect_id: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -762,14 +725,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    head_yaw: read_i8(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                head_yaw: read_i8(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -787,14 +748,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    velocity: LpVec3::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                velocity: LpVec3::read(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -815,20 +774,18 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let entity_id = read_var_int(s)?;
-                let count = read_count(s, 1)?;
-                let mut passengers = Vec::with_capacity(count.min(64));
-                for _ in 0..count {
-                    passengers.push(read_var_int(s)?);
-                }
-                Ok(Self {
-                    entity_id,
-                    passengers,
-                })
+        slice_body!(|s| {
+            let entity_id = read_var_int(s)?;
+            let count = read_count(s, 1)?;
+            let mut passengers = Vec::with_capacity(count.min(64));
+            for _ in 0..count {
+                passengers.push(read_var_int(s)?);
+            }
+            Ok(Self {
+                entity_id,
+                passengers,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -857,19 +814,17 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
-                    motion: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
-                    yaw: read_f32(s)?,
-                    pitch: read_f32(s)?,
-                    relative: read_i32(s)? as u32,
-                    on_ground: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                motion: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                yaw: read_f32(s)?,
+                pitch: read_f32(s)?,
+                relative: read_i32(s)? as u32,
+                on_ground: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -911,37 +866,35 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let entity_id = read_var_int(s)?;
-                // An attribute is at least an id, a double and a modifier count.
-                let attr_count = read_count(s, 10)?;
-                let mut attributes = Vec::with_capacity(attr_count.min(64));
-                for _ in 0..attr_count {
-                    let id = read_var_int(s)?;
-                    let base = read_f64(s)?;
-                    // A modifier is at least an id length, a double and an operation.
-                    let mod_count = read_count(s, 10)?;
-                    let mut modifiers = Vec::with_capacity(mod_count.min(64));
-                    for _ in 0..mod_count {
-                        modifiers.push(AttributeModifier {
-                            id: read_string(s, MAX_STRING_CHARS)?,
-                            amount: read_f64(s)?,
-                            operation: read_i8(s)?,
-                        });
-                    }
-                    attributes.push(EntityAttribute {
-                        id,
-                        base,
-                        modifiers,
+        slice_body!(|s| {
+            let entity_id = read_var_int(s)?;
+            // An attribute is at least an id, a double and a modifier count.
+            let attr_count = read_count(s, 10)?;
+            let mut attributes = Vec::with_capacity(attr_count.min(64));
+            for _ in 0..attr_count {
+                let id = read_var_int(s)?;
+                let base = read_f64(s)?;
+                // A modifier is at least an id length, a double and an operation.
+                let mod_count = read_count(s, 10)?;
+                let mut modifiers = Vec::with_capacity(mod_count.min(64));
+                for _ in 0..mod_count {
+                    modifiers.push(AttributeModifier {
+                        id: read_string(s, MAX_STRING_CHARS)?,
+                        amount: read_f64(s)?,
+                        operation: read_i8(s)?,
                     });
                 }
-                Ok(Self {
-                    entity_id,
-                    attributes,
-                })
+                attributes.push(EntityAttribute {
+                    id,
+                    base,
+                    modifiers,
+                });
+            }
+            Ok(Self {
+                entity_id,
+                attributes,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -965,17 +918,15 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    effect_id: read_var_int(s)?,
-                    amplifier: read_var_int(s)?,
-                    duration: read_var_int(s)?,
-                    flags: read_u8(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                effect_id: read_var_int(s)?,
+                amplifier: read_var_int(s)?,
+                duration: read_var_int(s)?,
+                flags: read_u8(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -997,15 +948,13 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
-                    yaw: read_f32(s)?,
-                    pitch: read_f32(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                position: [read_f64(s)?, read_f64(s)?, read_f64(s)?],
+                yaw: read_f32(s)?,
+                pitch: read_f32(s)?,
             })
-        }
+        });
     }
 }
 
@@ -1107,32 +1056,30 @@ pub mod serverbound {
             HashedSlot::write_optional(self.cursor.as_ref(), out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let container_id = read_var_int(s)?;
-                let state_id = read_var_int(s)?;
-                let slot = read_i16(s)?;
-                let button = read_i8(s)?;
-                let mode = read_var_int(s)?;
-                let count = bounded_count(s, MAX_CHANGED_SLOTS)?;
-                let mut changed_slots = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let loc = read_i16(s)?;
-                    let item = HashedSlot::read_optional(s)?;
-                    changed_slots.push((loc, item));
-                }
-                let cursor = HashedSlot::read_optional(s)?;
-                Ok(Self {
-                    container_id,
-                    state_id,
-                    slot,
-                    button,
-                    mode,
-                    changed_slots,
-                    cursor,
-                })
+        slice_body!(|s| {
+            let container_id = read_var_int(s)?;
+            let state_id = read_var_int(s)?;
+            let slot = read_i16(s)?;
+            let button = read_i8(s)?;
+            let mode = read_var_int(s)?;
+            let count = bounded_count(s, MAX_CHANGED_SLOTS)?;
+            let mut changed_slots = Vec::with_capacity(count);
+            for _ in 0..count {
+                let loc = read_i16(s)?;
+                let item = HashedSlot::read_optional(s)?;
+                changed_slots.push((loc, item));
+            }
+            let cursor = HashedSlot::read_optional(s)?;
+            Ok(Self {
+                container_id,
+                state_id,
+                slot,
+                button,
+                mode,
+                changed_slots,
+                cursor,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1148,13 +1095,11 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    container_id: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                container_id: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1196,29 +1141,27 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let target = read_var_int(s)?;
-                let kind = match read_var_int(s)? {
-                    0 => InteractKind::Interact {
-                        hand: read_var_int(s)?,
-                    },
-                    1 => InteractKind::Attack,
-                    2 => InteractKind::InteractAt {
-                        x: read_f32(s)?,
-                        y: read_f32(s)?,
-                        z: read_f32(s)?,
-                        hand: read_var_int(s)?,
-                    },
-                    other => return Err(Error::InvalidUseAction(other)),
-                };
-                Ok(Self {
-                    target,
-                    kind,
-                    sneaking: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            let target = read_var_int(s)?;
+            let kind = match read_var_int(s)? {
+                0 => InteractKind::Interact {
+                    hand: read_var_int(s)?,
+                },
+                1 => InteractKind::Attack,
+                2 => InteractKind::InteractAt {
+                    x: read_f32(s)?,
+                    y: read_f32(s)?,
+                    z: read_f32(s)?,
+                    hand: read_var_int(s)?,
+                },
+                other => return Err(Error::InvalidUseAction(other)),
+            };
+            Ok(Self {
+                target,
+                kind,
+                sneaking: read_bool(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1240,16 +1183,14 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    status: read_var_int(s)?,
-                    location: BlockPos::from_packed(read_i64(s)?),
-                    face: read_i8(s)?,
-                    sequence: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                status: read_var_int(s)?,
+                location: BlockPos::from_packed(read_i64(s)?),
+                face: read_i8(s)?,
+                sequence: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1269,15 +1210,13 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    action: read_var_int(s)?,
-                    jump_boost: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                action: read_var_int(s)?,
+                jump_boost: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1307,19 +1246,17 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    hand: read_var_int(s)?,
-                    location: BlockPos::from_packed(read_i64(s)?),
-                    direction: read_var_int(s)?,
-                    cursor: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
-                    inside_block: read_bool(s)?,
-                    world_border_hit: read_bool(s)?,
-                    sequence: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                hand: read_var_int(s)?,
+                location: BlockPos::from_packed(read_i64(s)?),
+                direction: read_var_int(s)?,
+                cursor: [read_f32(s)?, read_f32(s)?, read_f32(s)?],
+                inside_block: read_bool(s)?,
+                world_border_hit: read_bool(s)?,
+                sequence: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1341,16 +1278,14 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    hand: read_var_int(s)?,
-                    sequence: read_var_int(s)?,
-                    yaw: read_f32(s)?,
-                    pitch: read_f32(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                hand: read_var_int(s)?,
+                sequence: read_var_int(s)?,
+                yaw: read_f32(s)?,
+                pitch: read_f32(s)?,
             })
-        }
+        });
     }
 }
 
