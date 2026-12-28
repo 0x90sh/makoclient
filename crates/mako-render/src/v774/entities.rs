@@ -59,7 +59,7 @@ pub struct EntityVertex {
     pub uv: [f32; 2],
     pub color: [f32; 4],
     /// The light on a hurt entity, which its hit colour is dimmed by, and 255; on a flashing TNT
-    /// the light and [`WHITE_MARK`]; else all 0.
+    /// the light and [`WHITE_MARK`], [`BEAM_MARK`] on a beacon's beam; else all 0.
     pub hurt: [u8; 4],
 }
 
@@ -156,6 +156,9 @@ pub fn gui_shade(normal: Vec3) -> f32 {
 
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
 const WHITE_MARK: u8 = 128;
+/// The last byte of [`EntityVertex::hurt`] on the beam of a beacon or gateway, whose fog goes by
+/// how far ahead it lies.
+const BEAM_MARK: u8 = 32;
 
 /// The mark of a hurt entity in light of this brightness and colour. The hit colour is dimmed by
 /// the light but not by the shade of the face: 0.3 of it adds 75.6 to the red channel by day and
@@ -783,9 +786,31 @@ impl EntityMeshV774 {
         }
     }
 
-    /// Quads drawn in one colour without face shading (a beacon beam); an
-    /// alpha under one is blended over what is behind them, back faces left out.
+    /// Quads drawn in one colour without face shading; an alpha under one is blended over what is
+    /// behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        self.push_marked(quads, slot, tex_size, color, [0; 4]);
+    }
+
+    /// [`Self::push_flat`] for the beam of a beacon or gateway.
+    pub fn push_light_column(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        color: [f32; 4],
+    ) {
+        self.push_marked(quads, slot, tex_size, color, [0, 0, 0, BEAM_MARK]);
+    }
+
+    fn push_marked(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        color: [f32; 4],
+        mark: [u8; 4],
+    ) {
         let cell = self.cell(slot, tex_size);
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
@@ -795,7 +820,7 @@ impl EntityMeshV774 {
         vertices.extend(
             quads
                 .iter()
-                .filter_map(|quad| quad_vertices(quad, cell, [color; 4], [0; 4]))
+                .filter_map(|quad| quad_vertices(quad, cell, [color; 4], mark))
                 .flatten(),
         );
     }
@@ -1885,6 +1910,20 @@ mod tests {
         // The shader mixes by the measured amount.
         let mix = format!("const FLASH_MIX: f32 = {};", crate::v774::primed::FLASH_MIX);
         assert!(include_str!("entities.wgsl").contains(&mix));
+    }
+
+    /// The three marks stay apart in the shader: a hurt entity 1, a flashing TNT a half, a beam
+    /// under a quarter.
+    #[test]
+    fn a_light_column_is_marked_and_nothing_else_flat_is() {
+        let mut mesh = EntityMeshV774::default();
+        mesh.push_light_column(&[quad(0.0)], 3, [64, 64], [1.0; 4]);
+        mesh.push_flat(&[quad(0.0)], 3, [64, 64], [1.0; 4]);
+        let [column, flat] = [mesh.vertices()[0], mesh.vertices()[4]];
+        assert_eq!(column.hurt, [0, 0, 0, BEAM_MARK]);
+        assert_eq!(flat.hurt, [0; 4]);
+        assert_eq!((column.pos, column.color), (flat.pos, flat.color));
+        assert!((1..64).contains(&BEAM_MARK) && (64..192).contains(&WHITE_MARK));
     }
 
     #[test]
