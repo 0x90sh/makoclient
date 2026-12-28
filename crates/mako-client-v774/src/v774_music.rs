@@ -220,6 +220,8 @@ pub struct Situation {
     pub creative: bool,
     pub eyes_in_water: bool,
     pub boss_music: bool,
+    /// The end poem or the credits after it.
+    pub credits: bool,
     pub place: Place,
 }
 
@@ -271,6 +273,9 @@ pub fn choose(situation: &Situation) -> Option<Wanted> {
     let full = |track| Some(Wanted { track, gain: 1.0 });
     if !situation.in_world {
         return full(Track::MENU);
+    }
+    if situation.credits {
+        return full(Track::CREDITS);
     }
     if situation.in_end && situation.boss_music {
         return full(Track::DRAGON);
@@ -629,6 +634,12 @@ mod tests {
             ..end
         };
         assert_eq!(event(&fight), Some("music.dragon"));
+        // Its own track from the tick after the poem opened on, also over the dragon's (run 52304336075).
+        let credits = Situation {
+            credits: true,
+            ..fight
+        };
+        assert_eq!(event(&credits), Some("music.credits"));
         // The End biomes in another dimension are plain places.
         assert_eq!(event(&at("minecraft:the_end")), Some("music.game"));
         let elsewhere = Situation {

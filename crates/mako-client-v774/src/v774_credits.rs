@@ -30,17 +30,23 @@ const GAME_VERSION: &str = "1.21.11";
 const BANNER: &str = "============";
 
 /// A logo tile: a square piece of the jar picture drawn through an icon slot.
-struct Tile {
+pub(crate) struct Tile {
     image: Arc<Image>,
     key: String,
-    slot: Option<u16>,
+    pub slot: Option<u16>,
     /// Where the piece goes, in GUI pixels from the logo's top left, and how big it is drawn.
-    at: (f32, f32),
-    size: f32,
+    pub at: (f32, f32),
+    pub size: f32,
+}
+
+impl Tile {
+    pub fn resolve(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
+        self.slot = resolve(&self.key, &self.image);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     /// Centred on the window.
     Centred,
     /// A job title: 128 left of the centre.
@@ -49,10 +55,10 @@ enum Kind {
     Name,
 }
 
-struct Line {
-    text: String,
-    color: u32,
-    kind: Kind,
+pub(crate) struct Line {
+    pub text: String,
+    pub color: u32,
+    pub kind: Kind,
 }
 
 pub struct CreditsRoll {
@@ -106,7 +112,7 @@ impl CreditsRoll {
     /// Gives the logo pieces their icon slots (`resolve` uploads on first use).
     pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
         for tile in self.logo.iter_mut().chain(self.edition.iter_mut()) {
-            tile.slot = resolve(&tile.key, &tile.image);
+            tile.resolve(resolve);
         }
     }
 
@@ -185,7 +191,7 @@ impl CreditsRoll {
 }
 
 /// Cuts the first `rows` rows of a picture into `cell` square tiles drawn `size` wide each.
-fn tiles(image: &Image, name: &str, cell: u32, rows: u32, size: f32) -> Vec<Tile> {
+pub(crate) fn tiles(image: &Image, name: &str, cell: u32, rows: u32, size: f32) -> Vec<Tile> {
     let mut out = Vec::new();
     let (columns, bands) = (image.width / cell, image.height.div_ceil(cell));
     for band in 0..bands {
@@ -219,9 +225,10 @@ fn tiles(image: &Image, name: &str, cell: u32, rows: u32, size: f32) -> Vec<Tile
 
 /// The roll's lines from `credits.json`: for a section three banner lines (name between two rows
 /// of `=`) and two blank lines, then for each discipline its name and two blank lines, for each
-/// title the title line and its names, two blank lines after. A server never sends this, so a bad
+/// title the title line and its names, two blank lines after. A title without a text keeps its line
+/// (`Name 3` in server stream run 52301185765). A server never sends this, so a bad
 /// file only shortens the roll.
-fn lines_of(bytes: &[u8]) -> Vec<Line> {
+pub(crate) fn lines_of(bytes: &[u8]) -> Vec<Line> {
     let Ok(serde_json::Value::Array(sections)) = serde_json::from_slice::<serde_json::Value>(bytes)
     else {
         return Vec::new();
@@ -257,27 +264,19 @@ fn lines_of(bytes: &[u8]) -> Vec<Line> {
             }
             for title in discipline["titles"].as_array().into_iter().flatten() {
                 let label = title["title"].as_str().unwrap_or("");
-                if !label.is_empty() {
-                    lines.push(Line {
-                        text: label.to_owned(),
-                        color: GREY,
-                        kind: Kind::Title,
-                    });
-                }
+                lines.push(Line {
+                    text: label.to_owned(),
+                    color: GREY,
+                    kind: Kind::Title,
+                });
                 for person in title["names"].as_array().into_iter().flatten() {
                     lines.push(Line {
                         text: person.as_str().unwrap_or("").to_owned(),
                         color: WHITE,
-                        kind: if label.is_empty() {
-                            Kind::Centred
-                        } else {
-                            Kind::Name
-                        },
+                        kind: Kind::Name,
                     });
                 }
-                if !label.is_empty() {
-                    blank(&mut lines, 2);
-                }
+                blank(&mut lines, 2);
             }
         }
     }
