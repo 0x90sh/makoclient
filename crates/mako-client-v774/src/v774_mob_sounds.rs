@@ -5,10 +5,9 @@
 //!
 //! What a server can start is limited: a few loops of each kind, the nearest ones.
 
-use std::f64::consts::TAU;
-
 use mako_audio::{Category, LiveSound, LiveState};
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_render::v774::phantom_beat;
 use mako_world_v774::World;
 use mako_world_v774::block_sounds::{Role, group_of_state};
 use mako_world_v774::entities::Entity;
@@ -36,8 +35,6 @@ const GLIDE_TICKS: u8 = 3;
 const SPEED_KEPT: f64 = 0.98;
 /// 298 of 6,573 ticks of ten blazes.
 const BLAZE_CHANCE: f32 = 1.0 / 24.0;
-/// A phantom beats its wings once in this many ticks, each phantom at its own time.
-const FLAP_TICKS: f64 = 48.332;
 /// Ticks between two whirls of a breeze: 2 to 81 in 164 pauses, evenly spread.
 const WHIRL_LEAST: u32 = 2;
 const WHIRL_SPREAD: f32 = 80.0;
@@ -135,9 +132,8 @@ pub fn ride_volume(speed: f64) -> f32 {
 
 /// Whether the phantom `id` beats its wings in the tick `age` of its life.
 pub fn flaps(id: i32, age: u32) -> bool {
-    let beat = |ticks: f64| (ticks * TAU / FLAP_TICKS).cos();
-    let now = f64::from(id) * 3.0 + f64::from(age);
-    beat(now) <= 0.0 && beat(now + 1.0) > 0.0
+    let beat = |age: u32| phantom_beat(id, age as f32).cos();
+    beat(age) <= 0.0 && beat(age + 1) > 0.0
 }
 
 /// Volume and pitch of a guardian's beam that has charged for `ticks` of `full`.
