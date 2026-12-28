@@ -55,6 +55,7 @@ final class PackSession {
 	private static int promptsSeen;
 	private static Screen lastPrompt;
 	private static int nextStep;
+	private static RoutePlayer route;
 	private static String lastObserved = "";
 	private static boolean optionsSet;
 	private static boolean disconnectProbed;
@@ -133,6 +134,7 @@ final class PackSession {
 					promptsSeen = 0;
 					lastPrompt = null;
 					nextStep = 0;
+					route = null;
 					disconnectProbed = false;
 				}
 			}
@@ -201,6 +203,14 @@ final class PackSession {
 		observe(mc, name);
 		NetSession.answer(mc, scenario);
 		NetSession.track(mc, scenario, levelTicks);
+		if (scenario.get("route") != null && mc.level != null && mc.player != null) {
+			if (route == null && mc.screen == null) {
+				route = new RoutePlayer((List<String>) scenario.get("route"));
+			}
+			if (route != null && !route.tick(mc) && levelTicks % 100 == 0) {
+				log("the route is over");
+			}
+		}
 		if (name.contains("PackConfirmScreen")) {
 			if (screen != lastPrompt) {
 				lastPrompt = screen;
@@ -497,7 +507,7 @@ final class PackSession {
 	}
 
 	/** Opens the chat, types a line and presses Enter. */
-	private static void say(Minecraft mc, String text) throws Exception {
+	static void say(Minecraft mc, String text) throws Exception {
 		openScreen(mc, "chat");
 		typeText(mc.screen, text);
 		mc.screen.keyPressed(new net.minecraft.client.input.KeyEvent(257, 0, 0));

@@ -11,6 +11,7 @@ Without --command it waits for a client that connects by itself (the recorder).
 
 import argparse
 import json
+import re
 import shlex
 import socket
 import struct
@@ -38,6 +39,8 @@ FEET = (-100.5, 100, -100.5)
 FALL_FROM = (288.6850330622161, 67.0, -90.5, -90, 19.95)
 FALL_TO = (200.5, 79.0, 185.5, -90, 0)
 FALLS = (("again", 3), ("unloaded", 14), ("new", 3))
+# Routes of our bot played by every client (--fights); the opponents are always our bot, as in tools/anticheat-test.sh.
+ROUTES = "tools/anticheat-1211"
 
 
 def varint_at(data, at):
@@ -208,6 +211,56 @@ def falls(join, rounds):
     return answers
 
 
+def route(name):
+    with open(f"{ROUTES}/scenarios/{name}.route") as file:
+        return file.read().splitlines()
+
+
+def ticks(lines):
+    """How long a route is: a chat line takes one tick, blocks between repeat and end count as often as they run."""
+    blocks = [[1, 0]]
+    for line in lines:
+        words = line.split("#")[0].split()
+        if not words:
+            continue
+        if words[0] == "repeat":
+            blocks.append([int(words[1]), 0])
+        elif words[0] == "end":
+            times, length = blocks.pop()
+            blocks[-1][1] += times * length
+        else:
+            blocks[-1][1] += 1 if words[0] == "chat" else int(words[0])
+    return blocks[0][1]
+
+
+def opponents(name):
+    """Starts the players the route names in its comments, six seconds apart."""
+    started = []
+    for line in route(name):
+        words = line.split()
+        if len(words) == 3 and words[0] == "#" and words[1] in ("target:", "target2:"):
+            player = "Target" if words[1] == "target:" else "Target2"
+            started.append(subprocess.Popen(
+                [args.opponent, "--connect", f"localhost:{args.server}", "--game-version", "1.21.11", "--name", player,
+                 "--headless", "--bot-route", f"{ROUTES}/targets/{words[2]}.route", "--seconds", "120"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            time.sleep(6)
+    return started
+
+
+def fight(join, name):
+    """Lets the client play the whole route; the flags of all players until it is over."""
+    before, _ = flags(0)
+    first = len(join.events)
+    join.moved.wait(60)
+    rcon(args.rcon, args.password, [f"op {join.name}"])
+    join.over.wait(ticks(route(name)) / 20 + 4)
+    after, _ = flags(0)
+    said = after[len(before):]
+    print(args.client, name, [line.split("Grim")[-1] for line in said], flush=True)
+    return {"route": name, "first": first, "last": len(join.events), "flags": said}
+
+
 parser = argparse.ArgumentParser()
 for name in ("--listen", "--server", "--rcon"):
     parser.add_argument(name, type=int, required=True)
@@ -217,24 +270,49 @@ parser.add_argument("--command")
 parser.add_argument("--hops", type=int, default=0, help="join this often and teleport between HOPS instead")
 parser.add_argument("--blasts", type=int, default=0, help="this many rounds of blasts in each of the --hops joins")
 parser.add_argument("--falls", type=int, default=0, help="this many rounds of far falls in each of the --hops joins")
+parser.add_argument("--fights", default="", help="routes to play, one join each, with {route} for its file in --command")
+parser.add_argument("--rounds", type=int, default=1, help="how often to play all of them")
+parser.add_argument("--opponent", help="our client, for the players a route names as its targets")
+parser.add_argument("--write-scenarios", help="only write the routes as scenes for the recorder, for this player name")
 args = parser.parse_args()
+fights = args.fights.split() * args.rounds
+if args.write_scenarios:
+    with open(args.out, "w") as out:
+        json.dump([{"name": f"{name}_{number}", "stage": "play", "track": True, "end_ticks": ticks(route(name)) + 1200,
+                    "route": [re.sub(r"\bBot\b", args.write_scenarios, line) for line in route(name)]}
+                   for number, name in enumerate(fights)], out)
+    raise SystemExit
 
 listener = socket.create_server(("127.0.0.1", args.listen))
 listener.settimeout(900)
 joins, seen = [], flags(0)[1]
-for number, place in enumerate([None] * args.hops or [None, *PLACES]):
-    process = subprocess.Popen(shlex.split(args.command)) if args.command else None
+for number, place in enumerate(fights or [None] * args.hops or [None, *PLACES]):
+    process = subprocess.Popen(shlex.split(args.command.replace(
+        "{route}", f"{ROUTES}/scenarios/{place}.route"))) if args.command else None
     try:
         client, _ = listener.accept()
     except TimeoutError:
         print("nobody came")
         break
     listener.settimeout(240)
+    others = opponents(place) if fights else []
     join = Join(client)
     join.run()
-    join.moved.wait(60)
-    join.over.wait(STAY)
-    if args.falls:
+    if fights:
+        while join.name is None and not join.over.wait(0.01):
+            pass
+        rcon(args.rcon, args.password, [f"op {join.name}"])
+        answers = fight(join, place)
+        rcon(args.rcon, args.password, [f"kick {join.name} done"])
+        for other in others:
+            other.kill()
+            other.wait()
+    else:
+        join.moved.wait(60)
+        join.over.wait(STAY)
+    if fights:
+        pass
+    elif args.falls:
         answers = falls(join, args.falls)
         rcon(args.rcon, args.password, [f"kick {join.name} done"])
     elif args.blasts:
