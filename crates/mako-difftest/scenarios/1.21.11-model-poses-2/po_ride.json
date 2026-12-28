@@ -1,0 +1,201 @@
+{
+ "name": "po_ride",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:ravager -7 4 11 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[150f,0f],Passengers:[{id:\"minecraft:vindicator\",NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"a\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}]}",
+    "summon minecraft:ravager -2.5 4 11 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[150f,0f],Passengers:[{id:\"minecraft:pillager\",NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"b\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}]}",
+    "summon minecraft:ravager 2.5 4 11 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[150f,0f],Passengers:[{id:\"minecraft:evoker\",NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"c\"]}]}",
+    "summon minecraft:ravager 7 4 11 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[150f,0f],Passengers:[{id:\"minecraft:illusioner\",NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"d\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "b",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "d",
+     "index": 15,
+     "value": "5"
+    }
+   ]
+  },
+  {
+   "tick": 45,
+   "server_swing": {
+    "tag": "a",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 70,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "b",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "d",
+     "index": 15,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "tick": 80,
+   "entity_data": [
+    {
+     "tag": "c",
+     "index": 17,
+     "value": "2"
+    },
+    {
+     "tag": "d",
+     "index": 17,
+     "value": "2"
+    }
+   ]
+  },
+  {
+   "tick": 100,
+   "entity_data": [
+    {
+     "tag": "c",
+     "index": 17,
+     "value": "0"
+    },
+    {
+     "tag": "d",
+     "index": 17,
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "tick": 100,
+   "entity_data": [
+    {
+     "tag": "b",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 110,
+   "entity_data": [
+    {
+     "tag": "b",
+     "index": 17,
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "tick": 120,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "b",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "c",
+     "index": 16,
+     "value": "true"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "angry"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "blow"
+  },
+  {
+   "ticks": 41,
+   "keys": "",
+   "screenshot": "spell"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "cheer"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

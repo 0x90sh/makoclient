@@ -1,0 +1,308 @@
+{
+ "name": "po_sniffer",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:sniffer -3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:sniffer 3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k1\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "FEELING_HAPPY"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "FEELING_HAPPY"
+    }
+   ]
+  },
+  {
+   "tick": 90,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "IDLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "IDLING"
+    }
+   ]
+  },
+  {
+   "tick": 106,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "SCENTING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "SCENTING"
+    }
+   ]
+  },
+  {
+   "tick": 166,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "IDLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "IDLING"
+    }
+   ]
+  },
+  {
+   "tick": 182,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "SNIFFING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "SNIFFING"
+    }
+   ]
+  },
+  {
+   "tick": 242,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "IDLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "IDLING"
+    }
+   ]
+  },
+  {
+   "tick": 258,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "SEARCHING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "SEARCHING"
+    }
+   ]
+  },
+  {
+   "tick": 318,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "DIGGING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "DIGGING"
+    }
+   ]
+  },
+  {
+   "tick": 488,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "RISING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "RISING"
+    }
+   ]
+  },
+  {
+   "tick": 548,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "IDLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "IDLING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "feelina"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "feelinb"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "scentia"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "scentib"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "sniffia"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "sniffib"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "searcha"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "searchb"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "diggina"
+  },
+  {
+   "ticks": 79,
+   "keys": "",
+   "screenshot": "digginb"
+  },
+  {
+   "ticks": 85,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "risinga"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "risingb"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

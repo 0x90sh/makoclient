@@ -1,0 +1,153 @@
+{
+ "name": "po_load",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:pillager -3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"a\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:pillager 0.5 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"b\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}},LeftHanded:1b}",
+    "summon minecraft:pillager 4 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"c\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "b",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "c",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 8,
+     "value": "1"
+    },
+    {
+     "tag": "b",
+     "index": 8,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~ -30"
+   ]
+  },
+  {
+   "tick": 90,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 8,
+     "value": "0"
+    },
+    {
+     "tag": "b",
+     "index": 8,
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "tick": 90,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 17,
+     "value": "false"
+    },
+    {
+     "tag": "b",
+     "index": 17,
+     "value": "false"
+    },
+    {
+     "tag": "c",
+     "index": 17,
+     "value": "false"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "l4"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "l14"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "l29"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

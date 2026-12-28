@@ -1,0 +1,320 @@
+{
+ "name": "po_both",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:vindicator -6 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"a\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}",
+    "summon minecraft:evoker -3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"b\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}",
+    "summon minecraft:illusioner 0.5 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"c\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:pillager 4 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"d\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}",
+    "summon minecraft:pillager 7 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"e\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "b",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "c",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "d",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "e",
+     "index": 15,
+     "value": "5"
+    }
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "b",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "c",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "d",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "e",
+     "index": 16,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "b",
+     "index": 17,
+     "value": "3"
+    },
+    {
+     "tag": "c",
+     "index": 17,
+     "value": "3"
+    }
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "d",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "e",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "b",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "c",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "d",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "e",
+     "index": 16,
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "tick": 80,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "b",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "c",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "d",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "e",
+     "index": 15,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "tick": 80,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "b",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "c",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "d",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "e",
+     "index": 16,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 100,
+   "entity_data": [
+    {
+     "tag": "b",
+     "index": 17,
+     "value": "0"
+    },
+    {
+     "tag": "c",
+     "index": 17,
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "tick": 100,
+   "entity_data": [
+    {
+     "tag": "d",
+     "index": 17,
+     "value": "false"
+    },
+    {
+     "tag": "e",
+     "index": 17,
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "tick": 100,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "b",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "c",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "d",
+     "index": 16,
+     "value": "false"
+    },
+    {
+     "tag": "e",
+     "index": 16,
+     "value": "false"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "ac"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "acs"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "as"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "cs"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

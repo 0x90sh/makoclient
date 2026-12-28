@@ -1,0 +1,250 @@
+{
+ "name": "po_warden",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:warden -3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:warden 3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k1\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "ROARING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "ROARING"
+    }
+   ]
+  },
+  {
+   "tick": 130,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 146,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "SNIFFING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "SNIFFING"
+    }
+   ]
+  },
+  {
+   "tick": 246,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 262,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "EMERGING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "EMERGING"
+    }
+   ]
+  },
+  {
+   "tick": 412,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 428,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "DIGGING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "DIGGING"
+    }
+   ]
+  },
+  {
+   "tick": 538,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "roarina"
+  },
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "roarinb"
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "sniffia"
+  },
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "sniffib"
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "emergia"
+  },
+  {
+   "ticks": 69,
+   "keys": "",
+   "screenshot": "emergib"
+  },
+  {
+   "ticks": 75,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "diggina"
+  },
+  {
+   "ticks": 49,
+   "keys": "",
+   "screenshot": "digginb"
+  },
+  {
+   "ticks": 55,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}
