@@ -1,0 +1,30 @@
+{
+ "name": "01_more",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "record_draws": true,
+ "creative": true,
+ "all_packets": true,
+ "wire": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]", "difficulty normal", "fill -14 4 -6 14 6 14 minecraft:air"],
+ "start": {"x": 0.5, "y": 5.0, "z": -0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [
+  {"from": [-14, 3, -6], "to": [14, 3, 14], "state": "minecraft:smooth_stone"},
+  {"from": [0, 4, -1], "to": [0, 4, -1], "state": "minecraft:smooth_stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["difficulty peaceful", "setblock -5 4 4 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:zombie\",IsBaby:1b}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock -3 4 4 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:zombie\",equipment:{head:{id:\"minecraft:iron_helmet\",count:1},mainhand:{id:\"minecraft:iron_sword\",count:1}}}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock -1 4 4 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:skeleton\",equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock 1 4 4 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:sheep\",Color:14b}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock 3 4 4 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:magma_cube\",Size:1}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock 5 4 4 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:blaze\"}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock -5 4 7 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:armor_stand\"}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock -3 4 7 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:tnt\"}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock -1 4 7 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:chest_minecart\"}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock 1 4 7 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:arrow\"}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock 3 4 7 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:creeper\",powered:1b}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}", "setblock 5 4 7 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:zombie\",Passengers:[{id:\"minecraft:chicken\"}]}},Delay:20000s,MaxNearbyEntities:0s,SpawnCount:0s}"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 10.0},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "a"},
+  {"ticks": 10, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "b"},
+  {"ticks": 20, "keys": "", "yaw": 25.0, "pitch": 10.0, "screenshot": "side"}
+ ]
+}
