@@ -4491,6 +4491,8 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::TickingState(p) => self.world.ui.apply_ticking_state(&p),
+            PlayEvent::TickingStep(p) => self.world.ui.apply_ticking_step(&p),
             PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
@@ -5590,12 +5592,12 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
-        // A step with `R` also walks or swims the local player on foot, which a scenario
-        // needs for the swimming pose (sprint with the head under water).
+        // `W` also walks the local player on foot (the legs of its own model swing by that), and
+        // with `R` it sprints, which a scenario needs for the swimming pose.
         #[cfg(feature = "dev")]
-        if self.shot_sprint && self.shot_forward {
-            input.forward = true;
-            input.sprint = true;
+        {
+            input.forward |= self.shot_forward;
+            input.sprint |= self.shot_sprint && self.shot_forward;
         }
         // Its sneak and jump keys too: the harness holds no mouse, so the controls are not read.
         #[cfg(feature = "dev")]
@@ -6039,17 +6041,6 @@ impl Game {
         let raw_dt = interval.as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
-        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
-        #[cfg(feature = "dev")]
-        let tick_dt = if self.shots.is_some()
-            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            0.05
-        } else {
-            dt
-        };
-        #[cfg(not(feature = "dev"))]
-        let tick_dt = dt;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -6063,6 +6054,23 @@ impl Game {
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        let ticking = &mut self.world.ui.ticking;
+        let own_dt = ticking.own(dt);
+        let world_dt = ticking.world(own_dt);
+        let own_elapsed = ticking.own(raw_dt);
+        let still = world_dt == 0.0 && own_dt > 0.0;
+        self.entities.set_frozen(still);
+        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
+        #[cfg(feature = "dev")]
+        let tick_dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            own_dt
+        };
+        #[cfg(not(feature = "dev"))]
+        let tick_dt = own_dt;
         self.poll_packs(event_loop);
         self.update_loading(now);
         self.serve_chat_suggestions();
@@ -6079,7 +6087,7 @@ impl Game {
             }
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            mouse_look::frame(self, |game| game.step_player(dt, raw_dt));
+            mouse_look::frame(self, |game| game.step_player(own_dt, own_elapsed));
             self.follow_player();
         }
         self.update_view();
@@ -6095,8 +6103,8 @@ impl Game {
         }
         #[cfg(feature = "dev")]
         self.drive_shots(event_loop, now);
-        self.day.advance(dt);
-        self.weather.advance(dt);
+        self.day.advance(world_dt);
+        self.weather.advance(world_dt);
         self.debug.frames.advance(dt);
         self.debug.frames.times.push(raw_dt * 1000.0);
         let ticks = self.local.screen_ticks();
@@ -6143,8 +6151,14 @@ impl Game {
         });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
-        self.tick_particles(dt, hit);
-        self.tick_music(dt);
+        self.tick_particles(own_dt, still, hit);
+        // The real client draws a world that stands still as it was after its last tick.
+        let world_partial = if still {
+            1.0
+        } else {
+            (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+        };
+        self.tick_music(own_dt);
         if self.end_roll.as_mut().is_some_and(|roll| roll.advance(dt)) {
             self.close_end_roll();
         }
@@ -6194,9 +6208,9 @@ impl Game {
         let in_end = self.world_on_screen() && skybox == Skybox::End;
         let in_nether = self.world_on_screen() && skybox == Skybox::None;
         let sight = self.sight(eye.to_array());
-        let world_age = self.shot_world_time.unwrap_or_else(|| {
-            self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-        });
+        let world_age = self
+            .shot_world_time
+            .unwrap_or_else(|| self.game_ticks + f64::from(world_partial));
         let flash = self
             .sees_end_flashes()
             .then(|| EndFlash::at(world_age))
@@ -6207,7 +6221,7 @@ impl Game {
         }
         let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
         let darkness = self.local.sight().dimming(pulsing);
-        self.torch_flicker.advance(dt);
+        self.torch_flicker.advance(world_dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
         self.send_book_packets();
@@ -6271,7 +6285,8 @@ impl Game {
             });
             gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_water_view(water_view);
-            gfx.renderer.advance_block_animations(f64::from(dt), true);
+            gfx.renderer
+                .advance_block_animations(f64::from(world_dt), true);
             gfx.renderer.world_mut().advance_fades(
                 self.options.modern.get(Setting::ChunkFade),
                 eye.as_vec3(),
@@ -6284,14 +6299,13 @@ impl Game {
                 &self.assets,
                 &self.options,
                 [eye.x as f32, eye.y as f32, eye.z as f32],
-                dt,
+                world_dt,
             );
             let batch = gfx.renderer.particle_batch_mut();
             batch.clear();
             batch.origin = self.view_cam.render_origin();
-            let partial = f64::from(self.particle_clock / PARTICLE_TICK);
-            self.effects.fill(batch, partial);
-            self.particles.fill(batch, partial);
+            self.effects.fill(batch, f64::from(world_partial));
+            self.particles.fill(batch, f64::from(world_partial));
             let (outlined, shape) = &self.outline;
             gfx.renderer.set_outline_shape(
                 *outlined,
@@ -6303,8 +6317,8 @@ impl Game {
                 self.view_cam.eye().as_vec3(),
                 self.fire_clock,
                 |[x, y, z]| self.world.block(x, y, z),
-                &self.assets.models,
-                &self.assets.registry,
+                |block| self.block_things.book_faces(block).to_vec(),
+                (&self.assets.models, &self.assets.registry),
             );
             if let Some((cubes, faces)) = changed {
                 gfx.renderer.set_cracks(cubes);
@@ -6568,14 +6582,14 @@ impl Game {
                 .with_table(&self.assets.physics);
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
-                .advance_projectiles(dt, &self.world, &blocks, local);
+                .advance_projectiles(world_dt, &self.world, &blocks, local);
             let looks = entities::falling::BlockLooks {
                 registry: &self.assets.registry,
                 models: &self.assets.models,
                 smooth: self.terrain.smooth_lighting,
             };
             self.entities
-                .advance_falling(dt, &self.world, &blocks, looks);
+                .advance_falling(world_dt, &self.world, &blocks, looks);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,
@@ -6645,7 +6659,7 @@ impl Game {
                 world: &self.world,
                 camera: &self.view_cam,
                 aspect,
-                dt,
+                dt: own_dt,
                 local_id: self.local.entity_id(),
                 viewer: entities::visibility::Viewer {
                     name: &self.player.name,
@@ -6761,10 +6775,9 @@ impl Game {
                 let shown = own.into_iter().chain(others);
                 v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
             }
-            let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
-            for age in self.effects.curse_ages(partial) {
+            for age in self.effects.curse_ages(world_partial) {
                 self.elder.draw(
                     age,
                     self.view_cam.eye(),
@@ -6772,9 +6785,9 @@ impl Game {
                     gfx.renderer.entities_v774_mut(),
                 );
             }
-            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
-                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-            });
+            let game_ticks = self
+                .shot_game_time
+                .unwrap_or_else(|| self.game_ticks + f64::from(world_partial));
             // Clouds move with the world's age, which a shot takes from the real client's run.
             gfx.renderer
                 .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
@@ -6838,7 +6851,7 @@ impl Game {
                 &self.local,
                 &conduits::View {
                     camera: self.view_cam.sideways(),
-                    partial: (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                    partial: world_partial,
                     game_ticks: self.shot_world_time.unwrap_or(game_ticks),
                 },
                 Instant::now(),
@@ -6848,7 +6861,7 @@ impl Game {
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
-                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                world_partial,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| files.read(path),
             );
@@ -6946,7 +6959,7 @@ impl Game {
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
-                    dt,
+                    dt: world_dt,
                     draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
@@ -7011,12 +7024,6 @@ impl Game {
                 .and_then(|creative| {
                     creative.player_model((width as f32 / scale, height as f32 / scale))
                 });
-            #[allow(unused_mut)]
-            let mut preview_uuid = own_uuid;
-            #[cfg(feature = "dev")]
-            if self.shots.is_some() {
-                preview_uuid = 0;
-            }
             let menu_dolls =
                 !self.inventory_open && self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             let place = if preview_shown {
@@ -7057,11 +7064,11 @@ impl Game {
             } else {
                 None
             };
-            // The real client's inventory shows the skin of its session uuid (0 in the
-            // oracle: slim Alex), not of the offline uuid the server knows it by.
+            // The real client's inventory shows the skin of its session uuid, not of the
+            // offline uuid the server knows it by.
             let preview_input = PreviewInput {
                 place,
-                uuid: preview_uuid,
+                uuid: own_uuid,
                 selected: self.local.selected_slot(),
                 hidden: crate::v774_hand::own_skin_hidden(
                     self.local.has_effect("minecraft:invisibility"),
@@ -7422,7 +7429,7 @@ impl Game {
                         .zip(lookups.item_name(picked.item_id))
                         .and_then(|(bag, item)| {
                             let tint = crate::v774_hand::stack_colour(item, picked, lookups)
-                                .map_or_else(String::new, |tint| format!("|tint:{tint:06x}"));
+                                .map_or_else(String::new, |color| format!("|tint:{color:06x}"));
                             resolve.icon(&format!("open|{bag}|{item}{tint}"))
                         });
                     if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {
@@ -7474,7 +7481,7 @@ impl Game {
             });
             self.hud.advance(tick_dt, &input);
             self.titles.advance(tick_dt);
-            self.death.advance(dt);
+            self.death.advance(own_dt);
             let (width, height) = gfx.renderer.size();
             crate::v774_options::set_gui_scale_max(v774_settings::max_gui_scale(width, height));
             let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
@@ -9232,9 +9239,14 @@ impl Game {
         }
     }
 
-    fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
+    /// `still`: the server's world has no ticks now, only the player has.
+    fn tick_particles(&mut self, dt: f32, still: bool, hit: Option<BlockHit>) {
+        self.particles.stand_still(still);
+        self.effects.stand_still(still);
         self.particle_clock += dt;
-        self.fire_clock += dt / PARTICLE_TICK;
+        if !still {
+            self.fire_clock += dt / PARTICLE_TICK;
+        }
         let mut ticks = 0;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
             // The shot harness runs one particle tick per scenario tick, whatever the frames take.
@@ -9251,8 +9263,9 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
-        self.game_ticks += f64::from(ticks);
-        for _ in 0..ticks {
+        let world_ticks = if still { 0 } else { ticks };
+        self.game_ticks += f64::from(world_ticks);
+        for _ in 0..world_ticks {
             self.tick_rain();
             let eye = self.view_cam.eye().to_array();
             self.weather.tick_haze(&self.world, eye);
@@ -9276,14 +9289,16 @@ impl Game {
             self.hit_ticks = 0;
         }
         for _ in 0..ticks {
-            self.particles.tick(&collider, light);
-            let (own, entities) = (&self.local, &self.world.entities);
-            self.effects
-                .aim_signals(|entity| own.feet_of(entity, entities));
-            self.effects.tick_in(light, |x, y, z| {
-                CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
-            });
-            self.level_events.tick(&self.sounds);
+            if !still {
+                self.particles.tick(&collider, light);
+                let (own, entities) = (&self.local, &self.world.entities);
+                self.effects
+                    .aim_signals(|entity| own.feet_of(entity, entities));
+                self.effects.tick_in(light, |x, y, z| {
+                    CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
+                });
+                self.level_events.tick(&self.sounds);
+            }
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
                     let [x, y, z] = hit.pos;

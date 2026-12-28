@@ -1660,6 +1660,7 @@ pub struct EntitiesV774Client {
     /// How many pictures were drawn, for what moves with them.
     pictures: u16,
     frame_dt: f32,
+    frozen: bool,
 }
 
 /// A brightness and the tint over it.
@@ -1962,6 +1963,11 @@ impl EntitiesV774Client {
         self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
+    }
+
+    /// Whether the world stands still this frame (`/tick freeze`).
+    pub fn set_frozen(&mut self, frozen: bool) {
+        self.frozen = frozen;
     }
 
     /// Flies the projectiles on the client between server updates, `dt`
@@ -2941,8 +2947,12 @@ impl EntitiesV774Client {
         } else {
             scene.dt
         };
-        self.display_motion.advance(dt);
+        self.display_motion
+            .advance(if self.frozen { 0.0 } else { dt });
         self.frame_dt = dt;
+        self.motions.freeze(self.frozen, &world.entities, |entity| {
+            world.runs_frozen(entity, scene.local_id)
+        });
         // At most eight ticks at a time: the motions drop what is beyond ten.
         if let Some(blocks) = scene.water.as_ref() {
             self.motions.dry_guardians(&world.entities, |entity| {

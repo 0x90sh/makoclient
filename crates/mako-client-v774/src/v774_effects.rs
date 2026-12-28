@@ -245,6 +245,8 @@ pub struct Effects {
     requests: Vec<mako_particles::SpawnRequest>,
     /// The ages in ticks of the elder guardians passing before the camera.
     curses: Vec<u32>,
+    /// What is seen while the server's world stands still.
+    still: Option<ParticleSystem>,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -263,16 +265,18 @@ fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
     particle
 }
 
+fn modern_system(seed: u64) -> ParticleSystem {
+    let mut system = ParticleSystem::new(seed);
+    system.sheet_rows = SHEET_ROWS;
+    system.spark_cell = Some(more::SPARK_CELL as i32);
+    system.sparks_always = true;
+    system
+}
+
 impl Effects {
     pub fn new(seed: u64) -> Self {
         Self {
-            system: {
-                let mut system = ParticleSystem::new(seed);
-                system.sheet_rows = SHEET_ROWS;
-                system.spark_cell = Some(more::SPARK_CELL as i32);
-                system.sparks_always = true;
-                system
-            },
+            system: modern_system(seed),
             world: World::new(),
             emitters: Vec::new(),
             requests: Vec::with_capacity(64),
@@ -281,10 +285,26 @@ impl Effects {
             viewer: None,
             debris: 0,
             stars: Vec::new(),
+            still: None,
+        }
+    }
+
+    /// While the server's world stands still, new particles wait unseen for its next tick, like the
+    /// pieces of a broken block (`BlockParticles::stand_still`).
+    pub fn stand_still(&mut self, still: bool) {
+        if !still {
+            self.still = None;
+        } else if self.still.is_none() {
+            let mut seen = modern_system(0);
+            for particle in self.system.particles() {
+                seen.push(*particle);
+            }
+            self.still = Some(seen);
         }
     }
 
     pub fn clear(&mut self) {
+        self.still = None;
         self.system.clear();
         self.emitters.clear();
         self.stars.clear();
@@ -1291,7 +1311,10 @@ impl Effects {
     /// Adds the particles to the batch. It clears the batch first, so call it
     /// before the other particle layers fill theirs.
     pub fn fill(&self, batch: &mut ParticleBatch, partial: f64) {
-        self.system.fill(batch, partial);
+        self.still
+            .as_ref()
+            .unwrap_or(&self.system)
+            .fill(batch, partial);
     }
 }
 
@@ -1977,5 +2000,24 @@ mod tests {
             assert!(cells.iter().any(|(c, _)| *c == cell), "{cell}");
         }
         assert!(cells.iter().all(|(c, _)| *c < 16 * SHEET_ROWS as usize));
+    }
+
+    #[test]
+    fn particles_made_in_a_still_world_wait_for_its_next_tick() {
+        let mut effects = Effects::new(1);
+        let shown = |effects: &Effects| {
+            let mut batch = ParticleBatch::default();
+            effects.fill(&mut batch, 1.0);
+            batch.sheet.len()
+        };
+        let sweep = |effects: &mut Effects| effects.spawn(Kind::Sweep, [0.5; 3], [0.0; 3], None);
+        sweep(&mut effects);
+        effects.stand_still(true);
+        sweep(&mut effects);
+        sweep(&mut effects);
+        effects.stand_still(true);
+        assert_eq!(shown(&effects), 1);
+        effects.stand_still(false);
+        assert_eq!(shown(&effects), 3);
     }
 }
