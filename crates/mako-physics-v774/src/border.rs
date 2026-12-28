@@ -21,7 +21,9 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
     ///
     /// There is no wall for a body whose middle is farther outside than the longer side of the
     /// space its move takes up, or than a block if that is less (`pose_scale_*`, `cross_*`). How far
-    /// it falls does not count (`fall_cross_0`).
+    /// it falls does not count (`fall_cross_0`). From inside it is there from twice that on: it
+    /// stops nobody yet, but no step below the epsilon is made any more (`glide_outside`: at 1.69
+    /// times, not at 2.13).
     fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
         self.world.border_walls(body, motion, out);
         let [min_x, min_z, max_x, max_z] = self.edges;
@@ -34,7 +36,7 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
         let reach = (moved.max_x - moved.min_x)
             .max(moved.max_z - moved.min_z)
             .max(1.0);
-        if inside > reach || -inside >= reach {
+        if inside >= 2.0 * reach || -inside >= reach {
             return;
         }
         let xs = [-FAR, min_x.floor(), max_x.ceil(), FAR];
@@ -143,6 +145,14 @@ mod tests {
         assert!(!walls(edges, 0.6, 5.3, [0.0, 0.0, -1.0]).is_empty());
         assert!(walls(edges, 0.6, 5.7, [0.0, 0.0, -1.0]).is_empty());
         assert!(walls(edges, 0.6, 5.31, [0.0, -3.0, -0.5]).is_empty());
+    }
+
+    #[test]
+    fn from_inside_the_wall_is_there_earlier() {
+        let edges = [-3.0, -3.0, 4.0, 4.0];
+        // `glide_outside`, ticks 28 and 29.
+        assert!(!walls(edges, 0.6, 2.1078, [6.2e-17, 0.0, -0.5222]).is_empty());
+        assert!(walls(edges, 0.6, 1.5856, [6.4e-17, 0.0, -0.5357]).is_empty());
     }
 
     #[test]

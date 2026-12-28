@@ -165,9 +165,13 @@ impl EntityStore {
         self.arrivals.get(&id).map_or(0, |(number, _)| *number)
     }
 
-    /// Where the server added an entity.
+    /// Where the server added an entity. `None` if it was moved more than 64 blocks since: then it
+    /// is there at once (`order_a` in `1.21.11-pvp-heights`, 189 blocks; `boat_tp_far`).
     pub fn first_place(&self, id: i32) -> Option<[f64; 3]> {
-        self.arrivals.get(&id).map(|(_, place)| *place)
+        let (_, first) = self.arrivals.get(&id)?;
+        let now = self.entities.get(&id)?.position;
+        let apart: f64 = (0..3).map(|axis| (now[axis] - first[axis]).powi(2)).sum();
+        (apart <= 4096.0).then_some(*first)
     }
 
     pub fn spawn(&mut self, p: &SpawnEntity) {
