@@ -6,18 +6,21 @@
 //! synched duration and after the synched delay.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
+use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::{Camera, EntityMesh, Frustum, rgb};
-use mako_world_v774::World;
+use mako_render::{Camera, EntityMesh, Frustum, LabelLine, rgb};
 use mako_world_v774::display::{self, Align, Billboard, Kind, Transformation};
+use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
 use crate::text::{colored_glyphs, span_lines};
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten};
+use crate::v774_game::entities::kinds::ById;
 
 type Lang = HashMap<String, String>;
 
@@ -36,6 +39,13 @@ const BASE_RANGE: f64 = 64.0;
 const MAX_STATES: usize = 1024;
 /// The longest teleport duration (Minecraft Wiki, "Display").
 const MAX_GLIDE_TICKS: i32 = 59;
+/// How much wider than the view [`wide_view`] is. A hit rolls the view by at most 14 degrees,
+/// which needs 1.9 on a screen of 32 to 9.
+const WIDER: f32 = 2.0;
+/// How far in blocks the bobbing view may be from the camera, with room to spare.
+const VIEW_SWAY: f32 = 0.5;
+/// How far text units may stick out of the box of their text: a slanted letter, its shadow.
+const TEXT_MARGIN: f32 = 4.0;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
@@ -43,11 +53,19 @@ struct Line {
     width: f32,
 }
 
+/// A laid out line: its letters and the strokes through and under them.
+#[derive(Debug)]
+struct Row {
+    glyphs: Vec<(u8, f32, [f32; 4], bool)>,
+    strokes: Vec<LabelLine>,
+    width: f32,
+}
+
 #[derive(Debug)]
 struct Layout {
     text: Nbt,
     line_width: i32,
-    lines: Vec<Line>,
+    rows: Vec<Row>,
     width: f32,
 }
 
@@ -69,11 +87,10 @@ struct Glide {
 
 impl Glide {
     fn at(&self, clock: f32) -> Placement {
-        let p = if self.duration <= 0.0 {
-            1.0
-        } else {
-            ((clock - self.start) / self.duration).clamp(0.0, 1.0)
-        };
+        if clock - self.start >= self.duration {
+            return self.to;
+        }
+        let p = ((clock - self.start) / self.duration).clamp(0.0, 1.0);
         let turn = |a: f32, b: f32| a + ((b - a + 180.0).rem_euclid(360.0) - 180.0) * p;
         Placement {
             position: self.from.position.lerp(self.to.position, f64::from(p)),
@@ -90,6 +107,30 @@ struct Move {
     start: f32,
     duration: f32,
     seen: u64,
+    /// The matrix of `to`, kept once it is reached: most displays never move.
+    settled: Option<Mat4>,
+}
+
+impl Move {
+    fn arrived(&self, clock: f32) -> bool {
+        self.duration <= 0.0 || clock - self.start >= self.duration
+    }
+
+    fn at(&self, clock: f32) -> Transformation {
+        if self.arrived(clock) {
+            return self.to;
+        }
+        let progress = ((clock - self.start) / self.duration).clamp(0.0, 1.0);
+        blend(&self.from, &self.to, progress)
+    }
+
+    fn matrix(&mut self, clock: f32) -> Mat4 {
+        if !self.arrived(clock) {
+            return transform_matrix(&self.at(clock));
+        }
+        let to = self.to;
+        *self.settled.get_or_insert_with(|| transform_matrix(&to))
+    }
 }
 
 /// Where each display's transformation is now: a changed target is approached from what was drawn,
@@ -98,8 +139,19 @@ struct Move {
 pub struct Interpolator {
     moves: FxHashMap<i32, Move>,
     glides: FxHashMap<i32, Glide>,
+    /// How many of each may be kept before those out of sight are dropped.
+    room: [usize; 2],
     frame: u64,
     clock: f32,
+}
+
+/// Drops the states not seen last frame once there are more than `room`, which then grows with
+/// what is in use: a frame seldom has to go through all of them.
+fn prune<T>(states: &mut FxHashMap<i32, T>, room: &mut usize, seen: impl Fn(&T) -> bool) {
+    if states.len() > (*room).max(MAX_STATES) {
+        states.retain(|_, state| seen(state));
+        *room = states.len() * 2;
+    }
 }
 
 impl Interpolator {
@@ -107,14 +159,10 @@ impl Interpolator {
     pub fn advance(&mut self, dt: f32) {
         self.frame = self.frame.wrapping_add(1);
         self.clock += dt.max(0.0);
-        if self.moves.len() > MAX_STATES {
-            let frame = self.frame;
-            self.moves.retain(|_, m| m.seen + 1 >= frame);
-        }
-        if self.glides.len() > MAX_STATES {
-            let frame = self.frame;
-            self.glides.retain(|_, g| g.seen + 1 >= frame);
-        }
+        let frame = self.frame;
+        let [moves, glides] = &mut self.room;
+        prune(&mut self.moves, moves, |m| m.seen + 1 >= frame);
+        prune(&mut self.glides, glides, |g| g.seen + 1 >= frame);
     }
 
     pub fn clear(&mut self) {
@@ -146,43 +194,103 @@ impl Interpolator {
 
     /// The transformation display `id` is drawn with this frame.
     pub fn current(&mut self, id: i32, base: &display::DisplayBase) -> Transformation {
+        let (state, clock) = self.aim(id, base);
+        state.at(clock)
+    }
+
+    /// The matrix of [`Self::current`].
+    pub fn matrix(&mut self, id: i32, base: &display::DisplayBase) -> Mat4 {
+        let (state, clock) = self.aim(id, base);
+        state.matrix(clock)
+    }
+
+    /// Points display `id` at its synched transformation. Returns the way there and the time.
+    fn aim(&mut self, id: i32, base: &display::DisplayBase) -> (&mut Move, f32) {
         let clock = self.clock;
-        let frame = self.frame;
         let target = base.transformation;
         let state = self.moves.entry(id).or_insert(Move {
             from: target,
             to: target,
             start: clock,
             duration: 0.0,
-            seen: frame,
+            seen: 0,
+            settled: None,
         });
-        state.seen = frame;
-        let progress = |s: &Move| {
-            if s.duration <= 0.0 {
-                1.0
-            } else {
-                ((clock - s.start) / s.duration).clamp(0.0, 1.0)
-            }
-        };
+        state.seen = self.frame;
         if state.to != target {
-            state.from = blend(&state.from, &state.to, progress(state));
+            state.from = state.at(clock);
             state.to = target;
             state.start = clock + base.interpolation_delay.max(0) as f32 * TICK;
             state.duration = base.transform_duration.max(0) as f32 * TICK;
+            state.settled = None;
         }
-        blend(&state.from, &state.to, progress(state))
+        (state, clock)
     }
 }
 
-/// Whether a display at `position` (relative to the render origin) is drawn: its culling box of
-/// `width` and `height` must be in view, and a box without a size is never culled.
-pub fn in_view(base: &display::DisplayBase, position: Vec3, frustum: &Frustum) -> bool {
-    let (width, height) = (base.width, base.height);
-    if !(width > 0.0 && height > 0.0) {
-        return true;
+/// What decides whether a display is drawn, read ahead of the rest of its entity data
+/// ([`display::base`] looks up fifteen entries).
+#[derive(Debug, Clone, Copy)]
+pub struct Reach {
+    pub position_duration: i32,
+    pub view_range: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Reach {
+    pub fn of(entity: &Entity) -> Self {
+        let float = |index: u8, default: f32| match entity.metadata.get(&index) {
+            Some(EntityDataValue::Float(v)) if v.is_finite() => *v,
+            _ => default,
+        };
+        Self {
+            position_duration: match entity.metadata.get(&display::META_POSITION_DURATION) {
+                Some(EntityDataValue::Int(ticks)) => *ticks,
+                _ => 0,
+            },
+            view_range: float(display::META_VIEW_RANGE, 1.0),
+            width: float(display::META_WIDTH, 0.0),
+            height: float(display::META_HEIGHT, 0.0),
+        }
     }
-    let half = Vec3::new(width / 2.0, 0.0, width / 2.0);
-    frustum.intersects_aabb(position - half, position + half + Vec3::Y * height)
+
+    /// Whether a display at `position` (relative to the render origin) is drawn: its culling box
+    /// of `width` and `height` must be in view, and a box without a size is never culled.
+    pub fn in_view(&self, position: Vec3, frustum: &Frustum) -> bool {
+        let (width, height) = (self.width, self.height);
+        if !(width > 0.0 && height > 0.0) {
+            return true;
+        }
+        let half = Vec3::new(width / 2.0, 0.0, width / 2.0);
+        frustum.intersects_aabb(position - half, position + half + Vec3::Y * height)
+    }
+}
+
+/// The camera's view widened past every sway of the drawn one (bobbing, the roll of a hit,
+/// nausea). What a display draws outside of it cannot be on the screen; most displays have no
+/// culling box of their own. `None` with `MAKO_ENTITY_CULL=0`: everything is drawn.
+pub fn wide_view(camera: &Camera, aspect: f32) -> Option<Frustum> {
+    static ON: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("MAKO_ENTITY_CULL").is_none_or(|value| value != "0"));
+    if !*ON {
+        return None;
+    }
+    let mut wide = *camera;
+    wide.fov_y = 2.0 * ((camera.fov_y * 0.5).tan() * WIDER).atan();
+    let view_proj = wide.relative_view_proj_reaching(aspect, Mat4::IDENTITY, FAR);
+    Some(Frustum::from_view_proj(&view_proj))
+}
+
+/// Whether the box around `middle` that reaches `half` to each side may be in view once `matrix`
+/// placed it.
+pub fn box_in_view(matrix: &Mat4, middle: Vec3, half: Vec3, view: &Frustum) -> bool {
+    let at = matrix.transform_point3(middle);
+    let reach = matrix.x_axis.truncate().abs() * half.x
+        + matrix.y_axis.truncate().abs() * half.y
+        + matrix.z_axis.truncate().abs() * half.z
+        + Vec3::splat(VIEW_SWAY);
+    view.intersects_aabb(at - reach, at + reach)
 }
 
 pub struct DisplayScene<'a> {
@@ -198,6 +306,7 @@ pub struct DisplayScene<'a> {
 
 #[derive(Debug)]
 pub struct Displays {
+    kinds: ById<Option<Kind>>,
     font: BitmapFont,
     layouts: FxHashMap<i32, (Layout, u64)>,
     motion: Interpolator,
@@ -207,6 +316,7 @@ pub struct Displays {
 impl Default for Displays {
     fn default() -> Self {
         Self {
+            kinds: ById::default(),
             font: BitmapFont::from_atlas(&[]),
             layouts: FxHashMap::default(),
             motion: Interpolator::default(),
@@ -318,28 +428,71 @@ pub fn transform_matrix(t: &Transformation) -> Mat4 {
         * Mat4::from_quat(quat(t.right))
 }
 
+/// The turns that point the front (+Z) of displays the way their billboard modes ask, for one
+/// view direction of the camera.
+#[derive(Debug, Clone, Copy)]
+pub struct Billboards {
+    vertical: Mat4,
+    tilt: Mat4,
+    center: Mat4,
+}
+
+impl Billboards {
+    pub fn new(forward: Vec3) -> Self {
+        let flat = Vec3::new(forward.x, 0.0, forward.z);
+        let camera_yaw = if flat.length_squared() > 1e-10 {
+            // The front must point back at the viewer: -forward.
+            (-flat.x).atan2(-flat.z)
+        } else {
+            0.0
+        };
+        let camera_pitch = (-forward.y).clamp(-1.0, 1.0).asin();
+        let vertical = Mat4::from_rotation_y(camera_yaw);
+        let tilt = Mat4::from_rotation_x(-camera_pitch);
+        Self {
+            vertical,
+            tilt,
+            center: vertical * tilt,
+        }
+    }
+
+    /// The turn of a display with its own `yaw` and `pitch`.
+    pub fn turn(&self, mode: Billboard, yaw: f32, pitch: f32) -> Mat4 {
+        match mode {
+            Billboard::Fixed if yaw == 0.0 && pitch == 0.0 => Mat4::IDENTITY,
+            Billboard::Fixed => {
+                Mat4::from_rotation_y(-yaw.to_radians()) * Mat4::from_rotation_x(pitch.to_radians())
+            }
+            Billboard::Vertical => self.vertical,
+            Billboard::Horizontal => Mat4::from_rotation_y(-yaw.to_radians()) * self.tilt,
+            Billboard::Center => self.center,
+        }
+    }
+}
+
 /// Rotation that points a display's front (+Z) the way its billboard mode asks. `forward` is the
 /// camera's view direction.
 pub fn billboard_rotation(mode: Billboard, yaw: f32, pitch: f32, forward: Vec3) -> Mat4 {
-    let fixed =
-        Mat4::from_rotation_y(-yaw.to_radians()) * Mat4::from_rotation_x(pitch.to_radians());
-    let flat = Vec3::new(forward.x, 0.0, forward.z);
-    let camera_yaw = if flat.length_squared() > 1e-10 {
-        // The front must point back at the viewer: -forward.
-        (-flat.x).atan2(-flat.z)
-    } else {
-        0.0
-    };
-    let camera_pitch = (-forward.y).clamp(-1.0, 1.0).asin();
-    match mode {
-        Billboard::Fixed => fixed,
-        Billboard::Vertical => Mat4::from_rotation_y(camera_yaw),
-        Billboard::Horizontal => {
-            Mat4::from_rotation_y(-yaw.to_radians()) * Mat4::from_rotation_x(-camera_pitch)
-        }
-        Billboard::Center => {
-            Mat4::from_rotation_y(camera_yaw) * Mat4::from_rotation_x(-camera_pitch)
-        }
+    Billboards::new(forward).turn(mode, yaw, pitch)
+}
+
+fn lay_out(font: &BitmapFont, text: &Nbt, lang: &Lang, line_width: i32) -> Layout {
+    let spans = spans_of(flatten(text, lang));
+    let lines = wrap(font, &spans, line_width.max(1) as f32);
+    let width = lines.iter().map(|l| l.width).fold(0.0, f32::max);
+    let rows = lines
+        .iter()
+        .map(|line| Row {
+            glyphs: colored_glyphs(font, &line.spans).collect(),
+            strokes: span_lines(font, &line.spans).collect(),
+            width: line.width,
+        })
+        .collect();
+    Layout {
+        text: text.clone(),
+        line_width,
+        rows,
+        width,
     }
 }
 
@@ -367,18 +520,19 @@ impl Displays {
         let camera = scene.camera;
         let eye = camera.eye();
         let origin = camera.render_origin().as_dvec3();
-        let forward = camera.forward();
+        let billboards = Billboards::new(camera.forward());
+        let wide = wide_view(camera, scene.aspect);
         mesh.set_origin(camera.render_origin());
         let view_proj = camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, FAR);
         let frustum = Frustum::from_view_proj(&view_proj);
+        self.kinds.begin();
         for entity in world.entities.iter() {
-            let Some(name) = world.entity_name(entity.id) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let kind = self.kinds.get(entity.kind, name, display::kind_of);
+            if kind != Some(Some(Kind::Text)) {
                 continue;
-            };
-            let Some(kind) = display::kind_of(name) else {
-                continue;
-            };
-            let base = display::base(entity);
+            }
+            let reach = Reach::of(entity);
             let at = self.motion.place(
                 entity.id,
                 Placement {
@@ -386,55 +540,56 @@ impl Displays {
                     yaw: entity.yaw,
                     pitch: entity.pitch,
                 },
-                base.position_duration,
+                reach.position_duration,
             );
             let position = at.position;
             let range = scene.draw_range.factor()
                 * BASE_RANGE
-                * f64::from(base.view_range.clamp(0.0, 64.0));
+                * f64::from(reach.view_range.clamp(0.0, 64.0));
             if position.distance_squared(eye) >= range * range {
                 continue;
             }
-            let current = self.motion.current(entity.id, &base);
-            if kind != Kind::Text {
+            // Out of view a display moves on and keeps its layout.
+            let base = display::base(entity);
+            let (transformation, clock) = self.motion.aim(entity.id, &base);
+            if let Some((_, seen)) = self.layouts.get_mut(&entity.id) {
+                *seen = self.frame;
+            }
+            let relative = (position - origin).as_vec3();
+            if !reach.in_view(relative, &frustum) {
                 continue;
             }
             let Some(text) = display::text(entity) else {
                 continue;
             };
             let style = display::text_style(entity);
-            let stale = self
+            let known = self
                 .layouts
                 .get(&entity.id)
-                .is_none_or(|(l, _)| &l.text != text || l.line_width != style.line_width);
-            if stale {
-                let flat = flatten(text, scene.lang);
-                let spans = spans_of(flat);
-                let lines = wrap(&self.font, &spans, style.line_width.max(1) as f32);
-                let width = lines.iter().map(|l| l.width).fold(0.0, f32::max);
-                let layout = Layout {
-                    text: text.clone(),
-                    line_width: style.line_width,
-                    lines,
-                    width,
-                };
+                .is_some_and(|(l, _)| l.line_width == style.line_width && &l.text == text);
+            if !known {
+                let layout = lay_out(&self.font, text, scene.lang, style.line_width);
                 self.layouts.insert(entity.id, (layout, self.frame));
             }
-            let Some((layout, seen)) = self.layouts.get_mut(&entity.id) else {
+            let Some((layout, _)) = self.layouts.get(&entity.id) else {
                 continue;
             };
-            *seen = self.frame;
-            let relative = (position - origin).as_vec3();
-            if !in_view(&base, relative, &frustum) {
-                continue;
-            }
             // The box ends at the last line's glyph row, so n lines are n * 10 - 1 tall.
-            let height = layout.lines.len() as f32 * LINE_HEIGHT - 1.0;
+            let height = layout.rows.len() as f32 * LINE_HEIGHT - 1.0;
+            let half = (layout.width / 2.0).trunc();
             let m = Mat4::from_translation(relative)
-                * billboard_rotation(base.billboard, at.yaw, at.pitch, forward)
-                * transform_matrix(&current)
+                * billboards.turn(base.billboard, at.yaw, at.pitch)
+                * transformation.matrix(clock)
                 * Mat4::from_scale(Vec3::splat(TEXT_SCALE))
                 * Mat4::from_translation(Vec3::new(TEXT_SHIFT, height, 0.0));
+            if let Some(wide) = &wide {
+                let middle = Vec3::new(layout.width / 2.0 - half, -height / 2.0, 0.0);
+                let reach = Vec3::new(layout.width / 2.0, height / 2.0, 0.0)
+                    + Vec3::new(TEXT_MARGIN, TEXT_MARGIN, 0.0);
+                if !box_in_view(&m, middle, reach, wide) {
+                    continue;
+                }
+            }
             let light = match base.brightness {
                 Some((block, sky)) => (scene.light)(sky, block),
                 None => {
@@ -454,7 +609,6 @@ impl Displays {
             } else {
                 f32::from(style.opacity) / 255.0
             };
-            let half = (layout.width / 2.0).trunc();
             let background = if style.default_background {
                 display::DEFAULT_BACKGROUND
             } else {
@@ -468,26 +622,27 @@ impl Displays {
                     argb(background),
                 );
             }
-            for (index, line) in layout.lines.iter().enumerate() {
+            for (index, row) in layout.rows.iter().enumerate() {
                 let left = match style.align {
-                    Align::Center => -(line.width / 2.0).trunc(),
+                    Align::Center => -(row.width / 2.0).trunc(),
                     Align::Left => -half,
-                    Align::Right => -half + layout.width - line.width,
+                    Align::Right => -half + layout.width - row.width,
                 };
                 let tint = move |[r, g, b, a]: [f32; 4]| {
                     [r * light[0], g * light[1], b * light[2], a * alpha]
                 };
+                let glyphs = row.glyphs.iter();
+                let strokes = row.strokes.iter();
                 mesh.display_line(
                     &m,
                     style.see_through,
                     (left, index as f32 * LINE_HEIGHT),
                     style.shadow,
                     (
-                        colored_glyphs(&self.font, &line.spans)
-                            .map(move |(c, x, color, i)| (c, x, tint(color), i)),
-                        span_lines(&self.font, &line.spans).map(move |l| mako_render::LabelLine {
-                            color: tint(l.color),
-                            ..l
+                        glyphs.map(move |&(c, x, color, i)| (c, x, tint(color), i)),
+                        strokes.map(move |line| LabelLine {
+                            color: tint(line.color),
+                            ..*line
                         }),
                     ),
                 );
@@ -578,6 +733,117 @@ mod tests {
     }
 
     #[test]
+    fn a_settled_display_keeps_the_matrix_of_its_transformation() {
+        let mut displays = Interpolator::default();
+        let mut base = display::base(&display_entity());
+        base.transformation.translation = [0.5, 0.0, -2.0];
+        base.transformation.left = [0.0, 0.6, 0.0, 0.8];
+        base.transform_duration = 10;
+        assert_eq!(
+            displays.matrix(1, &base),
+            transform_matrix(&base.transformation)
+        );
+        base.transformation.scale = [2.0; 3];
+        displays.advance(0.05);
+        displays.matrix(1, &base);
+        displays.advance(0.25);
+        let half = displays.current(1, &base);
+        assert!((half.scale[0] - 1.5).abs() < 1e-4, "{half:?}");
+        assert_eq!(displays.matrix(1, &base), transform_matrix(&half));
+        displays.advance(1.0);
+        assert_eq!(
+            displays.matrix(1, &base),
+            transform_matrix(&base.transformation)
+        );
+        assert_eq!(
+            displays.matrix(1, &base),
+            transform_matrix(&base.transformation)
+        );
+    }
+
+    #[test]
+    fn states_out_of_sight_go_once_there_are_too_many() {
+        let mut displays = Interpolator::default();
+        let base = display::base(&display_entity());
+        displays.advance(0.0);
+        for id in 0..=MAX_STATES as i32 {
+            displays.current(id, &base);
+        }
+        displays.advance(0.0);
+        assert_eq!(displays.moves.len(), MAX_STATES + 1, "all were just seen");
+        displays.advance(0.0);
+        // Room for twice as many: nothing is looked through until they fill it.
+        assert_eq!(displays.moves.len(), MAX_STATES + 1);
+        for id in 0..=2 * (MAX_STATES as i32 + 1) {
+            displays.current(-id, &base);
+        }
+        displays.advance(0.0);
+        assert_eq!(displays.moves.len(), 2 * (MAX_STATES + 1) + 1);
+        assert!(!displays.moves.contains_key(&5));
+    }
+
+    fn display_entity() -> Entity {
+        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        store.get(1).unwrap().clone()
+    }
+
+    #[test]
+    fn what_decides_the_culling_is_read_like_the_whole_entity_data() {
+        let mut entity = display_entity();
+        let same = |entity: &Entity| {
+            let (reach, base) = (Reach::of(entity), display::base(entity));
+            assert_eq!(reach.position_duration, base.position_duration);
+            assert_eq!(reach.view_range, base.view_range);
+            assert_eq!([reach.width, reach.height], [base.width, base.height]);
+        };
+        same(&entity);
+        for (index, value) in [
+            (display::META_POSITION_DURATION, EntityDataValue::Int(7)),
+            (display::META_VIEW_RANGE, EntityDataValue::Float(f32::NAN)),
+            (display::META_WIDTH, EntityDataValue::Float(2.0)),
+            (display::META_HEIGHT, EntityDataValue::Float(3.0)),
+        ] {
+            entity.metadata.insert(index, value);
+            same(&entity);
+        }
+    }
+
+    #[test]
+    fn a_box_is_left_out_only_well_off_the_screen() {
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+        let aspect = 16.0 / 9.0;
+        let Some(wide) = wide_view(&camera, aspect) else {
+            return;
+        };
+        let eye = camera.eye_offset();
+        let seen = |at: Vec3, grow: f32| {
+            let matrix = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(grow));
+            box_in_view(&matrix, Vec3::ZERO, Vec3::splat(0.5), &wide)
+        };
+        let ahead = camera.forward() * 10.0;
+        let side = camera.forward().cross(Vec3::Y) * 10.0;
+        assert!(seen(eye + ahead, 1.0));
+        assert!(!seen(eye - ahead, 1.0), "behind");
+        assert!(seen(eye - ahead, 30.0), "a huge one reaches the view");
+        // The edge of the screen and what a sway may bring in.
+        let edge = (camera.fov_y / 2.0).tan() * aspect;
+        assert!(seen(eye + ahead + side * edge * 1.5, 1.0));
+        assert!(!seen(eye + ahead + side * edge * 3.0, 1.0));
+    }
+
+    #[test]
     fn billboards_turn_the_front_toward_the_viewer() {
         let toward_camera = |m: Mat4| m.transform_vector3(Vec3::Z);
         // Looking along +Z, so the front must point along -Z.
@@ -621,7 +887,8 @@ mod tests {
             head_yaw: 0,
             data: 0,
         });
-        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+        // Looking at the text: what is behind the camera is left out.
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), std::f32::consts::PI, 0.0);
         let lang = Lang::new();
         let light = |_: u8, _: u8| [1.0; 3];
         let mut displays = Displays::default();

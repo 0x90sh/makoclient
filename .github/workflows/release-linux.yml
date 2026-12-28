@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       pgo:
-        description: Build the client with profile-guided optimization (x86_64 only). Releases use the repository variable MAKO_RELEASE_PGO instead.
+        description: Build the client with profile-guided optimization. Releases use the repository variables MAKO_RELEASE_PGO (x86_64) and MAKO_RELEASE_PGO_ARM64 instead.
         type: boolean
         default: false
 
@@ -44,7 +44,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       REPO: ${{ github.repository }}
       FAST_V3: ${{ matrix.runner == 'ubuntu-22.04' && (github.event_name == 'workflow_dispatch' && format('{0}', inputs.v3) || vars.MAKO_RELEASE_V3) || '' }}
-      FAST_PGO: ${{ matrix.runner == 'ubuntu-22.04' && (github.event_name == 'workflow_dispatch' && format('{0}', inputs.pgo) || vars.MAKO_RELEASE_PGO) || '' }}
+      FAST_PGO: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.pgo) || (matrix.runner == 'ubuntu-22.04' && vars.MAKO_RELEASE_PGO || matrix.runner == 'ubuntu-22.04-arm' && vars.MAKO_RELEASE_PGO_ARM64) || '' }}
     steps:
       - uses: actions/checkout@v7
         with:

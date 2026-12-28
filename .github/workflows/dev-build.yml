@@ -1,7 +1,7 @@
 name: Dev build
 
 # Fast builds kept as workflow artifacts: the Windows x64 job makes the unsigned Dev installer (offline play, no updater),
-# the Linux job makes the unsigned AppImage in its release flavor. The two
+# the Linux job makes the unsigned AppImage in its release flavor (x86-64, and ARM64 on request). The two
 # speed switches are on by default here and off in the release workflows:
 #   v3   also builds an x86-64-v3 (AVX2) client; the launcher picks it on CPUs that support it.
 #   pgo  builds the client with profile-guided optimization (cargo-pgo), trained by the client's benchmark mode.
@@ -26,6 +26,10 @@ on:
         description: Build the Linux x86-64 AppImage
         type: boolean
         default: true
+      linux_arm:
+        description: Also build the Linux ARM64 AppImage (needs linux; never has v3)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,7 +87,11 @@ jobs:
 
   linux:
     if: inputs.linux
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.linux_arm && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -113,11 +121,11 @@ jobs:
           MAKO_PGO_BACKEND: vulkan
         run: |
           flags=()
-          [ "${{ inputs.v3 }}" = true ] && flags+=(--v3)
+          [ "${{ inputs.v3 }}" = true ] && [ "$(uname -m)" = x86_64 ] && flags+=(--v3)
           [ "${{ inputs.pgo }}" = true ] && flags+=(--pgo)
           xvfb-run -a -s "-screen 0 1280x720x24" bash tools/package-launcher-linux.sh --unsigned "${flags[@]}"
       - uses: actions/upload-artifact@v7
         with:
-          name: appimage-x86_64-fast
+          name: appimage-${{ matrix.runner == 'ubuntu-24.04' && 'x86_64' || 'aarch64' }}-fast
           path: .local/release/*/*.AppImage
           retention-days: 14
