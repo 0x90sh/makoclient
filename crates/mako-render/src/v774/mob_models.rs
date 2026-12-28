@@ -2480,6 +2480,8 @@ static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
 const ZV_ARM_L: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
 const ZV_ARM_R: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
 
+// The clothes on trunk, arms, head and legs. 0.01 is chosen, not measured, so that two faces don't fight for the
+// same place; the pictures show no gap, and on the trunk they can't tell 0 from 0.04.
 const ZV_BODY_LAYER: [Cube; 1] = [VILLAGER_BODY[0].grow(0.01)];
 /// It lies closer to the body than a living villager's (same pictures).
 const ZV_JACKET: [Cube; 1] = [VILLAGER_ROBE.grow(0.05)];
