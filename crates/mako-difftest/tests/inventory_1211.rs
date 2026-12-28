@@ -397,6 +397,9 @@ impl<'a> Replay<'a> {
                 );
                 self.pointer.reset();
             }
+            "recv_set_experience" => {
+                inventory.xp_level = decode_clientbound::<SetExperience>(wire)?.level;
+            }
             // Traders, mounts, dropped items, unlocked recipes and blocks, which no slot depends on.
             "recv_add_entity"
             | "recv_set_entity_data"
@@ -429,11 +432,11 @@ impl<'a> Replay<'a> {
 
     /// The slot at a place in the own inventory or in a chest of three rows.
     fn slot_at(&self, ui: &Value) -> Result<Option<i16>> {
-        // A screen that opens puts the mouse into the middle of the window, after the recorder
-        // moved it in the same tick. In the own inventory that is this slot.
-        const MIDDLE: i16 = 13;
+        // The recorder moved the mouse here before the screen it just opened had its place: every
+        // click after such a move names this slot, not the one at `x` and `y`.
+        const BEFORE_LAYOUT: i16 = 13;
         if self.opening {
-            return Ok(Some(MIDDLE));
+            return Ok(Some(BEFORE_LAYOUT));
         }
         const SIZE: (f32, f32) = (427.0, 240.0);
         let (x, y) = (ui["x"].as_f64().ok_or("x")?, ui["y"].as_f64().ok_or("y")?);
