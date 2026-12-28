@@ -38,10 +38,15 @@ if sys.argv[2:] == ["end_words"]:
     POEM = [f"§2{n:02} {SCRAMBLED}|" for n in range(1, 13)]
     CREDITS, AFTER = [], ["§2 00 " + SCRAMBLED + "|", "§2 00 " + SCRAMBLED + "|"]
 
+# How wide a row of the demo window is: a word longer than a row breaks between its letters. An i is 2 wide, an l 3.
+LANG = {"demo.help.fullWrapped": "i" * 150 + " " + "l" * 100} if sys.argv[2:] == ["demo_width"] else {}
+
 META = {"pack": {"description": "Our own words", "min_format": 1, "max_format": 999, "pack_format": 75, "supported_formats": [1, 999]}}
 os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as pack:
     pack.writestr("pack.mcmeta", json.dumps(META))
+    if LANG:
+        pack.writestr("assets/minecraft/lang/en_us.json", json.dumps(LANG))
     pack.writestr("assets/minecraft/texts/end.txt", "\n".join(POEM))
     pack.writestr("assets/minecraft/texts/credits.json", json.dumps(CREDITS))
     pack.writestr("assets/minecraft/texts/postcredits.txt", "\n".join(AFTER))

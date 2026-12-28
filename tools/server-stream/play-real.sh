@@ -16,7 +16,7 @@ own_words() {
 real() {
   cp "$here/options.txt" "$root/tools/oracle-1211/run/options.txt"
   case "$1" in end_words*) export MAKO_GUI_SCALE=1 ;; *) unset MAKO_GUI_SCALE ;; esac
-  case "$1" in end*) own_words "$root/tools/oracle-1211/run" "$root/tools/oracle-1211/run/options.txt" "${1%-*}" ;; esac
+  case "$1" in end*|demo_width*) own_words "$root/tools/oracle-1211/run" "$root/tools/oracle-1211/run/options.txt" "${1%-*}" ;; esac
   printf '[{"name":"stream","stage":"play","end_ticks":12000}]' > "$out/scene.json"
   (cd "$root/tools/oracle-1211" && env -u CI timeout 900 ./gradlew --no-daemon runClient \
     -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
