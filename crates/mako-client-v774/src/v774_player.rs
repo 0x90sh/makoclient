@@ -7417,13 +7417,18 @@ mod tests {
         let bounds = |entity: &mako_world_v774::Entity| {
             PickTarget::from_entity("minecraft:zombie", entity, place, Some(5)).map(|t| t.bounds)
         };
-        let plain = bounds(zombie);
+        let mut smallest = zombie.clone();
+        let scale = AttributeInstance {
+            base: 0.0625,
+            modifiers: Default::default(),
+        };
+        smallest.attributes.insert(5, scale);
         let broken = AttributeInstance {
             base: f64::NAN,
             modifiers: Default::default(),
         };
         zombie.attributes.insert(5, broken);
-        assert_eq!(bounds(zombie), plain);
+        assert_eq!(bounds(zombie), bounds(&smallest));
 
         zombie.metadata.insert(8, EntityDataValue::Float(f32::NAN));
         let target = PickTarget::from_entity("minecraft:interaction", zombie, place, None);

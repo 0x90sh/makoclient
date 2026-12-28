@@ -387,9 +387,8 @@ impl PickTarget {
         let baby = baby_metadata(name, entity);
         let scale = scale_attribute
             .and_then(|id| entity.attributes.get(&id))
-            .map(|attribute| attribute.value() as f32)
-            .filter(|scale| !scale.is_nan())
-            .unwrap_or(1.0);
+            // A scale that is no number is the smallest one.
+            .map_or(1.0, |attribute| (attribute.value() as f32).max(0.0625));
         let position = match name {
             "minecraft:wind_charge" | "minecraft:breeze_wind_charge" => {
                 [position[0], position[1] - WIND_CHARGE_DROP, position[2]]
