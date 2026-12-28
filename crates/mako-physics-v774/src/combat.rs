@@ -363,9 +363,8 @@ impl PickTarget {
         let baby = baby_metadata(name, entity);
         let scale = scale_attribute
             .and_then(|id| entity.attributes.get(&id))
-            .map(|attribute| attribute.value() as f32)
-            .filter(|scale| !scale.is_nan())
-            .unwrap_or(1.0);
+            // A scale that is no number is the smallest one.
+            .map_or(1.0, |attribute| (attribute.value() as f32).max(0.0625));
         let hanging_direction = match entity.metadata.get(&8) {
             Some(EntityDataValue::Direction(direction)) => Some(*direction),
             _ => None,
