@@ -407,14 +407,6 @@ fn water_wall(short_name: &str) -> Option<bool> {
 }
 
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
-    let short = registry.short_name(state);
-    BlockPhysics {
-        water_wall: short.and_then(water_wall),
-        ..block_physics(registry, state)
-    }
-}
-
-fn block_physics(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
     if state == AIR || registry.is_air(state) {
         return BlockPhysics::AIR;
     }
@@ -426,6 +418,16 @@ fn block_physics(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
 
 /// The physics of a state of `entry` whose properties `property` answers.
 fn classify_entry<'a>(
+    entry: &BlockEntry,
+    property: impl Fn(&str) -> Option<&'a str>,
+) -> BlockPhysics {
+    BlockPhysics {
+        water_wall: water_wall(&entry.short_name),
+        ..solid_physics(entry, property)
+    }
+}
+
+fn solid_physics<'a>(
     entry: &BlockEntry,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> BlockPhysics {
@@ -659,6 +661,7 @@ struct StatePhysics {
 type StateKey = (
     BlockKind,
     [u32; 3],
+    Option<bool>,
     Option<Outline>,
     FluidState,
     FluidState,
@@ -698,10 +701,12 @@ impl StatePhysics {
             friction,
             speed_factor,
             jump_factor,
+            water_wall,
         } = self.physics;
         (
             kind,
             [friction, speed_factor, jump_factor].map(f32::to_bits),
+            water_wall,
             self.outline,
             self.water,
             self.lava,
@@ -1811,6 +1816,46 @@ mod tests {
             &Aabb::from_feet(0.5, 1.0, 0.5, 0.6, 1.8),
             &world
         ));
+    }
+
+    /// The game reads the table, the replays do not.
+    #[test]
+    fn the_table_knows_which_blocks_hold_water_back() {
+        let blocks = [
+            ("stone", true),
+            ("azalea", false),
+            ("snow", false),
+            ("skeleton_skull", false),
+            ("pointed_dripstone", true),
+            ("amethyst_cluster", true),
+            ("dead_tube_coral", true),
+        ];
+        let report: serde_json::Map<String, serde_json::Value> = blocks
+            .iter()
+            .enumerate()
+            .map(|(at, (name, _))| {
+                let states = serde_json::json!({"states": [{"id": at + 1, "default": true}]});
+                (format!("minecraft:{name}"), states)
+            })
+            .chain([(
+                "minecraft:air".to_string(),
+                serde_json::json!({"states": [{"id": 0, "default": true}]}),
+            )])
+            .collect();
+        let report = serde_json::Value::Object(report).to_string();
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let table = BlockPhysicsTable::new(&registry);
+        for (name, stops) in blocks {
+            let state = registry
+                .default_state(&format!("minecraft:{name}"))
+                .unwrap();
+            assert_eq!(
+                classify_block(&registry, state).stops_water(),
+                stops,
+                "{name}"
+            );
+            assert_eq!(table.get(&registry, state).stops_water(), stops, "{name}");
+        }
     }
 
     #[test]
