@@ -746,6 +746,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                 if held.count <= 0 {
                     *held = Slot::empty();
                 }
+                player.later.push(Sent::Swing);
             }
             let mut ours = std::mem::take(&mut player.later);
             for p in tick["packets"].as_array().ok_or("packets")? {
