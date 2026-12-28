@@ -321,12 +321,27 @@ mod tests {
         assert!(roll.key(KeyCode::Escape, true));
     }
 
-    /// 44 rows in a window of 240 answered after 1031.5 GUI pixels, measured to 3.
+    /// 44 rows were over after 1032 and 1035 GUI pixels in a window of 240 (runs 52301185765 and
+    /// 52303348460) and after 1513 in one of 480 (run 52306190341), each measured to 3.
     #[test]
     fn it_ends_when_all_has_gone_by() {
+        for (height, end) in [(240.0, 1032.0), (480.0, 1512.0)] {
+            let mut roll = roll(44, height);
+            assert!(!roll.advance((end - 1.0) / SPEED));
+            assert!(roll.advance(2.0 / SPEED));
+        }
+    }
+
+    /// Up held longer than the roll was under way: afterwards it began anew, not later (`up_5`).
+    #[test]
+    fn it_does_not_go_back_beyond_its_start() {
         let mut roll = roll(44, 240.0);
-        assert!(!roll.advance(103.1));
-        assert!(roll.advance(0.2));
+        roll.advance(0.3);
+        roll.key(KeyCode::ArrowUp, true);
+        assert!(!roll.advance(4.0));
+        roll.key(KeyCode::ArrowUp, false);
+        roll.advance(7.5);
+        assert_eq!(roll.scroll, 75.0);
     }
 
     #[test]
