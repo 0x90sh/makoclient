@@ -3791,6 +3791,8 @@ fn blast_resistance(name: Option<&str>) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::slot::clientbound::SetEquipment;
+
     use super::*;
     use crate::v774::world::{FlatBlocks, ServerWorld};
     use mako_world_v774::Dimension;
@@ -4843,6 +4845,7 @@ mod tests {
                     sprinting: false,
                     falling: false,
                     since_last_attack: 100,
+                    looting: 0,
                 };
                 mobs.player_attack(id, swing, 3.0, 4.0, &fx.items);
             }
