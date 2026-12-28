@@ -306,7 +306,7 @@ public final class Oracle {
 			return;
 		}
 		if (mc.getSingleplayerServer() != null) {
-			WorldIcon.tick(mc, WORLD, outDir);
+			WorldIcon.tick(mc, WORLD, outDir, scenario == null ? null : scenario.name, tick);
 		}
 		switch (phase) {
 			case BOOT:

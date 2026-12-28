@@ -26,7 +26,7 @@ final class WorldIcon {
 	}
 
 	/** Counts from the first tick with a world, long before the first scenario starts. */
-	static void tick(Minecraft mc, String world, File outDir) {
+	static void tick(Minecraft mc, String world, File outDir, String scenario, int scenarioTick) {
 		if (mc.level == null) {
 			return;
 		}
@@ -42,6 +42,8 @@ final class WorldIcon {
 			}
 			written = now;
 			Map<String, Object> change = new LinkedHashMap<>();
+			change.put("scenario", scenario);
+			change.put("scenario_tick", scenarioTick);
 			change.put("ticks", ticks);
 			change.put("millis", System.currentTimeMillis() - worldSince);
 			change.put("exists", now != 0);
