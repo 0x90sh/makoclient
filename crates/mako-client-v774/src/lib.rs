@@ -68,6 +68,7 @@ mod v774_lightning;
 pub mod v774_loading;
 pub mod v774_locator;
 pub mod v774_menu_keys;
+pub mod v774_mob_particles;
 pub mod v774_mod_menu;
 pub mod v774_more_particles;
 pub mod v774_motion_sounds;

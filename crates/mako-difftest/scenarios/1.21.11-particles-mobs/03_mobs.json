@@ -1,0 +1,65 @@
+{
+ "name": "pm_mobsb",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal",
+    "summon minecraft:vex 0.5 8 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:snow_golem 6.5 8 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:warden 10.5 8 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:sniffer 10.5 8 -2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:strider 6.5 8 -8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:shulker 0.5 8 -10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:dolphin -5.5 8 -8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:phantom -9.5 8 -2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:breeze -9.5 8 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:creaking -5.5 8 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0
+  }
+ ]
+}
