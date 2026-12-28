@@ -116,6 +116,16 @@ mod tests {
         assert_eq!(cos(yaw_rad), SIN_TABLE[8191]);
     }
 
+    /// The pitch of `1.21.11-look-at/gliding` from tick 22 on. The next smaller cosine misses the
+    /// recorded motion of tick 26, by just what macOS missed it with its own cosine, and the next
+    /// larger one misses tick 27. So only this value is the real client's.
+    #[test]
+    fn the_cosine_of_a_glide_is_the_recorded_one_on_every_system() {
+        let pitch = f64::from(50.733_467_f32 * DEG_TO_RAD);
+        assert_eq!(pitch, 0.885_466_039_180_755_6);
+        assert_eq!(libm::cos(pitch).to_bits(), 0x3fe4_40f3_cf8c_e13f);
+    }
+
     #[test]
     fn rounding_wrapping_and_lerp_match_java_order() {
         assert_eq!(floor_double(-0.5), -1);
