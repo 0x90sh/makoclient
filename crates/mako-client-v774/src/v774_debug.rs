@@ -7,7 +7,7 @@ use winit::keyboard::KeyCode;
 
 use crate::keybinds::Bind;
 use crate::v774_debug_charts::{Chart, Samples};
-use crate::v774_debug_counts::{ChunkCounts, EntityCounts, Heights, difficulty_line};
+use crate::v774_debug_counts::{ChunkCounts, EntityCounts, Heights, difficulty_line, sound_line};
 use crate::v774_debug_options::{Entries, Entry};
 use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
@@ -75,6 +75,8 @@ pub struct More {
     pub difficulty: Option<((f32, f32), i64)>,
     pub heights: Option<Heights>,
     pub particles: Option<usize>,
+    /// Samples and streams that play.
+    pub sounds: Option<[u32; 2]>,
     /// Sky and block light at the feet.
     pub light: Option<(u8, u8)>,
     /// The block under the crosshair up to 20 blocks away, and the entity.
@@ -285,6 +287,10 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         Server::Own(ms) => format!("Integrated server @ {ms:.1}/50.0 ms, {tx} tx, {rx} rx"),
         Server::Remote(brand) => format!("\"{brand}\" server, {tx} tx, {rx} rx"),
     };
+    single(
+        Entry::SoundMood,
+        more.sounds.map(|playing| sound_line(playing).into()),
+    );
     single(Entry::Tps, Some(server.into()));
 
     let mut groups: Vec<Vec<Line>> = Vec::new();

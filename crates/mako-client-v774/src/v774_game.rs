@@ -9696,6 +9696,7 @@ impl Game {
             difficulty,
             heights,
             particles,
+            sounds: on(DebugEntry::SoundMood).then(|| self.sounds.playing()),
             light,
             looked_block,
             looked_entity: looked_entity.map(str::to_string),

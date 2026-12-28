@@ -405,6 +405,9 @@ impl Mixer {
         for v in out.iter_mut() {
             *v = v.clamp(-1.0, 1.0);
         }
+        let streams = self.voices.iter().filter(|v| v.is_stream()).count();
+        self.volumes
+            .set_playing(self.voices.len() - streams, streams);
     }
 }
 

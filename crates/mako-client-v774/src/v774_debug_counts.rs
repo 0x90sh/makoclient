@@ -5,6 +5,7 @@
 //! `entries_all`, oracle run 52139258582). What the letters stand for is on the Minecraft Wiki
 //! ("Debug screen").
 
+use mako_audio::MAX_VOICES;
 use mako_world_v774::{Section, World};
 
 /// `C: 18/26136 (s) D: 16, pC: 000, pU: 00, aB: 04`.
@@ -87,6 +88,12 @@ pub fn difficulty_line((regional, clamped): (f32, f32), day: i64) -> String {
         "Local Difficulty: {regional:.2} // {clamped:.2} (Day {})",
         day.div_euclid(24_000)
     )
+}
+
+/// `Sounds: 0/247 + 0/8` with the limit of our mixer, which samples and streams share. The real
+/// line goes on with the mood that brings the cave sounds; there is none here yet.
+pub fn sound_line([samples, streams]: [u32; 2]) -> String {
+    format!("Sounds: {samples}/{MAX_VOICES} + {streams}/{MAX_VOICES}")
 }
 
 /// The highest block of a column each rule counts; one below the world when there is none.

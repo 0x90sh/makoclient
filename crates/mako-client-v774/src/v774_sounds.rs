@@ -199,6 +199,11 @@ impl Sounds {
         }
     }
 
+    /// How many samples and streams play now, for the debug screen.
+    pub fn playing(&self) -> [u32; 2] {
+        self.volumes.playing()
+    }
+
     pub fn set_listener(&self, position: DVec3, yaw_degrees: f32) {
         self.audio.set_listener(Listener {
             x: position.x,

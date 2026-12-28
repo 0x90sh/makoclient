@@ -78,6 +78,8 @@ impl Category {
 pub struct Volumes {
     values: [AtomicU32; 9],
     music_gain: AtomicU32,
+    /// Samples and streams the mixer played last, for a debug screen.
+    playing: [AtomicU32; 2],
 }
 
 impl Default for Volumes {
@@ -85,6 +87,7 @@ impl Default for Volumes {
         Self {
             values: std::array::from_fn(|_| AtomicU32::new(1.0f32.to_bits())),
             music_gain: AtomicU32::new(1.0f32.to_bits()),
+            playing: Default::default(),
         }
     }
 }
@@ -101,6 +104,17 @@ impl Volumes {
             1.0
         };
         self.values[category.index()].store(volume.to_bits(), Ordering::Relaxed);
+    }
+
+    /// How many samples and streams play now.
+    pub fn playing(&self) -> [u32; 2] {
+        [0, 1].map(|i| self.playing[i].load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn set_playing(&self, samples: usize, streams: usize) {
+        for (playing, count) in self.playing.iter().zip([samples, streams]) {
+            playing.store(count as u32, Ordering::Relaxed);
+        }
     }
 
     /// The fade multiplier of the music category, on top of its slider.
