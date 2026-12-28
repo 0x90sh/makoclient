@@ -51,8 +51,15 @@ pub fn lights_fire(name: &str) -> bool {
     matches!(name, "minecraft:flint_and_steel" | "minecraft:fire_charge")
 }
 
-/// Component id of `minecraft:use_effects` in a slot's removed list.
+/// Component ids of `minecraft:use_effects` and `minecraft:bundle_contents` in a slot's removed list.
 const USE_EFFECTS_ID: i32 = 5;
+const BUNDLE_CONTENTS_ID: i32 = 48;
+
+/// Whether a bundle in use throws a stack out after this many ticks: at once, and from the 13th tick on every
+/// other tick (run 52321871563, `ls_bundle_use`).
+pub fn bundle_throw_due(ticks: u32) -> bool {
+    ticks == 1 || ticks >= 13 && ticks % 2 == 1
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct HeldUse {
@@ -76,6 +83,7 @@ pub struct HeldUse {
 pub enum HeldTool {
     Brush,
     Horn,
+    Bundle,
 }
 
 /// `minecraft:consumable` without a `consume_seconds` takes 1.6 seconds.
@@ -122,7 +130,8 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
             "firework_rocket" => UseAction::Rocket,
             "spyglass" | "goat_horn" | "brush" => UseAction::Hold,
             _ if components.contains_key("minecraft:blocks_attacks")
-                || components.contains_key("minecraft:kinetic_weapon") =>
+                || components.contains_key("minecraft:kinetic_weapon")
+                || components.contains_key("minecraft:bundle_contents") =>
             {
                 UseAction::Hold
             }
@@ -171,6 +180,7 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
         tool: match short {
             "brush" => Some(HeldTool::Brush),
             "goat_horn" => Some(HeldTool::Horn),
+            _ if components.contains_key("minecraft:bundle_contents") => Some(HeldTool::Bundle),
             _ => None,
         },
         charge_ticks: CROSSBOW_CHARGE_TICKS,
@@ -181,6 +191,10 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
 pub fn patched(mut base: HeldUse, slot: &Slot) -> HeldUse {
     if slot.removed.contains(&USE_EFFECTS_ID) {
         base.effects = UseEffects::DEFAULT;
+    }
+    if base.tool == Some(HeldTool::Bundle) && slot.removed.contains(&BUNDLE_CONTENTS_ID) {
+        base.action = UseAction::None;
+        base.tool = None;
     }
     for component in &slot.added {
         match component {

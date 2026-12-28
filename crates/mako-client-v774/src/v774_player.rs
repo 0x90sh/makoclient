@@ -44,6 +44,7 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
+use mako_world_v774::bundle;
 use mako_world_v774::hanging::Hanging;
 use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
@@ -2671,7 +2672,7 @@ impl LocalPlayer {
                     remaining: BRUSH_USE_TICKS - drawn + 1.0,
                 },
                 Some(HeldTool::Horn) => HandUse::Horn,
-                None => return None,
+                Some(HeldTool::Bundle) | None => return None,
             },
             UseAction::Bow => HandUse::Bow { drawn },
             UseAction::Crossbow { .. } => HandUse::Crossbow {
@@ -4298,6 +4299,9 @@ impl LocalPlayer {
         if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
+            if held.tool == Some(HeldTool::Bundle) {
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             return true;
         }
         let Some(filling) = self.filling(world, offhand) else {
@@ -4807,6 +4811,7 @@ impl LocalPlayer {
             }
         };
         self.after_move(world);
+        self.empty_bundle(out);
         if let Some(packet) = tick.input_packet {
             out.push(Outgoing::Input(packet));
         }
@@ -4816,6 +4821,24 @@ impl LocalPlayer {
             self.send_sprint_change(out);
         }
         out.push(Outgoing::TickEnd(tick.client_tick_end));
+    }
+
+    /// The hand swings with every stack that a bundle in use throws out. The stacks themselves are the server's.
+    fn empty_bundle(&mut self, out: &mut Vec<Outgoing>) {
+        if !self.item_user.is_using()
+            || self.active_use().tool != Some(HeldTool::Bundle)
+            || !v774_item_use::bundle_throw_due(self.item_user.use_ticks())
+        {
+            return;
+        }
+        let (stack, hand) = if self.using_offhand {
+            (&self.offhand, OFF_HAND)
+        } else {
+            (&self.held, MAIN_HAND)
+        };
+        if !bundle::contents(stack).is_empty() {
+            out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+        }
     }
 
     fn after_move(&mut self, world: &impl CollisionWorld) {
@@ -4860,6 +4883,7 @@ impl LocalPlayer {
             self.player.apply_rocket_boost();
         }
         self.after_move(world);
+        self.empty_bundle(out);
         // Vanilla sends the glide start from inside the update, before the input packet.
         if tick.start_gliding {
             out.push(Outgoing::PlayerCommand(PlayerCommand {
