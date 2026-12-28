@@ -1,0 +1,161 @@
+{
+ "name": "moved_seen",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "loose": true,
+ "frame_times": true,
+ "projectiles": true,
+ "items": true,
+ "entity_state": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:pig 0 4 8 {NoAI:1b}"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp @e[type=pig] 1 4 8"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[type=pig] 0 4 5"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-20"
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-30"
+  },
+  {
+   "ticks": 7,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-38"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-45"
+  },
+  {
+   "ticks": 11,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-57"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-62"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-64"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-70"
+  },
+  {
+   "ticks": 7,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "moved_seen-78"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}
