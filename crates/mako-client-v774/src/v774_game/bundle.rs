@@ -17,7 +17,7 @@ impl Game {
         let (size, cursor) = self.gui_geometry();
         if let Some(creative) = &self.creative {
             return creative
-                .survival_menu_at(cursor, size)
+                .bundle_menu_at(cursor, size)
                 .map(|menu| menu as i16);
         }
         if self.containers.is_open(&self.world.inventory) {
@@ -29,15 +29,13 @@ impl Game {
         (slot >= 0).then_some(slot)
     }
 
-    /// The creative screen's slots all answer to the number 0, as recorded.
     fn send_selection(&mut self, selection: Option<Selection>) {
         let Some((menu, index)) = selection else {
             return;
         };
-        let slot_id = if self.creative.is_some() {
-            0
-        } else {
-            i32::from(menu)
+        let slot_id = match &self.creative {
+            Some(creative) => creative.bundle_slot_id(menu as usize),
+            None => i32::from(menu),
         };
         self.send(
             &SelectBundleItem {

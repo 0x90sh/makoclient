@@ -82,26 +82,29 @@ impl KnownDataHook {
             .collect()
     }
 
-    /// Adds the data of the entries the server sent as names only. A small packet can hold a name
-    /// many thousand times, so each is read once and only its first entry gets the data.
-    pub(super) fn fill(&self, registries: &mut [Registry]) {
-        let Some(data) = &self.0 else {
-            return;
-        };
+    /// Adds the data of the entries the server sent as names only, and says whether every entry
+    /// of a synced registry has data now. Without a confirmed pack no name gets any. A small
+    /// packet can hold a name many thousand times, so each is read once and only its first entry
+    /// gets the data.
+    pub(super) fn fill(&self, registries: &mut [Registry], confirmed: bool) -> bool {
         let mut read = HashSet::new();
+        let mut whole = true;
         for Registry { id, entries } in registries {
             let Some(registry) = SYNCED.iter().find(|synced| *synced == id) else {
                 continue;
             };
             for entry in entries.iter_mut().filter(|entry| entry.data.is_none()) {
-                if read.len() == MAX_READS {
-                    return;
-                }
-                if read.insert((*registry, entry.id.clone())) {
+                if let Some(data) = &self.0
+                    && confirmed
+                    && read.len() < MAX_READS
+                    && read.insert((*registry, entry.id.clone()))
+                {
                     entry.data = data.entry(registry, &entry.id);
                 }
+                whole &= entry.data.is_some();
             }
         }
+        whole
     }
 }
 
@@ -131,7 +134,7 @@ mod tests {
 
     fn reads(registries: &mut [Registry]) -> usize {
         let data = Arc::new(Counting::default());
-        KnownDataHook(Some(data.clone())).fill(registries);
+        KnownDataHook(Some(data.clone())).fill(registries, true);
         data.0.load(Ordering::Relaxed)
     }
 
