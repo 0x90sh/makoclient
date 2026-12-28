@@ -402,85 +402,132 @@ fn shown_as_it_is(pattern: &str, args: usize) -> bool {
 /// The text of a component without its looks, letter for letter as the real client puts it into the
 /// sign editor: formatting codes stay, and what cannot be written has a name in brackets.
 pub fn bare_text(tag: &Nbt, lang: &HashMap<String, String>) -> String {
+    let mut steps = MAX_BARE_STEPS;
     let mut out = String::new();
-    bare(tag, lang, 0, &mut out);
+    BareText {
+        lang,
+        steps: &mut steps,
+    }
+    .write(tag, 0, &mut out);
     out
 }
 
-/// A sign line holds 384 characters; whatever is longer than this is cut there anyway.
+/// A sign line holds 384 characters, so nothing behind this many bytes is ever seen.
 const MAX_BARE_TEXT: usize = 4096;
+/// The parts of a component and the letters of its translations that are looked at.
+const MAX_BARE_STEPS: usize = 65_536;
 
-fn bare(tag: &Nbt, lang: &HashMap<String, String>, depth: usize, out: &mut String) {
-    if depth > MAX_DEPTH || out.len() >= MAX_BARE_TEXT {
-        return;
-    }
-    match tag {
-        Nbt::String(text) => out.push_str(text),
-        Nbt::Byte(number) => out.push_str(&number.to_string()),
-        Nbt::Short(number) => out.push_str(&number.to_string()),
-        Nbt::Int(number) => out.push_str(&number.to_string()),
-        Nbt::Long(number) => out.push_str(&number.to_string()),
-        Nbt::Float(number) => out.push_str(&format!("{number:?}")),
-        Nbt::Double(number) => out.push_str(&format!("{number:?}")),
-        Nbt::List(items) => {
-            for item in items {
-                bare(item, lang, depth + 1, out);
-            }
-        }
-        Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) => {
-            bare(&entries[0].1, lang, depth + 1, out);
-        }
-        Nbt::Compound(_) => {
-            bare_content(tag, lang, depth, out);
-            if let Some(extra) = tag.get("extra") {
-                bare(extra, lang, depth + 1, out);
-            }
-        }
-        _ => {}
-    }
+/// The part of `text` that still fits into `room` bytes.
+fn beginning(text: &str, room: usize) -> &str {
+    &text[..text.floor_char_boundary(room)]
 }
 
-fn bare_content(tag: &Nbt, lang: &HashMap<String, String>, depth: usize, out: &mut String) {
-    let named = |key: &str| tag.get(key).and_then(Nbt::as_str);
-    if let Some(text) = named("text") {
-        out.push_str(text);
-    } else if let Some(key) = named("translate") {
+fn push_bare(text: &str, out: &mut String) {
+    out.push_str(beginning(text, MAX_BARE_TEXT.saturating_sub(out.len())));
+}
+
+struct BareText<'a> {
+    lang: &'a HashMap<String, String>,
+    steps: &'a mut usize,
+}
+
+impl BareText<'_> {
+    fn spend(&mut self, steps: usize) -> bool {
+        let left = self.steps.checked_sub(steps);
+        *self.steps = left.unwrap_or(0);
+        left.is_some()
+    }
+
+    fn write(&mut self, tag: &Nbt, depth: usize, out: &mut String) {
+        if depth > MAX_DEPTH || out.len() >= MAX_BARE_TEXT || !self.spend(1) {
+            return;
+        }
+        match tag {
+            Nbt::String(text) => push_bare(text, out),
+            Nbt::Byte(number) => push_bare(&number.to_string(), out),
+            Nbt::Short(number) => push_bare(&number.to_string(), out),
+            Nbt::Int(number) => push_bare(&number.to_string(), out),
+            Nbt::Long(number) => push_bare(&number.to_string(), out),
+            Nbt::Float(number) => push_bare(&format!("{number:?}"), out),
+            Nbt::Double(number) => push_bare(&format!("{number:?}"), out),
+            Nbt::List(items) => {
+                for item in items {
+                    if *self.steps == 0 {
+                        break;
+                    }
+                    self.write(item, depth + 1, out);
+                }
+            }
+            Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) =>
+            {
+                self.write(&entries[0].1, depth + 1, out);
+            }
+            Nbt::Compound(_) => {
+                self.write_content(tag, depth, out);
+                if let Some(extra) = tag.get("extra") {
+                    self.write(extra, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn write_content(&mut self, tag: &Nbt, depth: usize, out: &mut String) {
+        let named = |key: &str| tag.get(key).and_then(Nbt::as_str);
+        if let Some(text) = named("text") {
+            push_bare(text, out);
+        } else if let Some(key) = named("translate") {
+            self.write_translation(tag, key, depth, out);
+        } else if let Some(key) = named("keybind") {
+            KEY_NAMES.with_borrow(|names| {
+                push_bare(names.get(key).map_or(key, String::as_str), out);
+            });
+        } else if let Some(selector) = named("selector") {
+            push_bare(selector, out);
+        } else if let Some(sprite) = named("sprite") {
+            let short = |name: &str| {
+                let name = name.strip_prefix("minecraft:").unwrap_or(name);
+                beginning(name, MAX_BARE_TEXT).to_owned()
+            };
+            let atlas = named("atlas").map(short).filter(|atlas| atlas != "blocks");
+            let at = atlas.map(|atlas| format!("@{atlas}")).unwrap_or_default();
+            push_bare(&format!("[{}{at}]", short(sprite)), out);
+        } else if let Some(player) = tag.get("player") {
+            let name = player
+                .as_str()
+                .or_else(|| player.get("name").and_then(Nbt::as_str));
+            let name = beginning(name.unwrap_or("unknown player"), MAX_BARE_TEXT);
+            push_bare(&format!("[{name} head]"), out);
+        }
+    }
+
+    fn write_translation(&mut self, tag: &Nbt, key: &str, depth: usize, out: &mut String) {
         let mut args = Vec::new();
         if let Some(Nbt::List(items)) = tag.get("with") {
             for item in items {
+                if *self.steps == 0 {
+                    break;
+                }
                 let mut arg = String::new();
-                bare(item, lang, depth + 1, &mut arg);
+                self.write(item, depth + 1, &mut arg);
                 args.push(arg);
             }
         }
-        let pattern = pattern_of(tag, key, lang);
-        if shown_as_it_is(pattern, args.len()) {
-            out.push_str(pattern);
-        } else {
-            fill_places(pattern, out, |index, out| {
-                if let Some(arg) = args.get(index)
-                    && out.len() < MAX_BARE_TEXT
-                {
-                    out.push_str(arg);
-                }
-            });
+        let pattern = beginning(pattern_of(tag, key, self.lang), MAX_BARE_TEXT);
+        if !self.spend(pattern.len()) {
+            return;
         }
-    } else if let Some(key) = named("keybind") {
-        KEY_NAMES.with_borrow(|names| {
-            out.push_str(names.get(key).map_or(key, String::as_str));
+        if shown_as_it_is(pattern, args.len()) {
+            push_bare(pattern, out);
+            return;
+        }
+        let mut filled = String::new();
+        fill_places(pattern, &mut filled, |index, filled| {
+            if let Some(arg) = args.get(index) {
+                push_bare(arg, filled);
+            }
         });
-    } else if let Some(selector) = named("selector") {
-        out.push_str(selector);
-    } else if let Some(sprite) = named("sprite") {
-        let short = |name: &str| name.strip_prefix("minecraft:").unwrap_or(name).to_owned();
-        let atlas = named("atlas").map(short).filter(|atlas| atlas != "blocks");
-        let at = atlas.map(|atlas| format!("@{atlas}")).unwrap_or_default();
-        out.push_str(&format!("[{}{at}]", short(sprite)));
-    } else if let Some(player) = tag.get("player") {
-        let name = player
-            .as_str()
-            .or_else(|| player.get("name").and_then(Nbt::as_str));
-        out.push_str(&format!("[{} head]", name.unwrap_or("unknown player")));
+        push_bare(&filled, out);
     }
 }
 
@@ -3032,6 +3079,44 @@ mod tests {
         let shown: usize = flatten(&nested, &lang).iter().map(|s| s.text.len()).sum();
         assert!(shown <= MAX_COMPONENT_BYTES, "{shown} bytes");
         assert_eq!(spans_plain(&flatten(&text("after"), &lang)), "after");
+    }
+
+    /// Counted in steps, so a slow computer does not matter.
+    #[test]
+    fn huge_components_give_a_short_bare_text_in_few_steps() {
+        let huge = "x".repeat(65_535);
+        let mut nested = compound(vec![("text", text(&huge))]);
+        for _ in 0..40 {
+            nested = compound(vec![
+                ("translate", text("no.such.key")),
+                ("fallback", text(&format!("%s{}", &huge[..65_000]))),
+                ("with", Nbt::List(vec![nested])),
+            ]);
+        }
+        let many = Nbt::List(vec![compound(vec![("text", text(""))]); 300_000]);
+        let places = compound(vec![
+            ("translate", text("no.such.key")),
+            ("fallback", text(&"%1$s".repeat(16_000))),
+            ("with", Nbt::List(vec![text(&huge)])),
+        ]);
+        let words = lang();
+        for tag in [
+            text(&huge),
+            nested,
+            many,
+            places,
+            text(&"\u{1f600}".repeat(16_000)),
+        ] {
+            let mut steps = MAX_BARE_STEPS;
+            let mut out = String::new();
+            let mut bare = BareText {
+                lang: &words,
+                steps: &mut steps,
+            };
+            bare.write(&tag, 0, &mut out);
+            assert!(out.len() <= MAX_BARE_TEXT, "{}", out.len());
+        }
+        assert_eq!(bare_text(&text(&huge), &words).len(), MAX_BARE_TEXT);
     }
 
     #[test]

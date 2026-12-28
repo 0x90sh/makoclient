@@ -85,12 +85,15 @@ impl TextEdit {
         self.insert(text);
     }
 
-    /// Takes a text as it is, also characters that cannot be typed. The cursor goes to its end.
-    pub fn set_as_given(&mut self, text: &str) {
-        self.chars = text.chars().collect();
-        while units(&self.chars) > self.max_units {
-            self.chars.pop();
-        }
+    /// Takes a text as it is, also characters that cannot be typed, up to the length that fits; it
+    /// reads no further than that. The cursor goes to its end.
+    pub fn set_as_given(&mut self, text: impl IntoIterator<Item = char>) {
+        let mut left = self.max_units;
+        let fits = text.into_iter().map_while(|c| {
+            left = left.checked_sub(c.len_utf16())?;
+            Some(c)
+        });
+        self.chars = fits.collect();
         self.cursor = self.chars.len();
         self.anchor = self.cursor;
     }
@@ -284,6 +287,22 @@ mod tests {
         let mut edit = TextEdit::new(15);
         edit.set(text);
         edit
+    }
+
+    #[test]
+    fn a_given_text_is_read_once_and_only_as_far_as_it_fits() {
+        let mut e = TextEdit::new(15);
+        let mut read = 0;
+        e.set_as_given((0..1_000_000).map(|_| {
+            read += 1;
+            '\u{a7}'
+        }));
+        assert_eq!((e.len(), e.cursor(), read), (15, 15, 16));
+        // The last letter would need the two halves of a pair.
+        e.set_as_given("\u{1f600}".repeat(9).chars());
+        assert_eq!(e.len(), 7);
+        e.set_as_given("a\nb".chars());
+        assert_eq!(e.text(), "a\nb");
     }
 
     #[test]

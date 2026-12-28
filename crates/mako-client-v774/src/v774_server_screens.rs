@@ -158,14 +158,14 @@ impl SignEditor {
     ) -> Self {
         let mut lines: [TextEdit; SIGN_LINES] = std::array::from_fn(|_| TextEdit::new(384));
         for (edit, line) in lines.iter_mut().zip(&text) {
-            edit.set_as_given(line);
+            edit.set_as_given(line.chars());
         }
         Self {
             pos,
             front,
             wood,
             hanging,
-            shown: text,
+            shown: std::array::from_fn(|row| lines[row].text()),
             typed: [false; SIGN_LINES],
             lines,
             row: 0,
@@ -206,7 +206,7 @@ impl SignEditor {
             if self.width_of(&self.lines[self.row].text()) > self.limit() {
                 let edit = &mut self.lines[self.row];
                 let cursor = edit.cursor();
-                edit.set_as_given(&before);
+                edit.set_as_given(before.chars());
                 edit.place_cursor(cursor.saturating_sub(1), false);
             } else {
                 self.typed[self.row] = true;
@@ -238,7 +238,7 @@ impl SignEditor {
             if self.typed[row] && self.width_of(&self.shown[row]) > self.limit() {
                 let mut text = self.lines[row].text();
                 while self.width_of(&text) > self.limit() && text.pop().is_some() {}
-                self.lines[row].set_as_given(&text);
+                self.lines[row].set_as_given(text.chars());
                 self.shown[row] = text;
             }
         }
@@ -3217,6 +3217,21 @@ mod tests {
                 case["case"]
             );
         }
+    }
+
+    /// A line in Block Entity Data can have 65,535 letters.
+    #[test]
+    fn a_huge_line_is_cut_to_what_a_sign_can_send() {
+        let messages = Nbt::List(vec![s(&"i".repeat(65_535)), s(&"\u{1f600}".repeat(300))]);
+        let data = c(vec![("front_text", c(vec![("messages", messages)]))]);
+        let text = sign_text(Some(&data), true, &lang());
+        let pos = BlockPos { x: 0, y: 4, z: 2 };
+        let editor = SignEditor::new(pos, true, "oak".into(), false, text, now());
+        assert_eq!(editor.shown[0].len(), 384, "what is drawn is cut too");
+        let sent = editor.packet();
+        assert_eq!(sent.lines[0], editor.shown[0]);
+        assert_eq!(sent.lines[1].encode_utf16().count(), 384);
+        assert!(sent.encode().is_ok());
     }
 
     #[test]
