@@ -83,7 +83,7 @@ jobs:
       - run: cargo fmt --all --check
       - name: Clippy
         if: inputs.clippy
-        run: cargo clippy $SCOPE --all-targets
+        run: cargo clippy $SCOPE --all-targets --features mako-client-v774/dev
       - uses: taiki-e/install-action@v2
         if: inputs.tests
         with:
