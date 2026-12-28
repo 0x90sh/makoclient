@@ -689,6 +689,10 @@ impl BlockThings {
                     copy(&mut image, &pattern, tile_origin(i + 1).map(|v| v as u32));
                 }
             }
+            // The real client draws a pot without holes, also where a pack's pattern is clear.
+            for texel in image.rgba.as_chunks_mut::<4>().0 {
+                texel[3] = 255;
+            }
             self.uploads.push((slot, image, None));
             self.loaded[usize::from(POT_CELL)] = true;
         }
