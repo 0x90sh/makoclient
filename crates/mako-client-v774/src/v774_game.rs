@@ -12458,7 +12458,7 @@ fn dismount_line(sneak: Bind, lang: &std::collections::HashMap<String, String>) 
     let pattern = lang.get("mount.onboard");
     let pattern = pattern.map_or("Press %1$s to Dismount", String::as_str);
     let mut line = String::new();
-    let key = crate::v774_options::bind_name(sneak, lang);
+    let key = crate::v774_key_names::bind_name(sneak, lang);
     crate::v774_options::compose(&mut line, pattern, &[&key]);
     line
 }
