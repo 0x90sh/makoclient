@@ -1887,7 +1887,9 @@ fn item_look<'a>(
     Some(coloured(name, stack, &world.registries))
 }
 
-/// From where one reads the dial of an entity's item: x and z, and the yaw one looks along.
+/// From where one reads the dial of an entity's item: x and z, and the yaw one looks along. In a hand
+/// that is the body's yaw, for a display its own (oracle run 52352579159: twelve compasses in the hands
+/// of mannequins and fifteen in displays, for three world spawns).
 type Reader = ((f64, f64), f32);
 
 /// [`item_look`], where a clock or a compass shows the frame that is seen from `reader`.
@@ -1927,8 +1929,10 @@ fn reader_of(
     entity: &mako_world_v774::Entity,
     role: &Role,
 ) -> Reader {
-    if let Role::Hanging(_) = role {
-        return frame_reader(world, entity);
+    match role {
+        Role::Hanging(_) => return frame_reader(world, entity),
+        Role::Display(_) => return ((entity.position[0], entity.position[2]), entity.yaw),
+        _ => {}
     }
     let Some(pose) = motions.sample(entity.id) else {
         return ((entity.position[0], entity.position[2]), 0.0);
@@ -2406,7 +2410,11 @@ impl EntitiesV774Client {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| item_look(world, stack, arm_place(world, entity, hand)))
+                    .and_then(|stack| {
+                        let reader = reader_of(world, &self.own.motions, entity, &Role::Other);
+                        let place = arm_place(world, entity, hand);
+                        read_look(&self.dials, world, stack, place, reader)
+                    })
                 {
                     self.dropped.ensure(hand_model(&name), bake);
                 }
@@ -2828,7 +2836,13 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item)
-                && let Some(look) = item_look(world, stack, Place::Head)
+                && let Some(look) = read_look(
+                    &self.dials,
+                    world,
+                    stack,
+                    Place::Head,
+                    reader_of(world, &self.motions, entity, &Role::Other),
+                )
             {
                 let look = hand_model(&look);
                 if let Some(kind) = self.dropped.skull(look) {
@@ -3811,7 +3825,13 @@ impl EntitiesV774Client {
             }
             display::Kind::Item => {
                 if let Some((stack, context)) = display::item(entity)
-                    && let Some(name) = item_look(world, stack, display_place(context))
+                    && let Some(name) = read_look(
+                        &self.dials,
+                        world,
+                        stack,
+                        display_place(context),
+                        reader_of(world, &self.motions, entity, &Role::Display(kind)),
+                    )
                 {
                     let name = displayed_model(&name, context);
                     // An item model's front is its -Z side, which a display turns to its +Z
@@ -4089,7 +4109,11 @@ impl EntitiesV774Client {
                 .equipment
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
-                .and_then(|stack| item_look(world, stack, arm_place(world, entity, hand)))
+                .and_then(|stack| {
+                    let reader = ((pose.position[0], pose.position[2]), pose.body_yaw);
+                    let place = arm_place(world, entity, hand);
+                    read_look(&self.dials, world, stack, place, reader)
+                })
         };
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let held = [held(MAIN_HAND), held(OFF_HAND)];

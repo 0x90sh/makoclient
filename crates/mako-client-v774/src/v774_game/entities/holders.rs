@@ -13,7 +13,7 @@ use mako_render::v774::{EntityMeshV774, Look, MobPose, panda_paws};
 use mako_world_v774::{Entity, World};
 
 use super::dropped::{MAIN_HAND, OFF_HAND};
-use super::{EntitiesV774Client, arm_place, item_look};
+use super::{EntitiesV774Client, Role, arm_place, read_look, reader_of};
 use crate::v774_hand::{hand_model, split_colour};
 
 /// The kinds that show the item as it lies on the ground, in their main hand's place.
@@ -190,7 +190,8 @@ impl EntitiesV774Client {
             Hold::Ground(_) => Place::Ground,
             Hold::Fist(_) => arm_place(world, entity, hand),
         };
-        let Some(item) = item_look(world, stack, shown) else {
+        let reader = reader_of(world, &self.motions, entity, &Role::Other);
+        let Some(item) = read_look(&self.dials, world, stack, shown, reader) else {
             return;
         };
         let item = item.as_ref();
