@@ -22,14 +22,20 @@ KEYS = {258: "Tab", 257: "Return", 32: "space", 256: "Escape", 264: "Down", 265:
         266: "Prior", 267: "Next", 268: "Home", 269: "End"}
 
 
+DOWN = {}
+
+
 def act(answer, size):
     if "key" in answer:
         xdo("key", "--delay", 80, KEYS[answer["key"]])
     elif "scroll" in answer:
         move(213, 120)
         n = answer["scroll"]
+        # winit takes the press and the release of an artificial wheel button for one notch each.
+        button = 5 if n > 0 else 4
         for _ in range(abs(n)):
-            xdo("click", 5 if n > 0 else 4)
+            xdo("mouseup" if DOWN.get(button) else "mousedown", button)
+            DOWN[button] = not DOWN.get(button)
             time.sleep(0.03)
     elif "drag" in answer:
         points = answer["drag"]
