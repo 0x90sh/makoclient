@@ -441,7 +441,16 @@ impl Windows {
             };
             return self
                 .screen
-                .key(inventory, hands.items, code, None, input, mods, creative)
+                .key(
+                    inventory,
+                    hands.items,
+                    code,
+                    None,
+                    input,
+                    mods,
+                    creative,
+                    &self.language,
+                )
                 .unwrap_or_default();
         }
         let slot = self.own_slot(inventory).max(-1);

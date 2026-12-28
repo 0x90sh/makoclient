@@ -9,10 +9,10 @@
 # expect-log: window click: slot 34 button 0 mode 1
 # expect-log: window click: slot 0 button 1 mode 0
 # expect-log: window click: slot 9 button 1 mode 2
-# expect-log: window click: slot 1 button 8 mode 2
+# expect-log: window click: slot 0 button 8 mode 2
 # expect-log: window click: slot 12 button 0 mode 1
-# expect-log: window click: slot 20 button 40 mode 2
-# expect-log: window clicks: @@N@@
+# expect-log: window click: slot 40 button 40 mode 2
+# expect-log: window clicks: 33
 # expect-log: window answers: 0 corrected, 0 repeated
 chat /effect clear Bot
 3
@@ -61,6 +61,8 @@ chat /tp Bot 201.5 67 -9.5 -90 40
 6
 1 click=0
 6
+1 click=panel
+6
 1 click=0
 6
 1 click=33
@@ -88,6 +90,8 @@ chat /setblock 203 67 -10 furnace[facing=west]
 6
 1 click=20
 6
+1 click=panel
+6
 1 click=20 shift
 6
 1 click=0 shift
@@ -101,11 +105,11 @@ chat /setblock 203 67 -10 shulker_box[facing=up]{Items:[{Slot:0b,id:"minecraft:d
 15
 1 rclick
 15
-1 click=0
+1 click=1
 6
 1 click=12
 6
-1 over=1 key=9
+1 over=0 key=9
 6
 1 click=2 shift
 6
@@ -115,9 +119,11 @@ chat /setblock 203 67 -10 shulker_box[facing=up]{Items:[{Slot:0b,id:"minecraft:d
 6
 1 click=20
 6
-1 over=20 key=1
+1 click=40
 6
-1 over=20 key=offhand
+1 over=40 key=1
+6
+1 over=40 key=offhand
 10
 1 close
 20
