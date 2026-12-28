@@ -14,6 +14,7 @@ pub mod head_icons;
 mod holders;
 pub(super) mod item_cells;
 pub(crate) mod kinds;
+mod laid;
 mod leash;
 mod mob_textures;
 mod outline;
