@@ -1425,6 +1425,42 @@ mod tests {
         assert_eq!(linked.len(), 8);
     }
 
+    /// Runs 52335791051, `lan_look` and `lan_start`.
+    #[test]
+    fn an_open_world_has_player_reporting_in_place_of_open_to_lan() {
+        let mut options = GameOptions::default();
+        let mut pause = Pause::new(true);
+        pause.set_owner(Some(Guests {
+            mode: PlayerMode::Creative,
+            commands: false,
+        }));
+        pause.open();
+        pause.size = SIZE;
+        let left = MouseButton::Left;
+        let at = centre(&pause, Widget::OpenToLan);
+        assert_eq!(pause.press(left, at, SIZE, &mut options), PauseAction::None);
+        assert_eq!(pause.page, Page::Lan);
+        assert_eq!(pause.escape(&mut options), PauseAction::None);
+        assert_eq!(pause.page, Page::Main);
+        assert_eq!(pause.focus, Some(Widget::Resume));
+
+        pause.press(left, at, SIZE, &mut options);
+        let start = (100.0, 220.0);
+        let action = pause.press(left, start, SIZE, &mut options);
+        let PauseAction::OpenToLan(guests, _) = action else {
+            panic!("{action:?}");
+        };
+        assert_eq!(guests.mode, PlayerMode::Creative);
+        assert!(!guests.commands);
+        pause.opened_to_lan();
+        assert!(!pause.is_open());
+        pause.open();
+        let shown = |pause: &Pause, wanted| pause.widgets(SIZE).iter().any(|(w, _)| *w == wanted);
+        assert!(shown(&pause, Widget::PlayerReporting) && !shown(&pause, Widget::OpenToLan));
+        pause.set_owner(None);
+        assert!(shown(&pause, Widget::OpenToLan));
+    }
+
     #[test]
     fn escape_opens_nothing_when_closed_and_resumes_from_the_main_page() {
         let mut options = GameOptions::default();

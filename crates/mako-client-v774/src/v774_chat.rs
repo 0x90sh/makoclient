@@ -33,7 +33,7 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
-use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
+use crate::v774_chat_events::{ClickEvent, HoverEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
@@ -1514,7 +1514,10 @@ impl ChatOverlay {
         number.color = 0x55ff55;
         number.events = Some(Arc::new(SpanEvents {
             click: Some(ClickEvent::CopyToClipboard(port.clone())),
-            hover: Some(HoverEvent::Text(vec![vec![plain(hover)]])),
+            hover: Some(HoverEvent {
+                lines: vec![vec![plain(hover)]],
+                item: None,
+            }),
             insertion: Some(port),
         }));
         let spans = vec![
