@@ -1,0 +1,47 @@
+{
+ "name": "hand_off",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 10, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:plain\"]"]},
+  {"tick": 24, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:post\"]"]},
+  {"tick": 38, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:bare\"]"]},
+  {"tick": 52, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:shown\"]"]},
+  {"tick": 66, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:shown_flat\"]"]},
+  {"tick": 80, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:composite\"]"]},
+  {"tick": 94, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:place\"]"]},
+  {"tick": 108, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:tint_data\",custom_model_data={colors:[16711680,255]}]"]},
+  {"tick": 122, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:size_64\"]"]},
+  {"tick": 136, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:moving\"]"]},
+  {"tick": 150, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:missing\"]"]},
+  {"tick": 164, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:no_texture\"]"]},
+  {"tick": 178, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:special\"]"]},
+  {"tick": 192, "commands": ["item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:skull\"]"]}
+ ],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 14, "keys": "", "screenshot": "o00"},
+  {"ticks": 14, "keys": "", "screenshot": "o01"},
+  {"ticks": 14, "keys": "", "screenshot": "o02"},
+  {"ticks": 14, "keys": "", "screenshot": "o03"},
+  {"ticks": 14, "keys": "", "screenshot": "o04"},
+  {"ticks": 14, "keys": "", "screenshot": "o05"},
+  {"ticks": 14, "keys": "", "screenshot": "o06"},
+  {"ticks": 14, "keys": "", "screenshot": "o07"},
+  {"ticks": 14, "keys": "", "screenshot": "o08"},
+  {"ticks": 14, "keys": "", "screenshot": "o09"},
+  {"ticks": 14, "keys": "", "screenshot": "o10"},
+  {"ticks": 14, "keys": "", "screenshot": "o11"},
+  {"ticks": 14, "keys": "", "screenshot": "o12"},
+  {"ticks": 14, "keys": "", "screenshot": "o13"}
+ ]
+}
