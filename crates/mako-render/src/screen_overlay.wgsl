@@ -32,7 +32,7 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_vignette(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
-    return vec4<f32>(clamp(texel.rgb * v.tint * v.alpha, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    return vec4<f32>(clamp(texel.rgb * v.tint * vec3<f32>(v.alpha, 1.0, 1.0), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
 // Nausea adds the picture to the view in a fixed green (measured: 0.2, 0.4, 0.2 at full).

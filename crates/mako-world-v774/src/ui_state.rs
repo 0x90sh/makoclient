@@ -465,6 +465,22 @@ impl WorldBorder {
         self.duration - self.elapsed
     }
 
+    /// How red the edge of the screen gets for a player at a place: nothing from the warning
+    /// distance on, 1 at the border and outside. It counts from the block the player is in
+    /// (`1.21.11-shots-border`). A moving border also warns that many ticks ahead, but not of
+    /// more than it still has to go (`1.21.11-shots-border4`).
+    pub fn warning(&self, [x, z]: [f64; 2]) -> f32 {
+        let ahead = (self.speed() * f64::from(self.warning_time))
+            .min((self.target - self.size(1.0)).abs());
+        let within = ahead.max(f64::from(self.warning_blocks));
+        let distance = self.distance_to([x.floor(), z.floor()], 1.0);
+        if distance < within {
+            (1.0 - distance.max(0.0) / within) as f32
+        } else {
+            0.0
+        }
+    }
+
     /// How far the nearest edge is from a place, negative outside.
     pub fn distance_to(&self, [x, z]: [f64; 2], partial: f32) -> f64 {
         let [min_x, min_z, max_x, max_z] = self.edges(partial);
@@ -905,6 +921,58 @@ mod tests {
         assert_eq!(ui.tab_footer, Some(text("Bottom")));
         assert_eq!(ui.server_motd, Some(text("Mako")));
         assert_eq!(ui.server_icon.as_deref(), Some(&[1, 2, 3][..]));
+    }
+
+    #[test]
+    fn the_border_warns_as_the_real_client_does() {
+        let border = |warning_blocks, warning_time, from: f64, target: f64, lerp_time, ticks| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x: -460.0,
+                center_z: 0.0,
+                old_diameter: from,
+                new_diameter: target,
+                lerp_time,
+                portal_teleport_boundary: 0,
+                warning_blocks,
+                warning_time,
+            });
+            for _ in 0..ticks {
+                border.tick();
+            }
+            border
+        };
+        // By distance, the strength measured in the pictures (oracle runs 52210231271 and
+        // 52213571330).
+        for (blocks, size, x, recorded) in [
+            (10, 1000.0, 31.0, 0.094),
+            (10, 1000.0, 32.5, 0.191),
+            (10, 1000.0, 35.0, 0.490),
+            (10, 1000.0, 37.5, 0.689),
+            (10, 1000.0, 39.0, 0.887),
+            (10, 1000.0, 41.0, 1.0),
+            (10, 1000.0, 30.0, 0.0),
+            (10, 991.0, 30.5, 0.447),
+            (50, 991.0, 30.5, 0.886),
+            (6, 991.0, 30.5, 0.081),
+            (5, 991.0, 30.5, 0.0),
+        ] {
+            let ours = border(blocks, 0, size, size, 0, 0).warning([x, 0.5]);
+            assert!((ours - recorded).abs() < 0.015, "{blocks} {size} {x}: {ours}");
+        }
+        // By time (oracle run 52215304613): size, target, ticks of the move, warning time.
+        for (from, target, takes, time, ticks, recorded) in [
+            (1020.0, 220.0, 8000, 1000, 2, 0.801),
+            (986.0, 186.0, 8000, 1000, 2, 0.969),
+            (986.0, 186.0, 800, 15, 2, 0.867),
+            (1020.0, 220.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 15, 2, 0.0),
+            (1020.0, 220.0, 800, 15, 2, 0.0),
+        ] {
+            let ours = border(0, time, from, target, takes, ticks).warning([30.5, 0.5]);
+            assert!((ours - recorded).abs() < 0.01, "{from} {target} {time}: {ours}");
+        }
     }
 
     fn objective(sb: &mut Scoreboard, name: &str) {

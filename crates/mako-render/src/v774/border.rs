@@ -60,16 +60,17 @@ impl BorderView {
         near.clamp(0.0, 1.0).powi(4) as f32
     }
 
-    /// The walls near `eye`, seen from the block `origin`. The texture runs around the border
-    /// without a seam at the corners.
+    /// The walls near `eye`, seen from the block `origin`, those the eye is outside of first: they
+    /// hide the others. The texture runs around the border without a seam at the corners.
     fn walls(&self, eye: DVec3, origin: IVec3) -> [Option<[Vertex; CORNERS]>; WALLS] {
         let [min_x, min_z, max_x, max_z] = self.edges;
-        let sides = [
+        let mut sides = [
             (true, min_x, eye.x - min_x, false),
             (false, max_z, max_z - eye.z, false),
             (true, max_x, max_x - eye.x, true),
             (false, min_z, eye.z - min_z, true),
         ];
+        sides.sort_by_key(|&(_, _, distance, _)| distance >= 0.0);
         let origin = origin.as_dvec3();
         let moved = (self.seconds / SCROLL_SECONDS).rem_euclid(1.0);
         let [low, high] = [eye.y - HEIGHT, eye.y + HEIGHT];
@@ -84,7 +85,7 @@ impl BorderView {
             let from = first.max((eye - self.reach).floor());
             let to = last.min((eye + self.reach).ceil());
             // Also turns away what is no number.
-            if !(distance < self.reach && from < to) {
+            if !(distance.abs() < self.reach && from < to) {
                 return None;
             }
             // Where the texture begins: at the corner, or at an even block when that is out of
@@ -121,7 +122,7 @@ struct Uniform {
     color: [f32; 4],
 }
 
-/// Draws the walls over the finished world, before the hand.
+/// Draws the walls over what is behind them. They hide what is drawn later and further away.
 pub struct BorderRenderer {
     queue: wgpu::Queue,
     uniform: wgpu::Buffer,
@@ -238,7 +239,7 @@ impl BorderRenderer {
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: Some(false),
+                    depth_write_enabled: Some(true),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -306,6 +307,10 @@ impl BorderRenderer {
         self.queue
             .write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices[..count]));
         self.shown = count as u32;
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.shown > 0
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -388,6 +393,21 @@ mod tests {
         for (wall, corner) in [(0, -7.5), (1, -7.5), (2, 8.5), (3, 8.5)] {
             assert!(place(&small, 0.5, wall, corner).abs() < 1.0e-3, "{wall}");
         }
+    }
+
+    #[test]
+    fn from_outside_the_near_wall_comes_first_and_ends_at_the_reach() {
+        let small = border([-8.0, -8.0, 8.0, 8.0], 12.0);
+        let first = |eye: f64| {
+            let walls = small.walls(DVec3::new(eye, 64.0, 0.0), IVec3::ZERO);
+            walls.into_iter().flatten().next().map(|wall| wall[0].at[0])
+        };
+        assert_eq!(first(68.0), Some(8.0));
+        assert_eq!(first(-68.0), Some(-8.0));
+        let wall = border([-FAR, -FAR, 0.0, FAR], 12.0);
+        let seen = |eye: f64| wall.walls(DVec3::new(eye, 64.0, 0.0), IVec3::ZERO)[0].is_some();
+        // Recorded: full strength up to 191.25 blocks outside, nothing at 193.25.
+        assert!(seen(191.25) && !seen(193.25));
     }
 
     #[test]

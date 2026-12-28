@@ -52,6 +52,8 @@ pub struct OverlayView {
     pub pumpkin: bool,
     pub block: Option<[f32; 4]>,
     pub vignette: Option<f32>,
+    /// The vignette leaves red as it is: the warning of the world border.
+    pub vignette_red: bool,
     pub portal: Option<PortalView>,
     pub sleep: Option<f32>,
     pub freeze: Option<f32>,
@@ -596,8 +598,9 @@ impl ScreenOverlay {
             vertices[BLOCK_START..VIGNETTE_START].copy_from_slice(&block_quad(projection, rect));
         }
         if let Some(brightness) = self.view.vignette {
+            let darkens_red = if self.view.vignette_red { 0.0 } else { 1.0 };
             vertices[VIGNETTE_START..PORTAL_START].copy_from_slice(&full_screen(
-                1.0,
+                darkens_red,
                 brightness,
                 (0.0, 1.0),
             ));

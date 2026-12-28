@@ -2795,16 +2795,21 @@ impl Renderer {
             }
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
-            self.weather_renderer.draw(&mut pass);
-            timer.mark(&mut pass, Section::Weather);
-            self.clouds.draw(&mut pass);
-            timer.mark(&mut pass, Section::Clouds);
+            if let Some(border) = self.border.as_ref().filter(|border| border.is_shown()) {
+                self.clouds.draw(&mut pass);
+                border.draw(&mut pass);
+                timer.mark(&mut pass, Section::Clouds);
+                self.weather_renderer.draw(&mut pass);
+                timer.mark(&mut pass, Section::Weather);
+            } else {
+                self.weather_renderer.draw(&mut pass);
+                timer.mark(&mut pass, Section::Weather);
+                self.clouds.draw(&mut pass);
+                timer.mark(&mut pass, Section::Clouds);
+            }
             self.particles.draw(&mut pass);
             if !beams_first {
                 self.tiles.draw_beams(&mut pass);
-            }
-            if let Some(border) = &self.border {
-                border.draw(&mut pass);
             }
             timer.mark(&mut pass, Section::Particles);
             if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {

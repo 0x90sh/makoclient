@@ -1606,9 +1606,12 @@ fn touched_sides(cells: impl IntoIterator<Item = [u8; 3]>) -> [bool; 6] {
     touched
 }
 
-/// The vignette to draw: none with Show Vignette off.
-fn vignette_drawn(in_view: bool, option: bool, strength: f32) -> Option<f32> {
-    (in_view && option).then_some(strength)
+/// The vignette to draw and whether it is the red one of the world border, which takes the place
+/// of the dark one. None with Show Vignette off.
+fn vignette_drawn(in_view: bool, option: bool, dark: f32, warning: f32) -> (Option<f32>, bool) {
+    let red = warning > 0.0;
+    let strength = if red { warning } else { dark };
+    ((in_view && option).then_some(strength), red)
 }
 
 /// The vignette strength one frame on: it follows the darkness at the eyes (1 minus the light brightness) a
@@ -6263,6 +6266,13 @@ impl Game {
             } else {
                 SPYGLASS_OPENING
             };
+            let [x, _, z] = self.local.position();
+            let (vignette, vignette_red) = vignette_drawn(
+                vignette_shown,
+                self.options.modern.on(Setting::Vignette),
+                self.vignette,
+                self.world.ui.border.warning([x, z]),
+            );
             gfx.renderer.set_screen_overlay(OverlayView {
                 pumpkin: vignette_shown && first_person && worn_overlay,
                 portal: (vignette_shown && portal > 0.0).then(|| PortalView {
@@ -6276,11 +6286,8 @@ impl Game {
                     drop: 0.0,
                     alpha: FIRE_ALPHA,
                 }),
-                vignette: vignette_drawn(
-                    vignette_shown,
-                    self.options.modern.on(Setting::Vignette),
-                    self.vignette,
-                ),
+                vignette,
+                vignette_red,
                 freeze: Some(freeze_alpha(self.local.frozen_ticks()))
                     .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
@@ -12007,9 +12014,15 @@ mod vignette_tests {
 
     #[test]
     fn show_vignette_off_draws_none() {
-        assert_eq!(vignette_drawn(true, true, 0.5), Some(0.5));
-        assert_eq!(vignette_drawn(true, false, 0.5), None);
-        assert_eq!(vignette_drawn(false, true, 0.5), None);
+        assert_eq!(vignette_drawn(true, true, 0.5, 0.0), (Some(0.5), false));
+        assert_eq!(vignette_drawn(true, false, 0.5, 0.0).0, None);
+        assert_eq!(vignette_drawn(false, true, 0.5, 0.0).0, None);
+        assert_eq!(vignette_drawn(true, false, 0.5, 0.3).0, None);
+    }
+
+    #[test]
+    fn the_warning_of_the_border_takes_the_place_of_the_dark() {
+        assert_eq!(vignette_drawn(true, true, 1.0, 0.1), (Some(0.1), true));
     }
 
     #[test]
