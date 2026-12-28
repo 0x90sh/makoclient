@@ -4,15 +4,16 @@
 use super::{Intent, Mob, MobKind, Mobs, World, spawn_lists};
 use crate::v774::commands::Sky;
 
-/// They caught fire after 3 to 102 ticks in the sun, after 34 on average.
-const IGNITES: f64 = 1.0 / 34.0;
-/// How long one flame lasts.
+/// 36 of them caught fire after 27 ticks in the sun on average, and 12 had last caught fire 18 ticks before
+/// they were in the shade: together once in 25 ticks.
+const IGNITES: f64 = 1.0 / 25.0;
+/// How long one flame lasts. In the shade they burned on for 114 to 154 ticks.
 const FLAME: u32 = 160;
-/// Below this the open sky does not burn anybody: the first and last ticks of the day are the ones of the
-/// Wiki's page Light, and in the recorded storm nobody caught fire any more.
+/// Under a darker sky nobody catches fire (Minecraft Wiki, Skeleton: above 11). In the recorded storm the
+/// last one did after 48 ticks, while the sky was still getting dark.
 const BURNING_SKY: i32 = 12;
-/// A burning skeleton found the shade from 10 blocks away and never from 11, after 7 ticks on average:
-/// ten random columns in this square every other tick.
+/// A burning skeleton found the shade from 10 blocks away and never from 11, and set off 7 ticks after it
+/// caught fire: ten random columns in this square every other tick do the same.
 const LOOKS: usize = 10;
 const SQUARE: f64 = 20.0;
 const LOOKS_EVERY: u32 = 2;
@@ -198,9 +199,7 @@ mod tests {
                     }
                 }
             }
-            for id in ids {
-                mobs.remove(id);
-            }
+            mobs.list.clear();
             seen.extend(now);
         }
         seen
@@ -211,9 +210,9 @@ mod tests {
         let seen = watch(MobKind::Skeleton, &NEAR, Sky::Clear, NOON);
         let lit: Vec<u32> = seen.iter().filter_map(|s| s.lit).collect();
         let mean = f64::from(lit.iter().sum::<u32>()) / lit.len() as f64;
-        assert!((26.0..42.0).contains(&mean), "on fire after {mean}");
+        assert!((19.0..33.0).contains(&mean), "on fire after {mean}");
         let shade = seen.iter().filter_map(|s| s.shade);
-        // Recorded: 48 to 86 ticks after the start for all nine.
+        // Recorded: 48 to 86 ticks after the start for all nine, 66 on average.
         assert!(shade.clone().count() * 10 >= seen.len() * 9);
         let mean = f64::from(shade.clone().sum::<u32>()) / shade.count() as f64;
         assert!((50.0..95.0).contains(&mean), "in the shade after {mean}");
