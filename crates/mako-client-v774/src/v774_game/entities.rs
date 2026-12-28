@@ -1726,6 +1726,16 @@ pub fn left_handed(entity: &mako_world_v774::Entity) -> bool {
 const META_CHARGED: u8 = 17;
 const CHARGE_GROWS: f32 = 2.0;
 const CHARGE_RATE: f32 = 0.01;
+
+/// The charge of a wither with half of its health or less is half a pixel off its body.
+const WITHER_CHARGE_GROWS: f32 = 0.5;
+
+/// It moves down by a hundredth of its texture a tick, and to and fro by three textures. Read off 25
+/// pictures over 332 ticks and fitted with every number free: 192.007 texels times the cosine of 0.02 of
+/// the age, 0.4 texels off (`1.21.11-model-wither`, oracle run 52178923316).
+fn wither_charge_shift(age: f32) -> [f32; 2] {
+    [(age * 0.02).cos() * 3.0, age * CHARGE_RATE].map(|shift| shift.rem_euclid(1.0))
+}
 /// How many arrows and stings stick in a living entity.
 const META_ARROWS: u8 = 12;
 const META_STINGS: u8 = 13;
@@ -4083,7 +4093,19 @@ impl EntitiesV774Client {
             && let Some(charge) = mob_overlay_slot(index)
         {
             model.grown_quads(&self.part_mats.0, CHARGE_GROWS, &mut self.armour_quads);
-            let shift = (pose.age * CHARGE_RATE).fract();
+            let shift = [(pose.age * CHARGE_RATE).fract(); 2];
+            mesh.push_charge(&self.armour_quads, charge, tex_size, shift);
+        }
+        if name == "minecraft:wither"
+            && passive::wounds(world, entity) >= 0.5
+            && let Some(charge) = mob_overlay_slot(index)
+        {
+            model.grown_quads(
+                &self.part_mats.0,
+                WITHER_CHARGE_GROWS,
+                &mut self.armour_quads,
+            );
+            let shift = wither_charge_shift(pose.age);
             mesh.push_charge(&self.armour_quads, charge, tex_size, shift);
         }
         // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
@@ -4649,6 +4671,28 @@ mod tests {
                 }
             }
             assert!(compared > 90, "{compared}");
+        }
+    }
+
+    /// Where the texture of the charge stood in the recorded pictures, in texels, and the age that its
+    /// even way down gives.
+    #[test]
+    fn the_charge_of_a_wither_moves_like_the_recorded_one() {
+        for (across, down) in [
+            (42.0, 15.5),
+            (10.5, 24.5),
+            (30.5, 33.75),
+            (3.0, 60.5),
+            (1.5, 96.5),
+            (46.25, 123.25),
+            (61.5, 150.5),
+            (9.5, 176.25),
+            (50.5, 230.75),
+        ] {
+            let [x, y] = wither_charge_shift(down / 0.64).map(|shift| shift * 64.0);
+            let off = (x - across + 32.0).rem_euclid(64.0) - 32.0;
+            assert!(off.abs() < 1.0, "{across} {down}: {x}");
+            assert!((y - down.rem_euclid(64.0)).abs() < 0.01, "{down}: {y}");
         }
     }
 
