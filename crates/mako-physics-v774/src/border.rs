@@ -22,8 +22,8 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
     /// There is no wall for a body whose middle is farther outside than the longer side of the
     /// space its move takes up, or than a block if that is less (`pose_scale_*`, `cross_*`). How far
     /// it falls does not count (`fall_cross_0`). From inside it is there from twice that on: it
-    /// stops nobody yet, but no step below the epsilon is made any more (`glide_outside`: at 1.69
-    /// times, not at 2.13).
+    /// stops nobody yet, but no step below the epsilon is made any more (run 52327558739, fitted as
+    /// `a * size + b`: `a` 1.98 to 2.03, `b` -0.08 to 0.04, and at least 2.0 to 2.05 blocks).
     fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
         self.world.border_walls(body, motion, out);
         let [min_x, min_z, max_x, max_z] = self.edges;
@@ -147,12 +147,26 @@ mod tests {
         assert!(walls(edges, 0.6, 5.31, [0.0, -3.0, -0.5]).is_empty());
     }
 
+    /// Bodies that fly along an edge which comes closer by 0.05 a tick, at a yaw whose sine is not
+    /// quite zero (run 52327558739): width, step, and the distance inside at the last tick with
+    /// the tiny step to the side and at the first one without it.
     #[test]
-    fn from_inside_the_wall_is_there_earlier() {
-        let edges = [-3.0, -3.0, 4.0, 4.0];
-        // `glide_outside`, ticks 28 and 29.
-        assert!(!walls(edges, 0.6, 2.1078, [6.2e-17, 0.0, -0.5222]).is_empty());
-        assert!(walls(edges, 0.6, 1.5856, [6.4e-17, 0.0, -0.5357]).is_empty());
+    fn from_inside_the_wall_is_there_at_twice_the_distance() {
+        for (width, step, without, with) in [
+            (0.6, 0.2178, 2.0490, 1.9990),
+            (1.2, 0.2178, 2.8490, 2.7990),
+            (1.8, 0.2178, 4.0490, 3.9990),
+            (0.6, 0.5444, 2.2990, 2.2490),
+            (1.8, 0.5444, 4.6990, 4.6490),
+            (0.3, 1.0889, 2.7990, 2.7490),
+            (0.6, 1.0889, 3.3990, 3.3490),
+            (1.8, 1.0887, 5.7990, 5.7490),
+        ] {
+            let motion = [6.7e-17, 0.0, -step];
+            let edges = |inside: f64| [0.5 - inside, -100.0, 300.0, 100.0];
+            assert!(walls(edges(without), width, 0.5, motion).is_empty());
+            assert!(!walls(edges(with), width, 0.5, motion).is_empty());
+        }
     }
 
     #[test]
