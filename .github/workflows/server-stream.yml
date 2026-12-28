@@ -19,6 +19,11 @@ on:
         required: false
         default: ''
 
+      client_run:
+        description: Run of this workflow whose client is used again instead of building one
+        required: false
+        default: ''
+
 permissions:
   contents: read
   actions: read
@@ -122,6 +127,7 @@ jobs:
           retention-days: 7
 
   build:
+    if: ${{ inputs.client_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -141,7 +147,7 @@ jobs:
 
   ours:
     needs: [real, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.real_run != '' || needs.real.result == 'success') }}
+    if: ${{ !cancelled() && (inputs.client_run != '' || needs.build.result == 'success') && (inputs.real_run != '' || needs.real.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -154,6 +160,8 @@ jobs:
         with:
           name: mako-client-release
           path: bin
+          run-id: ${{ inputs.client_run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
           name: server-stream

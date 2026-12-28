@@ -5,6 +5,8 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 client="$1"; streams="$2"; out="$3"; shift 3
 mkdir -p "$out" "$MAKO_CONFIG_DIR"
+# The options of the scene count, not what the client would choose for a slow machine.
+export MAKO_HW_DEFAULTS=0 MAKO_AUTO_QUALITY=0
 failed=0
 for set in "$@"; do
   cp "$here/options.txt" "$MAKO_CONFIG_DIR/options.txt"
