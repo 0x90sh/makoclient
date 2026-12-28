@@ -450,22 +450,39 @@ fn slot_shade(normal: Vec3, front_light: bool) -> f32 {
     SLOT_WHITE * (0.4 + lit(lamps[0]) + lit(lamps[1])).min(1.0)
 }
 
-/// The side a face of a turned element is lit as: the one it looks at most. Halfway between two it is
-/// the one that comes first here: down, north, west, up, south, east (72 cubes, each of the twelve
-/// pairs, oracle runs 52344878181, `turned_cubes`, and 52349799732, `turned_sides`).
-fn lit_side(outward: Vec3) -> Vec3 {
+/// The side a face of a turned element is lit as: the one it looks at most, by its corners as they are
+/// rounded, and the first one here if two are the same. `along` and `down` are the edges of the face
+/// from its first corner, `outward` tells its front from its back. 197 faces of cubes seen from six
+/// sides are lit like that (oracle runs 52344878181, `turned_cubes`, and 52349799732, `turned_sides`),
+/// and so are the panes of the calibrated sculk sensor, which look exactly between two sides.
+fn lit_side(along: Vec3, down: Vec3, outward: Vec3) -> Vec3 {
     const SIDES: [Vec3; 6] = [
         [0.0, -1.0, 0.0],
-        [0.0, 0.0, -1.0],
-        [-1.0, 0.0, 0.0],
         [0.0, 1.0, 0.0],
+        [0.0, 0.0, -1.0],
         [0.0, 0.0, 1.0],
+        [-1.0, 0.0, 0.0],
         [1.0, 0.0, 0.0],
     ];
-    let facing = |side: &Vec3| -> f32 { side.iter().zip(outward).map(|(a, b)| a * b).sum() };
-    let most = SIDES.iter().map(facing).fold(f32::MIN, f32::max);
-    let first = SIDES.iter().find(|side| facing(side) > most - 1e-3);
-    first.copied().unwrap_or(outward)
+    let dot = |a: Vec3, b: Vec3| -> f32 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
+    let normal = [
+        along[1] * down[2] - along[2] * down[1],
+        along[2] * down[0] - along[0] * down[2],
+        along[0] * down[1] - along[1] * down[0],
+    ];
+    let front = if dot(normal, outward) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let mut most = (0.0, outward);
+    for side in SIDES {
+        let facing = dot(normal, side) * front;
+        if facing > most.0 {
+            most = (facing, side);
+        }
+    }
+    most.1
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -661,9 +678,10 @@ fn draw_elements(
                 "up" => [0.0, 1.0, 0.0],
                 _ => [0.0, -1.0, 0.0],
             };
-            let end = turned(add(corner0, outward));
-            let outward = [end[0] - p0[0], end[1] - p0[1], end[2] - p0[2]];
-            let shade = slot_shade(normal_to_view(lit_side(outward)), model.front_light);
+            let from_p0 = |p: Vec3| [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]];
+            let outward = from_p0(turned(add(corner0, outward)));
+            let side = lit_side(from_p0(pu), from_p0(pv), outward);
+            let shade = slot_shade(normal_to_view(side), model.front_light);
             // Screen: x right, y down, z toward the viewer.
             let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
@@ -677,7 +695,7 @@ fn draw_elements(
                 tint,
                 shade,
             };
-            if normal_to_view(outward)[2] <= 1e-4 && !model.front_light {
+            if normal_to_view(outward)[2] <= 1e-4 {
                 continue;
             }
             patches.push(patch);
@@ -2102,19 +2120,56 @@ mod tests {
         }
     }
 
+    /// The panes of the calibrated sculk sensor that are seen in its icon look exactly between south
+    /// and west, and all of them are lit like the south (`turned_items`, oracle run 52344878181).
+    #[test]
+    fn panes_through_their_axis_are_lit_as_the_first_of_two_sides() {
+        let element = |origin: Vec3, angle: f32, rescale: bool| {
+            serde_json::json!({
+                "rotation": {"origin": origin, "axis": "y", "angle": angle, "rescale": rescale}
+            })
+        };
+        for (face, from, to, element) in [
+            (
+                "west",
+                [8.0, 8.0, 0.0],
+                [8.0, 20.0, 16.0],
+                element([8.0, 9.0, 8.0], 45.0, true),
+            ),
+            (
+                "south",
+                [9.0, 8.0, 3.0],
+                [17.0, 16.0, 3.0],
+                element([13.0, 12.0, 3.0], -45.0, false),
+            ),
+        ] {
+            assert_eq!(side_of(&element, face, from, to), [0.0, 0.0, 1.0], "{face}");
+        }
+    }
+
     fn turned_side(axis: &str, angle: f32, face: &str) -> Vec3 {
         let element = serde_json::json!({
             "rotation": {"origin": [8, 8, 8], "axis": axis, "angle": angle}
         });
+        side_of(&element, face, [4.0; 3], [12.0; 3])
+    }
+
+    fn side_of(element: &Value, face: &str, from: Vec3, to: Vec3) -> Vec3 {
+        let (corner, u, v) = face_frame(face, from, to).unwrap();
         let outward = match face {
-            "north" => [8.0, 8.0, 7.0],
-            "south" => [8.0, 8.0, 9.0],
-            "east" => [9.0, 8.0, 8.0],
-            "west" => [7.0, 8.0, 8.0],
-            "up" => [8.0, 9.0, 8.0],
-            _ => [8.0, 7.0, 8.0],
+            "north" => [0.0, 0.0, -1.0],
+            "south" => [0.0, 0.0, 1.0],
+            "east" => [1.0, 0.0, 0.0],
+            "west" => [-1.0, 0.0, 0.0],
+            "up" => [0.0, 1.0, 0.0],
+            _ => [0.0, -1.0, 0.0],
         };
-        lit_side(turn_element_point(&element, outward).map(|at| at - 8.0))
+        let start = turn_element_point(element, corner);
+        let edge = |step: Vec3| {
+            let end = turn_element_point(element, [0, 1, 2].map(|i| corner[i] + step[i]));
+            [0, 1, 2].map(|i| end[i] - start[i])
+        };
+        lit_side(edge(u), edge(v), edge(outward))
     }
 
     #[test]
