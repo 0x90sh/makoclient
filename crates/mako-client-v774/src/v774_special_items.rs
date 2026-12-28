@@ -345,3 +345,258 @@ fn quad(
         tint: TINT_NONE,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use mako_assets::{HeldModel, MinecraftDir, encode_png};
+    use mako_protocol::v774::slot::{BannerPatternData, BannerPatternLayer};
+
+    use super::*;
+
+    /// The kinds of special models with a definition of each, as short as the game's own.
+    fn definitions() -> Vec<(&'static str, String)> {
+        let plain = |kind: &str, rest: &str| {
+            format!(
+                r#"{{"model":{{"type":"minecraft:special","base":"minecraft:item/base","model":{{"type":"minecraft:{kind}"{rest}}}}}}}"#
+            )
+        };
+        let special = |rest: &str| {
+            format!(
+                r#"{{"type":"minecraft:special","base":"minecraft:item/base","model":{{"type":"minecraft:{rest}"}}}}"#
+            )
+        };
+        let golem = |pose: &str| {
+            special(&format!(
+                r#"copper_golem_statue","pose":"{pose}","texture":"minecraft:textures/entity/copper_golem/copper_golem.png"#
+            ))
+        };
+        vec![
+            (
+                "ender_chest",
+                plain("chest", r#","texture":"minecraft:ender""#),
+            ),
+            (
+                "chest",
+                format!(
+                    r#"{{"model":{{"type":"minecraft:select","cases":[{{"model":{},"when":["12-24"]}}],"fallback":{}}}}}"#,
+                    special(r#"chest","texture":"minecraft:christmas"#),
+                    special(r#"chest","texture":"minecraft:normal"#),
+                ),
+            ),
+            ("red_bed", plain("bed", r#","texture":"minecraft:red""#)),
+            (
+                "shulker_box",
+                plain("shulker_box", r#","texture":"minecraft:shulker""#),
+            ),
+            ("red_banner", plain("banner", r#","color":"red""#)),
+            ("decorated_pot", plain("decorated_pot", "")),
+            ("conduit", plain("conduit", "")),
+            (
+                "shield",
+                format!(
+                    r#"{{"model":{{"type":"minecraft:condition","on_true":{0},"on_false":{0}}}}}"#,
+                    special("shield"),
+                ),
+            ),
+            (
+                "copper_golem_statue",
+                format!(
+                    r#"{{"model":{{"type":"minecraft:select","cases":[{{"model":{},"when":"star"}}],"fallback":{}}}}}"#,
+                    golem("star"),
+                    golem("standing"),
+                ),
+            ),
+        ]
+    }
+
+    /// The files of a game whose textures are all one colour.
+    fn files(path: &str) -> Option<Vec<u8>> {
+        if let Some(item) = path.strip_prefix("assets/minecraft/items/") {
+            let item = item.strip_suffix(".json")?;
+            let known = definitions().into_iter().find(|(name, _)| *name == item)?;
+            return Some(known.1.into_bytes());
+        }
+        let texture = path.strip_prefix("assets/minecraft/textures/")?;
+        let (width, height) = match texture {
+            t if t.contains("decorated_pot_base") => (32, 32),
+            t if t.contains("decorated_pot") => (16, 16),
+            t if t.contains("conduit") => (32, 16),
+            _ => (64, 64),
+        };
+        let shade = texture.bytes().fold(0u8, u8::wrapping_add) | 1;
+        encode_png(&Image {
+            width,
+            height,
+            rgba: [shade, 200, 200, 255].repeat((width * height) as usize),
+        })
+        .ok()
+    }
+
+    fn frame() -> HeldSprite {
+        HeldSprite {
+            model: HeldModel {
+                quads: Vec::new(),
+                block: true,
+                frame_turned: false,
+                third_person: Default::default(),
+                first_person: Default::default(),
+                head: Default::default(),
+            },
+            special: None,
+            atlas: Image {
+                width: HELD_ATLAS,
+                height: HELD_ATLAS,
+                rgba: vec![0; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
+            },
+            textures: Default::default(),
+            first_person_left: None,
+            contexts: Box::default(),
+            stack_colour: 0xff_ffff,
+        }
+    }
+
+    fn baked(look: &str) -> HeldSprite {
+        let read = &mut |path: &str| files(path);
+        let special = special(read, look).unwrap_or_else(|| panic!("{look} has no shape"));
+        sprite(read, &special, frame()).unwrap_or_else(|| panic!("{look} has no faces"))
+    }
+
+    /// Every texel a face shows is painted, and every face looks away from its corners' order.
+    #[test]
+    fn every_kind_of_special_item_has_a_painted_shape() {
+        let raised = ["shield_blocking"];
+        let names = definitions();
+        let names = names.iter().map(|(name, _)| *name).chain(raised);
+        for name in names {
+            let sprite = baked(&format!("minecraft:{name}"));
+            assert!(sprite.model.quads.len() >= 6, "{name}");
+            for quad in &sprite.model.quads {
+                let middle: [f32; 2] =
+                    std::array::from_fn(|i| quad.uv.iter().map(|uv| uv[i]).sum::<f32>() / 4.0);
+                let at = (middle[1] as u32 * HELD_ATLAS + middle[0] as u32) as usize * 4;
+                assert_eq!(
+                    sprite.atlas.rgba[at + 3],
+                    255,
+                    "{name}: a face without a picture"
+                );
+                let corner = quad.corners.map(glam::Vec3::from);
+                let turn = (corner[3] - corner[0]).cross(corner[1] - corner[0]);
+                assert!(
+                    turn.dot(quad.normal.into()) > 0.0,
+                    "{name}: a face inside out"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_plain_item_is_chosen_and_a_statue_keeps_its_pose() {
+        let read = &mut |path: &str| files(path);
+        let chest = special(read, "minecraft:chest").unwrap();
+        let texture = chest.elements[0]["faces"]["up"]["texture"].as_str();
+        assert_eq!(
+            texture,
+            Some("entity/chest/normal"),
+            "not the Christmas one"
+        );
+        let top = |look: &str| {
+            let quads = baked(look).model.quads;
+            let heights = quads.iter().flat_map(|quad| quad.corners.map(|c| c[1]));
+            heights.fold(f32::MAX, f32::min)
+        };
+        let plain = baked("minecraft:copper_golem_statue");
+        assert_ne!(plain, baked("minecraft:copper_golem_statue|pose:star"));
+        assert_eq!(plain, baked("minecraft:copper_golem_statue|pose:standing"));
+        assert!(top("minecraft:copper_golem_statue") >= -0.01);
+    }
+
+    #[test]
+    fn patterns_and_sherds_go_from_the_stack_into_the_picture() {
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:item",
+            &[
+                "minecraft:brick".into(),
+                "minecraft:heart_pottery_sherd".into(),
+            ],
+        );
+        let layer = |pattern: &str, color| BannerPatternLayer {
+            pattern: RegistryHolder::Direct(BannerPatternData {
+                asset_id: format!("minecraft:{pattern}"),
+                translation_key: String::new(),
+            }),
+            color,
+        };
+        let look = |name: &str, added| {
+            let mut look = name.to_string();
+            let stack = Slot {
+                count: 1,
+                added,
+                ..Slot::default()
+            };
+            write_state(name, &stack, &lookups, &mut look);
+            look
+        };
+        let shield = "minecraft:shield";
+        assert_eq!(look(shield, vec![]), shield);
+        let layers = DataComponent::BannerPatterns(vec![layer("creeper", 4), layer("cross", 11)]);
+        let patterned = look(shield, vec![DataComponent::BaseColor(14), layers.clone()]);
+        assert_eq!(patterned, "minecraft:shield|banner:14:creeper.4,cross.11,");
+        assert_ne!(baked(&patterned).atlas, baked(shield).atlas);
+        let banner = look("minecraft:red_banner", vec![layers]);
+        assert_eq!(banner, "minecraft:red_banner|banner::creeper.4,cross.11,");
+        assert_ne!(baked(&banner).atlas, baked("minecraft:red_banner").atlas);
+        let sherds = vec![DataComponent::PotDecorations(vec![1, 0, 0, 1])];
+        let pot = look("minecraft:decorated_pot", sherds);
+        assert_eq!(pot.matches("heart_pottery_sherd").count(), 2);
+        assert_ne!(baked(&pot).atlas, baked("minecraft:decorated_pot").atlas);
+        // A name from a server cannot leave the folder.
+        let odd = look(
+            shield,
+            vec![DataComponent::BannerPatterns(vec![layer("../../x", 1)])],
+        );
+        assert_eq!(patterns(split(&odd).1).1, []);
+    }
+
+    /// With the game installed: every item it has draws something in every place.
+    #[test]
+    fn no_item_of_the_installed_game_is_missing_anywhere() {
+        let Some(mut jar) = MinecraftDir::locate()
+            .ok()
+            .and_then(|dir| dir.version(crate::v774_game::VERSION_ID).ok())
+        else {
+            return;
+        };
+        let names = jar.names_with("assets/minecraft/items/", ".json");
+        assert!(names.len() > 1000, "{}", names.len());
+        let mut missing = Vec::new();
+        for file in names {
+            let name = &file["assets/minecraft/items/".len()..file.len() - ".json".len()];
+            let look = format!("minecraft:{name}");
+            let Some(sprite) = held_item(&mut jar, &look) else {
+                missing.push(format!("{name}: nothing"));
+                continue;
+            };
+            // A head has its faces with the skin of its profile, a trident in the hand its own.
+            if sprite.model.quads.is_empty() && sprite.special.is_none() {
+                missing.push(format!("{name}: no faces"));
+            }
+            let contexts = &sprite.contexts;
+            for (place, display) in [
+                ("first person", &sprite.model.first_person),
+                ("third person", &sprite.model.third_person),
+                ("head", &sprite.model.head),
+                ("ground", &contexts.ground),
+                ("frame", &contexts.fixed),
+                ("slot", &contexts.gui),
+            ] {
+                if display.scale.contains(&0.0) {
+                    missing.push(format!("{name}: no size in {place}"));
+                }
+            }
+        }
+        // Air has a definition too, and nothing to show.
+        missing.retain(|line| !line.starts_with("air: "));
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+}
