@@ -1,0 +1,74 @@
+{
+ "name": "pk_04",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:squid -6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:glow_squid -4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:dolphin -2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:cod -0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:salmon 0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:tadpole 2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:ocelot 4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:nautilus 6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:zombie_nautilus -9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:copper_golem -6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:hoglin -3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:zoglin -1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:ravager 1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:llama 3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,Variant:0}",
+    "summon minecraft:llama 6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,Variant:1}",
+    "summon minecraft:llama 9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,Variant:2}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

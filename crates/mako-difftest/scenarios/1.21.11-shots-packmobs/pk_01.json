@@ -1,0 +1,74 @@
+{
+ "name": "pk_01",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:wolf -6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:rusty\"}",
+    "summon minecraft:wolf -4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:snowy\"}",
+    "summon minecraft:wolf -2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:spotted\"}",
+    "summon minecraft:wolf -0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:striped\"}",
+    "summon minecraft:wolf 0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:woods\"}",
+    "summon minecraft:wolf 2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:ashen\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf 4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:black\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf 6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:chestnut\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf -9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:pale\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf -6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:rusty\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf -3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:snowy\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf -1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:spotted\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf 1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:striped\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:wolf 3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:woods\",Owner:[I;0,0,0,1],CollarColor:3b}",
+    "summon minecraft:rabbit 6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,RabbitType:0}",
+    "summon minecraft:rabbit 9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,RabbitType:1}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
