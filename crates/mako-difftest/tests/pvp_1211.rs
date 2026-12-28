@@ -84,7 +84,6 @@ const SETS: &[&str] = &[
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
 const ESCAPE: i32 = 256;
-const FIRST_FREE_STATE: usize = 4000;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
