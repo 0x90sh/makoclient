@@ -20,7 +20,8 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::entities::serverbound::{
     CloseContainer, ContainerClick, PlayerAction, UseItemOn,
 };
-use mako_protocol::v774::hud::clientbound::{BlockEvent, Sound, SoundHolder};
+use mako_protocol::v774::hud::SoundHolder;
+use mako_protocol::v774::hud::clientbound::{BlockEvent, Sound};
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
