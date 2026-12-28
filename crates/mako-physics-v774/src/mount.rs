@@ -44,7 +44,8 @@ const NAUTILUS_LAND: f32 = 0.02;
 /// Its dash along the rider's look with a full charge, in water and out of it.
 const NAUTILUS_DASH: f32 = 1.2;
 const NAUTILUS_LAND_DASH: f32 = 0.5;
-/// Ticks until it can dash again (Minecraft Wiki, "Nautilus": 2 seconds).
+/// Ticks until it can dash again (`nautilus_rest`: with 40 the charge bar and all six commands
+/// come out as recorded, with 39 and 41 they do not; the Minecraft Wiki says 2 seconds).
 pub const NAUTILUS_DASH_TICKS: u32 = 40;
 /// The share of the way to the rider's yaw that it turns in a tick.
 const NAUTILUS_TURN: f32 = 0.5;
@@ -425,7 +426,13 @@ impl Mount {
         if self.kind == MountKind::Horse {
             self.rear.jump();
         }
-        let power = power.max(0);
+        // A camel's dash has a lower end, a nautilus' has none: let go one tick after the rest it
+        // gets a power of -80 and hardly moves (`nautilus_rest`, tick 206).
+        let power = if self.kind == MountKind::Nautilus {
+            power
+        } else {
+            power.max(0)
+        };
         self.pending_jump = if power >= 90 {
             1.0
         } else {
