@@ -659,7 +659,7 @@ fn swing_of(name: &str, thrown_item: &str, swings: bool) -> Result {
     // The tick of the packet has swinging true and anim 0; then anim = k / 6 for k = 1 to 5, and
     // the swing is over after the sixth.
     let mut swing = Swing::default();
-    swing.trigger();
+    swing.trigger(None);
     for (k, tick) in ticks[used..used + 8].iter().enumerate() {
         let own = &tick["own_swing"];
         let anim = f32_bits(&own["anim"])?;
