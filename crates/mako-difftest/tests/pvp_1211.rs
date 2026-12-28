@@ -1065,8 +1065,9 @@ struct Replay<'a> {
     freezes: Vec<(usize, bool)>,
 }
 
-/// When `/tick freeze` and `/tick unfreeze` reach the client: the recorder doesn't write their
-/// packets down. Everything else a command does arrives with the tick after it.
+/// When `/tick freeze` and `/tick unfreeze` reach the client: the ticks of these traces hold no
+/// packet for them. Runs 52300922664, 52302366612, 52306916348 and 52309040229 also list what
+/// arrives: each packet in the tick of its command, so the next tick handles it.
 fn freezes(scenario: &Value) -> Vec<(usize, bool)> {
     let mut out = Vec::new();
     for event in scenario["events"].as_array().into_iter().flatten() {
