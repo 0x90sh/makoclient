@@ -1,0 +1,520 @@
+//! The textures of the passive mobs and the vehicles on the entity sheet, from the jar with the resource
+//! packs on top. A pack may have them in any size, each in another. They lie on the sheet as fine as the
+//! pack has them while there is room, and coarser when many are in view, but never coarser than the
+//! game's own: in that size all of them have room at once, so a pack takes no mob its body.
+
+use mako_assets::{Image, decode_png};
+use mako_render::v774::{
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
+};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::dragon_slot;
+use crate::v774_game::sheet::Area;
+use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool, Upload};
+
+type Read<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub slot: u16,
+    /// Where the texture starts inside its cell, in texels; before it for the dragon's eyes, of
+    /// which only a part is loaded.
+    pub shift: [i32; 2],
+    pub size: [u32; 2],
+}
+
+/// The dragon's texture has cells of its own, which dragon heads use too.
+pub fn fixed_placement(path: &str) -> Option<Placement> {
+    (path == DRAGON_TEXTURE).then(|| Placement {
+        slot: dragon_slot(),
+        shift: [0, 0],
+        size: DRAGON_TEX_SIZE,
+    })
+}
+
+/// The dragon's texture and the one whose alpha says when each of its texels goes.
+struct Dissolving {
+    skin: Image,
+    order: Image,
+}
+
+/// Stands for the dragon's texture with holes.
+pub const DISSOLVED: &str = "dissolved dragon";
+/// How long a dragon dies, in ticks: a texel is gone once its alpha in `dragon_exploding.png` is
+/// under the share of this that has passed. Drawn over two real frames with every other limit, 62
+/// and 126 of 255 fit best at 48.8 and 98.7 ticks (`1.21.11-shots-newmobs/dragon_die`).
+const DYING_TICKS: f32 = 200.0;
+
+/// How many textures are read in a frame, near mobs first, so that a zoo that comes into view does not
+/// stop the game.
+const LOADS: usize = 16;
+/// No more are read in a frame once they have this many texels together.
+const TEXELS: u64 = 1024 * 512;
+/// A picture with more texels is read once, as coarse as the game's own, and not again for another size.
+const ONCE: u64 = 1024 * 1024;
+/// Textures with a longer side are drawn at a half, a third and so on of their size.
+const LARGEST: u32 = 256;
+/// A finer texture moves out for one that is at least this much nearer, as a square of the distance.
+const NEARER: u32 = 4;
+/// A texture that was in view this many frames ago makes room for a finer one.
+const IDLE: u64 = 200;
+
+/// What is known of a texture since it was first read.
+#[derive(Debug, Clone, Copy)]
+struct Known {
+    file: [u32; 2],
+    /// The size it has in the game's own files.
+    own: [u32; 2],
+    /// It lies on the sheet at one part in this many of the file's size.
+    times: u32,
+}
+
+impl Known {
+    fn new(path: &str, file: [u32; 2], own: [u32; 2]) -> Self {
+        let mut known = Self {
+            file,
+            own: if path == DRAGON_EYES { file } else { own },
+            times: file[0].max(file[1]).div_ceil(LARGEST),
+        };
+        if known.is_huge() {
+            while known.is_finer() {
+                known.times *= 2;
+            }
+        }
+        known
+    }
+
+    fn at(&self, times: u32) -> [u32; 2] {
+        self.file.map(|side| (side / times).max(1))
+    }
+
+    fn size(&self) -> [u32; 2] {
+        self.at(self.times)
+    }
+
+    fn is_huge(&self) -> bool {
+        texels(self.file) > ONCE
+    }
+
+    /// Finer than the game's own, so that it may be drawn coarser.
+    fn is_finer(&self) -> bool {
+        self.size()
+            .iter()
+            .zip(self.own)
+            .any(|(&side, own)| side > own)
+    }
+
+    /// Coarser than the pack has it, and could be finer.
+    fn is_coarse(&self) -> bool {
+        !self.is_huge() && self.times / 2 >= self.file[0].max(self.file[1]).div_ceil(LARGEST)
+    }
+}
+
+fn texels([width, height]: [u32; 2]) -> u64 {
+    u64::from(width) * u64::from(height)
+}
+
+pub struct Textures {
+    pool: SheetPool,
+    known: FxHashMap<&'static str, Known>,
+    dissolving: Option<Dissolving>,
+    /// How much of the dragon that lies on the sheet is gone, of 255.
+    dissolved: u8,
+    /// The nearest dying dragon of this frame: how near, and how much of it is gone.
+    dying: Option<(u32, u8)>,
+    failed: FxHashSet<&'static str>,
+    /// What this frame shows and is not on the sheet: how near it is and the size of the game's own.
+    missing: FxHashMap<&'static str, (u32, [u32; 2])>,
+    uploads: Vec<Upload>,
+    /// Texels and pictures read in this frame.
+    read: (u64, usize),
+}
+
+impl Default for Textures {
+    fn default() -> Self {
+        Self {
+            pool: SheetPool::new(Area::Pool.start(), POOL_CELLS),
+            known: FxHashMap::default(),
+            dissolving: None,
+            dissolved: 0,
+            dying: None,
+            failed: FxHashSet::default(),
+            missing: FxHashMap::default(),
+            uploads: Vec::new(),
+            read: (0, 0),
+        }
+    }
+}
+
+impl Textures {
+    pub fn begin(&mut self) {
+        self.pool.begin();
+        self.dying = None;
+        self.read = (0, 0);
+    }
+
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
+        self.uploads.drain(..)
+    }
+
+    pub fn get(&self, path: &'static str) -> Option<Placement> {
+        fixed_placement(path).or_else(|| {
+            let place = self.pool.get(path)?;
+            let mut shift = place.shift.map(|v| v as i32);
+            let mut size = place.size;
+            if path == DRAGON_EYES {
+                shift = [0, 1].map(|i| shift[i] - DRAGON_EYES_AT[i] as i32);
+                size = DRAGON_TEX_SIZE;
+            }
+            let slot = place.slot;
+            Some(Placement { slot, shift, size })
+        })
+    }
+
+    /// Keeps `path` on the sheet, or remembers that it is missing there. `own` is the size of the game's
+    /// own texture.
+    pub fn want(&mut self, path: &'static str, own: [u32; 2], rank: u32) {
+        let done = fixed_placement(path).is_some() || self.failed.contains(path);
+        if !done && !self.pool.touch(path, rank) {
+            let nearest = self.missing.entry(path).or_insert((rank, own));
+            nearest.0 = rank.min(nearest.0);
+        }
+    }
+
+    /// Asks for the dragon's texture as it is `age` ticks into its death. All dying dragons share the one
+    /// of the nearest.
+    pub fn want_dissolved(&mut self, age: f32, rank: u32) {
+        let gone = ((age / DYING_TICKS).clamp(0.0, 1.0) * 255.0) as u8;
+        if self.dying.is_none_or(|(nearest, _)| rank < nearest) {
+            self.dying = Some((rank, gone));
+        }
+    }
+
+    /// Loads what is missing and brings the sizes into line with the room there is. Call it once all that
+    /// this frame shows was asked for.
+    pub fn load(&mut self, read: &mut Read<'_>) {
+        self.dissolve(read);
+        if !self.missing.is_empty() {
+            let mut missing: Vec<_> = self.missing.drain().collect();
+            missing.sort_unstable_by_key(|&(path, (rank, _))| (rank, path));
+            for (path, (rank, own)) in missing {
+                if self.read.1 >= LOADS || self.read.0 >= TEXELS {
+                    return;
+                }
+                self.load_one(path, own, rank, read);
+            }
+        } else if self.read.1 == 0 {
+            self.refine(read);
+        }
+    }
+
+    fn load_one(&mut self, path: &'static str, own: [u32; 2], rank: u32, read: &mut Read<'_>) {
+        let mut picture = None;
+        if !self.known.contains_key(path) {
+            let Some(image) = self.open(path, read) else {
+                return;
+            };
+            let known = Known::new(path, [image.width, image.height], own);
+            self.known.insert(path, known);
+            picture = Some(image);
+        }
+        if let Some(known) = self.known.get_mut(path) {
+            *known = Known::new(path, known.file, known.own);
+        }
+        // As fine as there is room without taking it from what is in view.
+        let at = loop {
+            let Some(known) = self.known.get_mut(path) else {
+                return;
+            };
+            if let Some(at) = self.pool.insert_beside(path, known.size(), rank, 0) {
+                break Some(at);
+            }
+            if !known.is_finer() {
+                break None;
+            }
+            known.times *= 2;
+        };
+        let at = at.or_else(|| self.make_room(path, rank, read));
+        // Without room the texture is not read again in every frame.
+        let Some(at) = at else {
+            return;
+        };
+        let Some(image) = picture.or_else(|| self.open(path, read)) else {
+            self.pool.remove(path);
+            return;
+        };
+        self.upload(path, &image, at);
+    }
+
+    /// Room for a texture that is as coarse as it may be: the farthest finer ones get coarser, and if that
+    /// is not enough, what is farther away goes.
+    fn make_room(
+        &mut self,
+        path: &'static str,
+        rank: u32,
+        read: &mut Read<'_>,
+    ) -> Option<[u32; 2]> {
+        let size = self.known.get(path)?.size();
+        while self.read.0 < TEXELS {
+            let Some((finer, _)) = self.farthest_finer() else {
+                break;
+            };
+            self.coarsen(finer, read);
+            if let Some(at) = self.pool.insert_beside(path, size, rank, 0) {
+                return Some(at);
+            }
+        }
+        self.pool.insert(path, size, rank)
+    }
+
+    /// The texture in view that is finer than the game's own and whose user is the farthest away.
+    fn farthest_finer(&self) -> Option<(&'static str, u32)> {
+        self.known
+            .iter()
+            .filter(|(_, known)| known.is_finer() && !known.is_huge())
+            .filter_map(|(&path, _)| Some((path, self.pool.rank(path)?)))
+            .max_by_key(|&(path, rank)| (rank, path))
+    }
+
+    /// Half the size, and a place among the small ones: what it leaves is room for a large one.
+    fn coarsen(&mut self, path: &'static str, read: &mut Read<'_>) {
+        let (Some(known), Some(rank)) = (self.known.get_mut(path), self.pool.rank(path)) else {
+            return;
+        };
+        known.times *= 2;
+        let at = self.pool.insert_beside(path, known.size(), rank, 0);
+        if let (Some(at), Some(image)) = (at, self.open(path, read)) {
+            self.upload(path, &image, at);
+        } else {
+            self.pool.remove(path);
+        }
+    }
+
+    /// Once nothing is missing: those that are coarser than the pack has them get finer, the nearest first,
+    /// if there is room or one that is much farther away can give it. One change a frame.
+    fn refine(&mut self, read: &mut Read<'_>) {
+        let mut coarse: Vec<_> = self
+            .known
+            .iter()
+            .filter(|(_, known)| known.is_coarse())
+            .filter_map(|(&path, known)| Some((self.pool.rank(path)?, path, known.times / 2)))
+            .collect();
+        coarse.sort_unstable();
+        let mut waiting = u32::MAX;
+        for (rank, path, times) in coarse {
+            // This one would only have to give the room back to a nearer one.
+            if rank / NEARER > waiting {
+                return;
+            }
+            let Some(size) = self.known.get(path).map(|known| known.at(times)) else {
+                continue;
+            };
+            if let Some(at) = self.pool.insert_beside(path, size, rank, IDLE) {
+                if let Some(known) = self.known.get_mut(path) {
+                    known.times = times;
+                }
+                match self.open(path, read) {
+                    Some(image) => self.upload(path, &image, at),
+                    None => self.pool.remove(path),
+                }
+                return;
+            }
+            if let Some((finer, far)) = self.farthest_finer()
+                && far / NEARER > rank
+            {
+                self.coarsen(finer, read);
+                return;
+            }
+            waiting = waiting.min(rank);
+        }
+    }
+
+    fn open(&mut self, path: &'static str, read: &mut Read<'_>) -> Option<Image> {
+        let image = open(path, read);
+        self.read.1 += 1;
+        match &image {
+            Some(image) => self.read.0 += texels([image.width, image.height]),
+            None => {
+                self.failed.insert(path);
+            }
+        }
+        image
+    }
+
+    fn upload(&mut self, path: &'static str, image: &Image, at: [u32; 2]) {
+        let times = self.known.get(path).map_or(1, |known| known.times);
+        self.uploads.push((at, shrunk(image, times)));
+    }
+
+    /// Puts the dragon's texture without the texels that are gone on the sheet, once a frame.
+    fn dissolve(&mut self, read: &mut Read<'_>) {
+        let Some((rank, gone)) = self.dying else {
+            return;
+        };
+        let held = self.pool.touch(DISSOLVED, rank);
+        if held && self.dissolved == gone || self.failed.contains(DISSOLVED) {
+            return;
+        }
+        if self.dissolving.is_none() {
+            let mut load = |path| {
+                decode_png(&read(path)?)
+                    .ok()
+                    .map(|image| fitted(image, DRAGON_TEX_SIZE))
+            };
+            let (Some(skin), Some(order)) = (load(DRAGON_TEXTURE), load(DRAGON_DISSOLVE)) else {
+                self.failed.insert(DISSOLVED);
+                return;
+            };
+            self.dissolving = Some(Dissolving { skin, order });
+        }
+        let Some(Dissolving { skin, order }) = &self.dissolving else {
+            return;
+        };
+        let Some(at) = self.pool.insert(DISSOLVED, DRAGON_TEX_SIZE, rank) else {
+            return;
+        };
+        let mut left = skin.clone();
+        let (texels, _) = left.rgba.as_chunks_mut::<4>();
+        let (orders, _) = order.rgba.as_chunks::<4>();
+        for (texel, order) in texels.iter_mut().zip(orders) {
+            if order[3] < gone {
+                texel[3] = 0;
+            }
+        }
+        self.uploads.push((at, left));
+        self.dissolved = gone;
+    }
+}
+
+/// The picture at `path` as it is in the file, or the part of it that is drawn.
+fn open(path: &str, read: &mut Read<'_>) -> Option<Image> {
+    let image = decode_png(&read(path)?).ok()?;
+    if path == DRAGON_EYES {
+        let [x, y] = DRAGON_EYES_AT;
+        return Some(crop(&fitted(image, DRAGON_TEX_SIZE), x, y, 128, 128));
+    }
+    (image.width > 0 && image.height > 0).then_some(image)
+}
+
+/// `image` at another size, each texel from the one its middle lies on.
+fn fitted(image: Image, [width, height]: [u32; 2]) -> Image {
+    if [image.width, image.height] == [width, height] {
+        return image;
+    }
+    sampled(&image, [width, height], |x, y| {
+        [
+            (2 * x + 1) * image.width / (2 * width),
+            (2 * y + 1) * image.height / (2 * height),
+        ]
+    })
+}
+
+/// The middle one of every `times` texels of every `times`-th row.
+fn shrunk(image: &Image, times: u32) -> Image {
+    let size = [image.width, image.height].map(|side| (side / times).max(1));
+    let middle = |at: u32, side: u32| (at * times + times / 2).min(side - 1);
+    sampled(image, size, |x, y| {
+        [middle(x, image.width), middle(y, image.height)]
+    })
+}
+
+fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
+    sampled(image, [w, h], |column, row| [x + column, y + row])
+}
+
+fn sampled(image: &Image, [width, height]: [u32; 2], from: impl Fn(u32, u32) -> [u32; 2]) -> Image {
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let [x, y] = from(x, y);
+            let at = ((y * image.width + x) * 4) as usize;
+            rgba.extend_from_slice(&image.rgba[at..at + 4]);
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(side: u32) -> Vec<u8> {
+        let rgba = (0..side * side)
+            .flat_map(|i| [(i % side) as u8, 0, 0, 255])
+            .collect();
+        let image = Image {
+            width: side,
+            height: side,
+            rgba,
+        };
+        mako_assets::encode_png(&image).unwrap()
+    }
+
+    #[test]
+    fn a_texture_is_read_once_and_a_large_one_shrunk() {
+        let mut reads = 0;
+        let mut textures = Textures::default();
+        for _ in 0..3 {
+            textures.begin();
+            for (rank, path) in ["cow", "large", "none", "cow"].into_iter().enumerate() {
+                textures.want(path, [64, 64], rank as u32);
+            }
+            textures.load(&mut |path| {
+                reads += 1;
+                match path {
+                    "none" => None,
+                    "large" => Some(png(512)),
+                    _ => Some(png(64)),
+                }
+            });
+        }
+        assert_eq!(reads, 3);
+        assert_eq!(textures.get("cow").unwrap().size, [64, 64]);
+        assert_eq!(textures.get("large").unwrap().size, [256, 256]);
+        assert!(textures.get("none").is_none());
+        let (_, large) = &textures.uploads[1];
+        assert_eq!([large.rgba[4], large.rgba[8]], [3, 5]);
+    }
+
+    /// A picture that takes long to read is read once, however much room there is.
+    #[test]
+    fn a_huge_picture_is_taken_as_coarse_as_the_games_own() {
+        let mut reads = 0;
+        let mut textures = Textures::default();
+        for _ in 0..5 {
+            textures.begin();
+            textures.want("huge", [64, 64], 0);
+            textures.load(&mut |_| {
+                reads += 1;
+                Some(png(1100))
+            });
+        }
+        assert_eq!(reads, 1);
+        let [width, _] = textures.get("huge").unwrap().size;
+        assert!((32..=64).contains(&width), "{width}");
+    }
+
+    #[test]
+    fn dying_dragons_share_the_picture_of_the_nearest() {
+        let mut textures = Textures::default();
+        for frame in 0..3 {
+            textures.begin();
+            for dragon in 0..100u16 {
+                let near = u32::from(dragon.abs_diff(40));
+                textures.want_dissolved(f32::from(dragon) + frame as f32, 500 + near);
+            }
+            textures.load(&mut |_| Some(png(256)));
+            assert!(textures.drain_uploads().count() <= 1);
+            assert_eq!(
+                textures.dissolved,
+                ((40.0 + frame as f32) / DYING_TICKS * 255.0) as u8
+            );
+        }
+        assert!(textures.get(DISSOLVED).is_some());
+    }
+}

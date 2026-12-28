@@ -36,7 +36,7 @@ impl<'a> Rig<'a> {
         }
     }
 
-    fn with(&mut self, name: &str, act: impl FnOnce(&mut Joint)) {
+    pub(super) fn with(&mut self, name: &str, act: impl FnOnce(&mut Joint)) {
         if let Some(i) = self.parts.iter().position(|part| part.name == name)
             && let Some(joint) = self.joints.get_mut(i)
         {

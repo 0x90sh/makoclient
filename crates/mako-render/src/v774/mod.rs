@@ -11,6 +11,7 @@ pub mod end_crystal;
 pub mod end_flash;
 pub mod entities;
 mod entity_boxes;
+pub mod farm_animals;
 pub mod fishing;
 pub mod flames;
 pub mod fog;

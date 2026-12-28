@@ -14,8 +14,12 @@ use serde_json::Value;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 /// Our parts the real model draws in another way (blocks, equipment) or as part of another part.
-const OURS_ONLY: [&str; 15] = [
+const OURS_ONLY: [&str; 19] = [
     "none",
+    "common_",
+    "cold_",
+    "warm_",
+    "wool_",
     "saddle",
     "saddle_top",
     "blanket",

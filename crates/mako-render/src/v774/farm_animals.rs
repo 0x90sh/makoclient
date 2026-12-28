@@ -1,0 +1,248 @@
+//! Cows, chickens, sheep and shulkers: what their colour and kind changes. The boxes have the sizes of the
+//! textures' nets. Where the horns, coats, the crest and the tail feathers sit was searched with pictures of
+//! the real client from eight sides (`1.21.11-shots-kinds`, oracle run 52193586833); the joints are
+//! recorded (`1.21.11-shots-zoo`, oracle run 52192576991).
+
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use super::animal_poses::Rig;
+use super::mob_models::MobPose;
+use super::passive_models::{
+    BASE, DECOR, LEG_SWING, Layer, Layers, Look, PModel, PPart, STATE_A, STATE_B, dye, model, pp,
+};
+use super::young;
+use crate::mob_parts::{Cube, c};
+
+macro_rules! tex {
+    ($p:literal) => {
+        concat!("assets/minecraft/textures/entity/", $p)
+    };
+}
+
+/// What only a cow or chicken from a cold place has, and one from a warm place; `DECOR` holds what only
+/// the common cow has.
+const COLD: u8 = STATE_A;
+const WARM: u8 = STATE_B;
+
+const LONG_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
+
+const COW_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0])];
+const COW_BODY: [Cube; 2] = [
+    c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
+    c([52.0, 0.0], [-2.0, 2.0, -8.0], [4.0, 6.0, 1.0]),
+];
+const COW_HORNS: [Cube; 3] = [
+    c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
+    c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
+    c([1.0, 33.0], [-3.0, 1.0, -7.0], [6.0, 3.0, 1.0]),
+];
+const COLD_COW_MUZZLE: [Cube; 1] = [c([9.0, 33.0], [-3.0, 1.0, -7.0], [6.0, 3.0, 1.0])];
+const COLD_COW_HORN_L: [Cube; 1] = [c([0.0, 40.0], [-1.5, -3.0, -0.5], [2.0, 6.0, 2.0])];
+const COLD_COW_HORN_R: [Cube; 1] = [c([0.0, 32.0], [-1.5, -4.5, -0.5], [2.0, 6.0, 2.0])];
+const COLD_COW_COAT: [Cube; 1] =
+    [c([20.0, 32.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]).grow(0.5)];
+const WARM_COW_HORNS: [Cube; 5] = [
+    c([1.0, 33.0], [-3.0, 1.0, -7.0], [6.0, 3.0, 1.0]),
+    c([27.0, 0.0], [-8.0, -3.0, -5.0], [4.0, 2.0, 2.0]),
+    c([39.0, 0.0], [-8.0, -5.0, -5.0], [2.0, 2.0, 2.0]),
+    c([27.0, 0.0], [4.0, -3.0, -5.0], [4.0, 2.0, 2.0]).flip(),
+    c([39.0, 0.0], [6.0, -5.0, -5.0], [2.0, 2.0, 2.0]).flip(),
+];
+
+static COW_PARTS: [PPart; 12] = [
+    pp("head", &COW_HEAD, [0.0, 4.0, -8.0]).look(),
+    pp("body", &COW_BODY, [0.0, 5.0, 2.0]).rot(FRAC_PI_2, 0.0, 0.0),
+    pp("right_hind_leg", &LONG_LEG, [-4.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
+    pp("left_hind_leg", &LONG_LEG, [4.0, 12.0, 7.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &LONG_LEG, [-4.0, 12.0, -5.0]).limb(PI, LEG_SWING),
+    pp("left_front_leg", &LONG_LEG, [4.0, 12.0, -5.0]).limb(0.0, LEG_SWING),
+    pp("common_horns", &COW_HORNS, [0.0; 3]).of(0).mask(DECOR),
+    pp("cold_muzzle", &COLD_COW_MUZZLE, [0.0; 3])
+        .of(0)
+        .mask(COLD),
+    pp("cold_left_horn", &COLD_COW_HORN_L, [5.5, -2.5, -5.0])
+        .rot(FRAC_PI_2, 0.0, 0.0)
+        .of(0)
+        .mask(COLD),
+    pp("cold_right_horn", &COLD_COW_HORN_R, [-4.5, -2.5, -3.5])
+        .rot(FRAC_PI_2, 0.0, 0.0)
+        .of(0)
+        .mask(COLD),
+    pp("cold_coat", &COLD_COW_COAT, [0.0; 3]).of(1).mask(COLD),
+    pp("warm_horns", &WARM_COW_HORNS, [0.0; 3]).of(0).mask(WARM),
+];
+
+fn cow_layers(look: &Look, out: &mut Layers) {
+    let (path, own) = match look.variant {
+        0 => (tex!("cow/cold_cow.png"), COLD),
+        2 => (tex!("cow/warm_cow.png"), WARM),
+        _ => (tex!("cow/temperate_cow.png"), DECOR),
+    };
+    out.push(Layer::base(path, [64, 64]).on(BASE | own, 0.0));
+}
+
+const CHICKEN_HEAD: [Cube; 1] = [c([0.0, 0.0], [-2.0, -6.0, -2.0], [4.0, 6.0, 3.0])];
+const CHICKEN_BEAK: [Cube; 1] = [c([14.0, 0.0], [-2.0, -4.0, -4.0], [4.0, 2.0, 2.0])];
+const CHICKEN_WATTLE: [Cube; 1] = [c([14.0, 4.0], [-1.0, -2.0, -3.0], [2.0, 2.0, 2.0])];
+const CHICKEN_BODY: [Cube; 1] = [c([0.0, 9.0], [-3.0, -4.0, -3.0], [6.0, 8.0, 6.0])];
+const CHICKEN_LEG: [Cube; 1] = [c([26.0, 0.0], [-1.0, 0.0, -3.0], [3.0, 5.0, 3.0])];
+const CHICKEN_WING_R: [Cube; 1] = [c([24.0, 13.0], [0.0, 0.0, -3.0], [1.0, 4.0, 6.0])];
+const CHICKEN_WING_L: [Cube; 1] = [c([24.0, 13.0], [-1.0, 0.0, -3.0], [1.0, 4.0, 6.0])];
+const COLD_CHICKEN_CREST: [Cube; 1] = [c([44.0, 0.0], [-3.0, -7.0, -2.0], [6.0, 3.0, 4.0])];
+const COLD_CHICKEN_TAIL: [Cube; 1] = [c([38.0, 9.0], [0.0, 3.0, -1.0], [0.0, 3.0, 5.0])];
+
+static CHICKEN_PARTS: [PPart; 10] = [
+    pp("head", &CHICKEN_HEAD, [0.0, 15.0, -4.0]).look(),
+    pp("body", &CHICKEN_BODY, [0.0, 16.0, 0.0]).rot(FRAC_PI_2, 0.0, 0.0),
+    pp("beak", &CHICKEN_BEAK, [0.0; 3]).of(0),
+    pp("red_thing", &CHICKEN_WATTLE, [0.0; 3]).of(0),
+    pp("right_leg", &CHICKEN_LEG, [-2.0, 19.0, 1.0]).limb(0.0, LEG_SWING),
+    pp("left_leg", &CHICKEN_LEG, [1.0, 19.0, 1.0]).limb(PI, LEG_SWING),
+    pp("right_wing", &CHICKEN_WING_R, [-4.0, 13.0, 0.0]),
+    pp("left_wing", &CHICKEN_WING_L, [4.0, 13.0, 0.0]),
+    pp("cold_crest", &COLD_CHICKEN_CREST, [0.0; 3])
+        .of(0)
+        .mask(COLD),
+    pp("cold_tail", &COLD_CHICKEN_TAIL, [0.0; 3])
+        .of(1)
+        .mask(COLD),
+];
+
+fn chicken_layers(look: &Look, out: &mut Layers) {
+    let (path, own) = match look.variant {
+        0 => (tex!("chicken/cold_chicken.png"), COLD),
+        2 => (tex!("chicken/warm_chicken.png"), 0),
+        _ => (tex!("chicken/temperate_chicken.png"), 0),
+    };
+    out.push(Layer::base(path, [64, 32]).on(BASE | own, 0.0));
+}
+
+fn chicken(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
+    if !pose.on_ground {
+        let flap = (pose.age * 0.9).sin() + 1.0;
+        rig.with("right_wing", |j| j.angles.z = flap);
+        rig.with("left_wing", |j| j.angles.z = -flap);
+    }
+}
+
+const SHEEP_HEAD: [Cube; 1] = [c([0.0, 0.0], [-3.0, -4.0, -6.0], [6.0, 6.0, 8.0])];
+const SHEEP_BODY: [Cube; 1] = [c([28.0, 8.0], [-4.0, -10.0, -7.0], [8.0, 16.0, 6.0])];
+const WOOL_HEAD: [Cube; 1] = [c([0.0, 0.0], [-3.0, -4.0, -4.0], [6.0, 6.0, 6.0]).grow(0.6)];
+const WOOL_BODY: [Cube; 1] = [c([28.0, 8.0], [-4.0, -10.0, -7.0], [8.0, 16.0, 6.0]).grow(1.75)];
+const WOOL_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0]).grow(0.5)];
+
+static SHEEP_PARTS: [PPart; 12] = [
+    pp("head", &SHEEP_HEAD, [0.0, 6.0, -8.0]).look(),
+    pp("body", &SHEEP_BODY, [0.0, 5.0, 2.0]).rot(FRAC_PI_2, 0.0, 0.0),
+    pp("right_hind_leg", &LONG_LEG, [-3.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
+    pp("left_hind_leg", &LONG_LEG, [3.0, 12.0, 7.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &LONG_LEG, [-3.0, 12.0, -5.0]).limb(PI, LEG_SWING),
+    pp("left_front_leg", &LONG_LEG, [3.0, 12.0, -5.0]).limb(0.0, LEG_SWING),
+    pp("wool_head", &WOOL_HEAD, [0.0; 3]).of(0).mask(DECOR),
+    pp("wool_body", &WOOL_BODY, [0.0; 3]).of(1).mask(DECOR),
+    pp("wool_right_hind_leg", &WOOL_LEG, [0.0; 3])
+        .of(2)
+        .mask(DECOR),
+    pp("wool_left_hind_leg", &WOOL_LEG, [0.0; 3])
+        .of(3)
+        .mask(DECOR),
+    pp("wool_right_front_leg", &WOOL_LEG, [0.0; 3])
+        .of(4)
+        .mask(DECOR),
+    pp("wool_left_front_leg", &WOOL_LEG, [0.0; 3])
+        .of(5)
+        .mask(DECOR),
+];
+
+/// The colour of a sheep's wool: three quarters of the dye's, and 230 of 255 for white. Measured on sheep of
+/// all sixteen colours against our own without a colour, pixel by pixel.
+pub fn wool(colour: u8) -> [f32; 3] {
+    match colour & 15 {
+        0 => [230.0 / 255.0; 3],
+        colour => dye(colour as i8).map(|c| c * 0.75),
+    }
+}
+
+/// The wool of a sheep named `jeb_` that is `age` ticks old: from one colour to the next in 25 ticks. Fitted
+/// to 34 pictures over 166 ticks (`1.21.11-shots-kinds/jeb`, oracle run 52193586833).
+pub fn rainbow_wool(age: f32) -> [f32; 3] {
+    const TICKS: f32 = 25.0;
+    let step = (age.max(0.0) / TICKS) % 16.0;
+    let (from, to) = (wool(step as u8), wool(step as u8 + 1));
+    let share = step.fract();
+    [0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * share)
+}
+
+fn sheep_layers(look: &Look, out: &mut Layers) {
+    let size = [64, 32];
+    out.push(Layer::base(tex!("sheep/sheep.png"), size));
+    if look.wool != wool(0) {
+        out.push(Layer::base(tex!("sheep/sheep_wool_undercoat.png"), size).tinted(look.wool));
+    }
+    if !look.flag {
+        out.push(
+            Layer::base(tex!("sheep/sheep_wool.png"), size)
+                .on(DECOR, 0.0)
+                .tinted(look.wool),
+        );
+    }
+}
+
+const SHULKER_LID: [Cube; 1] = [c([0.0, 0.0], [-8.0, -16.0, -8.0], [16.0, 12.0, 16.0])];
+const SHULKER_BASE: [Cube; 1] = [c([0.0, 28.0], [-8.0, -8.0, -8.0], [16.0, 8.0, 16.0])];
+const SHULKER_HEAD: [Cube; 1] = [c([0.0, 52.0], [-3.0, 0.0, -3.0], [6.0, 6.0, 6.0])];
+
+static SHULKER_PARTS: [PPart; 3] = [
+    // Lid and base share their planes where they overlap, and what is drawn last stays: the base, as in
+    // the real client.
+    pp("lid", &SHULKER_LID, [0.0, 24.0, 0.0]),
+    pp("base", &SHULKER_BASE, [0.0, 24.0, 0.0]),
+    pp("head", &SHULKER_HEAD, [0.0, 12.0, 0.0]).look(),
+];
+
+/// By dye, and without one.
+const SHULKER_TEXTURES: [&str; 17] = [
+    tex!("shulker/shulker_white.png"),
+    tex!("shulker/shulker_orange.png"),
+    tex!("shulker/shulker_magenta.png"),
+    tex!("shulker/shulker_light_blue.png"),
+    tex!("shulker/shulker_yellow.png"),
+    tex!("shulker/shulker_lime.png"),
+    tex!("shulker/shulker_pink.png"),
+    tex!("shulker/shulker_gray.png"),
+    tex!("shulker/shulker_light_gray.png"),
+    tex!("shulker/shulker_cyan.png"),
+    tex!("shulker/shulker_purple.png"),
+    tex!("shulker/shulker_blue.png"),
+    tex!("shulker/shulker_brown.png"),
+    tex!("shulker/shulker_green.png"),
+    tex!("shulker/shulker_red.png"),
+    tex!("shulker/shulker_black.png"),
+    tex!("shulker/shulker.png"),
+];
+
+fn shulker_layers(look: &Look, out: &mut Layers) {
+    let path = SHULKER_TEXTURES[usize::from(look.variant).min(16)];
+    out.push(Layer::base(path, [64, 64]));
+}
+
+pub static FARM_MODELS: &[PModel] = &[
+    model("minecraft:cow", 1.0, &COW_PARTS, cow_layers, 0.7).with_young(&young::COW),
+    model(
+        "minecraft:chicken",
+        1.0,
+        &CHICKEN_PARTS,
+        chicken_layers,
+        0.3,
+    )
+    .with_young(&young::CHICKEN)
+    .acting(chicken),
+    model("minecraft:sheep", 1.0, &SHEEP_PARTS, sheep_layers, 0.7).with_young(&young::SHEEP),
+    model(
+        "minecraft:shulker",
+        1.0,
+        &SHULKER_PARTS,
+        shulker_layers,
+        0.0,
+    ),
+];

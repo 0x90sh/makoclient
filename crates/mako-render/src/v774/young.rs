@@ -109,6 +109,13 @@ pub static PANDA: Young = Young::new(
 );
 pub static GOAT: Young = Young::new(1.0, group(0.6, [0.0, 19.0, 1.0]), HALF);
 pub static MOOSHROOM: Young = Young::new(1.0, group(1.0, [0.0, 8.0, 6.0]), HALF);
+pub static COW: Young = Young::new(1.0, group(1.0, [0.0, 8.0, 6.0]), HALF);
+pub static SHEEP: Young = Young::new(1.0, group(1.0, [0.0, 8.0, 4.0]), HALF);
+pub static CHICKEN: Young = Young::new(
+    1.0,
+    group(1.0, [0.0, 5.0, 2.0]),
+    group(0.5025, [0.0, 24.0, 0.0]),
+);
 pub static PIG: Young = Young::new(1.0, group(1.0, [0.0, 4.0, 4.0]), HALF);
 pub static TURTLE: Young = Young::new(
     1.0,
