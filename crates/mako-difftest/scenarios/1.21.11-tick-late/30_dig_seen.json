@@ -1,0 +1,175 @@
+{
+ "name": "dig_seen",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "loose": true,
+ "frame_times": true,
+ "received_wire": true,
+ "wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "entity_state": true,
+ "harness_tick_clock": true,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    0,
+    5,
+    4
+   ],
+   "to": [
+    0,
+    5,
+    4
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 12,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d00"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d01"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d02"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d03"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d04"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d05"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d06"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d07"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d08"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d09"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d10"
+  },
+  {
+   "ticks": 4,
+   "keys": "L",
+   "screenshot": "d11"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "e0"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "e1"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "e2"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "e3"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "e4"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "e5"
+  }
+ ]
+}

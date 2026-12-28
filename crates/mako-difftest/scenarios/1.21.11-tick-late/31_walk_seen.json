@@ -1,0 +1,110 @@
+{
+ "name": "walk_seen",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "loose": true,
+ "frame_times": true,
+ "received_wire": true,
+ "wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "entity_state": true,
+ "harness_tick_clock": true,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 22,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "perspective": 1
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "w0"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "w1"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "w2"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "w3"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "f0"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "f1"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "f2"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "f4"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "f5"
+  }
+ ]
+}
