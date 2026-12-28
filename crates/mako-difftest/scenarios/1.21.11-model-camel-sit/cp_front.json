@@ -1,0 +1,157 @@
+{
+ "name": "cp_front",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 4.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    8,
+    2
+   ],
+   "to": [
+    16,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:camel -4 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,LastPoseTick:1L,Rotation:[160f,0f],Tags:[\"a\"]}",
+    "summon minecraft:camel_husk 0.5 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,LastPoseTick:1L,Rotation:[160f,0f],Tags:[\"b\"]}",
+    "summon minecraft:camel 4.5 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Age:-24000,LastPoseTick:1L,Rotation:[160f,0f],Tags:[\"c\"]}",
+    "summon minecraft:camel 9 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}},LastPoseTick:1L,Rotation:[160f,0f],Tags:[\"d\"]}"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "execute store result entity @e[tag=a,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=b,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=c,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=d,limit=1] LastPoseTick long -1 run time query gametime"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "execute store result entity @e[tag=a,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=b,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=c,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=d,limit=1] LastPoseTick long 1 run time query gametime"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "execute store result entity @e[tag=a,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=b,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=c,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=d,limit=1] LastPoseTick long -1 run time query gametime"
+   ]
+  },
+  {
+   "tick": 245,
+   "commands": [
+    "execute store result entity @e[tag=a,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=b,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=c,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=d,limit=1] LastPoseTick long 1 run time query gametime"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 68,
+   "keys": "",
+   "screenshot": "stand"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "down10"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "down20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "down30"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "sit"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "up10"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "up20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "up30"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "up40"
+  },
+  {
+   "ticks": 38,
+   "keys": "",
+   "screenshot": "stood"
+  },
+  {
+   "ticks": 72,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
