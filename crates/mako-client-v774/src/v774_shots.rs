@@ -43,8 +43,9 @@ use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
-    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
+    ArmorTrim, BannerPatternData, BannerPatternLayer, DataComponent, FilterableNbt,
+    FilterableString, PotionContents, RegistryHolder, Slot, TrimMaterialData, TrimPatternData,
+    WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
@@ -892,6 +893,52 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 }
 
 /// A potion by its name or `custom_color` and the dye of leather, from a command's item components.
+/// The components of a command that change the shape or the cloth of a special item: banner patterns,
+/// a shield's colour, a pot's sherds and a statue's pose.
+fn shape_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
+    let list = |key: &str| {
+        let (_, rest) = components.split_once(key)?;
+        let rest = rest.trim_start_matches(['"', ':', '=']);
+        rest.strip_prefix('[')?.split(']').next()
+    };
+    let quoted = |text: &str, key: &str| {
+        let rest = text.split_once(key)?.1.split('"').nth(1)?;
+        Some(rest.to_string())
+    };
+    let dye = |name: &str| {
+        let dyes = mako_render::v774::block_entities::DYE_NAMES;
+        dyes.iter().position(|dye| *dye == name).map(|at| at as i32)
+    };
+    let patterns = list("minecraft:banner_patterns").map(|list| {
+        let layers = list.split('}').filter_map(|layer| {
+            let pattern = quoted(layer, "pattern:")?;
+            Some(BannerPatternLayer {
+                pattern: RegistryHolder::Direct(BannerPatternData {
+                    asset_id: pattern,
+                    translation_key: String::new(),
+                }),
+                color: dye(&quoted(layer, "color:")?)?,
+            })
+        });
+        DataComponent::BannerPatterns(layers.collect())
+    });
+    let base = components
+        .split_once("minecraft:base_color")
+        .and_then(|(_, rest)| dye(rest.split('"').find(|part| dye(part).is_some())?))
+        .map(DataComponent::BaseColor);
+    let sherds = list("minecraft:pot_decorations").map(|list| {
+        let names = list.split('"').skip(1).step_by(2);
+        let ids = names.filter_map(|name| Some(Shots::item_slot(items, name, 1)?.item_id));
+        DataComponent::PotDecorations(ids.collect())
+    });
+    let pose = quoted(components, "copper_golem_pose")
+        .map(|pose| DataComponent::BlockState(vec![("copper_golem_pose".to_string(), pose)]));
+    [patterns, base, sherds, pose]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<DataComponent> {
     let number = |key: &str| {
         let (_, rest) = components.split_once(key)?;
@@ -3841,6 +3888,7 @@ impl Shots {
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));
+                stack.added.extend(shape_components(items, components));
                 for (id, .., tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
                         out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
@@ -4392,6 +4440,7 @@ impl Shots {
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));
+                stack.added.extend(shape_components(items, components));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
@@ -4881,6 +4930,7 @@ impl Shots {
                         }
                         slot.added
                             .extend(colour_components(item_text, &self.names.potions));
+                        slot.added.extend(shape_components(items, item_text));
                         // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
                         if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
                             let field = |key: &str| {
@@ -5034,6 +5084,7 @@ impl Shots {
                         Self::glint_override(&mut slot, line);
                         slot.added
                             .extend(colour_components(line, &self.names.potions));
+                        slot.added.extend(shape_components(items, line));
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -5095,6 +5146,7 @@ impl Shots {
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(shape_components(items, line));
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
                             let id: i32 = line[at + 19..]
                                 .chars()
@@ -5395,6 +5447,7 @@ impl Shots {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
                         if let Some(mut slot) = Self::item_slot(items, name, 1) {
                             Self::glint_override(&mut slot, line);
+                            slot.added.extend(shape_components(items, line));
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
