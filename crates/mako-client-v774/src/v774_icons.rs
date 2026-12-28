@@ -17,7 +17,7 @@ use mako_render::v774::block_entities::{
     worn_dragon_quads, worn_skull_quads,
 };
 use mako_render::v774::block_things::{
-    POT_FACING, POT_OPPOSITE, POT_TILE, conduit_shell_quads, pot_base_quads, pot_wall_quad,
+    POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
 };
 use mako_render::v774::{GlintSprites, MobQuad, SpritePlace, golem_statue};
 use serde_json::Value;
@@ -369,6 +369,16 @@ fn side_shade(normal: Vec3) -> f32 {
     (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.0, 1.0)
 }
 
+/// How lit a face of a model with `gui_light: front` is, from its normal in view space: a fit
+/// through the faces the real client shows of a banner, a shield and a pot in a slot (0.770; 0.925
+/// and 0.472; 0.797 and 0.612; run 52185731957). A pot's top has all the light.
+fn front_shade(normal: Vec3) -> f32 {
+    if normal[1] > 0.5 {
+        return 0.9875;
+    }
+    (0.37 - 0.131 * normal[0] + 0.077 * normal[1] + 0.592 * normal[2]).clamp(0.0, 1.0)
+}
+
 /// A textured parallelogram in icon pixels with a depth.
 struct Patch {
     origin: [f32; 3],
@@ -581,7 +591,7 @@ fn draw_elements(
             };
             let outward = normal_to_view(outward);
             let shade = if model.front_light {
-                1.0
+                front_shade(outward)
             } else {
                 side_shade(outward)
             };
@@ -638,15 +648,59 @@ fn draw_layers(
     drawn.then_some(())
 }
 
-/// A box of an entity model laid out like `ModelPart.Cube`: `offset` is the texture offset
-/// and `size` the box in pixels; faces are the six regions of its texture net.
-fn net_box(from: Vec3, to: Vec3, offset: [f32; 2], texture: &str) -> Value {
-    net_box_in(from, to, offset, texture, 64.0, false)
+/// A box of an entity model as chests and conduits have it, its net upside down: the sides stand
+/// on their heads, and the top and the underside begin at the south. All visible texels of the
+/// real icons of the chest, the ender chest, the copper chest and the conduit are the same (run
+/// 52185731957).
+fn hanging_box(
+    from: Vec3,
+    to: Vec3,
+    [u, v]: [f32; 2],
+    texture: &str,
+    (width, height): (f32, f32),
+) -> Value {
+    let ([x0, y0, z0], [x1, y1, z1]) = (from, to);
+    let (w, h, d) = (x1 - x0, y1 - y0, z1 - z0);
+    let (across, up) = ([w, 0.0, 0.0], [0.0, h, 0.0]);
+    let (back, forth) = ([0.0, 0.0, -d], [0.0, 0.0, d]);
+    // Where the texture's top left is, the steps along u and v, and the place in the net.
+    let faces = [
+        ("down", [x0, y0, z1], across, back, [u + d, v, w, d]),
+        ("up", [x0, y1, z1], across, back, [u + d + w, v, w, d]),
+        ("west", [x0, y0, z1], back, up, [u, v + d, d, h]),
+        ("north", [x0, y0, z0], across, up, [u + d, v + d, w, h]),
+        ("east", [x1, y0, z0], forth, up, [u + d + w, v + d, d, h]),
+        (
+            "south",
+            [x1, y0, z1],
+            [-w, 0.0, 0.0],
+            up,
+            [u + d + w + d, v + d, w, h],
+        ),
+    ];
+    let faces: serde_json::Map<String, Value> = faces
+        .into_iter()
+        .map(|(name, o, a, b, [u, v, w, h])| {
+            let face = serde_json::json!({
+                "texture": texture,
+                "uv": [
+                    u * 16.0 / width,
+                    v * 16.0 / height,
+                    (u + w) * 16.0 / width,
+                    (v + h) * 16.0 / height,
+                ],
+                "frame": [o[0], o[1], o[2], a[0], a[1], a[2], b[0], b[1], b[2]],
+            });
+            (name.to_string(), face)
+        })
+        .collect();
+    serde_json::json!({"from": from, "to": to, "faces": faces})
 }
 
-/// [`net_box`] for a texture `tex_height` pixels high; `turned` is a model drawn turned half a
-/// turn about its x axis (the shield's entity model is drawn upside down and back to front):
-/// north and south, up and down swap their regions.
+/// A box of an entity model laid out like `ModelPart.Cube` for a texture `tex_height` pixels high:
+/// `offset` is the texture offset, the faces are the six regions of its net. `turned` is a model
+/// drawn turned half a turn about its x axis (the shield's entity model is drawn upside down and
+/// back to front): north and south, up and down swap their regions.
 fn net_box_in(
     from: Vec3,
     to: Vec3,
@@ -775,7 +829,8 @@ fn bed_elements(texture: &str) -> Vec<Value> {
         ([50.0, 12.0], 13.0, 29.0),
     ] {
         let z = z + shift;
-        elements.push(net_box([x, 0.0, z], [x + 3.0, 3.0, z + 3.0], offset, t));
+        let to = [x + 3.0, 3.0, z + 3.0];
+        elements.push(net_box_in([x, 0.0, z], to, offset, t, 64.0, false));
     }
     // The slot shows the pillow at the far end.
     for element in &mut elements {
@@ -903,10 +958,11 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
     match kind {
         "chest" => {
             let t = named("entity/chest")?;
+            let size = (64.0, 64.0);
             Some(vec![
-                net_box([1.0, 0.0, 1.0], [15.0, 10.0, 15.0], [0.0, 19.0], &t),
-                net_box([1.0, 9.0, 1.0], [15.0, 14.0, 15.0], [0.0, 0.0], &t),
-                net_box([7.0, 7.0, 15.0], [9.0, 11.0, 16.0], [0.0, 0.0], &t),
+                hanging_box([1.0, 0.0, 1.0], [15.0, 10.0, 15.0], [0.0, 19.0], &t, size),
+                hanging_box([1.0, 9.0, 1.0], [15.0, 14.0, 15.0], [0.0, 0.0], &t, size),
+                hanging_box([7.0, 7.0, 15.0], [9.0, 11.0, 16.0], [0.0, 0.0], &t, size),
             ])
         }
         "bed" => Some(bed_elements(&named("entity/bed")?)),
@@ -952,7 +1008,7 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
                 .collect();
             let side = format!("{folder}_side");
             elements.extend((POT_FACING..=POT_OPPOSITE).filter_map(|wall| {
-                quad_element(&pot_wall_quad(wall, "south"), &side, (POT_TILE, POT_TILE))
+                quad_element(&pot_wall_quad(wall, "north"), &side, (POT_TILE, POT_TILE))
             }));
             Some(elements)
         }
@@ -978,12 +1034,9 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             ])
         }
         "conduit" => {
-            let size = (32.0, 16.0);
-            let quads = conduit_shell_quads();
-            let shell = quads
-                .iter()
-                .filter_map(|quad| quad_element(quad, "entity/conduit/base", size));
-            Some(shell.collect())
+            let t = "entity/conduit/base";
+            let (from, to) = ([5.0; 3], [11.0; 3]);
+            Some(vec![hanging_box(from, to, [0.0; 2], t, (32.0, 16.0))])
         }
         "banner" => {
             let quads = banner_quads(false, &[]);
@@ -1016,17 +1069,17 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
 /// A face of the statue as an item. The item holds the golem upside down, and the displays of
 /// `template_copper_golem_statue` turn it round.
 fn statue_element(quad: &MobQuad, texture: &str) -> Option<Value> {
-    let turned = |[x, y, z]: [f32; 3]| [16.0 - x * 16.0, 24.0 - y * 16.0, z * 16.0];
+    let turned = |[x, y, z]: [f32; 3]| [x * 16.0, 24.0 - y * 16.0, 16.0 - z * 16.0];
     let normal = quad.normal;
     let away = normal.abs();
     let direction = if away.y >= away.x && away.y >= away.z {
         if normal.y > 0.0 { DOWN } else { UP }
     } else if away.x >= away.z {
-        if normal.x > 0.0 { WEST } else { EAST }
+        if normal.x > 0.0 { EAST } else { WEST }
     } else if normal.z > 0.0 {
-        SOUTH
-    } else {
         NORTH
+    } else {
+        SOUTH
     };
     let shape = ShapeQuad {
         corners: quad.corners.map(|corner| turned(corner.to_array())),

@@ -179,21 +179,9 @@ impl WornHeads {
         slot: u16,
         tex: [u32; 2],
         brightness: f32,
-        framed: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        // In an item frame the real client (`skull_items`) shows the dragon head with its horns
-        // to the bottom where a zombie head's top is, a half turn about the front axis; in a
-        // hand it stands upright like the others.
-        let turn = kind == HeadKind::Dragon && framed;
-        let to_item = |p: [f32; 3]| {
-            let p = if turn {
-                [16.0 - p[0], 16.0 - p[1], p[2]]
-            } else {
-                p
-            };
-            matrix.transform_point3(Vec3::from(p) / 16.0)
-        };
+        let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(p) / 16.0);
         let centre = to_item([8.0, 4.0, 8.0]);
         self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
     }
@@ -353,7 +341,6 @@ mod tests {
             0,
             [64, 64],
             1.0,
-            false,
             &mut mesh,
         );
         assert_eq!(heads.quads.len(), 6);
