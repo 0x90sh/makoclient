@@ -1379,7 +1379,9 @@ mod tests {
             let shades = (0..ui.vertex_count())
                 .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, v774_frames::SHADE)))
                 .count();
-            assert_eq!(shades, 4, "{page:?}");
+            // The chosen tab lies above the shade of the statistics and has its own.
+            let areas = if page == Page::Statistics { 2 } else { 1 };
+            assert_eq!(shades, areas * 4, "{page:?}");
         }
     }
 

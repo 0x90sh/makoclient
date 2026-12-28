@@ -245,13 +245,15 @@ pub fn tab_bar(ui: &mut Ui, behind: Behind, (left, right): (f32, f32), height: f
 
 /// One tab. The chosen one has the background of the title screen's menus inside, also over a world.
 pub fn tab(ui: &mut Ui, rect: Rect, chosen: bool, lit: bool) {
-    let Some(src) = frames(|frames| frames.tab[usize::from(chosen) * 2 + usize::from(lit)]) else {
-        return;
-    };
-    ui.sprite(rect.x, rect.y, rect.w, rect.h, src, rgb(0xffffff));
-    if chosen && let Some(ground) = frames(|frames| of(frames.menu, Behind::Title)) {
+    if let Some(src) = frames(|frames| frames.tab[usize::from(chosen) * 2 + usize::from(lit)]) {
+        ui.sprite(rect.x, rect.y, rect.w, rect.h, src, rgb(0xffffff));
+    }
+    if chosen {
         let inside = Rect::new(rect.x + 2.0, rect.y + 2.0, rect.w - 4.0, rect.h - 2.0);
-        ground.draw(ui, inside, (TILE, TILE), (inside.x, inside.y));
+        match frames(|frames| of(frames.menu, Behind::Title)) {
+            Some(ground) => ground.draw(ui, inside, (TILE, TILE), (inside.x, inside.y)),
+            None => ui.rect(inside.x, inside.y, inside.w, inside.h, rgba(0, SHADE), 0.0),
+        }
     }
 }
 
