@@ -2674,7 +2674,8 @@ pub fn wrap_chat_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<
 
 /// A row ends at its last space, which is not shown, or in the middle of a word when it has no
 /// space. So a word that is longer than a row still starts in a row of its own, and a word stays
-/// together through changes of colour (`1.21.11-shots-long-words`, oracle run 52337697892).
+/// together through changes of colour. When nothing but that space is left there is no further row
+/// (`1.21.11-shots-long-words`, oracle runs 52337697892 and 52343289559).
 fn wrap_spans_with(
     ui: &mut Ui,
     spans: &[FlatSpan],
@@ -2700,6 +2701,8 @@ fn wrap_spans_with(
     let mut width = 0.0f32;
     // The row's last space, and how wide the row is with it.
     let mut space: Option<(At, f32)> = None;
+    // Whether the row goes on with the text of the one before it.
+    let mut wrapped = false;
     for (index, span) in spans.iter().enumerate() {
         let weight = weight_of(span.bold);
         for (byte, c) in span.text.char_indices() {
@@ -2709,6 +2712,7 @@ fn wrap_spans_with(
                 put(spans, row_start, at, &mut lines);
                 lines.push(Vec::new());
                 (row_start, width, space) = (after, 0.0, None);
+                wrapped = false;
                 continue;
             }
             let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
@@ -2728,6 +2732,7 @@ fn wrap_spans_with(
                     push_piece(" ", &BASE, row);
                 }
                 (row_start, width) = (next, left);
+                wrapped = true;
             }
             if row_start == after {
                 continue;
@@ -2739,7 +2744,11 @@ fn wrap_spans_with(
         }
     }
     if let Some(last) = spans.len().checked_sub(1) {
-        put(spans, row_start, (last, spans[last].text.len()), &mut lines);
+        let end = (last, spans[last].text.len());
+        if wrapped && row_start == end {
+            lines.pop();
+        }
+        put(spans, row_start, end, &mut lines);
     }
     lines
 }
@@ -3567,7 +3576,7 @@ mod tests {
     }
 
     /// The rows of the real client's chat, where 53 letters fill one (`1.21.11-shots-long-words`,
-    /// oracle run 52337697892).
+    /// oracle runs 52337697892 and 52343289559).
     #[test]
     fn a_word_longer_than_a_row_starts_in_a_row_of_its_own() {
         const WHITE: u32 = 0xffffff;
@@ -3634,6 +3643,27 @@ mod tests {
                     format!(" {}", a(25)),
                     "end".to_string(),
                 ],
+            ),
+            (
+                "full_then_spaces",
+                format!("{}   bbb", a(53)),
+                vec![a(53), "   bbb".to_string()],
+            ),
+            ("full_tail", format!("{} ", a(53)), vec![a(53)]),
+            (
+                "full_tail2",
+                format!("{}   ", a(53)),
+                vec![a(53), "   ".to_string()],
+            ),
+            (
+                "full_tail_newline",
+                format!("{} \nend", a(53)),
+                vec![a(53), " ".to_string(), "end".to_string()],
+            ),
+            (
+                "newlines",
+                "a\n\nb\n".to_string(),
+                vec!["a".into(), String::new(), "b".into(), String::new()],
             ),
         ] {
             let ours: Vec<String> = rows(&[(&text, WHITE)])
