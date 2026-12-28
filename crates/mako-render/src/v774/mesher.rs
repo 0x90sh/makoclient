@@ -580,6 +580,7 @@ impl MesherV774 {
             tints: self.tinter.palette(),
             sorted,
             blocks: Vec::new(),
+            digest: 0,
         }
     }
 }
