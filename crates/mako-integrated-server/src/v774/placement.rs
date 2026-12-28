@@ -1164,7 +1164,7 @@ pub fn resolve(
         base
     };
     let mut placement = resolve_family(registry, tags, world, base, click)?;
-    join(registry, world, &mut placement.cells);
+    join(registry, tags, world, &mut placement.cells);
     Some(placement)
 }
 

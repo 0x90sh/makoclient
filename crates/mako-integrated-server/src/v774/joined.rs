@@ -1,9 +1,11 @@
-//! Fences, panes and bars reach to the blocks beside them as soon as they or their neighbour are
-//! placed (`placed_joins_1211.rs`, the real client's answers next to every block state).
+//! Fences, panes, bars and walls reach to the blocks beside them as soon as they or their neighbour
+//! are placed (`placed_joins_1211.rs`, the real client's answers next to and under every block
+//! state).
 
-use mako_physics_v774::{Direction, is_sturdy};
+use mako_physics_v774::collision::{classify_block, push_block_boxes};
+use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged};
 use mako_protocol::v774::play::BlockPos;
-use mako_world_v774::{BlockRegistry, BlockState};
+use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
 
 use super::placement::{PlacementWorld, beside};
 
@@ -14,11 +16,18 @@ const SIDES: [(Direction, &str); 4] = [
     (Direction::West, "west"),
 ];
 
+/// What a block above has to cover, in sixteenths `[min x, max x, min z, max z]`: the arm of a wall
+/// under it is tall then, in the order of `SIDES`.
+const ARMS: [[i32; 4]; 4] = [[7, 9, 0, 9], [7, 16, 7, 9], [7, 9, 7, 16], [0, 9, 7, 9]];
+/// The same for the post of a straight wall.
+const POST: [i32; 4] = [7, 9, 7, 9];
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     WoodenFence,
     NetherBrickFence,
     Pane,
+    Wall,
 }
 
 fn kind(name: &str) -> Option<Kind> {
@@ -28,6 +37,8 @@ fn kind(name: &str) -> Option<Kind> {
         Some(Kind::WoodenFence)
     } else if name.ends_with("glass_pane") || name.ends_with("_bars") {
         Some(Kind::Pane)
+    } else if name.ends_with("_wall") {
+        Some(Kind::Wall)
     } else {
         None
     }
@@ -41,19 +52,19 @@ fn never_joins(name: &str) -> bool {
     ) || name.ends_with("shulker_box")
 }
 
-/// Whether a fence or pane reaches to `other`, whose `face` looks at it.
+/// Whether a block of the kind `own` reaches to `other`, whose `face` looks at it.
 fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Direction) -> bool {
     let Some(name) = registry.short_name(other) else {
         return false;
     };
-    if kind(name) == Some(own) {
+    let alike = match own {
+        Kind::Pane | Kind::Wall => matches!(kind(name), Some(Kind::Pane | Kind::Wall)),
+        Kind::WoodenFence | Kind::NetherBrickFence => kind(name) == Some(own),
+    };
+    if alike {
         return true;
     }
-    if own == Kind::Pane {
-        if name.ends_with("_wall") {
-            return true;
-        }
-    } else if name.ends_with("_fence_gate") {
+    if own != Kind::Pane && name.ends_with("_fence_gate") {
         let across = matches!(face, Direction::North | Direction::South);
         return registry
             .property(other, "facing")
@@ -62,53 +73,165 @@ fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Directi
     !never_joins(name) && is_sturdy(registry, other, face)
 }
 
-/// Joins the placed cells to their neighbours and the neighbours to them.
+fn covers(boxes: &[Aabb], [min_x, max_x, min_z, max_z]: [i32; 4]) -> bool {
+    let middle = |at: i32| (f64::from(at) + 0.5) / 16.0;
+    (min_x..max_x).all(|x| {
+        (min_z..max_z).all(|z| {
+            let (x, z) = (middle(x), middle(z));
+            boxes
+                .iter()
+                .any(|b| b.min_x < x && x < b.max_x && b.min_z < z && z < b.max_z)
+        })
+    })
+}
+
+/// The wall `state` that reaches to `joined` under `above`.
+fn wall(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    state: BlockState,
+    joined: [bool; 4],
+    above: BlockState,
+) -> BlockState {
+    let mut boxes = Vec::new();
+    push_block_boxes(classify_block(registry, above), 0, 0, 0, &mut boxes);
+    boxes.retain(|b| b.min_y <= 0.0);
+    let mut tall = [false; 4];
+    for (index, arm) in ARMS.into_iter().enumerate() {
+        tall[index] = joined[index] && covers(&boxes, arm);
+    }
+    let [north, east, south, west] = joined;
+    let straight = north == south && east == west && (north || east);
+    let under_post = registry.property(above, "up") == Some("true")
+        && registry.short_name(above).and_then(kind) == Some(Kind::Wall);
+    let up = if !straight || under_post {
+        true
+    } else if (tall[0] && tall[2]) || (tall[1] && tall[3]) {
+        false
+    } else {
+        tall[0] != tall[2]
+            || tall[1] != tall[3]
+            || is_tagged(registry, tags, above, "wall_post_override")
+            || covers(&boxes, POST)
+    };
+    let mut state = state;
+    for (index, (_, key)) in SIDES.into_iter().enumerate() {
+        let value = match (joined[index], tall[index]) {
+            (false, _) => "none",
+            (true, false) => "low",
+            (true, true) => "tall",
+        };
+        state = registry.with_property(state, key, value).unwrap_or(state);
+    }
+    let up = if up { "true" } else { "false" };
+    registry.with_property(state, "up", up).unwrap_or(state)
+}
+
+fn is_joined(registry: &BlockRegistry, state: BlockState, key: &str) -> bool {
+    registry
+        .property(state, key)
+        .is_some_and(|value| !matches!(value, "false" | "none"))
+}
+
+/// The block at `at`, as it is after the changes in `cells`.
+fn known(
+    world: &mut dyn PlacementWorld,
+    cells: &[(BlockPos, BlockState)],
+    at: BlockPos,
+) -> Option<BlockState> {
+    cells
+        .iter()
+        .find(|(cell, _)| *cell == at)
+        .map(|(_, state)| *state)
+        .or_else(|| world.block(at.x, at.y, at.z))
+}
+
+/// Joins `state` at `at` to its neighbours: to the one at `side`, or to all without a side. The
+/// block above shapes a wall in any case.
+fn updated(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    cells: &[(BlockPos, BlockState)],
+    (at, state): (BlockPos, BlockState),
+    sides: &[Direction],
+) -> BlockState {
+    let Some(own) = registry.short_name(state).and_then(kind) else {
+        return state;
+    };
+    let mut joined = SIDES.map(|(_, key)| is_joined(registry, state, key));
+    for (index, (side, _)) in SIDES.into_iter().enumerate() {
+        if sides.contains(&side)
+            && let Some(other) = known(world, cells, beside(at, side))
+        {
+            joined[index] = reaches(registry, own, other, side.opposite());
+        }
+    }
+    if own == Kind::Wall {
+        let above = known(world, cells, beside(at, Direction::Up)).unwrap_or(AIR);
+        return wall(registry, tags, state, joined, above);
+    }
+    let mut state = state;
+    for (index, (_, key)) in SIDES.into_iter().enumerate() {
+        let value = if joined[index] { "true" } else { "false" };
+        state = registry.with_property(state, key, value).unwrap_or(state);
+    }
+    state
+}
+
+/// Joins the placed cells to their neighbours and the neighbours to them. What changes shapes the
+/// wall below it in turn.
 pub(super) fn join(
     registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
     world: &mut dyn PlacementWorld,
     cells: &mut Vec<(BlockPos, BlockState)>,
 ) {
-    for index in 0..cells.len() {
-        let (at, mut state) = cells[index];
-        let own = registry.short_name(state).and_then(kind);
-        for (side, key) in SIDES {
-            let there = beside(at, side);
-            let known = cells.iter().position(|(cell, _)| *cell == there);
-            let Some(other) = known
-                .map(|known| cells[known].1)
-                .or_else(|| world.block(there.x, there.y, there.z))
-            else {
-                continue;
-            };
-            if let Some(own) = own {
-                let joined = reaches(registry, own, other, side.opposite());
-                let value = if joined { "true" } else { "false" };
-                state = registry.with_property(state, key, value).unwrap_or(state);
+    const ALL: [Direction; 4] = [
+        Direction::North,
+        Direction::East,
+        Direction::South,
+        Direction::West,
+    ];
+    let placed = cells.len();
+    let mut index = 0;
+    while index < cells.len() {
+        let cell = cells[index];
+        if index < placed {
+            cells[index].1 = updated(registry, tags, world, cells, cell, &ALL);
+            for side in ALL {
+                change(registry, tags, world, cells, (cell.0, side));
             }
         }
-        cells[index].1 = state;
-        for (side, _) in SIDES {
-            let there = beside(at, side);
-            if cells.iter().any(|(cell, _)| *cell == there) {
-                continue;
-            }
-            let Some(other) = world.block(there.x, there.y, there.z) else {
-                continue;
-            };
-            let Some(kind) = registry.short_name(other).and_then(kind) else {
-                continue;
-            };
-            let joined = reaches(registry, kind, state, side);
-            let back = SIDES
-                .iter()
-                .find(|(direction, _)| *direction == side.opposite())
-                .map_or("north", |(_, key)| key);
-            let value = if joined { "true" } else { "false" };
-            if registry.property(other, back) != Some(value)
-                && let Some(changed) = registry.with_property(other, back, value)
-            {
-                cells.push((there, changed));
-            }
-        }
+        change(registry, tags, world, cells, (cell.0, Direction::Down));
+        index += 1;
+    }
+}
+
+/// Lets the block at the `side` of `at` answer to the one there.
+fn change(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    cells: &mut Vec<(BlockPos, BlockState)>,
+    (at, side): (BlockPos, Direction),
+) {
+    let there = beside(at, side);
+    if cells.iter().any(|(cell, _)| *cell == there) {
+        return;
+    }
+    let Some(other) = world.block(there.x, there.y, there.z) else {
+        return;
+    };
+    let changed = updated(
+        registry,
+        tags,
+        world,
+        cells,
+        (there, other),
+        &[side.opposite()],
+    );
+    if changed != other {
+        cells.push((there, changed));
     }
 }
