@@ -466,8 +466,9 @@ fn bare_content(tag: &Nbt, lang: &HashMap<String, String>, depth: usize, out: &m
             });
         }
     } else if let Some(key) = named("keybind") {
-        let name = lang.get(&format!("{KEY_NAME}{key}"));
-        out.push_str(name.map_or(key, String::as_str));
+        KEY_NAMES.with_borrow(|names| {
+            out.push_str(names.get(key).map_or(key, String::as_str));
+        });
     } else if let Some(selector) = named("selector") {
         out.push_str(selector);
     } else if let Some(sprite) = named("sprite") {

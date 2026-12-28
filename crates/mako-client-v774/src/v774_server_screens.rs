@@ -3191,9 +3191,8 @@ mod tests {
             ("argument.entity.selector.nearestEntity", "Nearest entity"),
         ];
         let words = words.map(|(key, word)| (key.to_string(), word.to_string()));
-        let mut chat = crate::v774_chat::ChatOverlay::new(words.into_iter().collect());
-        chat.name_keys(&crate::game_options::GameOptions::default());
-        let lang = chat.lang();
+        let lang: &Lang = &words.into_iter().collect();
+        crate::v774_chat::name_keys(&crate::game_options::GameOptions::default(), lang);
         assert_eq!(cases.len(), 96);
         for (index, case) in cases.iter().enumerate() {
             let data = read_network_nbt(&mut hex(&case["data"]).as_slice()).unwrap();
