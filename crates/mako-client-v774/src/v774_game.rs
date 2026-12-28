@@ -6804,8 +6804,6 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
-            self.entities
-                .load_paintings(&mut |path| files.packed(|jar| jar.read(path).ok()));
             mesh.set_fine_cells(self.entities.fine_cells());
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
