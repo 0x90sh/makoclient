@@ -1916,6 +1916,11 @@ fn read_look<'a>(
     })
 }
 
+fn frame_reader(world: &World, entity: &mako_world_v774::Entity) -> Reader {
+    let [x, _, z] = world.place_of(entity);
+    ((x, z), hanging::reading_yaw(entity))
+}
+
 fn reader_of(
     world: &World,
     motions: &Motions,
@@ -1923,8 +1928,7 @@ fn reader_of(
     role: &Role,
 ) -> Reader {
     if let Role::Hanging(_) = role {
-        let [x, _, z] = world.place_of(entity);
-        return ((x, z), hanging::reading_yaw(entity));
+        return frame_reader(world, entity);
     }
     let Some(pose) = motions.sample(entity.id) else {
         return ((entity.position[0], entity.position[2]), 0.0);
@@ -3571,8 +3575,13 @@ impl EntitiesV774Client {
                                 brightness,
                             });
                         } else if let Some(item) = stack.and_then(|stack| {
-                            let reader = reader_of(world, &self.motions, entity, &kind.role);
-                            read_look(&self.dials, world, stack, Place::Fixed, reader)
+                            read_look(
+                                &self.dials,
+                                world,
+                                stack,
+                                Place::Fixed,
+                                frame_reader(world, entity),
+                            )
                         }) {
                             let item = item.as_ref();
                             if let Some(skull) = self.dropped.skull(item) {
