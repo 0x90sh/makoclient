@@ -15,8 +15,14 @@ use super::save::{ItemPatch, SavedItemV774};
 /// reader would not open any more, also not in an older Mako.
 pub struct Budget {
     left: usize,
+    /// What the block may still take whose items come now.
+    block: usize,
     lost: usize,
 }
+
+/// The window of a double chest goes to the player in one packet together with the inventory, and a
+/// packet can hold 2 MiB.
+const MAX_BLOCK_DATA: usize = 512 * 1024;
 
 impl Budget {
     /// For the inventory of a player; the file may have 1 MiB.
@@ -30,15 +36,26 @@ impl Budget {
     }
 
     fn of(left: usize) -> Self {
-        Self { left, lost: 0 }
+        Self {
+            left,
+            block: MAX_BLOCK_DATA,
+            lost: 0,
+        }
+    }
+
+    /// The items of the next chest follow.
+    pub fn next_block(&mut self) {
+        self.block = MAX_BLOCK_DATA;
     }
 
     fn take(&mut self, data: String) -> Option<String> {
-        let Some(left) = self.left.checked_sub(data.len()) else {
+        let left = self.left.checked_sub(data.len());
+        let block = self.block.checked_sub(data.len());
+        let (Some(left), Some(block)) = (left, block) else {
             self.lost += 1;
             return None;
         };
-        self.left = left;
+        (self.left, self.block) = (left, block);
         Some(data)
     }
 }
@@ -180,5 +197,17 @@ mod tests {
             .collect();
         assert_eq!(kept, [true, false, false]);
         assert_eq!(budget.lost, 2);
+
+        // Each chest has a share of its own, so its window can still be sent.
+        let mut budget = Budget::world();
+        let huge = "n".repeat(60_000);
+        let mut fitted = || {
+            budget.next_block();
+            (0..20)
+                .map(|_| to_saved(&bow(&huge), &items, &mut budget).unwrap())
+                .filter(|saved| saved.patch.data.is_some())
+                .count()
+        };
+        assert_eq!([fitted(), fitted()], [6, 6]);
     }
 }

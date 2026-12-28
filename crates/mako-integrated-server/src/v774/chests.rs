@@ -81,18 +81,21 @@ impl ChestStore {
         let mut saved: Vec<SavedContainerV774> = self
             .chests
             .iter()
-            .map(|(&(x, y, z), slots)| SavedContainerV774 {
-                position: [x, y, z],
-                items: slots
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, slot)| {
-                        Some(SavedSlotV774 {
-                            slot: index as i64,
-                            stack: to_saved(slot, items, &mut budget)?,
+            .map(|(&(x, y, z), slots)| {
+                budget.next_block();
+                SavedContainerV774 {
+                    position: [x, y, z],
+                    items: slots
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, slot)| {
+                            Some(SavedSlotV774 {
+                                slot: index as i64,
+                                stack: to_saved(slot, items, &mut budget)?,
+                            })
                         })
-                    })
-                    .collect(),
+                        .collect(),
+                }
             })
             .filter(|container| !container.items.is_empty())
             .collect();

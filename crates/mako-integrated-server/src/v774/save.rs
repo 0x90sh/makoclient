@@ -1812,7 +1812,10 @@ mod tests {
                 stack: SavedItemV774 {
                     item: "minecraft:stone".into(),
                     count: 10,
-                    patch: ItemPatch { version: 99 },
+                    patch: ItemPatch {
+                        version: 99,
+                        data: None,
+                    },
                 },
             },
         ];
