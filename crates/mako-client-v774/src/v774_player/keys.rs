@@ -322,11 +322,6 @@ impl LocalPlayer {
     }
 
     fn shrink(&mut self, offhand: bool, by: i32) {
-        let slot = if offhand {
-            Some(OFF_HAND_MENU_SLOT)
-        } else {
-            player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
-        };
         let (stack, held_use) = if offhand {
             (&mut self.offhand, &mut self.offhand_use)
         } else {
@@ -349,9 +344,49 @@ impl LocalPlayer {
                 self.item_user.set_block_delay(None);
             }
         }
+        self.keep(offhand);
+    }
+
+    /// A bundle in use throws its first stack out and the main hand swings for it, whichever hand holds the
+    /// bundle (`bundle_offhand`). The client takes the stack out itself, before the server's answer
+    /// (`bundle_late`).
+    pub(super) fn empty_bundle(&mut self, out: &mut Vec<Outgoing>) {
+        let offhand = self.using_offhand;
+        if !self.item_user.is_using()
+            || self.active_use().tool != Some(HeldTool::Bundle)
+            || !v774_item_use::bundle_throw_due(self.item_user.use_ticks())
+        {
+            return;
+        }
+        let stack = if offhand {
+            &mut self.offhand
+        } else {
+            &mut self.held
+        };
+        let before = stack.clone();
+        if !bundle::throw_first(stack) {
+            return;
+        }
+        self.hand_motion.changed(offhand, &before, stack);
+        self.keep(offhand);
+        out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+        self.click_sounds.push(v774_click_sounds::on_bundle(
+            bundle::BundleSound::Remove,
+            self.player.position,
+        ));
+    }
+
+    /// What the hand holds now goes into the inventory, before the server answers.
+    fn keep(&mut self, offhand: bool) {
+        let slot = if offhand {
+            Some(OFF_HAND_MENU_SLOT)
+        } else {
+            player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
+        };
         if let Some(slot) = slot {
+            let stack = self.hand(offhand).clone();
             self.spent.retain(|(at, _)| *at != slot);
-            self.spent.push((slot, stack.clone()));
+            self.spent.push((slot, stack));
         }
     }
 

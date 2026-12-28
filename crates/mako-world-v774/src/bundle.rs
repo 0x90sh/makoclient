@@ -49,6 +49,17 @@ fn set_contents(stack: &mut Slot, held: Vec<Slot>) {
     }
 }
 
+/// Takes the first stack out of a bundle that is used from the hand.
+pub fn throw_first(stack: &mut Slot) -> bool {
+    let mut held = contents(stack).to_vec();
+    if held.is_empty() {
+        return false;
+    }
+    held.remove(0);
+    set_contents(stack, held);
+    true
+}
+
 /// The weight of one item of `stack`.
 fn unit_weight(items: &ItemRegistry, stack: &Slot, depth: u8) -> u64 {
     // An empty bundle carries no contents component, so it is known by its name.
