@@ -1,0 +1,212 @@
+{
+ "name": "chickens_land",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    5
+   ],
+   "to": [
+    -5,
+    5,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    -6,
+    5,
+    6
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -2,
+    5,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    -3,
+    5,
+    6
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    5
+   ],
+   "to": [
+    1,
+    5,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    5,
+    6
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    5,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    5,
+    6
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    5,
+    4,
+    5
+   ],
+   "to": [
+    7,
+    5,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    5,
+    6
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:chicken -5.5 14 6.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}",
+    "summon minecraft:chicken -2.5 9 6.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}",
+    "summon minecraft:chicken 0.5 7 6.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Age:-24000}",
+    "summon minecraft:chicken 3.5 4 6.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}",
+    "summon minecraft:parrot 6.5 10 6.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

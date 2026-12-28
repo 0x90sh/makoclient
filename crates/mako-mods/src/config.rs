@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::LazyLock;
 
+use rustc_hash::FxHashMap;
 use serde_json::{Map, Value};
 
 use crate::catalog::{BUILTIN, ModInfo, SettingKind};
@@ -467,7 +468,7 @@ fn migrate_armor_durability(
 impl ModConfig {
     fn index(id: &str) -> Option<usize> {
         // Asked for many times a frame, so not a walk over all the names.
-        static INDEX: LazyLock<HashMap<&'static str, usize>> = LazyLock::new(|| {
+        static INDEX: LazyLock<FxHashMap<&'static str, usize>> = LazyLock::new(|| {
             BUILTIN
                 .iter()
                 .enumerate()
