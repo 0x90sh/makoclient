@@ -52,9 +52,9 @@ pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 
 pub use block_tints::state_tint;
 pub use items::{
-    ContextDisplays, FINEST, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture,
-    ICON, ItemDisplay, ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, TINT_STACK, fitted,
-    frame_key,
+    ContextDisplays, Displays, FINEST, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite,
+    HeldTexture, ICON, ItemDisplay, ItemModel, ItemModels, Layer, MorePart, SpecialItem, TINT_NONE,
+    TINT_STACK, fitted, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mips::{MIP_LEVELS, MipRule, MipStrategy, finish_texture};

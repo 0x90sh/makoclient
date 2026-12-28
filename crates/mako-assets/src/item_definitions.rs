@@ -646,6 +646,10 @@ impl ItemDefinitions {
         Self { by_name }
     }
 
+    pub fn has(&self, name: &str) -> bool {
+        self.by_name.contains_key(name)
+    }
+
     /// The look of the definition `name`, or `None` when no pack has one.
     pub fn look(&self, name: &str, facts: &Facts) -> Option<Look> {
         let definition = self.by_name.get(name)?;

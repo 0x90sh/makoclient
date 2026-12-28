@@ -38,6 +38,7 @@ use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use crate::v774_item_use::STABS;
+use mako_assets::Place;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -1776,6 +1777,54 @@ pub fn left_handed(entity: &mako_world_v774::Entity) -> bool {
     )
 }
 
+/// The arm a hand (`dropped::MAIN_HAND` or the off hand) of an entity holds its item with.
+fn arm_place(world: &World, entity: &mako_world_v774::Entity, hand: u8) -> Place {
+    if holds_left(world, entity) == (hand == dropped::MAIN_HAND) {
+        Place::ThirdPersonLeft
+    } else {
+        Place::ThirdPersonRight
+    }
+}
+
+/// Whether an entity has its main hand on the left. Mobs say it with a flag, where armour stands
+/// keep other flags.
+fn holds_left(world: &World, entity: &mako_world_v774::Entity) -> bool {
+    match entity.metadata.get(&AVATAR_MAIN_HAND) {
+        Some(EntityDataValue::HumanoidArm(arm)) => *arm == 0,
+        Some(EntityDataValue::Byte(flags)) => {
+            flags & 0x02 != 0
+                && world.registries.entity_type_name(entity.kind) != Some("minecraft:armor_stand")
+        }
+        _ => false,
+    }
+}
+
+/// The model an item display shows: a trident, a spear and a spyglass are flat only in a slot, on
+/// the ground, in a frame and on a shelf (`items/trident.json` of the game).
+fn displayed_model(name: &str, context: u8) -> &str {
+    if (6..=9).contains(&context) {
+        name
+    } else {
+        hand_model(name)
+    }
+}
+
+/// Where an item display shows its item, from the number of its context.
+fn display_place(context: u8) -> Place {
+    match context {
+        1 => Place::ThirdPersonLeft,
+        2 => Place::ThirdPersonRight,
+        3 => Place::FirstPersonLeft,
+        4 => Place::FirstPersonRight,
+        5 => Place::Head,
+        6 => Place::Gui,
+        7 => Place::Ground,
+        8 => Place::Fixed,
+        9 => Place::Shelf,
+        _ => Place::None,
+    }
+}
+
 /// A creeper struck by lightning. Its charge is two pixels off its body and moves by a hundredth of
 /// its texture a tick (`1.21.11-shots-charge/06_charge`, oracle run 52144153204).
 const META_CHARGED: u8 = 17;
@@ -1830,7 +1879,14 @@ impl Default for PartMats {
 }
 
 /// The name an item's model is kept under: the item's, with the colour of this stack.
-fn item_look<'a>(world: &'a World, stack: &Slot) -> Option<std::borrow::Cow<'a, str>> {
+fn item_look<'a>(
+    world: &'a World,
+    stack: &Slot,
+    place: Place,
+) -> Option<std::borrow::Cow<'a, str>> {
+    if let Some(look) = crate::v774_item_looks::look(stack, &world.registries, place) {
+        return Some(look.into());
+    }
     let name = world.item_name(stack.item_id)?;
     Some(coloured(name, stack, &world.registries))
 }
@@ -2284,10 +2340,12 @@ impl EntitiesV774Client {
         }
         // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
         for stack in world.inventory.player_slots.iter().skip(36).take(10) {
-            if !stack.is_empty()
-                && let Some(name) = item_look(world, stack)
-            {
-                self.dropped.ensure(hand_model(&name), bake);
+            for place in [Place::ThirdPersonRight, Place::ThirdPersonLeft] {
+                if !stack.is_empty()
+                    && let Some(name) = item_look(world, stack, place)
+                {
+                    self.dropped.ensure(hand_model(&name), bake);
+                }
             }
         }
         // The own model's held items (third person) need cells too.
@@ -2307,7 +2365,7 @@ impl EntitiesV774Client {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| item_look(world, stack))
+                    .and_then(|stack| item_look(world, stack, arm_place(world, entity, hand)))
                 {
                     self.dropped.ensure(hand_model(&name), bake);
                 }
@@ -2478,7 +2536,12 @@ impl EntitiesV774Client {
         let Some(model) = mob_model(name) else {
             return;
         };
-        let held = |menu: usize| {
+        let held = |menu: usize, main: bool| {
+            let place = if main == hands.left_handed {
+                Place::ThirdPersonLeft
+            } else {
+                Place::ThirdPersonRight
+            };
             world
                 .inventory
                 .player_slots
@@ -2486,11 +2549,12 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| {
                     let glints = crate::v774_hud::glints(stack, &world.registries);
-                    Some((item_look(world, stack)?, glints))
+                    Some((item_look(world, stack, place)?, glints))
                 })
         };
         // The right arm's item, then the left's.
-        let mut items = [held(36 + hands.selected.clamp(0, 8) as usize), held(45)];
+        let selected = 36 + hands.selected.clamp(0, 8) as usize;
+        let mut items = [held(selected, true), held(45, false)];
         if hands.left_handed {
             items.swap(0, 1);
         }
@@ -2712,9 +2776,18 @@ impl EntitiesV774Client {
         }
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
-            if worn_head::is_item_head(item) {
-                self.dropped
-                    .draw_worn(hand_model(item), matrix, 0.0, brightness, mesh);
+            if worn_head::is_item_head(item)
+                && let Some(look) = item_look(world, stack, Place::Head)
+            {
+                let look = hand_model(&look);
+                if let Some(kind) = self.dropped.skull(look) {
+                    if let Some(placed) = self.dropped.skull_worn(look, matrix) {
+                        let stack = Some(stack);
+                        self.draw_skull_item(kind, placed, entity.uuid, stack, brightness, mesh);
+                    }
+                    return;
+                }
+                self.dropped.draw_worn(look, matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -2746,16 +2819,14 @@ impl EntitiesV774Client {
         })
     }
 
-    /// The texture cell and its size of a head in the own first-person hand, `None` for any other
-    /// item. `owner` keeps the skins of two heads apart.
+    /// The texture cell and its size of a head in the own first-person hand. `owner` keeps the
+    /// skins of two heads apart.
     pub fn hand_skull(
         &mut self,
-        world: &World,
+        kind: worn_head::HeadKind,
         owner: u128,
         stack: &Slot,
     ) -> Option<(u16, [u32; 2])> {
-        let name = world.item_name(stack.item_id)?;
-        let kind = worn_head::HeadKind::of_item(name)?;
         self.skull_cell(kind, owner, Some(stack))
     }
 
@@ -3187,8 +3258,8 @@ impl EntitiesV774Client {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) -> bool {
-        let Some((stack, item)) =
-            stack_of(entity).and_then(|stack| Some((stack, item_look(world, stack)?)))
+        let Some((stack, item)) = stack_of(entity)
+            .and_then(|stack| Some((stack, item_look(world, stack, Place::Ground)?)))
         else {
             return false;
         };
@@ -3472,7 +3543,9 @@ impl EntitiesV774Client {
                                 id,
                                 brightness,
                             });
-                        } else if let Some(item) = stack.and_then(|stack| item_look(world, stack)) {
+                        } else if let Some(item) =
+                            stack.and_then(|stack| item_look(world, stack, Place::Fixed))
+                        {
                             let item = item.as_ref();
                             if let Some(skull) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {
@@ -3702,15 +3775,9 @@ impl EntitiesV774Client {
             }
             display::Kind::Item => {
                 if let Some((stack, context)) = display::item(entity)
-                    && let Some(name) = item_look(world, stack)
+                    && let Some(name) = item_look(world, stack, display_place(context))
                 {
-                    // The flat model is for the ground, frames and menus only, says the item's
-                    // own file.
-                    let name = if (6..=8).contains(&context) {
-                        &name
-                    } else {
-                        hand_model(&name)
-                    };
+                    let name = displayed_model(&name, context);
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
@@ -3976,7 +4043,7 @@ impl EntitiesV774Client {
                 .equipment
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
-                .and_then(|stack| item_look(world, stack))
+                .and_then(|stack| item_look(world, stack, arm_place(world, entity, hand)))
         };
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let held = [held(MAIN_HAND), held(OFF_HAND)];
@@ -5708,6 +5775,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
             atlas: Image {
                 width: mako_assets::HELD_ATLAS,
                 height: mako_assets::HELD_ATLAS,
@@ -6567,6 +6635,53 @@ mod tests {
         assert_eq!(mesh.quad_count(), zombie_quads + player_quads + 2);
     }
 
+    /// `1.21.11-item-models/place_head`: husks with and without `LeftHanded`, oracle run 52188722072.
+    #[test]
+    fn a_hand_knows_its_arm() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let entry = |id: &str| RegistryEntry {
+            id: id.into(),
+            data: None,
+        };
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![
+                    entry("minecraft:husk"),
+                    entry("minecraft:armor_stand"),
+                    entry("minecraft:player"),
+                ],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        for (id, kind, arm, left) in [
+            (1, 0, None, false),
+            (2, 0, Some(EntityDataValue::Byte(1)), false),
+            (3, 0, Some(EntityDataValue::Byte(2)), true),
+            (4, 1, Some(EntityDataValue::Byte(6)), false),
+            (5, 2, Some(EntityDataValue::HumanoidArm(1)), false),
+            (6, 2, Some(EntityDataValue::HumanoidArm(0)), true),
+        ] {
+            world
+                .entities
+                .spawn(&spawn(id, id as u128, kind, 0.0, 64.0, 0.0));
+            let mut entity = world.entities.get(id).expect("spawned").clone();
+            entity
+                .metadata
+                .extend(arm.map(|arm| (AVATAR_MAIN_HAND, arm)));
+            let places = [Place::ThirdPersonRight, Place::ThirdPersonLeft];
+            let hands = [dropped::MAIN_HAND, dropped::OFF_HAND];
+            let held = hands.map(|hand| arm_place(&world, &entity, hand));
+            assert_eq!(
+                held,
+                if left { [places[1], places[0]] } else { places },
+                "{id}"
+            );
+        }
+    }
+
     #[test]
     fn dropped_items_fill_the_mesh_once_prepared() {
         use mako_assets::{HELD_ATLAS, HeldModel, HeldQuad, ItemDisplay};
@@ -6620,6 +6735,7 @@ mod tests {
                 first_person_left: None,
                 contexts: Box::default(),
                 stack_colour: 0xff_ffff,
+                more: Vec::new(),
                 atlas: Image {
                     width: HELD_ATLAS,
                     height: HELD_ATLAS,
