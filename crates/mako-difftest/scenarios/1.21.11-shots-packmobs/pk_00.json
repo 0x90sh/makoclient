@@ -1,0 +1,74 @@
+{
+ "name": "pk_00",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:cat -6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:black\"}",
+    "summon minecraft:cat -4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:british_shorthair\"}",
+    "summon minecraft:cat -2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:calico\"}",
+    "summon minecraft:cat -0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:jellie\"}",
+    "summon minecraft:cat 0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:persian\"}",
+    "summon minecraft:cat 2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:ragdoll\"}",
+    "summon minecraft:cat 4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:red\"}",
+    "summon minecraft:cat 6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:siamese\"}",
+    "summon minecraft:cat -9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:tabby\"}",
+    "summon minecraft:cat -6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:all_black\"}",
+    "summon minecraft:cat -3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:white\"}",
+    "summon minecraft:cat -1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:tabby\",Owner:[I;0,0,0,1],CollarColor:4b}",
+    "summon minecraft:wolf 1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:ashen\"}",
+    "summon minecraft:wolf 3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:black\"}",
+    "summon minecraft:wolf 6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:chestnut\"}",
+    "summon minecraft:wolf 9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:pale\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

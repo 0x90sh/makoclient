@@ -1,0 +1,74 @@
+{
+ "name": "pk_06",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:pig -6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:cold\"}",
+    "summon minecraft:cow -4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:cold\"}",
+    "summon minecraft:chicken -2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:cold\"}",
+    "summon minecraft:frog -0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:temperate\"}",
+    "summon minecraft:pig 0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:temperate\"}",
+    "summon minecraft:cow 2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:temperate\"}",
+    "summon minecraft:chicken 4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:temperate\"}",
+    "summon minecraft:frog 6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:warm\"}",
+    "summon minecraft:pig -9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:warm\"}",
+    "summon minecraft:cow -6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:warm\"}",
+    "summon minecraft:chicken -3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,variant:\"minecraft:warm\"}",
+    "summon minecraft:mooshroom -1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,Type:\"red\"}",
+    "summon minecraft:mooshroom 1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,Type:\"brown\"}",
+    "summon minecraft:panda 3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,MainGene:\"normal\",HiddenGene:\"normal\"}",
+    "summon minecraft:panda 6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,MainGene:\"lazy\",HiddenGene:\"lazy\"}",
+    "summon minecraft:panda 9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b,MainGene:\"worried\",HiddenGene:\"worried\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
