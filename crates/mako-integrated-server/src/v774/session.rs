@@ -1947,6 +1947,12 @@ impl Session {
                 play_sb::ChunkBatchReceived::decode(payload)?;
                 Ok(())
             }
+            mako_protocol::v774::hud::serverbound::PingRequest::ID => {
+                let ping = mako_protocol::v774::hud::serverbound::PingRequest::decode(payload)?;
+                out.send(&mako_protocol::v774::hud::clientbound::PongResponse {
+                    payload: ping.payload,
+                })
+            }
             play_sb::KeepAlive::ID => {
                 play_sb::KeepAlive::decode(payload)?;
                 Ok(())
@@ -2822,6 +2828,22 @@ mod tests {
         );
         assert_eq!(out.difficulty, None);
         assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+    }
+
+    #[test]
+    fn a_ping_request_comes_back_with_its_number() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        join(&mut session, &mut world);
+        let out = feed(
+            &mut session,
+            &mut world,
+            &mako_protocol::v774::hud::serverbound::PingRequest { payload: -77 },
+        );
+        assert_eq!(
+            ids(&out),
+            [mako_protocol::v774::hud::clientbound::PongResponse::ID]
+        );
     }
 
     #[test]

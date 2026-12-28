@@ -1,0 +1,24 @@
+{
+ "name": "use_off_before_60",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 6.5, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 3.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"]}"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 36, "keys": ""}
+ ],
+ "free_look": true,
+ "look": {"frames": [{"events": []}, {"events": []}, {"events": [[20, 0]], "button": 1, "stall_ms": 60, "after_tick": true}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": []}, {"events": [[-20, 0]], "button": 1, "stall_ms": 60, "after_tick": true}], "from": 12},
+ "creative": false
+}

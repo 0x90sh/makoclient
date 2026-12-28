@@ -458,11 +458,17 @@ impl EntityMeshV774 {
         }
     }
 
-    /// The charge around a creeper, half of its texture added onto what is behind it, front and
+    /// The charge around a creeper or a wither, half of its texture added onto what is behind it, front and
     /// back faces alike and as bright by night. `shift` moves the texture, in textures.
     /// Measured over a blue wall in `1.21.11-shots-charge/06_charge` (oracle run 52144153204): a
     /// texel of (0, 76, 156) adds (1, 39, 79).
-    pub fn push_charge(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], shift: f32) {
+    pub fn push_charge(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        shift: [f32; 2],
+    ) {
         let [ox, oy] = cell_origin(slot);
         let origin_and_size = [
             ox as f32 / SHEET_SIZE as f32,
@@ -477,7 +483,7 @@ impl EntityMeshV774 {
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.charge_vertices.push(EntityVertex {
                     pos: corner.to_array(),
-                    uv: uv.map(|c| c + shift),
+                    uv: [uv[0] + shift[0], uv[1] + shift[1]],
                     color: origin_and_size,
                     hurt: [0; 4],
                 });
@@ -1613,13 +1619,14 @@ mod tests {
         assert!(mesh.is_empty());
         let mut bad = quad(0.0);
         bad.corners[0].x = f32::NAN;
-        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], 0.9);
+        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], [0.9, 0.4]);
         assert_eq!(mesh.charge_vertices.len(), 4);
         assert!(!mesh.is_empty() && mesh.quad_count() == 0);
         let [x, y] = sheet_uv(17, [64, 32], [0.0, 0.0]);
         let vertex = mesh.charge_vertices[0];
         assert_eq!(vertex.color[..2], [x, y]);
-        assert_eq!(vertex.uv, quad(0.0).uvs[0].map(|c| c + 0.9));
+        let [u, v] = quad(0.0).uvs[0];
+        assert_eq!(vertex.uv, [u + 0.9, v + 0.4]);
         mesh.clear();
         assert!(mesh.is_empty());
     }
@@ -1838,7 +1845,7 @@ mod tests {
             mesh.push_flat(&[quad(0.0)], 3, [64, 64], [1.0; 4]);
             mesh.push(&slime.quads(&pose), false, 4, slime.tex_size, 0.7, false);
             mesh.push_see_through(&quads, 1, zombie.tex_size, 0.7);
-            mesh.push_charge(&quads, 5, [64, 32], 0.1);
+            mesh.push_charge(&quads, 5, [64, 32], [0.1, 0.0]);
             mesh.toggle_worn();
             mesh.push_armour_glint(&quads, 2);
             mesh.push(&quads, false, 6, zombie.tex_size, 0.7, false);

@@ -466,7 +466,11 @@ fn body_item_of(short: &str, item: &str) -> u8 {
     if short == "wolf" {
         return u8::from(item == "wolf_armor");
     }
-    if let Some(i) = armour.iter().position(|a| *a == item) {
+    // An asset named by the stack itself is called `diamond`, not `diamond_horse_armor`.
+    if let Some(i) = armour
+        .iter()
+        .position(|a| *a == item || a.split_once('_').is_some_and(|(metal, _)| metal == item))
+    {
         return i as u8 + 1;
     }
     let dyed = if short == "happy_ghast" {
@@ -480,13 +484,13 @@ fn body_item_of(short: &str, item: &str) -> u8 {
 }
 
 /// The share of its health a living entity has lost, 0 while the server says nothing of it.
-fn wounds(world: &World, entity: &Entity) -> f32 {
+pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
     use mako_protocol::v774::metadata::EntityDataValue;
     let most = world
         .registries
         .id("minecraft:attribute", "minecraft:max_health")
         .and_then(|id| entity.attributes.get(&(id as i32)))
-        .map(|attribute| attribute.value() as f32);
+        .map(|health| mako_physics_v774::attribute_value("max_health", health) as f32);
     match (entity.metadata.get(&9), most) {
         (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
             (1.0 - health / most).clamp(0.0, 1.0)
@@ -541,7 +545,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let mut dyed = false;
     if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(short, item);
+        look.body_item =
+            super::armour::body_item(item, stack).map_or(0, |item| body_item_of(short, &item));
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)
@@ -816,7 +821,7 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
-            limb_swing: motion.limb_swing,
+            limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,
             swing: motion.swing,
@@ -1021,7 +1026,10 @@ impl EntitiesV774Client {
             super::push_shadow(
                 shadow,
                 scene.camera,
-                scene.water.as_ref(),
+                &super::Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );

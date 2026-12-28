@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use crate::v774_server_hud::uuid_string;
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::configuration::RegistryEntry;
 use mako_protocol::v774::entities::clientbound as entity_cb;
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::hud::{
@@ -43,8 +44,8 @@ use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
-    Slot, WrittenBookContent,
+    ArmorTrim, BlockPredicate, DataComponent, DataComponentMatchers, FilterableNbt,
+    FilterableString, HolderSet, PotionContents, RegistryHolder, Slot, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
@@ -317,7 +318,8 @@ pub struct FrameContext<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameInput {
-    /// F3 or a key that combines with it, down or up.
+    /// F3 or a key that combines with it, down or up. A number pressed while F3 is down is such a
+    /// key.
     Debug(winit::keyboard::KeyCode, bool),
     /// F5 went down.
     Perspective,
@@ -348,6 +350,7 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
             71 => Some(GameInput::Debug(KeyCode::KeyG, pressed)),
             292 => Some(GameInput::Debug(KeyCode::F3, pressed)),
             294 if pressed => Some(GameInput::Perspective),
+            295 => Some(GameInput::Debug(KeyCode::F6, pressed)),
             _ => None,
         }));
     }
@@ -769,6 +772,8 @@ pub struct Shots {
     summoned: Vec<(i32, u128, String, Vec<String>)>,
     /// Where each summoned entity stood when it was made, for `ride`.
     summoned_at: HashMap<i32, [f64; 3]>,
+    /// Where `tp` moved them to.
+    moved_to: HashMap<i32, [f64; 3]>,
     /// The knots on fences, by block.
     knots: HashMap<[i32; 3], i32>,
     /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
@@ -936,54 +941,6 @@ fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<Da
     potion.into_iter().chain(dye).collect()
 }
 
-/// The text after `key` in a command's components, up to `end`.
-fn after<'a>(components: &'a str, key: &str, end: char) -> Option<&'a str> {
-    let rest = &components[components.find(key)? + key.len()..];
-    rest.split(end).next()
-}
-
-/// A command's `minecraft:lodestone_tracker` as the mark `item_slot` reads.
-fn lodestone_mark(components: &str) -> Option<String> {
-    let rest = &components[components.find("lodestone_tracker")?..];
-    let dimension = after(rest, "dimension:\"", '"')?;
-    let at = after(rest, "pos:[I;", ']')?.replace(',', "|");
-    Some(format!("{LODESTONE_MARK}{dimension}|{at}"))
-}
-
-/// A command's `minecraft:profile` of a player head: its id, `textures` value and body texture.
-fn profile_component(components: &str) -> Option<DataComponent> {
-    let rest = &components[components.find("minecraft:profile={")?..];
-    let words: Vec<u128> = after(rest, "id:[I;", ']')
-        .into_iter()
-        .flat_map(|id| id.split(','))
-        .filter_map(|word| word.trim().parse::<i32>().ok())
-        .map(|word| u128::from(word as u32))
-        .collect();
-    let uuid = (words.len() == 4).then(|| words.iter().fold(0, |id, word| id << 32 | word));
-    let properties = after(rest, "value:\"", '"')
-        .map(|value| mako_protocol::v774::login::ProfileProperty {
-            name: "textures".into(),
-            value: value.into(),
-            signature: None,
-        })
-        .into_iter()
-        .collect();
-    let name = after(rest, "name:\"", '"').map(str::to_string);
-    Some(DataComponent::Profile(Box::new(
-        mako_protocol::v774::slot::ResolvableProfile {
-            profile: mako_protocol::v774::slot::ProfileKind::Partial {
-                name,
-                uuid,
-                properties,
-            },
-            skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
-                body: after(rest, "texture:\"", '"').map(str::to_string),
-                ..Default::default()
-            },
-        },
-    )))
-}
-
 /// What a stack is loaded with, how far it is worn down and its trim, from `item[..]` or `{components:{..}}`.
 fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
     let loaded = components
@@ -1004,6 +961,93 @@ fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent
         .zip(named("material:\""))
         .and_then(|(pattern, material)| trim_component(pattern, material));
     loaded.into_iter().chain(worn).chain(trim).collect()
+}
+
+/// The text after `key` in a command's components, up to `end`.
+fn after<'a>(components: &'a str, key: &str, end: char) -> Option<&'a str> {
+    let rest = &components[components.find(key)? + key.len()..];
+    rest.split(end).next()
+}
+
+/// A command's `minecraft:lodestone_tracker` as the mark `item_slot` reads.
+fn lodestone_mark(components: &str) -> Option<String> {
+    let rest = &components[components.find("lodestone_tracker")?..];
+    let dimension = after(rest, "dimension:\"", '"')?;
+    let at = after(rest, "pos:[I;", ']')?.replace(',', "|");
+    Some(format!("{LODESTONE_MARK}{dimension}|{at}"))
+}
+
+/// The `minecraft:profile` of a player head in a command: its id, `textures` value and body texture.
+/// `hash:"<hex>"` (this harness only) names a skin of the cache folder.
+fn profile_component(components: &str) -> Option<DataComponent> {
+    use base64::Engine as _;
+    let at = ["minecraft:profile={", "minecraft:profile\":{"]
+        .iter()
+        .find_map(|key| components.find(key))?;
+    let rest = &components[at..];
+    let words: Vec<u128> = after(rest, "id:[I;", ']')
+        .into_iter()
+        .flat_map(|id| id.split(','))
+        .filter_map(|word| word.trim().parse::<i32>().ok())
+        .map(|word| u128::from(word as u32))
+        .collect();
+    let uuid = (words.len() == 4).then(|| words.iter().fold(0, |id, word| id << 32 | word));
+    let cached = after(rest, "hash:\"", '"').map(|hash| {
+        base64::engine::general_purpose::STANDARD.encode(format!(
+            r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
+        ))
+    });
+    let properties = after(rest, "value:\"", '"')
+        .map(str::to_string)
+        .or(cached)
+        .map(|value| mako_protocol::v774::login::ProfileProperty {
+            name: "textures".into(),
+            value,
+            signature: None,
+        })
+        .into_iter()
+        .collect();
+    let name = after(rest, "name:\"", '"').map(str::to_string);
+    Some(DataComponent::Profile(Box::new(
+        mako_protocol::v774::slot::ResolvableProfile {
+            profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                name,
+                uuid,
+                properties,
+            },
+            skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
+                body: after(rest, "texture:\"", '"').map(str::to_string),
+                ..Default::default()
+            },
+        },
+    )))
+}
+
+/// `"minecraft:equippable":{slot:"chest",asset_id:"minecraft:diamond"}` of a worn item.
+fn worn_as_component(components: &str) -> Option<DataComponent> {
+    let (_, rest) = components.split_once("minecraft:equippable\":{")?;
+    let rest = rest.split('}').next()?;
+    let field = |key: &str| rest.split_once(key)?.1.split('"').next();
+    let slots = [
+        "mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle",
+    ];
+    let slot = field("slot:\"")?;
+    let no_sound = || mako_protocol::v774::hud::SoundHolder::Registry(0);
+    Some(DataComponent::Equippable(Box::new(
+        mako_protocol::v774::slot::Equippable {
+            slot: slots.iter().position(|name| *name == slot)? as i32,
+            sound: no_sound(),
+            model: field("asset_id:\"").map(str::to_string),
+            camera_overlay: None,
+            allowed_entities: None,
+            dispensable: true,
+            swappable: true,
+            damageable: true,
+            equip_on_interact: true,
+            shearable: false,
+            shearing_sound: no_sound(),
+        },
+    )))
 }
 
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
@@ -1027,6 +1071,33 @@ fn camera_overlay_component(components: &str) -> Option<DataComponent> {
             shearing_sound: no_sound(),
         },
     )))
+}
+
+/// `can_break={blocks:"id"}` and `can_place_on={blocks:"#tag"}` of an item in a command.
+fn adventure_components(
+    components: &str,
+    blocks: &BlockRegistry,
+) -> impl Iterator<Item = DataComponent> {
+    let predicate = |key: &str| {
+        let (_, rest) = components.split_once(&format!("{key}={{blocks:\""))?;
+        let (name, _) = rest.split_once('"')?;
+        let kinds = match name.strip_prefix('#') {
+            Some(tag) => HolderSet::Tag(tag.to_string()),
+            None => HolderSet::Ids(vec![blocks.block_protocol_id(blocks.default_state(name)?)?]),
+        };
+        Some(vec![BlockPredicate {
+            blocks: Some(kinds),
+            properties: None,
+            nbt: None,
+            components: DataComponentMatchers {
+                exact: Vec::new(),
+                partial: Vec::new(),
+            },
+        }])
+    };
+    let can_break = predicate("can_break").map(DataComponent::CanBreak);
+    let can_place = predicate("can_place_on").map(DataComponent::CanPlaceOn);
+    can_break.into_iter().chain(can_place)
 }
 
 impl Shots {
@@ -1844,6 +1915,7 @@ impl Shots {
             team_text: HashMap::new(),
             summoned: Vec::new(),
             summoned_at: HashMap::new(),
+            moved_to: HashMap::new(),
             knots: HashMap::new(),
             with_uuid: Vec::new(),
             game_mode: 0,
@@ -1982,6 +2054,42 @@ impl Shots {
             }
             found
         })
+    }
+
+    /// The painting registry a server sends: the game's own by name, those of the scenario folder's
+    /// `worldpack` with their data.
+    pub fn paintings(&self) -> Vec<RegistryEntry> {
+        let own = mako_world_v774::hanging::PAINTINGS.iter();
+        let mut entries: Vec<RegistryEntry> = own
+            .map(|(name, _)| RegistryEntry {
+                id: format!("minecraft:{name}"),
+                data: None,
+            })
+            .collect();
+        let folders = |path: PathBuf| std::fs::read_dir(path).into_iter().flatten().flatten();
+        let scenario = std::env::var_os("MAKO_SHOT_SCENARIO").map(PathBuf::from);
+        for pack in folders(scenario.unwrap_or_default().with_file_name("worldpack")) {
+            for space in folders(pack.path().join("data")) {
+                for file in folders(space.path().join("painting_variant")) {
+                    let path = file.path();
+                    let json = std::fs::read(&path).ok();
+                    let json = json.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+                    if let (Some(json), Some(name)) = (json, path.file_stem()) {
+                        entries.push(RegistryEntry {
+                            id: format!(
+                                "{}:{}",
+                                space.file_name().to_string_lossy(),
+                                name.to_string_lossy()
+                            ),
+                            data: Some(json_nbt(&json)),
+                        });
+                    }
+                }
+            }
+        }
+        // The real server numbers them by name, whatever the namespace.
+        entries.sort_by(|a, b| a.id.split(':').nth(1).cmp(&b.id.split(':').nth(1)));
+        entries
     }
 
     /// `datapack enable "file/two"` and the like. Whether it was such a command.
@@ -2448,22 +2556,6 @@ fn wrap(nbt: Nbt) -> Nbt {
         Nbt::String(s) => Nbt::Compound(vec![("text".to_string(), Nbt::String(s))]),
         other => other,
     }
-}
-
-/// The size in blocks of a painting variant, from the player's own jar; a
-/// single block when the jar or the variant is missing.
-fn painting_size(name: &str) -> (i32, i32) {
-    let read = || {
-        let dir = mako_assets::MinecraftDir::locate().ok()?;
-        let mut jar = dir.version(crate::v774_game::VERSION_ID).ok()?;
-        let bytes = jar
-            .read(&format!("data/minecraft/painting_variant/{name}.json"))
-            .ok()?;
-        let value: Value = serde_json::from_slice(&bytes).ok()?;
-        let number = |key: &str| value.get(key)?.as_i64().and_then(|n| i32::try_from(n).ok());
-        Some((number("width")?, number("height")?))
-    };
-    read().unwrap_or((1, 1))
 }
 
 /// What a server sends for its console's `say`.
@@ -3868,6 +3960,19 @@ impl Shots {
                     },
                 )));
             }
+            ("effect", "clear") if self.fakes.iter().any(|f| f.name == word(2)) => {
+                let entity = self.fakes.iter().find(|f| f.name == word(2));
+                if let Some(entity_id) = entity.and_then(|f| f.entity) {
+                    self.shared_flags.remove(&entity_id);
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(0),
+                        }],
+                    }));
+                }
+            }
             ("effect", "clear") => {
                 let ids: Vec<i32> = match self.names.effects.get(word(3)) {
                     Some(&id) => vec![id],
@@ -4254,6 +4359,11 @@ impl Shots {
                         ..Default::default()
                     }],
                 }));
+                // The server makes a spectator invisible.
+                let entity = self.fakes.iter().find(|f| f.name == word(2));
+                if let Some(entity_id) = entity.and_then(|f| f.entity).filter(|_| mode == 3) {
+                    out.extend(self.flag_effect(entity_id, "minecraft:invisibility"));
+                }
             }
             ("tp", target) if self.fakes.iter().any(|f| fake_selected(f, target)) => {
                 let number = |i: usize| -> Result<f64> {
@@ -4354,6 +4464,30 @@ impl Shots {
             }
             // `ride <player> mount @e[tag=x,limit=1]`: the fake player sits on the summoned entity. The
             // client puts a rider in the seat itself; the server only lists it as a passenger.
+            // The camera player; where they sit is in the oracle's camera place.
+            ("ride", "@p") => {
+                let tag = word(3)
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next());
+                let mounted = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tag.is_some_and(|tag| tags.iter().any(|t| t == tag)))
+                    .map(|(id, ..)| *id);
+                if let Some(old) = std::mem::replace(&mut self.mount_id, mounted) {
+                    out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                        entity_id: old,
+                        passengers: Vec::new(),
+                    }));
+                }
+                out.extend(mounted.map(|entity_id| {
+                    PlayEvent::Passengers(entity_cb::SetPassengers {
+                        entity_id,
+                        passengers: vec![player_id],
+                    })
+                }));
+            }
             ("ride", target)
                 if word(2) == "mount" && self.fakes.iter().any(|f| fake_selected(f, target)) =>
             {
@@ -4508,6 +4642,7 @@ impl Shots {
                 };
                 stack.added.extend(camera_overlay_component(components));
                 stack.added.extend(state_components(items, components));
+                stack.added.extend(adventure_components(components, blocks));
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));
@@ -4798,9 +4933,7 @@ impl Shots {
                     coord(3, false)? + f64::from(Y_SHIFT),
                     coord(4, true)?,
                 ];
-                // Item frames and paintings: `Facing` is a direction id, the position
-                // the real server sends is the centre of the thin box, one 32nd in
-                // front of the wall (the summon coordinates name the block).
+                // The server sends the block a frame or painting hangs in.
                 let hanging = matches!(
                     raw_type,
                     "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting"
@@ -4816,41 +4949,15 @@ impl Shots {
                             .ok()
                     })
                     .unwrap_or(3);
-                let painting_variant = line.find("variant:\"").map(|at| {
-                    line[at + 9..]
-                        .split('"')
-                        .next()
-                        .unwrap_or("")
-                        .trim_start_matches("minecraft:")
-                        .to_string()
-                });
-                let painting_size = painting_variant
-                    .as_deref()
-                    .filter(|_| raw_type == "minecraft:painting")
-                    .map_or((1, 1), painting_size);
+                // A painting counts its ways from the south, clockwise
+                // (`1.21.11-shots-hanging/00_walls`).
+                let direction = if raw_type == "minecraft:painting" {
+                    [3, 4, 2, 5][direction as usize % 4]
+                } else {
+                    direction
+                };
                 if hanging {
-                    let (fx, fz) = match direction {
-                        2 => (0.0, -1.0),
-                        4 => (-1.0, 0.0),
-                        5 => (1.0, 0.0),
-                        0 | 1 => (0.0, 0.0),
-                        _ => (0.0, 1.0),
-                    };
-                    let block = position.map(f64::floor);
-                    // A painting with an even width or height is centred on the
-                    // block's far corner.
-                    let sideways = if painting_size.0 % 2 == 0 { 0.5 } else { 0.0 };
-                    let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
-                    position = [
-                        block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        // Facing up the frame lies on the floor of its cell, facing down it hangs
-                        // from the ceiling of it.
-                        block[1]
-                            + 0.5
-                            + lift
-                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
-                        block[2] + 0.5 - fz * 0.46875 - fx * sideways,
-                    ];
+                    position = position.map(f64::floor);
                 }
                 // Rotation:[yaw,pitch] in the NBT after the position.
                 let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
@@ -4868,7 +4975,7 @@ impl Shots {
                         .next()
                         .unwrap_or("")
                         .split(',')
-                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                        .filter_map(|a| a.trim().trim_end_matches('d').parse::<f64>().ok());
                     [
                         v.next().unwrap_or(0.0),
                         v.next().unwrap_or(0.0),
@@ -5020,6 +5127,7 @@ impl Shots {
                         }
                         slot.added
                             .extend(colour_components(item_text, &self.names.potions));
+                        slot.added.extend(worn_as_component(item_text));
                         // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
                         if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
                             let field = |key: &str| {
@@ -5036,41 +5144,7 @@ impl Shots {
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
                         // default skin; {hash:"<hex>"} (this harness only) names a skin of the
                         // cache folder, `skins/<hex>.png`, which is read without any network.
-                        if let Some(profile) = item_text.split("minecraft:profile\":{").nth(1) {
-                            let field = |key: &str| {
-                                profile
-                                    .split(&format!("{key}:\""))
-                                    .nth(1)
-                                    .and_then(|rest| rest.split('"').next())
-                                    .map(str::to_string)
-                            };
-                            use base64::Engine as _;
-                            let properties = field("hash")
-                                .map(|hash| {
-                                    let json = format!(
-                                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
-                                    );
-                                    vec![mako_protocol::v774::login::ProfileProperty {
-                                        name: "textures".to_string(),
-                                        value: base64::engine::general_purpose::STANDARD.encode(json),
-                                        signature: None,
-                                    }]
-                                })
-                                .unwrap_or_default();
-                            slot.added.push(DataComponent::Profile(Box::new(
-                                mako_protocol::v774::slot::ResolvableProfile {
-                                    profile: mako_protocol::v774::slot::ProfileKind::Partial {
-                                        name: None,
-                                        uuid: None,
-                                        properties,
-                                    },
-                                    skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
-                                        body: field("texture"),
-                                        ..Default::default()
-                                    },
-                                },
-                            )));
-                        }
+                        slot.added.extend(profile_component(item_text));
                         slots.push((slot_id, slot));
                     }
                 }
@@ -5176,6 +5250,7 @@ impl Shots {
                         slot.added.extend(state_components(items, line));
                         slot.added
                             .extend(colour_components(line, &self.names.potions));
+                        slot.added.extend(profile_component(line));
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -5237,6 +5312,7 @@ impl Shots {
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(profile_component(line));
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
                             let id: i32 = line[at + 19..]
                                 .chars()
@@ -5282,21 +5358,21 @@ impl Shots {
                         value: EntityDataValue::Int(value),
                     });
                 }
-                if let Some(name) = &painting_variant
-                    && raw_type == "minecraft:painting"
+                if raw_type == "minecraft:painting"
+                    && let Some(at) = line.find("variant:\"")
                 {
+                    let name = line[at + 9..].split('"').next().unwrap_or("");
+                    let name = if name.contains(':') {
+                        name.to_string()
+                    } else {
+                        format!("minecraft:{name}")
+                    };
+                    let id = self.paintings().iter().position(|entry| entry.id == name);
+                    let id = id.with_context(|| format!("no painting {name}"))? as i32;
                     meta.push(EntityDataEntry {
-                        index: 8,
+                        index: 9,
                         value: EntityDataValue::PaintingVariant(Box::new(
-                            mako_protocol::v774::slot::RegistryHolder::Direct(Box::new(
-                                mako_protocol::v774::slot::PaintingVariantData {
-                                    width: painting_size.0,
-                                    height: painting_size.1,
-                                    asset_id: format!("minecraft:{name}"),
-                                    title: None,
-                                    author: None,
-                                },
-                            )),
+                            RegistryHolder::Registry(id),
                         )),
                     });
                 }
@@ -5381,6 +5457,26 @@ impl Shots {
                     meta.push(EntityDataEntry {
                         index: idx,
                         value: EntityDataValue::Boolean(true),
+                    });
+                }
+                if raw_type == "minecraft:interaction" {
+                    let side = |key: &str| {
+                        let text = line.split(key).nth(1)?.split([',', '}']).next()?;
+                        text.trim_end_matches('f').parse::<f32>().ok()
+                    };
+                    for (index, key) in [(8, "width:"), (9, "height:")] {
+                        meta.extend(side(key).map(|value| EntityDataEntry {
+                            index,
+                            value: EntityDataValue::Float(value),
+                        }));
+                    }
+                }
+                if raw_type == "minecraft:phantom"
+                    && let Some(size) = nbt_number(line, "size:")
+                {
+                    meta.push(EntityDataEntry {
+                        index: 16,
+                        value: EntityDataValue::Int(size),
                     });
                 }
                 if let Some(at) = line.find("Size:") {
@@ -5511,6 +5607,25 @@ impl Shots {
                 }
                 meta.extend(passive_meta(raw_type, line));
                 meta.extend(display_meta(raw_type, line));
+                if raw_type == "minecraft:wither"
+                    && let Some(health) = nbt_number(line, "Health:")
+                {
+                    meta.push(EntityDataEntry {
+                        index: METADATA_LIVING_HEALTH,
+                        value: EntityDataValue::Float(health as f32),
+                    });
+                    // 300 of its own (Minecraft Wiki, "Wither").
+                    if let Some(&id) = self.names.attributes.get("minecraft:max_health") {
+                        out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                            entity_id,
+                            attributes: vec![entity_cb::EntityAttribute {
+                                id,
+                                base: 300.0,
+                                modifiers: Vec::new(),
+                            }],
+                        }));
+                    }
+                }
                 if raw_type.ends_with("block_display")
                     && let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"")
                 {
@@ -5540,6 +5655,7 @@ impl Shots {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
                         if let Some(mut slot) = Self::item_slot(items, name, 1) {
                             Self::glint_override(&mut slot, line);
+                            slot.added.extend(profile_component(line));
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -5635,23 +5751,50 @@ impl Shots {
                     }));
                 }
             }
-            // `tp @e[tag=w,limit=1] x y z`: moves a summoned entity that has its own UUID.
-            ("tp", target) if !self.with_uuid.is_empty() && target.starts_with("@e[tag=") => {
+            // `tp @e[tag=w,limit=1] x y z [yaw pitch]`: moves a summoned entity.
+            ("tp", target)
+                if target.starts_with("@e[tag=")
+                    && (target.contains("limit=1]") || !self.with_uuid.is_empty()) =>
+            {
                 let tag = target["@e[tag=".len()..]
                     .split([',', ']'])
                     .next()
                     .unwrap_or("");
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
-                let moved = self.summoned.iter().find(|(id, _, _, tags)| {
-                    self.with_uuid.contains(id) && tags.iter().any(|t| t == tag)
-                });
+                let moved = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tags.iter().any(|t| t == tag));
                 if let Some(&(entity_id, ..)) = moved {
+                    let to = [number(2), number(3) + f64::from(Y_SHIFT), number(4)];
+                    let from = self.moved_to.insert(entity_id, to);
+                    let from = from.or_else(|| self.summoned_at.get(&entity_id).copied());
+                    let steps = from.map(|from| {
+                        let fine = |v: f64| (v * 4096.0).round() as i64;
+                        std::array::from_fn(|i| fine(to[i]) - fine(from[i]))
+                    });
+                    // Within eight blocks the server sends a step, which lets the mob walk.
+                    if let Some([Ok(dx), Ok(dy), Ok(dz)]) =
+                        steps.map(|steps: [i64; 3]| steps.map(i16::try_from))
+                    {
+                        let turn = |i: usize| (number(i) * 256.0 / 360.0).floor() as i64 as i8;
+                        out.push(PlayEvent::MoveEntityPosRot(entity_cb::MoveEntityPosRot {
+                            entity_id,
+                            dx,
+                            dy,
+                            dz,
+                            yaw: turn(5),
+                            pitch: turn(6),
+                            on_ground: false,
+                        }));
+                        return Ok(out);
+                    }
                     out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
                         entity_id,
-                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        position: to,
                         motion: [0.0; 3],
-                        yaw: 0.0,
-                        pitch: 0.0,
+                        yaw: number(5) as f32,
+                        pitch: number(6) as f32,
                         relative: 0,
                         on_ground: false,
                     }));
@@ -5728,11 +5871,7 @@ impl Shots {
                     entity_id: knot,
                     uuid: 0x1ead_0000_0000_0000_0000_0000_0000_0000 + knot as u128,
                     kind,
-                    position: [
-                        f64::from(x) + 0.5,
-                        f64::from(y + Y_SHIFT) + 0.375,
-                        f64::from(z) + 0.5,
-                    ],
+                    position: [x, y + Y_SHIFT, z].map(f64::from),
                     velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
                     pitch: 0,
                     yaw: 0,

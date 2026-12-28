@@ -1,0 +1,376 @@
+{
+ "name": "03_cape_moves",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -5 4 6 {UUID:[I;101,0,0,108],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"f1\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -3 4 6 {UUID:[I;102,0,0,109],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"f2\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -1 4 3 {UUID:[I;103,0,0,110],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"f3\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -6 4 12 {UUID:[I;104,0,0,111],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"s1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 5 4 8 {UUID:[I;105,0,0,112],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"u1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 7 10 8 {UUID:[I;106,0,0,113],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"d1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 0 4 12 {UUID:[I;107,0,0,114],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"x1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 3 4 4 {UUID:[I;108,0,0,115],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"b1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 6 4 5 {UUID:[I;109,0,0,116],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"c1\"],Rotation:[150f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},pose:\"crouching\"}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.1 0 0",
+    "tp @e[tag=f2] -3.0 4.0 6.25 0 0",
+    "tp @e[tag=f3] -1.0 4.0 3.45 0 0",
+    "tp @e[tag=s1] -5.8 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 4.2 8.0 180 0",
+    "tp @e[tag=d1] 7.0 9.7 8.0 180 0",
+    "tp @e[tag=x1] 0.12 4.0 11.84 180 0",
+    "tp @e[tag=b1] 3.0 4.0 4.2 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.9 150 0"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.2 0 0",
+    "tp @e[tag=f2] -3.0 4.0 6.5 0 0",
+    "tp @e[tag=f3] -1.0 4.0 3.9 0 0",
+    "tp @e[tag=s1] -5.6 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 4.4 8.0 180 0",
+    "tp @e[tag=d1] 7.0 9.4 8.0 180 0",
+    "tp @e[tag=x1] 0.24 4.0 11.68 180 0",
+    "tp @e[tag=b1] 3.0 4.0 4.4 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.8 150 0"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.3 0 0",
+    "tp @e[tag=f2] -3.0 4.0 6.75 0 0",
+    "tp @e[tag=f3] -1.0 4.0 4.35 0 0",
+    "tp @e[tag=s1] -5.4 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 4.6 8.0 180 0",
+    "tp @e[tag=d1] 7.0 9.1 8.0 180 0",
+    "tp @e[tag=x1] 0.36 4.0 11.52 180 0",
+    "tp @e[tag=b1] 3.0 4.0 4.6 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.7 150 0"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.4 0 0",
+    "tp @e[tag=f2] -3.0 4.0 7.0 0 0",
+    "tp @e[tag=f3] -1.0 4.0 4.8 0 0",
+    "tp @e[tag=s1] -5.2 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 4.8 8.0 180 0",
+    "tp @e[tag=d1] 7.0 8.8 8.0 180 0",
+    "tp @e[tag=x1] 0.48 4.0 11.36 180 0",
+    "tp @e[tag=b1] 3.0 4.0 4.8 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.6 150 0"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.5 0 0",
+    "tp @e[tag=f2] -3.0 4.0 7.25 0 0",
+    "tp @e[tag=f3] -1.0 4.0 5.25 0 0",
+    "tp @e[tag=s1] -5.0 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 5.0 8.0 180 0",
+    "tp @e[tag=d1] 7.0 8.5 8.0 180 0",
+    "tp @e[tag=x1] 0.6 4.0 11.2 180 0",
+    "tp @e[tag=b1] 3.0 4.0 5.0 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.5 150 0"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.6 0 0",
+    "tp @e[tag=f2] -3.0 4.0 7.5 0 0",
+    "tp @e[tag=f3] -1.0 4.0 5.7 0 0",
+    "tp @e[tag=s1] -4.8 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 5.2 8.0 180 0",
+    "tp @e[tag=d1] 7.0 8.2 8.0 180 0",
+    "tp @e[tag=x1] 0.72 4.0 11.04 180 0",
+    "tp @e[tag=b1] 3.0 4.0 5.2 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.4 150 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.7 0 0",
+    "tp @e[tag=f2] -3.0 4.0 7.75 0 0",
+    "tp @e[tag=f3] -1.0 4.0 6.15 0 0",
+    "tp @e[tag=s1] -4.6 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 5.4 8.0 180 0",
+    "tp @e[tag=d1] 7.0 7.9 8.0 180 0",
+    "tp @e[tag=x1] 0.84 4.0 10.88 180 0",
+    "tp @e[tag=b1] 3.0 4.0 5.4 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.3 150 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.8 0 0",
+    "tp @e[tag=f2] -3.0 4.0 8.0 0 0",
+    "tp @e[tag=f3] -1.0 4.0 6.6 0 0",
+    "tp @e[tag=s1] -4.4 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 5.6 8.0 180 0",
+    "tp @e[tag=d1] 7.0 7.6 8.0 180 0",
+    "tp @e[tag=x1] 0.96 4.0 10.72 180 0",
+    "tp @e[tag=b1] 3.0 4.0 5.6 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.2 150 0"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 6.9 0 0",
+    "tp @e[tag=f2] -3.0 4.0 8.25 0 0",
+    "tp @e[tag=f3] -1.0 4.0 7.05 0 0",
+    "tp @e[tag=s1] -4.2 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 5.8 8.0 180 0",
+    "tp @e[tag=d1] 7.0 7.3 8.0 180 0",
+    "tp @e[tag=x1] 1.08 4.0 10.56 180 0",
+    "tp @e[tag=b1] 3.0 4.0 5.8 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.1 150 0"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.0 0 0",
+    "tp @e[tag=f2] -3.0 4.0 8.5 0 0",
+    "tp @e[tag=f3] -1.0 4.0 7.5 0 0",
+    "tp @e[tag=s1] -4.0 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 6.0 8.0 180 0",
+    "tp @e[tag=d1] 7.0 7.0 8.0 180 0",
+    "tp @e[tag=x1] 1.2 4.0 10.4 180 0",
+    "tp @e[tag=b1] 3.0 4.0 6.0 180 0",
+    "tp @e[tag=c1] 6.0 4.0 4.0 150 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.1 0 0",
+    "tp @e[tag=f2] -3.0 4.0 8.75 0 0",
+    "tp @e[tag=f3] -1.0 4.0 7.95 0 0",
+    "tp @e[tag=s1] -3.8 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 6.2 8.0 180 0",
+    "tp @e[tag=d1] 7.0 6.7 8.0 180 0",
+    "tp @e[tag=x1] 1.32 4.0 10.24 180 0",
+    "tp @e[tag=b1] 3.0 4.0 6.2 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.9 150 0"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.2 0 0",
+    "tp @e[tag=f2] -3.0 4.0 9.0 0 0",
+    "tp @e[tag=f3] -1.0 4.0 8.4 0 0",
+    "tp @e[tag=s1] -3.6 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 6.4 8.0 180 0",
+    "tp @e[tag=d1] 7.0 6.4 8.0 180 0",
+    "tp @e[tag=x1] 1.44 4.0 10.08 180 0",
+    "tp @e[tag=b1] 3.0 4.0 6.4 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.8 150 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.3 0 0",
+    "tp @e[tag=f2] -3.0 4.0 9.25 0 0",
+    "tp @e[tag=f3] -1.0 4.0 8.85 0 0",
+    "tp @e[tag=s1] -3.4 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 6.6 8.0 180 0",
+    "tp @e[tag=d1] 7.0 6.1 8.0 180 0",
+    "tp @e[tag=x1] 1.56 4.0 9.92 180 0",
+    "tp @e[tag=b1] 3.0 4.0 6.6 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.7 150 0"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.4 0 0",
+    "tp @e[tag=f2] -3.0 4.0 9.5 0 0",
+    "tp @e[tag=f3] -1.0 4.0 9.3 0 0",
+    "tp @e[tag=s1] -3.2 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 6.8 8.0 180 0",
+    "tp @e[tag=d1] 7.0 5.8 8.0 180 0",
+    "tp @e[tag=x1] 1.68 4.0 9.76 180 0",
+    "tp @e[tag=b1] 3.0 4.0 6.8 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.6 150 0"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.5 0 0",
+    "tp @e[tag=f2] -3.0 4.0 9.75 0 0",
+    "tp @e[tag=f3] -1.0 4.0 9.75 0 0",
+    "tp @e[tag=s1] -3.0 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 7.0 8.0 180 0",
+    "tp @e[tag=d1] 7.0 5.5 8.0 180 0",
+    "tp @e[tag=x1] 1.8 4.0 9.6 180 0",
+    "tp @e[tag=b1] 3.0 4.0 7.0 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.5 150 0"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.6 0 0",
+    "tp @e[tag=f2] -3.0 4.0 10.0 0 0",
+    "tp @e[tag=f3] -1.0 4.0 10.2 0 0",
+    "tp @e[tag=s1] -2.8 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 7.2 8.0 180 0",
+    "tp @e[tag=d1] 7.0 5.2 8.0 180 0",
+    "tp @e[tag=x1] 1.92 4.0 9.44 180 0",
+    "tp @e[tag=b1] 3.0 4.0 7.2 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.4 150 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.7 0 0",
+    "tp @e[tag=f2] -3.0 4.0 10.25 0 0",
+    "tp @e[tag=f3] -1.0 4.0 10.65 0 0",
+    "tp @e[tag=s1] -2.6 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 7.4 8.0 180 0",
+    "tp @e[tag=d1] 7.0 4.9 8.0 180 0",
+    "tp @e[tag=x1] 2.04 4.0 9.28 180 0",
+    "tp @e[tag=b1] 3.0 4.0 7.4 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.3 150 0"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.8 0 0",
+    "tp @e[tag=f2] -3.0 4.0 10.5 0 0",
+    "tp @e[tag=f3] -1.0 4.0 11.1 0 0",
+    "tp @e[tag=s1] -2.4 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 7.6 8.0 180 0",
+    "tp @e[tag=d1] 7.0 4.6 8.0 180 0",
+    "tp @e[tag=x1] 2.16 4.0 9.12 180 0",
+    "tp @e[tag=b1] 3.0 4.0 7.6 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.2 150 0"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 7.9 0 0",
+    "tp @e[tag=f2] -3.0 4.0 10.75 0 0",
+    "tp @e[tag=f3] -1.0 4.0 11.55 0 0",
+    "tp @e[tag=s1] -2.2 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 7.8 8.0 180 0",
+    "tp @e[tag=d1] 7.0 4.3 8.0 180 0",
+    "tp @e[tag=x1] 2.28 4.0 8.96 180 0",
+    "tp @e[tag=b1] 3.0 4.0 7.8 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.1 150 0"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp @e[tag=f1] -5.0 4.0 8.0 0 0",
+    "tp @e[tag=f2] -3.0 4.0 11.0 0 0",
+    "tp @e[tag=f3] -1.0 4.0 12.0 0 0",
+    "tp @e[tag=s1] -2.0 4.0 12.0 180 0",
+    "tp @e[tag=u1] 5.0 8.0 8.0 180 0",
+    "tp @e[tag=d1] 7.0 4.0 8.0 180 0",
+    "tp @e[tag=x1] 2.4 4.0 8.8 180 0",
+    "tp @e[tag=b1] 3.0 4.0 8.0 180 0",
+    "tp @e[tag=c1] 6.0 4.0 3.0 150 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t38"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t46"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t66"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
