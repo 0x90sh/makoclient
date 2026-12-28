@@ -2863,7 +2863,7 @@ impl EntitiesV774Client {
 
     /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
     /// the attribute's range of 0.0625 to 16.
-    fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
+    pub fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
         self.scale_attribute
             .and_then(|id| entity.attributes.get(&id))
             .map_or(1.0, |scale| {
