@@ -34,6 +34,41 @@ pub enum MenuKind {
     Smoker,
     CartographyTable,
     Stonecutter,
+    /// The window of a horse, a donkey, a llama and the like, which Open Horse Screen opens and which
+    /// has no number in the registry: the saddle, what its body wears, `columns` columns of three
+    /// slots in its chest. A mob without one of the first two keeps the slot, but does not show it.
+    Mount {
+        columns: u8,
+        saddle: bool,
+        body: bool,
+    },
+}
+
+/// The slots of a mount's window that are not its chest's.
+pub const MOUNT_SLOTS: usize = 2;
+const MOUNT_ROWS: usize = 3;
+/// More columns than the window has room for; the game's own mobs have at most 5.
+const MAX_MOUNT_COLUMNS: i32 = 5;
+
+/// Whether the inventory key asks the server for the inventory of the vehicle `name` instead of
+/// opening the player's own (oracle run 52211941181).
+pub fn vehicle_has_inventory(name: &str) -> bool {
+    mount_menu(name, 0).is_some() || name.ends_with("_chest_boat") || name.ends_with("_chest_raft")
+}
+
+/// The window of the mob `name`, `None` for one that has none (oracle run 52211941181).
+pub fn mount_menu(name: &str, columns: i32) -> Option<MenuKind> {
+    let (saddle, body) = match name.trim_start_matches("minecraft:") {
+        "horse" | "zombie_horse" | "nautilus" | "zombie_nautilus" => (true, true),
+        "donkey" | "mule" | "camel" | "camel_husk" | "skeleton_horse" => (true, false),
+        "llama" | "trader_llama" => (false, true),
+        _ => return None,
+    };
+    Some(MenuKind::Mount {
+        columns: columns.clamp(0, MAX_MOUNT_COLUMNS) as u8,
+        saddle,
+        body,
+    })
 }
 
 impl MenuKind {
@@ -85,6 +120,7 @@ impl MenuKind {
             Self::Smoker => 22,
             Self::CartographyTable => 23,
             Self::Stonecutter => 24,
+            Self::Mount { .. } => -1,
         }
     }
 
@@ -106,6 +142,7 @@ impl MenuKind {
             Self::Enchantment | Self::Stonecutter => 2,
             Self::Loom | Self::Smithing => 4,
             Self::ShulkerBox => 27,
+            Self::Mount { columns, .. } => MOUNT_SLOTS + usize::from(columns) * MOUNT_ROWS,
         }
     }
 

@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DVec3, IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{HeldSprite, Image, MAX_TEXTURE_BYTES, player_cape, player_skin};
 use mako_auth::{Auth, Endpoints, texture_hash};
 use mako_protocol::play::players::parse_textures;
@@ -1568,6 +1568,8 @@ pub struct EntitiesV774Client {
     part_mats: PartMats,
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
+    /// A mob is being drawn into a window, see [`Self::fill_window`].
+    in_window: bool,
     shadows_off: bool,
     draw_range: DrawRange,
     lighting: LightingState,
@@ -2992,6 +2994,52 @@ impl EntitiesV774Client {
         self.draw_leashes(scene, &frustum, max_distance, mesh);
     }
 
+    /// The mob `id` as the window of its inventory shows it: at the origin, `scale` pixels to the
+    /// block, upright, turned toward the mouse by `look`, in the light of the screens. Returns its
+    /// height in blocks, `None` when there is no such mob.
+    pub fn fill_window(
+        &mut self,
+        scene: &EntityScene<'_>,
+        id: i32,
+        look: mako_render::player_model::InventoryLook,
+        scale: f32,
+        mesh: &mut EntityMeshV774,
+    ) -> Option<f32> {
+        mesh.clear();
+        let world = scene.world;
+        let entity = world.entities.get(id)?;
+        let name = world.entity_kind_name(entity.kind)?;
+        let mut pose = self.motions.sample(id)?;
+        pose.body_yaw = look.body_yaw;
+        pose.head_yaw = look.head_yaw;
+        pose.pitch = look.head_pitch;
+        let tilt = Mat3::from_rotation_x(look.tilt.to_radians());
+        // Down is positive on the screen.
+        let upright = Mat4::from_scale(Vec3::new(scale, -scale, scale));
+        mesh.set_origin(IVec3::ZERO);
+        mesh.set_outline(None);
+        mesh.hide_shadows(true);
+        mesh.place_in_window(Some((upright * Mat4::from_mat3(tilt), tilt)));
+        self.dropped.look_from(None);
+        self.in_window = true;
+        let kind = Kind::of(name);
+        let absolute = DVec3::from_array(pose.position);
+        self.draw_living(
+            scene,
+            entity,
+            name,
+            &kind,
+            &pose,
+            absolute,
+            Vec3::ZERO,
+            mesh,
+        );
+        self.in_window = false;
+        mesh.set_light_tint(None);
+        mesh.place_in_window(None);
+        Some(kind.height(name, entity) as f32)
+    }
+
     /// Where the body of the animal or monster under `rider` faces; none on a boat or a cart.
     fn mount_yaw(&self, world: &World, rider: i32) -> Option<f32> {
         let mount = self.passive.mount_of(rider)?;
@@ -3258,10 +3306,11 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         let burning = self.flames
+            && !self.in_window
             && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
             && !kind.fire_immune;
-        let (brightness, tint) = if burning {
+        let (brightness, tint) = if burning || self.in_window {
             (1.0, None)
         } else {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)

@@ -26,6 +26,7 @@ use mako_world_v774::inventory::max_stack_size;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
+use mako_world_v774::menus::MOUNT_SLOTS;
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
@@ -109,6 +110,8 @@ pub enum Background {
     Smithing,
     CartographyTable,
     Stonecutter,
+    Horse,
+    Nautilus,
     Inventory,
     CraftingTable,
     RecipeBook,
@@ -164,7 +167,7 @@ pub enum Background {
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 63] = [
+const BACKGROUNDS: [(&str, u32, u32); 65] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -182,6 +185,8 @@ const BACKGROUNDS: [(&str, u32, u32); 63] = [
     ("container/smithing", 176, 166),
     ("container/cartography_table", 176, 166),
     ("container/stonecutter", 176, 166),
+    ("container/horse", 176, 166),
+    ("container/nautilus", 176, 166),
     ("container/inventory", 176, 166),
     ("container/crafting_table", 176, 166),
     ("recipe_book", 256, 256),
@@ -320,6 +325,12 @@ pub enum Sprite {
     EmptyDiamond,
     EmptyEmerald,
     EmptyAmethyst,
+    EmptySaddle,
+    EmptyHorseArmor,
+    EmptyLlamaArmor,
+    EmptyNautilusBody,
+    /// The slots of a mount's chest, of which as many columns show as it has.
+    MountChest,
     TradeArrow,
     TradeArrowOutOfStock,
     PageForward,
@@ -465,7 +476,7 @@ pub enum Sprite {
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 231] = [
+const SPRITES: [(&str, u32, u32); 236] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -562,6 +573,11 @@ const SPRITES: [(&str, u32, u32); 231] = [
     ("container/slot/diamond", 16, 16),
     ("container/slot/emerald", 16, 16),
     ("container/slot/amethyst_shard", 16, 16),
+    ("container/slot/saddle", 16, 16),
+    ("container/slot/horse_armor", 16, 16),
+    ("container/slot/llama_armor", 16, 16),
+    ("container/slot/nautilus_armor_inventory", 16, 16),
+    ("container/horse/chest_slots", 90, 54),
     ("container/villager/trade_arrow", 10, 9),
     ("container/villager/trade_arrow_out_of_stock", 10, 9),
     ("widget/page_forward", 23, 13),
@@ -1081,6 +1097,13 @@ impl ContainerTextures {
     }
 }
 
+/// The slots of a mount's window and the frame its mob stands in: left, top, width, height
+/// (oracle run 52211941181).
+const SADDLE_SLOT: (f32, f32) = (8.0, 18.0);
+const BODY_SLOT: (f32, f32) = (8.0, 36.0);
+const MOUNT_CHEST: (f32, f32) = (80.0, 18.0);
+pub const MOUNT_FRAME: [f32; 4] = [26.0, 18.0, 52.0, 52.0];
+
 /// How long an empty slot of the smithing table shows one picture, and for how long the next one
 /// fades in over it, in ticks (oracle run 52209611086, 70 ticks one by one).
 const GHOST_TICKS: f32 = 30.0;
@@ -1244,6 +1267,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
             inventory_label: false,
             ..frame(Background::BookPage, Title::Hidden)
         },
+        MenuKind::Mount { .. } => frame(Background::Horse, LEFT),
         MenuKind::Crafting => return None,
     })
 }
@@ -1295,6 +1319,18 @@ fn slot_pos(kind: MenuKind, frame: &Frame, menu: usize) -> Option<(f32, f32)> {
         MenuKind::Smithing => fixed(&[(8.0, 48.0), (26.0, 48.0), (44.0, 48.0), (98.0, 48.0)]),
         MenuKind::CartographyTable => fixed(&[(15.0, 15.0), (15.0, 52.0), (145.0, 39.0)]),
         MenuKind::Stonecutter => fixed(&[(20.0, 33.0), (143.0, 33.0)]),
+        MenuKind::Mount { saddle, body, .. } => match menu {
+            0 => saddle.then_some(SADDLE_SLOT),
+            1 => body.then_some(BODY_SLOT),
+            _ => {
+                let place = menu - MOUNT_SLOTS;
+                let columns = (kind.container_slots() - MOUNT_SLOTS) / 3;
+                Some((
+                    MOUNT_CHEST.0 + (place % columns) as f32 * 18.0,
+                    MOUNT_CHEST.1 + (place / columns) as f32 * 18.0,
+                ))
+            }
+        },
         MenuKind::Merchant => fixed(&[(136.0, 37.0), (162.0, 37.0), (220.0, 37.0)]),
         MenuKind::Crafting | MenuKind::Lectern => None,
     }
@@ -1445,6 +1481,8 @@ pub struct ContainerScreen {
     map_picture: bool,
     /// How long the window has been open.
     open_for: Duration,
+    /// The mob whose window is open, without `minecraft:`.
+    mount_name: String,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1583,6 +1621,7 @@ impl ContainerScreen {
             map_shown: CartographyPreview::Plain,
             map_picture: false,
             open_for: Duration::ZERO,
+            mount_name: String::new(),
             show_progress: false,
             trade_icons: Vec::new(),
             trade_adjusted: Vec::new(),
@@ -1787,8 +1826,7 @@ impl ContainerScreen {
         let Some(open) = &inventory.open_container else {
             return false;
         };
-        let Some(kind) = MenuKind::from_id(open.kind).filter(|&kind| frame_of(kind).is_some())
-        else {
+        let Some(kind) = open.menu_kind().filter(|&kind| frame_of(kind).is_some()) else {
             return false;
         };
         self.open = Some((open.id, kind));
@@ -1808,6 +1846,7 @@ impl ContainerScreen {
     pub fn close(&mut self) {
         self.open = None;
         self.open_for = Duration::ZERO;
+        self.mount_name.clear();
         self.name.clear();
         self.default_name.clear();
         self.name_focused = false;
@@ -2066,6 +2105,20 @@ impl ContainerScreen {
         }
     }
 
+    /// The mob whose window this is, by its registry name.
+    pub fn set_mount(&mut self, name: &str) {
+        name.trim_start_matches("minecraft:")
+            .clone_into(&mut self.mount_name);
+    }
+
+    /// Where the frame of a mount's window is on the screen of `size`, left, top, width, height.
+    pub fn mount_frame(&self, size: (f32, f32)) -> Option<[f32; 4]> {
+        let (kind, frame) = self.frame()?;
+        let (left, top) = origin(&frame, self.layout_size(size));
+        let [x, y, w, h] = MOUNT_FRAME;
+        matches!(kind, MenuKind::Mount { .. }).then_some([left + x, top + y, w, h])
+    }
+
     /// Whether the open menu is a smithing table.
     pub fn is_smithing(&self) -> bool {
         matches!(self.open, Some((_, MenuKind::Smithing)))
@@ -2096,7 +2149,11 @@ impl ContainerScreen {
 
     fn frame(&self) -> Option<(MenuKind, Frame)> {
         let (_, kind) = self.open?;
-        Some((kind, frame_of(kind)?))
+        let mut frame = frame_of(kind)?;
+        if self.mount_name.ends_with("nautilus") {
+            frame.background = Background::Nautilus;
+        }
+        Some((kind, frame))
     }
 
     /// Swaps the drawn icon of one menu slot, after [`Self::prepare`].
@@ -2452,6 +2509,32 @@ impl ContainerScreen {
                         if preview == CartographyPreview::Refused {
                             sprite(ui, Sprite::CartographyError, 35.0, 31.0);
                         }
+                    }
+                }
+            }
+            MenuKind::Mount { columns, body, .. } => {
+                if columns > 0
+                    && let Some(src) = textures.sprite(Sprite::MountChest)
+                {
+                    let w = f32::from(columns) * 18.0;
+                    let (x, y) = (left + MOUNT_CHEST.0 - 1.0, top + MOUNT_CHEST.1 - 1.0);
+                    ui.sprite(x, y, w, src[3], [src[0], src[1], w, src[3]], rgb(WHITE));
+                }
+                let worn = match self.mount_name.as_str() {
+                    "llama" | "trader_llama" => Sprite::EmptyLlamaArmor,
+                    "nautilus" | "zombie_nautilus" => Sprite::EmptyNautilusBody,
+                    _ => Sprite::EmptyHorseArmor,
+                };
+                for (menu, ghost) in [(0, Sprite::EmptySaddle), (1, worn)] {
+                    if menu == 1 && !body {
+                        continue;
+                    }
+                    let Some((x, y)) = slot_pos(kind, frame, menu) else {
+                        continue;
+                    };
+                    sprite(ui, Sprite::ContainerSlot, x - 1.0, y - 1.0);
+                    if !has(menu) {
+                        sprite(ui, ghost, x, y);
                     }
                 }
             }

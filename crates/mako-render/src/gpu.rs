@@ -181,6 +181,8 @@ pub struct Renderer {
     gui_v774: crate::v774::EntityMeshV774,
     /// Where the GUI model in `gui_v774` stands, in GUI pixels; none draws nothing.
     gui_v774_at: Option<(f32, f32)>,
+    /// The part of the screen it shows in, in pixels: left, top, width, height.
+    gui_v774_clip: Option<[u32; 4]>,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
@@ -1213,6 +1215,7 @@ impl Renderer {
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
+            gui_v774_clip: None,
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
@@ -1967,6 +1970,25 @@ impl Renderer {
 
     pub fn set_gui_v774_at(&mut self, at: Option<(f32, f32)>) {
         self.gui_v774_at = at;
+        self.gui_v774_clip = None;
+    }
+
+    /// Shows the GUI model only inside this rectangle (left, top, width, height in pixels), until
+    /// it is placed again.
+    pub fn clip_gui_v774(&mut self, clip: [u32; 4]) {
+        self.gui_v774_clip = Some(clip);
+    }
+
+    fn draw_gui_v774(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let (width, height) = self.size();
+        if let Some([left, top, w, h]) = self.gui_v774_clip {
+            let (left, top) = (left.min(width), top.min(height));
+            pass.set_scissor_rect(left, top, w.min(width - left), h.min(height - top));
+        }
+        self.entities_v774_renderer.draw_gui(pass);
+        if self.gui_v774_clip.is_some() {
+            pass.set_scissor_rect(0, 0, width, height);
+        }
     }
 
     pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
@@ -2810,7 +2832,7 @@ impl Renderer {
                     self.sky.draw_preview(&mut pass, preview_target);
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_gui(&mut pass);
-                    self.entities_v774_renderer.draw_gui(&mut pass);
+                    self.draw_gui_v774(&mut pass);
                     self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
                 } else {
                     self.ui_renderer.draw_in_depth_pass(&mut pass);
@@ -2939,7 +2961,7 @@ impl Renderer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                 self.sky.draw_preview(&mut pass, preview_target);
                 self.entity_renderer.draw_gui(&mut pass);
-                self.entities_v774_renderer.draw_gui(&mut pass);
+                self.draw_gui_v774(&mut pass);
                 self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
             } else if hud_under_blur {
                 self.ui_renderer.draw_over_blur(&mut pass);

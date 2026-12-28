@@ -2121,6 +2121,7 @@ impl Session {
             state_id: 0,
             slots: Vec::new(),
             properties: Default::default(),
+            mount: None,
         });
         out.send(&OpenScreen {
             container_id: id,

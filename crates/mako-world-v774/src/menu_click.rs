@@ -69,7 +69,7 @@ impl Layout {
         let Some(open) = &inventory.open_container else {
             return Some(Self::Player);
         };
-        Some(match MenuKind::from_id(open.kind)? {
+        Some(match open.menu_kind()? {
             MenuKind::Crafting => Self::Table,
             MenuKind::Anvil => Self::Anvil,
             kind @ (MenuKind::Generic { .. } | MenuKind::Generic3x3 | MenuKind::Hopper) => {

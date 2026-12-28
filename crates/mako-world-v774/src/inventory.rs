@@ -138,6 +138,18 @@ pub struct OpenContainer {
     pub state_id: i32,
     pub slots: Vec<Slot>,
     pub properties: FxHashMap<i16, i16>,
+    /// The window of a mount and the mob's id; `kind` is -1 then.
+    pub mount: Option<(MenuKind, i32)>,
+}
+
+impl OpenContainer {
+    /// What kind of window this is, `None` for one the client does not know.
+    pub fn menu_kind(&self) -> Option<MenuKind> {
+        match self.mount {
+            Some((kind, _)) => Some(kind),
+            None => MenuKind::from_id(self.kind),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -233,6 +245,22 @@ impl InventoryState {
             state_id: 0,
             slots: Vec::new(),
             properties: FxHashMap::default(),
+            mount: None,
+        });
+    }
+
+    /// Opens the window of a mount with this id for the entity `mob`, which shows `title`.
+    pub fn open_mount(&mut self, id: i32, kind: MenuKind, mob: i32, title: Nbt) {
+        self.trades.clear();
+        self.selected_trade = None;
+        self.open_container = Some(OpenContainer {
+            id,
+            kind: kind.id(),
+            title,
+            state_id: 0,
+            slots: Vec::new(),
+            properties: FxHashMap::default(),
+            mount: Some((kind, mob)),
         });
     }
 
@@ -338,7 +366,7 @@ impl InventoryState {
     /// The menu slots of the open container that show the player's storage.
     fn open_storage(&self) -> Option<std::ops::Range<usize>> {
         let open = self.open_container.as_ref()?;
-        MenuKind::from_id(open.kind)?.player_storage()
+        open.menu_kind()?.player_storage()
     }
 
     /// Every container menu shares the player's storage slots: menu slot
@@ -544,14 +572,14 @@ impl InventoryState {
 
     /// The kind of the open container menu, if the registry id is known.
     pub fn open_kind(&self) -> Option<MenuKind> {
-        MenuKind::from_id(self.open_container.as_ref()?.kind)
+        self.open_container.as_ref()?.menu_kind()
     }
 
     /// The stack in `menu` slot of the open container. The player's storage
     /// is read from the inventory, so it is current before the menu content arrives.
     pub fn menu_slot(&self, menu: usize) -> Option<&Slot> {
         let open = self.open_container.as_ref()?;
-        let kind = MenuKind::from_id(open.kind)?;
+        let kind = open.menu_kind()?;
         if menu >= kind.total_slots() {
             return None;
         }
@@ -567,7 +595,7 @@ impl InventoryState {
         let Some(open) = self.open_container.as_mut() else {
             return;
         };
-        let Some(kind) = MenuKind::from_id(open.kind) else {
+        let Some(kind) = open.menu_kind() else {
             return;
         };
         if open.slots.len() < kind.total_slots() {

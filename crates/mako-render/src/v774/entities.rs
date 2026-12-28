@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 pub(crate) mod glow;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec3, Mat4, Vec3};
+use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{HELD_ATLAS, HeldTexture};
 use wgpu::util::DeviceExt;
 
@@ -248,6 +248,12 @@ fn texture_of(quad: &MobQuad, textures: &[HeldTexture]) -> Option<usize> {
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Placing {
+    matrix: Mat4,
+    turn: Mat3,
+}
+
 /// Vertices are four a quad, drawn with the index buffer all quads share.
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
@@ -271,12 +277,45 @@ pub struct EntityMeshV774 {
     shadows_hidden: bool,
     glow: glow::GlowMesh,
     gui_lamps: bool,
+    /// Where what is pushed goes, for a mob in a window; its light turns with it.
+    placing: Option<Placing>,
+    /// Scratch for the quads of [`Self::placing`].
+    placed: Vec<MobQuad>,
 }
 
 impl EntityMeshV774 {
     /// A mesh in GUI space: its faces are lit by the lamps of the screens, not the world's.
     pub fn set_gui_lamps(&mut self, on: bool) {
         self.gui_lamps = on;
+    }
+
+    /// Draws a mob of the world into a window: from now on corners are moved by `matrix`, normals
+    /// turned by `turn` and the lamps those of the screens. `None` ends it.
+    pub fn place_in_window(&mut self, placing: Option<(Mat4, Mat3)>) {
+        self.gui_lamps = placing.is_some();
+        self.placing = placing.map(|(matrix, turn)| Placing { matrix, turn });
+    }
+
+    /// Runs `push` with `quads` moved to their place, when there is one; else says so with false.
+    fn moved(&mut self, quads: &[MobQuad], push: impl FnOnce(&mut Self, &[MobQuad])) -> bool {
+        let Some(placing) = self.placing.take() else {
+            return false;
+        };
+        let mut placed = std::mem::take(&mut self.placed);
+        placed.clear();
+        placed.extend(quads.iter().map(|quad| {
+            MobQuad {
+                corners: quad
+                    .corners
+                    .map(|corner| placing.matrix.transform_point3(corner)),
+                normal: placing.turn * quad.normal,
+                ..*quad
+            }
+        }));
+        push(self, &placed);
+        self.placed = placed;
+        self.placing = Some(placing);
+        true
     }
 
     fn shade(&self, normal: Vec3) -> f32 {
@@ -435,7 +474,9 @@ impl EntityMeshV774 {
         left: u32,
         uv: impl Fn([f32; 2]) -> [f32; 2],
     ) {
-        if self.glint.strength <= 0.0 {
+        if self.glint.strength <= 0.0
+            || self.moved(quads, |mesh, quads| mesh.push_glint(quads, slot, left, &uv))
+        {
             return;
         }
         let [ox, oy] = cell_origin(slot);
@@ -567,6 +608,13 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
+        if self.moved(quads, |mesh, quads| {
+            mesh.push_alpha(
+                quads, overlay, slot, tex_size, brightness, hurt, tint, alpha,
+            );
+        }) {
+            return;
+        }
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
         let hurt = if hurt {
@@ -651,6 +699,11 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         brightness: f32,
     ) {
+        if self.moved(quads, |mesh, quads| {
+            mesh.push_see_through(quads, slot, tex_size, brightness);
+        }) {
+            return;
+        }
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let cell = sheet_cell(slot, tex_size);
         for quad in quads {
@@ -668,6 +721,11 @@ impl EntityMeshV774 {
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        if self.moved(quads, |mesh, quads| {
+            mesh.push_layers(quads, slot, tex_size, alpha);
+        }) {
+            return;
+        }
         let cell = sheet_cell(slot, tex_size);
         for quad in quads {
             let shade = self.shade(quad.normal);
@@ -772,6 +830,11 @@ impl EntityMeshV774 {
     /// base geometry, which the pass's less-or-equal depth test lets through; the texture is
     /// transparent but for the eyes.
     pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
+        if self.moved(quads, |mesh, quads| {
+            mesh.push_emissive(quads, slot, tex_size);
+        }) {
+            return;
+        }
         let cell = sheet_cell(slot, tex_size);
         let base = |quad: &MobQuad| !quad.overlay && !quad.translucent;
         let mut quads = quads;
@@ -795,7 +858,11 @@ impl EntityMeshV774 {
     /// A glowing layer drawn at `alpha` (the warden's pulsing spots and heart): the model's base
     /// quads again with `slot`, blended over what is behind them, at full brightness.
     pub fn push_glow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
-        if alpha <= 0.0 {
+        if alpha <= 0.0
+            || self.moved(quads, |mesh, quads| {
+                mesh.push_glow(quads, slot, tex_size, alpha);
+            })
+        {
             return;
         }
         let cell = sheet_cell(slot, tex_size);

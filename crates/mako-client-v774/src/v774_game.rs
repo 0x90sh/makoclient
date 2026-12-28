@@ -51,6 +51,7 @@ use mako_world_v774::registry::REGISTRY_DIALOG;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
     Motions, RegistryLookups, World,
+    menus::{mount_menu, vehicle_has_inventory},
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -435,6 +436,14 @@ pub struct PerfView {
     pub render_distance: u8,
 }
 
+/// The name a mob was given.
+fn entity_name(mob: &mako_world_v774::Entity) -> Option<&Nbt> {
+    match mob.metadata.get(&2)? {
+        EntityDataValue::OptionalComponent(name) => name.as_deref(),
+        _ => None,
+    }
+}
+
 /// Why a game hosted by the title screen wants to end.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -610,6 +619,10 @@ struct PreviewInput {
 }
 
 const OFF_HAND_MENU: usize = 45;
+/// How large a mob stands in the window of its inventory, in GUI pixels to the block, and how much
+/// lower than its middle in the middle of the frame, in blocks.
+const MOUNT_SCALE: f32 = 17.0;
+const MOUNT_LOWER: f32 = 0.25;
 
 type Place = Option<(String, [i32; 3])>;
 
@@ -3528,7 +3541,7 @@ impl Game {
         if let Some(open) = &self.world.inventory.open_container
             && (container_id == 0 || open.id == container_id)
             && matches!(
-                MenuKind::from_id(open.kind),
+                open.menu_kind(),
                 Some(MenuKind::Anvil | MenuKind::Enchantment)
             )
         {
@@ -4302,23 +4315,27 @@ impl Game {
                     .containers
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
-                    // A window takes the place of whatever screen was there, a dialog that waits
-                    // for the server too (`1.21.11-screens-dialogs4`).
-                    self.server_screens.close();
-                    self.pause.close();
-                    self.close_advancements();
-                    self.close_mod_menu();
-                    self.inventory_open = true;
-                    let book = self.containers.book_screen().unwrap_or(
-                        if table_open(&self.world.inventory) {
-                            Screen::Table
-                        } else {
-                            Screen::Inventory
-                        },
-                    );
-                    self.recipe_book.screen_opened(book);
-                    self.creative = None;
-                    self.set_grab(false);
+                    self.window_opened();
+                }
+            }
+            PlayEvent::OpenHorseScreen(screen) => {
+                let mob = self.world.entities.get(screen.entity_id);
+                let name = mob.and_then(|mob| self.world.entity_kind_name(mob.kind));
+                if let (Some(mob), Some(name)) = (mob, name)
+                    && let Some(kind) = mount_menu(name, screen.columns)
+                {
+                    let title = entity_name(mob).cloned().unwrap_or_else(|| {
+                        let key =
+                            format!("entity.minecraft.{}", name.trim_start_matches("minecraft:"));
+                        Nbt::Compound(vec![("translate".into(), Nbt::String(key.into()))])
+                    });
+                    let name = name.to_string();
+                    let inventory = &mut self.world.inventory;
+                    inventory.open_mount(screen.container_id, kind, screen.entity_id, title);
+                    if self.containers.open(inventory, self.chat.lang()) {
+                        self.containers.set_mount(&name);
+                        self.window_opened();
+                    }
                 }
             }
             PlayEvent::CloseContainer(container) => {
@@ -6643,6 +6660,26 @@ impl Game {
                 swing: self.hand.swing_progress(left != left_handed),
             });
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            let mount = self.inventory_open.then_some(&self.world.inventory);
+            let mount = mount.and_then(|inventory| inventory.open_container.as_ref()?.mount);
+            let mount_window = mount.and_then(|(_, mob)| {
+                let (width, height) = gfx.renderer.size();
+                let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+                let size = (width as f32 / scale, height as f32 / scale);
+                let frame = self.containers.mount_frame(size)?;
+                let middle = (frame[0] + frame[2] / 2.0, frame[1] + frame[3] / 2.0);
+                let look = mako_render::player_model::InventoryLook::new(
+                    (middle.0 - self.cursor.0 / scale).round(),
+                    (middle.1 - self.cursor.1 / scale).round(),
+                );
+                let mesh = gfx.renderer.gui_v774_mut();
+                let tall = self
+                    .entities
+                    .fill_window(&scene, mob, look, MOUNT_SCALE, mesh)?;
+                let feet = middle.1 + MOUNT_SCALE * (tall / 2.0 + MOUNT_LOWER);
+                let clip = frame.map(|v| (v * scale).round() as u32);
+                Some(((middle.0, feet), clip))
+            });
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
@@ -6954,7 +6991,12 @@ impl Game {
                     .skin_part_enabled(crate::game_options::SkinPart::Cape),
                 left_handed: self.options.modern.int(Setting::MainHand) == 0,
             };
-            if menu_dolls {
+            if let Some((at, clip)) = mount_window {
+                // The player's own picture has to be made again afterwards.
+                self.preview_shown = 1;
+                gfx.renderer.set_gui_v774_at(Some(at));
+                gfx.renderer.clip_gui_v774(clip);
+            } else if menu_dolls {
                 gfx.renderer.set_gui_v774_at(None);
             } else {
                 refresh_player_preview(
@@ -9364,6 +9406,40 @@ impl Game {
         self.options.modern.on(Setting::OperatorItemsTab) && self.op_level >= OPERATOR_LEVEL
     }
 
+    /// A window of the server takes the place of whatever screen was there, a dialog that waits for
+    /// the server too (`1.21.11-screens-dialogs4`).
+    fn window_opened(&mut self) {
+        self.server_screens.close();
+        self.pause.close();
+        self.close_advancements();
+        self.close_mod_menu();
+        self.inventory_open = true;
+        let book = self
+            .containers
+            .book_screen()
+            .unwrap_or(if table_open(&self.world.inventory) {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            });
+        self.recipe_book.screen_opened(book);
+        self.creative = None;
+        self.set_grab(false);
+    }
+
+    /// The inventory key: on a horse, a chest boat and the like the server is asked for theirs.
+    fn ask_for_inventory(&mut self) {
+        let vehicle = self.local.vehicle_id();
+        let vehicle = vehicle.and_then(|id| self.world.entities.get(id));
+        let name = vehicle.and_then(|vehicle| self.world.entity_kind_name(vehicle.kind));
+        if name.is_some_and(vehicle_has_inventory) {
+            self.outgoing
+                .push(Outgoing::PlayerCommand(self.local.ask_vehicle_inventory()));
+        } else {
+            self.open_inventory_screen();
+        }
+    }
+
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened(Screen::Inventory);
@@ -10790,7 +10866,7 @@ impl Game {
                 self.perspective = self.perspective.next();
             }
             Action::Drop if !self.freecam => self.local.press(Key::Drop { stack: self.ctrl }),
-            Action::Inventory if !self.freecam => self.open_inventory_screen(),
+            Action::Inventory if !self.freecam => self.ask_for_inventory(),
             Action::Chat | Action::Command => {
                 let prefix = if action == Action::Command { "/" } else { "" };
                 self.chat.open(prefix, Instant::now());

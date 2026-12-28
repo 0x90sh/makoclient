@@ -31,6 +31,7 @@ impl Renderer {
             hand_v774,
             gui_v774,
             gui_v774_at,
+            gui_v774_clip,
             gui_entities,
             hand_entities,
             outline_target,
@@ -140,6 +141,7 @@ impl Renderer {
         hand_v774.clear();
         gui_v774.clear();
         *gui_v774_at = None;
+        *gui_v774_clip = None;
         gui_entities.clear();
         hand_entities.clear();
         outline_target.clear();

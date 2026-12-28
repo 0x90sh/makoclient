@@ -24,7 +24,7 @@ use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
     EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
-use mako_protocol::v774::entities::serverbound::PlayerCommand;
+use mako_protocol::v774::entities::serverbound::{COMMAND_OPEN_INVENTORY, PlayerCommand};
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, PlayerAction};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::EntityDataValue;
@@ -1603,6 +1603,15 @@ impl LocalPlayer {
     }
 
     /// The entity id of the vehicle the player sits on, if any.
+    /// Asks the server for the inventory of what the player rides.
+    pub fn ask_vehicle_inventory(&self) -> PlayerCommand {
+        PlayerCommand {
+            entity_id: self.entity_id,
+            action: COMMAND_OPEN_INVENTORY,
+            jump_boost: 0,
+        }
+    }
+
     pub fn vehicle_id(&self) -> Option<i32> {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
     }
