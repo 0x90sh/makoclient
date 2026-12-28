@@ -1,0 +1,105 @@
+{
+ "name": "11_turned",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:fox -7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox -5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Sitting:1b,equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox -3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Sleeping:1b,equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox -1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Age:-24000,Sleeping:1b,equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:dolphin 1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:allay 3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:copper_golem 5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:witch 7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:witch -7 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:villager -5 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:villager -3 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Age:-24000,equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:wandering_trader -1 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:vex 1 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:allay 3 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],LeftHanded:1b,equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:allay 5 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:witch 7 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 25"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~-60 -30"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

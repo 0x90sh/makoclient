@@ -1,0 +1,23 @@
+# The packets of the debug charts while moving and fighting: a ping every tick, and the server's tick
+# times asked for and given back, alone, together and one after the other.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 218.5 67 -40.5 90 0
+40
+20 ping
+20 forward sprint ping
+20 forward sprint jump tps
+20 forward sprint ping
+20 tps ping
+repeat 20
+2 forward sprint aim=player lclick ping
+1 aim=player ping
+end
+repeat 10
+2 forward aim=player lclick tps
+1 aim=player ping
+end
+20

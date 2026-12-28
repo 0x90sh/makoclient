@@ -667,9 +667,17 @@ pub struct PropertyMatcher {
     pub value: PropertyValue,
 }
 
+/// What a condition on a block's component asks: a predicate of its own registry, or only whether
+/// the block has the component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatcherKind {
+    Predicate(i32),
+    Component(i32),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartialMatcher {
-    pub id: i32,
+    pub kind: MatcherKind,
     pub value: Nbt,
 }
 
@@ -683,8 +691,13 @@ impl DataComponentMatchers {
     fn read_depth(r: &mut &[u8], depth: usize) -> Result<Self> {
         let exact = read_vec(r, MAX_COMPONENTS, |s| DataComponent::read_depth(s, depth))?;
         let partial = read_vec(r, MAX_COMPONENTS, |s| {
+            let kind = if read_bool(s)? {
+                MatcherKind::Predicate
+            } else {
+                MatcherKind::Component
+            };
             Ok(PartialMatcher {
-                id: read_var_int(s)?,
+                kind: kind(read_var_int(s)?),
                 value: read_network_nbt(s)?,
             })
         })?;
@@ -696,7 +709,12 @@ impl DataComponentMatchers {
             c.write_depth(o, depth)
         })?;
         write_vec(out, &self.partial, MAX_COMPONENTS, |p, o| {
-            write_var_int(o, p.id);
+            let (own, id) = match p.kind {
+                MatcherKind::Predicate(id) => (true, id),
+                MatcherKind::Component(id) => (false, id),
+            };
+            write_bool(o, own);
+            write_var_int(o, id);
             write_network_nbt(o, &p.value)
         })
     }
@@ -2591,7 +2609,7 @@ mod tests {
             components: DataComponentMatchers {
                 exact: vec![DataComponent::Unbreakable],
                 partial: vec![PartialMatcher {
-                    id: 2,
+                    kind: MatcherKind::Component(2),
                     value: Nbt::Compound(Vec::new()),
                 }],
             },
@@ -2977,7 +2995,7 @@ mod tests {
             components: DataComponentMatchers {
                 exact: Vec::new(),
                 partial: vec![PartialMatcher {
-                    id: 4,
+                    kind: MatcherKind::Predicate(4),
                     value: Nbt::Compound(Vec::new()),
                 }],
             },
@@ -2987,7 +3005,7 @@ mod tests {
         assert_eq!(
             out,
             [
-                0, 1, 1, 1, b'p', 0, 1, 1, b'1', 1, 1, b'2', 1, 10, 0, 0, 1, 4, 10, 0
+                0, 1, 1, 1, b'p', 0, 1, 1, b'1', 1, 1, b'2', 1, 10, 0, 0, 1, 1, 4, 10, 0
             ]
         );
         let mut r = &out[..];
@@ -3029,6 +3047,8 @@ mod tests {
             "0f010000010a0300016100000001000000",
             "3501540101550141000308000171010800017a0a08000474657874000170010004626f6c640100010a\
              080004746578740001720100066974616c696301000800016e0000",
+            "0f01000000000101000a0a000a6475726162696c6974790300036d696e000000010300036d6178000000030000",
+            "0f01000000000101040800057b613a317d",
         ] {
             let bytes: Vec<u8> = (0..wire.len())
                 .step_by(2)
