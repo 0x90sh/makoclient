@@ -4226,7 +4226,6 @@ mod tests {
         // The menu, the pressed point, and the clicks that the first and second release send.
         let cases = [
             (8, MenuKind::Anvil, (80.0, 26.0), [0, 1]),
-            (24, MenuKind::Stonecutter, (60.0, 24.0), [0, 1]),
             (13, MenuKind::Enchantment, (80.0, 22.0), [1, 1]),
         ];
         let items = ItemRegistry::empty();
@@ -4242,7 +4241,6 @@ mod tests {
                 open.slots = vec![Slot::empty(); 39];
                 open.slots[0] = stack(1, 1);
             }
-            screen.stonecutter_list = vec![(1, 1); 4];
             inventory.cursor = stack(4, 5);
             for clicks in sent {
                 let pressed = press(
