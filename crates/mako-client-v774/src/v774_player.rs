@@ -1006,7 +1006,7 @@ impl PassiveRide {
     /// One game tick: the rider's feet afterwards.
     fn tick(&mut self) -> [f64; 3] {
         let from = self.at;
-        self.glide.step(&mut self.at, &mut self.yaw);
+        self.glide.step(&mut self.at, &mut self.yaw, &mut 0.0);
         let (mut up, mut forward, side) = self.seat;
         if let Some(walk) = &mut self.walk {
             walk.step(from, self.at);

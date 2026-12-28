@@ -17,7 +17,7 @@ use mako_world_v774::Walk;
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept};
 use crate::math::{cos, floor_double, sin, wrap_degrees_f32};
-use crate::player::{Input, fluid_height_of, water_depth};
+use crate::player::{Input, MIN_MOVE_SQ, fluid_height_of, water_depth};
 use crate::projectile::{FLOW_PUSH, water_touch};
 use crate::vehicle::Glide;
 
@@ -530,7 +530,8 @@ impl Mount {
             self.input()
         };
         self.in_lava_at_start = self.kind == MountKind::Strider && self.lava_at(world);
-        self.glide.step(&mut self.position, &mut self.yaw);
+        self.glide
+            .step(&mut self.position, &mut self.yaw, &mut self.pitch);
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
         // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
         for part in &mut self.velocity {
@@ -549,7 +550,8 @@ impl Mount {
             self.yaw += wrap_degrees_f32(yaw - self.yaw) * 0.08f32;
             self.pitch = pitch * 0.5;
         } else if self.kind == MountKind::Nautilus {
-            self.yaw += wrap_degrees_f32(yaw - self.yaw) * NAUTILUS_TURN;
+            // Half a turn from -270 ends at 0 and not at -360 (`nautilus_rest`, tick 187).
+            self.yaw = (self.yaw + wrap_degrees_f32(yaw - self.yaw) * NAUTILUS_TURN) % 360.0;
             self.pitch = pitch * 0.5;
         } else if !still {
             self.yaw = yaw;
@@ -628,7 +630,8 @@ impl Mount {
             } else {
                 NAUTILUS_LAND_DASH
             };
-            let push = f64::from(full * self.pending_jump * speed);
+            // Only the first product is a float (`zombie_nautilus_swim`, tick 89, speed 1.1).
+            let push = f64::from(full * self.pending_jump) * f64::from(speed);
             let look = crate::math::view_vector(yaw, pitch);
             for (v, l) in self.velocity.iter_mut().zip(look) {
                 *v += l * push;
@@ -650,8 +653,10 @@ impl Mount {
         if sq < 1.0e-7 {
             return;
         }
-        let scale = if sq > 1.0 { speed / sq.sqrt() } else { speed };
-        let [x, y, z] = input.map(|part| part * scale);
+        // Down to length 1 first and then the speed: the other way round the last bit of the place
+        // differs (`nautilus_surface`, tick 123).
+        let long = if sq > 1.0 { sq.sqrt() } else { 1.0 };
+        let [x, y, z] = input.map(|part| part / long * speed);
         let rad = self.yaw * DEG_TO_RAD;
         let (s, c) = (f64::from(sin(rad)), f64::from(cos(rad)));
         self.velocity[0] += x * c - z * s;
@@ -659,13 +664,21 @@ impl Mount {
         self.velocity[2] += z * c + x * s;
     }
 
+    /// Like a player's, a move that is too short leaves it where it is (`nautilus_dash_again`, tick
+    /// 153: 3.1e-6 along a wall do not count).
+    fn go(&mut self, res: &CollisionResult) {
+        if res.dx * res.dx + res.dy * res.dy + res.dz * res.dz > MIN_MOVE_SQ {
+            self.position[0] += res.dx;
+            self.position[1] += res.dy;
+            self.position[2] += res.dz;
+        }
+    }
+
     fn glide_through(&mut self, world: &impl CollisionWorld, step: f64, drag: f64) {
         let [dx, dy, dz] = self.velocity;
         let start = self.aabb();
         let res = collide_swept(&start, dx, dy, dz, step, self.on_ground, world);
-        self.position[0] += res.dx;
-        self.position[1] += res.dy;
-        self.position[2] += res.dz;
+        self.go(&res);
         self.horizontal_collision = res.horizontal_collision;
         self.on_ground = res.collided_y && dy < 0.0;
         if res.collided_x {
@@ -792,9 +805,7 @@ impl Mount {
             self.on_ground,
             world,
         );
-        self.position[0] += res.dx;
-        self.position[1] += res.dy;
-        self.position[2] += res.dz;
+        self.go(&res);
         self.horizontal_collision = res.horizontal_collision;
         self.on_ground = res.collided_y && dy < 0.0;
         if res.collided_x {
@@ -893,9 +904,7 @@ impl Mount {
                 &floor,
             )
         };
-        self.position[0] += res.dx;
-        self.position[1] += res.dy;
-        self.position[2] += res.dz;
+        self.go(&res);
         self.horizontal_collision = res.horizontal_collision;
         self.on_ground = res.collided_y && dy < 0.0;
         if res.collided_x {

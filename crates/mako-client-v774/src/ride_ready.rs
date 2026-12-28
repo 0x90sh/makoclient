@@ -19,6 +19,7 @@ pub struct Waiting {
     motions: u32,
     boat: Option<Boat>,
     yaw: f32,
+    pitch: f32,
     /// A camel's sitting down or standing up, seen from the server's posture changes.
     posture: Posture,
     last_pose: Option<i64>,
@@ -51,6 +52,7 @@ impl Waiting {
             motions: entity.motions,
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
             yaw: entity.yaw,
+            pitch: entity.pitch,
             posture: Posture::settled(false),
             last_pose: None,
             rear: Rear::default(),
@@ -124,7 +126,8 @@ impl Waiting {
         }
         if self.glide.active() {
             let mut yaw = self.boat.as_ref().map_or(self.yaw, |boat| boat.yaw);
-            self.glide.step(&mut self.position, &mut yaw);
+            self.glide
+                .step(&mut self.position, &mut yaw, &mut self.pitch);
             self.yaw = yaw;
             if let Some(boat) = &mut self.boat {
                 boat.yaw = yaw;
@@ -183,6 +186,7 @@ impl Waiting {
     pub fn carry_into(&self, mount: &mut Mount) {
         mount.position = self.position;
         mount.yaw = self.yaw;
+        mount.pitch = self.pitch;
         mount.velocity = self.velocity;
         mount.glide = self.glide;
         mount.rear = self.rear;

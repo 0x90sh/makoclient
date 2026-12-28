@@ -18,7 +18,7 @@ const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const VELOCITY_CUTOFF: f64 = 0.003;
 /// A move shorter than this (squared) leaves the player where they are: in `current_past_wet` a
 /// step of 1.02e-7 still counts and one of 6.9e-8 does not.
-const MIN_MOVE_SQ: f64 = 1.0e-7;
+pub(crate) const MIN_MOVE_SQ: f64 = 1.0e-7;
 const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
