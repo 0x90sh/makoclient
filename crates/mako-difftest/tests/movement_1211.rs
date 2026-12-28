@@ -73,6 +73,7 @@ const SETS: &[&str] = &[
     "1.21.11-dimension-lava-more",
     "1.21.11-sneak-edge",
     "1.21.11-shapes",
+    "1.21.11-rim-beside",
     "1.21.11-rim-gap",
     "1.21.11-rim-push",
     "1.21.11-rim-vanish",
