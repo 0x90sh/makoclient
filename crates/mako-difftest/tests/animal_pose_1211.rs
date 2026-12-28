@@ -9,7 +9,7 @@ use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
 use mako_render::v774::{
-    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+    AxolotlLook, GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
 };
 use serde_json::Value;
 
@@ -160,6 +160,12 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     },
                     eats: flag("isEating"),
                     sulks: flag("isUnhappy"),
+                },
+                axolotl: AxolotlLook {
+                    dead: number_of("playingDeadFactor"),
+                    water: number_of("inWaterFactor"),
+                    ground: number_of("onGroundFactor"),
+                    moving: number_of("movingFactor"),
                 },
                 wags: flag("animateTail"),
                 holds: if kind == "minecraft:copper_golem" {
@@ -376,6 +382,13 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
+}
+
+/// An axolotl that lies, crawls, hovers, swims, plays dead or is on the way from one to another; an iron
+/// golem that walks and stops.
+#[test]
+fn axolotls_and_iron_golems_move_like_the_real_ones() -> Result {
+    check("08_axolotls_golems.json")
 }
 
 #[test]

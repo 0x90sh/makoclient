@@ -559,8 +559,8 @@ static GOLEM_PARTS: [MobPart; 7] = [
     part("waist", &GOLEM_WAIST, [0.0, -7.0, 0.0]),
     part("right_arm", &GOLEM_ARM_R, [0.0, -7.0, 0.0]).anim(PartAnim::GolemArm { side: 1.0 }),
     part("left_arm", &GOLEM_ARM_L, [0.0, -7.0, 0.0]).anim(PartAnim::GolemArm { side: -1.0 }),
-    part("left_leg", &GOLEM_LEG_L, [-4.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: -1.0 }),
-    part("right_leg", &GOLEM_LEG_R, [5.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: 1.0 }),
+    part("right_leg", &GOLEM_LEG_L, [-4.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: -1.0 }),
+    part("left_leg", &GOLEM_LEG_R, [5.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: 1.0 }),
 ];
 
 const PLAYER_HEAD: [Cube; 2] = [
@@ -1395,6 +1395,16 @@ const VEX_ARM_SPREAD: f32 = 0.2 * PI;
 const VEX_ARM_SWAY: f32 = 0.1;
 const VEX_LEAN: f32 = 0.05 * PI;
 
+/// A walking iron golem leans from one side to the other, about its feet. The recorded matrices of
+/// `1.21.11-model-mobs/b3_walk_big` (oracle run 52117287179, 111 frames) with size, period and shift
+/// left open, worst 0.001 degrees; there is none in the frames below this speed.
+fn golem_sway(pose: &MobPose) -> Mat4 {
+    if pose.limb_amount < 0.01 {
+        return Mat4::IDENTITY;
+    }
+    Mat4::from_rotation_z((6.5 * triangle(pose.limb_swing + 6.0, 13.0)).to_radians())
+}
+
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
 }
@@ -2131,7 +2141,13 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
+        let sway = if self.name == "minecraft:iron_golem" {
+            golem_sway(pose)
+        } else {
+            Mat4::IDENTITY
+        };
         let root = body_frame(pose)
+            * sway
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));

@@ -5,6 +5,7 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
 use super::animal_poses;
+use super::axolotl;
 use super::mob_models::Baby;
 use super::passive_models::{
     BASE, DECOR, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A,
@@ -92,34 +93,21 @@ const AXO_TAIL: [Cube; 1] = [c([2.0, 19.0], [0.0, -3.0, 0.0], [0.0, 5.0, 12.0])]
 const AXO_LEG: [Cube; 1] = [c([2.0, 13.0], [-2.0, 0.0, 0.0], [3.0, 5.0, 0.0])];
 const AXO_LEG_L: [Cube; 1] = [c([2.0, 13.0], [-1.0, 0.0, 0.0], [3.0, 5.0, 0.0]).flip()];
 const AXO_TOP_GILLS: [Cube; 1] = [c([3.0, 37.0], [-4.0, -3.0, 0.0], [8.0, 3.0, 0.0])];
-const AXO_LEFT_GILLS: [Cube; 1] = [c([0.0, 40.0], [0.0, -3.0, 0.0], [3.0, 7.0, 0.0]).flip()];
-const AXO_RIGHT_GILLS: [Cube; 1] = [c([11.0, 40.0], [-3.0, -3.0, 0.0], [3.0, 7.0, 0.0])];
+const AXO_LEFT_GILLS: [Cube; 1] = [c([11.0, 40.0], [-3.0, -3.0, 0.0], [3.0, 7.0, 0.0])];
+const AXO_RIGHT_GILLS: [Cube; 1] = [c([0.0, 40.0], [0.0, -3.0, 0.0], [3.0, 7.0, 0.0]).flip()];
 
 static AXOLOTL_PARTS: [PPart; 11] = [
     pp("body", &AXO_BODY, [0.0, 20.0, 5.0]),
-    pp("head", &AXO_HEAD, [0.0, 0.0, -9.0]).of(0).look(),
-    pp("tail", &AXO_TAIL, [0.0, 0.0, 1.0])
-        .of(0)
-        .sine(1, 0.2, 0.25, 0.0),
-    pp("right_hind_leg", &AXO_LEG, [-3.5, 1.0, 0.0])
-        .of(0)
-        .rot(0.0, 0.0, 1.0),
-    pp("left_hind_leg", &AXO_LEG_L, [3.5, 1.0, 0.0])
-        .of(0)
-        .rot(0.0, 0.0, -1.0),
-    pp("right_front_leg", &AXO_LEG, [-3.5, 1.0, -8.0])
-        .of(0)
-        .rot(0.0, 0.0, 1.0),
-    pp("left_front_leg", &AXO_LEG_L, [3.5, 1.0, -8.0])
-        .of(0)
-        .rot(0.0, 0.0, -1.0),
+    pp("head", &AXO_HEAD, [0.0, 0.0, -9.0]).of(0),
+    pp("tail", &AXO_TAIL, [0.0, 0.0, 1.0]).of(0),
+    pp("right_hind_leg", &AXO_LEG, [-3.5, 1.0, -1.0]).of(0),
+    pp("left_hind_leg", &AXO_LEG_L, [3.5, 1.0, -1.0]).of(0),
+    pp("right_front_leg", &AXO_LEG, [-3.5, 1.0, -8.0]).of(0),
+    pp("left_front_leg", &AXO_LEG_L, [3.5, 1.0, -8.0]).of(0),
     pp("top_gills", &AXO_TOP_GILLS, [0.0, -3.0, -1.0]).of(1),
-    pp("left_gills", &AXO_LEFT_GILLS, [4.0, -1.0, -1.0])
-        .of(1)
-        .rot(0.0, -0.8, 0.0),
-    pp("right_gills", &AXO_RIGHT_GILLS, [-4.0, -1.0, -1.0])
-        .of(1)
-        .rot(0.0, 0.8, 0.0),
+    // The real client calls the ones on this side the left ones.
+    pp("left_gills", &AXO_LEFT_GILLS, [-4.0, 0.0, -1.0]).of(1),
+    pp("right_gills", &AXO_RIGHT_GILLS, [4.0, 0.0, -1.0]).of(1),
     pp("none", &NO_CUBES, [0.0; 3]),
 ];
 
@@ -1015,6 +1003,7 @@ pub static MORE_MODELS: &[PModel] = &[
         axolotl_layers,
         0.4,
     )
+    .acting(axolotl::axolotl)
     .with_baby(Baby::Whole),
     model("minecraft:frog", 1.0, &FROG_PARTS, frog_layers, 0.3).acting(animal_poses::frog),
     model("minecraft:turtle", 1.0, &TURTLE_PARTS, turtle_layers, 0.7)

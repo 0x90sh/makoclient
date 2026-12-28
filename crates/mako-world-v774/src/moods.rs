@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 
 use mako_protocol::v774::metadata::EntityDataValue;
 
+use crate::axolotl::{Axolotl, AxolotlMood};
 use crate::entities::Entity;
 use crate::panda::{Panda, PandaMood};
 use crate::squid::{STROKES, Swim};
@@ -31,6 +32,8 @@ const RAM_TICKS: f32 = 20.0;
 /// An allay holds its item out within five ticks (`holdingAnimationProgress` of
 /// `1.21.11-mob-items/11_turned`, oracle run 52146212719).
 const HOLD_STEP: f32 = 0.2;
+
+const AXOLOTL_PLAYS_DEAD: u8 = 18;
 
 const CAT_LIES: u8 = 20;
 const CAT_RELAXES: u8 = 21;
@@ -96,6 +99,7 @@ pub enum MoodKind {
     /// It sways its head and tail and flicks its ears, standing, lying or walking.
     Camel,
     Allay,
+    Axolotl,
     Horse,
     Shulker,
     Squid,
@@ -112,6 +116,7 @@ impl MoodKind {
             "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
+            "minecraft:axolotl" => Self::Axolotl,
             "minecraft:horse"
             | "minecraft:donkey"
             | "minecraft:mule"
@@ -156,6 +161,7 @@ pub struct Moods {
     idle: Option<u32>,
     idle_for: u32,
     panda: Option<Box<Panda>>,
+    axolotl: Axolotl,
     noise: u32,
 }
 
@@ -198,6 +204,7 @@ pub struct Mood {
     pub roll: f32,
     pub yaw: f32,
     pub panda: PandaMood,
+    pub axolotl: AxolotlMood,
 }
 
 impl Moods {
@@ -235,6 +242,7 @@ impl Moods {
             idle: None,
             idle_for: 0,
             panda: (kind == MoodKind::Panda).then(Box::default),
+            axolotl: Axolotl::default(),
             noise,
         }
     }
@@ -255,7 +263,8 @@ impl Moods {
         }
     }
 
-    pub fn tick(&mut self, entity: &Entity) {
+    /// `walks` tells whether its legs still swing after this tick.
+    pub fn tick(&mut self, entity: &Entity, walks: bool) {
         let flag = |index: u8| {
             matches!(
                 entity.metadata.get(&index),
@@ -299,6 +308,10 @@ impl Moods {
                 let item = entity.equipment.get(&0);
                 let holds = item.is_some_and(|stack| !stack.is_empty());
                 self.holds.walk(holds, HOLD_STEP, HOLD_STEP, 1.0);
+            }
+            MoodKind::Axolotl => {
+                let dead = flag(AXOLOTL_PLAYS_DEAD);
+                self.axolotl.tick(dead, !self.dry, entity.on_ground, walks);
             }
             MoodKind::Horse => {
                 let flags = match entity.metadata.get(&HORSE_FLAGS) {
@@ -348,7 +361,10 @@ impl Moods {
 
     /// Whether it moves in another way out of the water.
     pub fn minds_water(&self) -> bool {
-        matches!(self.kind, MoodKind::Guardian | MoodKind::Squid)
+        matches!(
+            self.kind,
+            MoodKind::Guardian | MoodKind::Squid | MoodKind::Axolotl
+        )
     }
 
     pub fn set_dry(&mut self, dry: bool) {
@@ -429,6 +445,7 @@ impl Moods {
                 .as_ref()
                 .map(|panda| panda.at(t))
                 .unwrap_or_default(),
+            axolotl: self.axolotl.at(t),
             creep: self.creep.at(t),
             ask: self.ask.at(t),
             ram: self.ram.at(t),
