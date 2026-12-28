@@ -3485,6 +3485,9 @@ impl Game {
         let clicked = packets
             .iter()
             .rposition(|packet| matches!(packet, ContainerPacket::Click(_)));
+        if clicked.is_some() {
+            self.local.keep_xp_level(self.world.inventory.xp_level);
+        }
         // The name field takes over a new item as the click is played out, so its packet is first.
         if let Some(click) = clicked
             && let Some(rename) = self.follow_container()
