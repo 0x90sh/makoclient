@@ -127,4 +127,4 @@ pub use tile_worker::TileMesher;
 pub use ui::{Color, Kept, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
-pub use world_renderer::{WorldRenderer, WorldStats};
+pub use world_renderer::{TextureFilter, WorldRenderer, WorldStats};

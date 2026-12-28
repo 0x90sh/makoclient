@@ -33,6 +33,7 @@ pub fn tint_rgb(kind: TintKind) -> u32 {
         TintKind::Birch => BIRCH_TINT,
         TintKind::Spruce => SPRUCE_TINT,
         TintKind::LilyPad => LILY_PAD_TINT,
+        TintKind::State(colour) => colour,
     }
 }
 
@@ -53,7 +54,6 @@ const CELLS: usize = SECTION_SIZE / CELL + 2 * CELL_BORDER;
 const MIDDLE: usize = CELLS / 2;
 
 const SOURCES: usize = 4;
-const KINDS: usize = TintKind::LilyPad as usize + 1;
 /// No slot of the palette.
 const UNSET: u8 = u8::MAX;
 const _: () = assert!(PALETTE_SIZE <= UNSET as usize);
@@ -172,11 +172,12 @@ impl Blended {
 pub(super) struct Tinter {
     palette: [u32; PALETTE_SIZE],
     len: usize,
+    /// The last colour that no biome changes, and its slot: a birch forest asks for one again and
+    /// again.
+    fixed: (u32, u8),
     blend: usize,
     /// The world position of the section's first column.
     origin: [i32; 2],
-    /// The palette slots of the tints that no biome changes, by `TintKind`.
-    flat: [u8; KINDS],
     /// The section's biomes seen so far.
     visuals: Vec<(BiomeId, &'static BiomeVisual)>,
     blended: Box<[Blended; SOURCES]>,
@@ -187,9 +188,9 @@ impl Tinter {
         Self {
             palette: [WHITE_TINT; PALETTE_SIZE],
             len: 1,
+            fixed: (WHITE_TINT, 0),
             blend: usize::from(DEFAULT_BIOME_BLEND),
             origin: [0; 2],
-            flat: [UNSET; KINDS],
             visuals: Vec::new(),
             blended: Box::new([Blended::EMPTY; SOURCES]),
         }
@@ -207,8 +208,8 @@ impl Tinter {
     pub fn begin(&mut self, pos: SectionPos) {
         self.palette[..self.len].fill(WHITE_TINT);
         self.len = 1;
+        self.fixed = (WHITE_TINT, 0);
         self.origin = [pos.x * 16, pos.z * 16];
-        self.flat = [UNSET; KINDS];
         self.visuals.clear();
         for blended in self.blended.iter_mut() {
             blended.layer = None;
@@ -244,17 +245,18 @@ impl Tinter {
     pub fn tint(&mut self, kind: TintKind, ground: &Ground<'_>, [x, y, z]: [usize; 3]) -> u8 {
         let source = match kind {
             TintKind::None => return 0,
-            TintKind::Birch | TintKind::Spruce | TintKind::LilyPad => None,
+            TintKind::Birch | TintKind::Spruce | TintKind::LilyPad | TintKind::State(_) => None,
             TintKind::Grass => Some(Source::Grass),
             TintKind::Foliage => Some(Source::Foliage),
             TintKind::DryFoliage => Some(Source::DryFoliage),
             TintKind::Water => Some(Source::Water),
         };
         let Some((source, tints)) = source.zip(ground.tints) else {
-            if self.flat[kind as usize] == UNSET {
-                self.flat[kind as usize] = self.intern(tint_rgb(kind));
+            let rgb = tint_rgb(kind);
+            if self.fixed.0 != rgb {
+                self.fixed = (rgb, self.intern(rgb));
             }
-            return self.flat[kind as usize];
+            return self.fixed.1;
         };
         let (index, layer) = (source as usize, y / CELL);
         if self.blended[index].layer != Some(layer) {
