@@ -931,6 +931,7 @@ fn shades_though_clear(name: &str) -> bool {
             | "trial_spawner"
             | "vault"
             | "chiseled_bookshelf"
+            | "mangrove_roots"
     )
 }
 
@@ -1669,6 +1670,14 @@ mod tests {
             r##"{"parent": "minecraft:block/cube_all", "textures": {"all": "minecraft:block/oak_leaves"}}"##,
         );
         files
+    }
+
+    /// Whether the floor beside a block is darker (`1.21.11-shots-fog-row/e_kinds`, oracle run
+    /// 52337471120).
+    #[test]
+    fn mangrove_roots_darken_corners_and_glass_does_not() {
+        assert!(shades_though_clear("mangrove_roots") && shades_though_clear("spawner"));
+        assert!(!shades_though_clear("glass") && !shades_though_clear("tinted_glass"));
     }
 
     /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
