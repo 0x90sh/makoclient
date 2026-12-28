@@ -103,6 +103,9 @@ pub const SOLID_ALPHA: f32 = 2.0;
 /// Added to the vertex alpha of a see-through layer, which is drawn however faint it is.
 const LAYER_ALPHA: f32 = 4.0;
 
+/// The alpha of an opaque quad that is only seen from the front.
+const ONE_SIDED: f32 = 1.25;
+
 /// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
 pub const HURT_MIX: f32 = 0.3;
@@ -549,6 +552,21 @@ impl EntityMeshV774 {
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
+    }
+
+    /// Like [`Self::push_tinted`] for items and blocks, whose faces are not seen from behind
+    /// (`1.21.11-item-models`, oracle run 52188722072: a model with holes in its texture).
+    pub fn push_one_sided(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+        tint: [f32; 3],
+    ) {
+        self.push_alpha(
+            quads, false, slot, tex_size, brightness, false, tint, ONE_SIDED,
+        );
     }
 
     /// The body of an invisible entity for its own team and for spectators. The hurt flash does not

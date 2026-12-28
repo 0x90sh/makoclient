@@ -238,7 +238,7 @@ pub fn push_item(
         } else {
             [1.0; 3]
         };
-        mesh.push_tinted(run, false, slot, [HELD_ATLAS; 2], brightness, false, tint);
+        mesh.push_one_sided(run, slot, [HELD_ATLAS; 2], brightness, tint);
     }
 }
 
