@@ -2508,7 +2508,7 @@ impl OptionsScreen {
                     let name = if options.sound_device.is_empty() {
                         tr(&self.lang, "options.audioDevice.default", "System Default")
                     } else {
-                        &options.sound_device
+                        v774_devices::label(&options.sound_device)
                     };
                     generic(
                         out,

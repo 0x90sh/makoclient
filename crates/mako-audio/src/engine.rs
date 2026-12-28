@@ -290,27 +290,45 @@ impl Idle {
 
 /// The names of the output devices, for the Device button.
 pub fn output_devices() -> Vec<String> {
-    let mut names = Vec::new();
-    let Ok(devices) = cpal::default_host().output_devices() else {
-        return names;
-    };
-    for device in devices {
-        if let Ok(description) = device.description() {
-            let name = description.name().to_string();
-            if !names.contains(&name) {
-                names.push(name);
-            }
+    let outputs = named_outputs(&cpal::default_host()).into_iter();
+    outputs.map(|(name, _)| name).collect()
+}
+
+/// The output devices, each under a name of its own. Elsewhere than on Windows a system lists one
+/// device several times, so there the first of a name stands for all.
+fn named_outputs(host: &cpal::Host) -> Vec<(String, cpal::Device)> {
+    let mut outputs: Vec<(String, cpal::Device)> = Vec::new();
+    for device in host.output_devices().into_iter().flatten() {
+        let Ok(description) = device.description() else {
+            continue;
+        };
+        let name = numbered(description.name(), |name| {
+            outputs.iter().any(|(taken, _)| taken == name)
+        });
+        if cfg!(windows) || name == description.name() {
+            outputs.push((name, device));
         }
     }
-    names
+    outputs
+}
+
+/// The name of one more device: a second one of the same name is "Speakers #2", as in the real
+/// client (`1.21.11-audio-device-lost/05_names`, Oracle run 52346923815).
+fn numbered(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut free = name.to_string();
+    let mut number = 2;
+    while taken(&free) {
+        free = format!("{name} #{number}");
+        number += 1;
+    }
+    free
 }
 
 fn named_device(host: &cpal::Host, name: &str) -> Option<cpal::Device> {
-    host.output_devices().ok()?.find(|device| {
-        device
-            .description()
-            .is_ok_and(|description| description.name() == name)
-    })
+    let mut outputs = named_outputs(host).into_iter();
+    outputs
+        .find(|(own, _)| own == name)
+        .map(|(_, device)| device)
 }
 
 pub(crate) fn open_output(
@@ -557,5 +575,18 @@ mod tests {
         assert!(!try_now(true, Some(Duration::from_millis(1999))));
         assert!(try_now(true, Some(REOPEN_PAUSE)));
         assert!(!try_now(false, Some(REOPEN_PAUSE)));
+    }
+
+    #[test]
+    fn devices_of_one_name_are_numbered() {
+        let mut names: Vec<String> = Vec::new();
+        for name in ["First", "Speakers", "First", "Second", "First"] {
+            let free = numbered(name, |name| names.iter().any(|taken| taken == name));
+            names.push(free);
+        }
+        assert_eq!(
+            names,
+            ["First", "Speakers", "First #2", "Second", "First #3"]
+        );
     }
 }

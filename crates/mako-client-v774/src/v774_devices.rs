@@ -2,14 +2,21 @@
 //!
 //! On Linux they are the plain names of the system (`1.21.11-audio-device`, Oracle run
 //! 52332988490). The sound library that the game brings along for Windows puts its own name in
-//! front of each.
+//! front of each; the options hold it, the button leaves it out (`1.21.11-audio-device-lost`, run
+//! 52346923815).
 
-const PREFIX: &str = if cfg!(windows) { "OpenAL Soft on " } else { "" };
+const LIBRARY: &str = "OpenAL Soft on ";
+const PREFIX: &str = if cfg!(windows) { LIBRARY } else { "" };
 
 /// The devices in the order in which the button goes through them.
 pub fn listed() -> Vec<String> {
     let names = mako_audio::output_devices().into_iter();
     names.map(|name| format!("{PREFIX}{name}")).collect()
+}
+
+/// What the button calls a device.
+pub fn label(listed: &str) -> &str {
+    listed.strip_prefix(LIBRARY).unwrap_or(listed)
 }
 
 /// The name the system knows a listed device by, `None` for the system's default.
@@ -66,6 +73,16 @@ mod tests {
         assert_eq!(saved("Other maker on Second", &devices), "");
         assert_eq!(saved("", &devices), "");
         assert_eq!(saved("Second", &[]), "");
+    }
+
+    /// `1.21.11-audio-device-lost/05_names`: the options and the button of the real client.
+    #[test]
+    fn the_button_leaves_the_library_out() {
+        assert_eq!(
+            label("OpenAL Soft on Speakers (Third Sink)"),
+            "Speakers (Third Sink)"
+        );
+        assert_eq!(label("FirstSink #2"), "FirstSink #2");
     }
 
     #[test]
