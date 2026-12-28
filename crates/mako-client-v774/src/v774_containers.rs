@@ -2059,7 +2059,7 @@ impl ContainerScreen {
         gui_book_faces(
             BOOK_CENTER,
             BOOK_SCALE,
-            &self.book.pose(),
+            &self.book.pose_v774(),
             &mut self.book_quads,
         );
     }

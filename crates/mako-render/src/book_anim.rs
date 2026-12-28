@@ -110,25 +110,50 @@ impl<T: Copy + PartialEq> BookAnim<T> {
     }
 
     pub fn pose(&self) -> BookPose {
+        self.pose_by(f32::trunc)
+    }
+
+    /// As `pose`, for 1.21.11: turned back past page zero its loose pages move and rest like above
+    /// it, where `pose` lays them flat on each other (`1.21.11-shots-book/b02_book_open`, oracle run
+    /// 52340249219: two pages back in a fresh window).
+    pub fn pose_v774(&self) -> BookPose {
+        self.pose_by(f32::floor)
+    }
+
+    fn pose_by(&self, whole: fn(f32) -> f32) -> BookPose {
         let partial = (self.carry.as_secs_f32() / TICK.as_secs_f32()).clamp(0.0, 1.0);
         let open = self.open_before + (self.open - self.open_before) * partial;
         let flip = self.flip_before + (self.flip - self.flip_before) * partial;
         BookPose {
             open,
-            flip_left: page(flip + PAGE_SHIFT_LEFT),
-            flip_right: page(flip + PAGE_SHIFT_RIGHT),
+            flip_left: page(flip + PAGE_SHIFT_LEFT, whole),
+            flip_right: page(flip + PAGE_SHIFT_RIGHT, whole),
             time: self.ticks as f32 + partial,
         }
     }
 }
 
-fn page(value: f32) -> f32 {
-    ((value - value.trunc()) * PAGE_RANGE - PAGE_LAG).clamp(0.0, 1.0)
+fn page(value: f32, whole: fn(f32) -> f32) -> f32 {
+    ((value - whole(value)) * PAGE_RANGE - PAGE_LAG).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_rest_alike_on_both_sides_of_page_zero() {
+        for flip in [-3.0, -2.0, -1.0, 0.0, 2.0] {
+            let mut anim = BookAnim::<i32>::new(0);
+            (anim.flip, anim.flip_before) = (flip, flip);
+            let near = |pose: BookPose, left: f32, right: f32| {
+                (pose.flip_left - left).abs() < 1e-5 && (pose.flip_right - right).abs() < 1e-5
+            };
+            assert!(near(anim.pose_v774(), 0.1, 0.9), "{flip}");
+            let flat = if flip < 0.0 { (0.0, 0.0) } else { (0.1, 0.9) };
+            assert!(near(anim.pose(), flat.0, flat.1), "1.8.9 at {flip}");
+        }
+    }
 
     fn run(
         anim: &mut BookAnim<(u16, i16)>,
