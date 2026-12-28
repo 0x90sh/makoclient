@@ -4,15 +4,13 @@ This is the technical plan from November 2026: what the version needs and how it
 
 ## Status
 
-What works, what is missing and how each part was proven is in the [1.21.11 checklist](19-minecraft-1-21-11-checklist.md), and only there. 1.21.11 is offered in Dev builds of the launcher.
+What works, what is missing and how each part was proven is in the [1.21.11 checklist](19-minecraft-1-21-11-checklist.md), and only there. The launcher offers 1.21.11 next to 1.8.9.
 
 ## Playing 1.21.11 today
 
-1.21.11 is only in Dev builds of the launcher. Release builds do not list it.
-
-1. Start the Dev build of the launcher. Java 21 or newer must be on `PATH`, in `JAVA_HOME` or in `MAKO_JAVA`.
-2. Choose 1.21.11 and press Play. The launcher downloads the jar and assets on first use and builds the reports.
-3. The game opens on the Select World screen. Create New World sets a name, Survival or Creative, and Default or Superflat. The first start goes straight there.
+1. Start the launcher. Java 21 or newer must be on `PATH`, in `JAVA_HOME` or in `MAKO_JAVA`.
+2. Choose 1.21.11 and press Play. The launcher downloads the jar and assets on first use and builds the reports. It also downloads 1.8.9 into the same folder if it is not there, because the title screen uses its font and widgets.
+3. The game opens on the title screen. In Singleplayer, Create New World sets a name, Survival or Creative, and Default or Superflat.
 4. Esc opens the pause menu. Save and Quit to Title saves the world and returns to the list. Options... opens the vanilla 1.21.11 options screens (Video Settings, Controls with Mouse Settings and Key Binds, Music & Sounds, Chat Settings, Language, Skin Customization, Online, Accessibility). Options take effect at once and are saved to `options.txt` under their vanilla 1.21.11 keys when a page closes; options only 1.21.11 has sit next to the shared ones in the same file.
 5. Controls come from the same `options.txt` as 1.8.9, so binds carry over. Double-tap forward to sprint. The scroll wheel and keys 1-9 pick hotbar slots. Q drops an item (Ctrl+Q drops the stack). F swaps hands. Middle click picks the block.
 6. F1 hides the HUD. F2 saves a screenshot to `screenshots/`. F3 shows the debug screen (hold F3 for the F3 combos). F11 toggles fullscreen.

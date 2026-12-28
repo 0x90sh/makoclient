@@ -4,10 +4,12 @@ import test from "node:test";
 import {
   DEFAULT_MODE,
   MODES,
+  QUICK_SETUP_OTHER_VERSION,
   QUICK_SETUP_WAIT,
   canOfferQuickSetup,
   describeCap,
   modeLabel,
+  quickSetupHint,
   resultLine,
   validMode,
 } from "../quick-setup-ui.js";
@@ -74,7 +76,13 @@ test("the dialog has the three modes and no target FPS picker", () => {
 });
 
 test("quick setup is offered only when signed in and the game files are present", () => {
-  const ready = { clientAvailable: true, signedIn: true, devBuild: false, filesPresent: true };
+  const ready = {
+    clientAvailable: true,
+    signedIn: true,
+    devBuild: false,
+    filesPresent: true,
+    gameVersion: "1.8.9",
+  };
   assert.equal(canOfferQuickSetup(ready), true);
   assert.equal(canOfferQuickSetup({ ...ready, signedIn: false }), false);
   assert.equal(canOfferQuickSetup({ ...ready, signedIn: false, devBuild: true }), true);
@@ -82,6 +90,21 @@ test("quick setup is offered only when signed in and the game files are present"
   assert.equal(canOfferQuickSetup({ ...ready, filesPresent: undefined }), false);
   assert.equal(canOfferQuickSetup({ ...ready, clientAvailable: false }), false);
   assert.match(QUICK_SETUP_WAIT, /Sign in/);
+});
+
+test("quick setup measures 1.8.9 and is not offered for another version", () => {
+  const modern = {
+    clientAvailable: true,
+    signedIn: true,
+    devBuild: false,
+    filesPresent: true,
+    gameVersion: "1.21.11",
+  };
+  assert.equal(canOfferQuickSetup(modern), false);
+  assert.equal(canOfferQuickSetup({ ...modern, gameVersion: undefined }), false);
+  assert.equal(quickSetupHint(false, "1.21.11"), QUICK_SETUP_OTHER_VERSION);
+  assert.equal(quickSetupHint(false, "1.8.9"), QUICK_SETUP_WAIT);
+  assert.equal(quickSetupHint(true, "1.8.9"), "");
 });
 
 test("the first-run offer waits for the same condition", () => {

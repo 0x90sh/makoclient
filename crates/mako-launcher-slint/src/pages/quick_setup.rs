@@ -18,6 +18,7 @@ use crate::ui::{AccountState, ApiRow, AppWindow, ImportState, Page, QuickSetupSt
 
 const POLL: Duration = Duration::from_secs(1);
 const WAIT: &str = "Sign in and let the game files download first.";
+const OTHER_VERSION: &str = "Only for Minecraft 1.8.9. Choose it on Play.";
 
 /// The import offer is done (or there was nothing to offer): Quick setup may open by itself.
 static FIRST_RUN: AtomicBool = AtomicBool::new(false);
@@ -202,13 +203,24 @@ fn show(app: &AppWindow, view: &QuickSetupView) {
     let running = matches!(view.progress, Progress::Running { .. });
     state.set_summary(last_result_text(&view.progress).into());
     state.set_can_undo(view.can_undo);
-    state.set_can_open(view.ready && !running && !view.game_running);
-    state.set_wait_hint(if view.ready { "" } else { WAIT }.into());
+    state.set_can_open(view.ready && view.for_version && !running && !view.game_running);
+    state.set_wait_hint(wait_hint(view).into());
     state.set_battery(view.on_battery);
     if state.get_dialog_open() {
         advance(&state, view);
     } else {
         offer_first_run(app, view);
+    }
+}
+
+/// Why "Optimize" is off, if waiting or choosing 1.8.9 helps.
+fn wait_hint(view: &QuickSetupView) -> &'static str {
+    if !view.for_version {
+        OTHER_VERSION
+    } else if view.ready {
+        ""
+    } else {
+        WAIT
     }
 }
 
@@ -261,6 +273,7 @@ fn offer_first_run(app: &AppWindow, view: &QuickSetupView) {
     if !FIRST_RUN.load(Ordering::Acquire)
         || view.offered
         || !view.ready
+        || !view.for_version
         || view.game_running
         || matches!(view.progress, Progress::Running { .. })
         || app.get_page() != Page::Play
@@ -472,6 +485,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         can_undo: false,
         on_battery: false,
         ready: true,
+        for_version: true,
         mode: Mode::Max,
         offered: true,
         game_running: false,
@@ -536,6 +550,24 @@ mod tests {
         };
         assert!(!is_stale(&awaiting, &running));
         assert!(!is_stale(&awaiting, &Progress::Cancelled));
+    }
+
+    #[test]
+    fn another_version_than_1_8_9_says_so_before_anything_else() {
+        let view = |ready, for_version| QuickSetupView {
+            progress: Progress::Idle,
+            can_undo: false,
+            on_battery: false,
+            ready,
+            for_version,
+            mode: Mode::Max,
+            offered: false,
+            game_running: false,
+        };
+        assert_eq!(wait_hint(&view(true, true)), "");
+        assert_eq!(wait_hint(&view(false, true)), WAIT);
+        assert_eq!(wait_hint(&view(true, false)), OTHER_VERSION);
+        assert_eq!(wait_hint(&view(false, false)), OTHER_VERSION);
     }
 
     fn video() -> Video {

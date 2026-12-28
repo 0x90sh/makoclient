@@ -715,17 +715,12 @@ mod tests {
         preferences.game_version = "1.21.10".into();
         assert!(arguments(&preferences, None, Start::Multiplayer).is_err());
         preferences.game_version = "1.21.11".into();
-        let modern = arguments(&preferences, None, Start::Multiplayer);
-        if crate::account::DEV_BUILD {
-            let modern = modern?;
-            assert_eq!(
-                modern[..4],
-                ["--name", "MakoDev", "--game-version", "1.21.11"]
-            );
-            assert!(!modern.iter().any(|arg| arg == "--connect"));
-        } else {
-            assert!(modern.is_err());
-        }
+        let modern = arguments(&preferences, None, Start::Multiplayer)?;
+        assert_eq!(
+            modern[..4],
+            ["--name", "MakoDev", "--game-version", "1.21.11"]
+        );
+        assert!(!modern.iter().any(|arg| arg == "--connect"));
         preferences.game_version = "--headless".into();
         assert!(arguments(&preferences, None, Start::Multiplayer).is_err());
         Ok(())
