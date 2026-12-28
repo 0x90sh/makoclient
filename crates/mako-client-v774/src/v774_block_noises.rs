@@ -191,3 +191,124 @@ impl Kind {
 pub fn pick_wick(effects: &mut Effects, wick: [f64; 3], noises: &mut Vec<Noise>) {
     CANDLE.pick_at(effects, wick.map(|v| v + WICK_OFFSET), noises);
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    const REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:fire": {"states": [{"id": 1, "default": true}]},
+        "minecraft:campfire": {"states": [
+            {"id": 2, "default": true, "properties": {"lit": "true"}},
+            {"id": 3, "properties": {"lit": "false"}}]},
+        "minecraft:furnace": {"states": [
+            {"id": 4, "properties": {"lit": "true"}},
+            {"id": 5, "default": true, "properties": {"lit": "false"}}]},
+        "minecraft:respawn_anchor": {"states": [
+            {"id": 6, "default": true, "properties": {"charges": "0"}},
+            {"id": 7, "properties": {"charges": "1"}}]},
+        "minecraft:water": {"states": [
+            {"id": 8, "default": true, "properties": {"level": "0"}},
+            {"id": 9, "properties": {"level": "3"}},
+            {"id": 10, "properties": {"level": "8"}}]},
+        "minecraft:dried_ghast": {"states": [
+            {"id": 11, "default": true, "properties": {"waterlogged": "false"}},
+            {"id": 12, "properties": {"waterlogged": "true"}}]},
+        "minecraft:bubble_column": {"states": [
+            {"id": 13, "default": true, "properties": {"drag": "true"}},
+            {"id": 14, "properties": {"drag": "false"}}]},
+        "minecraft:magma_block": {"states": [{"id": 15, "default": true}]}
+    }"#;
+
+    #[test]
+    fn only_the_states_that_were_heard_make_a_noise() {
+        let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
+        let event = |id| of_state(&registry, id).map(|kind| kind.event);
+        let heard: Vec<_> = (0..=15).filter_map(|id| Some((id, event(id)?))).collect();
+        assert_eq!(
+            heard,
+            [
+                (1, "block.fire.ambient"),
+                (2, "block.campfire.crackle"),
+                (4, "block.furnace.fire_crackle"),
+                (7, "block.respawn_anchor.ambient"),
+                (9, "block.water.ambient"),
+                (12, "block.dried_ghast.ambient_water"),
+                (13, "block.bubble_column.whirlpool_ambient"),
+                (14, "block.bubble_column.upwards_ambient"),
+            ]
+        );
+    }
+
+    fn picks(kind: &Kind, picks: usize) -> Vec<Noise> {
+        let mut effects = Effects::new(7);
+        let mut noises = Vec::new();
+        for _ in 0..picks {
+            kind.pick(&mut effects, [3, 64, -5], &mut noises);
+        }
+        noises
+    }
+
+    /// The share of picks that sounded in the recordings, and its two standard deviations.
+    #[test]
+    fn a_pick_sounds_as_often_as_in_the_recordings() {
+        for (kind, heard, of) in [
+            (&FIRE, 784, 18_809),
+            (&CAMPFIRE, 2_559, 25_450),
+            (&RESPAWN_ANCHOR, 192, 19_367),
+            (&FLOWING_WATER, 94, 6_733),
+            (&LAVA, 35, 7_208),
+            (&WET_GHAST, 157, 6_879),
+            (&CANDLE, 9_212, 55_080),
+        ] {
+            let real = f64::from(heard) / f64::from(of);
+            let ours = picks(kind, 200_000).len() as f64 / 200_000.0;
+            let room = 2.0 * (real * (1.0 - real) / f64::from(of)).sqrt() + 0.002;
+            assert!(
+                (ours - real).abs() < room,
+                "{}: {ours} against {real}",
+                kind.event
+            );
+        }
+    }
+
+    #[test]
+    fn volume_pitch_and_place_are_the_measured_ones() {
+        let range = |values: Vec<f32>| {
+            let least = values.iter().copied().fold(f32::MAX, f32::min);
+            (least, values.iter().copied().fold(f32::MIN, f32::max))
+        };
+        for (kind, volume, pitch, at) in [
+            (&FIRE, (1.0, 2.0), (0.3, 1.0), [3.5, 64.5, -4.5]),
+            (&CAMPFIRE, (0.5, 1.5), (0.6, 1.3), [3.5, 64.5, -4.5]),
+            (&FURNACE, (1.0, 1.0), (1.0, 1.0), [3.5, 64.0, -4.5]),
+            (&NETHER_PORTAL, (0.5, 0.5), (0.8, 1.2), [3.5, 64.5, -4.5]),
+            (&FLOWING_WATER, (0.75, 1.0), (0.5, 1.5), [3.5, 64.5, -4.5]),
+            (&LAVA, (0.2, 0.4), (0.9, 1.05), [3.0, 64.0, -5.0]),
+        ] {
+            let noises = picks(kind, 400_000);
+            assert!(noises.iter().all(|noise| noise.at == at), "{}", kind.event);
+            for (got, want) in [
+                (
+                    range(noises.iter().map(|noise| noise.volume).collect()),
+                    volume,
+                ),
+                (
+                    range(noises.iter().map(|noise| noise.pitch).collect()),
+                    pitch,
+                ),
+            ] {
+                assert!(
+                    got.0 >= want.0
+                        && got.1 <= want.1
+                        && got.0 - want.0 < 0.02
+                        && want.1 - got.1 < 0.02,
+                    "{}: {got:?} against {want:?}",
+                    kind.event
+                );
+            }
+        }
+    }
+}
