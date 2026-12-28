@@ -361,6 +361,12 @@ fn a_phantom_beats_its_wings_and_tilts_like_the_real_one() -> Result {
     })
 }
 
+/// Calm and angry ones side by side.
+#[test]
+fn angry_bees_and_wolves_stand_like_the_real_ones() -> Result {
+    check("13_angry_bees_wolves.json")
+}
+
 #[test]
 fn animals_sit_and_sleep_like_the_real_ones() -> Result {
     check("02_sit.json")
@@ -390,12 +396,6 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
-}
-
-/// Calm and angry ones side by side.
-#[test]
-fn angry_bees_and_wolves_stand_like_the_real_ones() -> Result {
-    check("13_angry_bees_wolves.json")
 }
 
 #[test]
