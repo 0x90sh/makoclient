@@ -651,6 +651,7 @@ mod tests {
                 ..Default::default()
             }),
             music_volume: Some(VolumeChange::Multiply(0.5)),
+            ambience: None,
         };
         let places = Places {
             biomes: vec![Some(layer(&data("mod:song"))), Some(Layer::default()), None],
