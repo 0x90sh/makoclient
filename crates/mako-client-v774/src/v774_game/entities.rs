@@ -7218,6 +7218,43 @@ mod tests {
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
     }
 
+    /// The edges of the real stand without a result (oracle run 52209611086,
+    /// `smithing_template_ticks`) in GUI pixels from its feet; a window pixel there is half of one.
+    #[test]
+    fn the_bare_stand_of_a_smithing_table_fills_the_recorded_place() {
+        let world = world_with_entities();
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let scene = EntityScene {
+            world: &world,
+            camera: &camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 99,
+            viewer: Viewer::default(),
+            render_distance: 8,
+            water: None,
+        };
+        let mut client = EntitiesV774Client::default();
+        let mut mesh = EntityMeshV774::default();
+        assert!(!client.fill_stand(&scene, &mut mesh));
+
+        client.show_on_stand(&world, Some(&Slot::empty()));
+        assert!(client.fill_stand(&scene, &mut mesh));
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for vertex in mesh.vertices() {
+            for axis in 0..2 {
+                low[axis] = low[axis].min(vertex.pos[axis]);
+                high[axis] = high[axis].max(vertex.pos[axis]);
+            }
+        }
+        for (ours, real) in low.into_iter().chain(high).zip([-14.5, -43.5, 11.0, 0.0]) {
+            assert!((ours - real).abs() <= 0.5, "{low:?} {high:?}");
+        }
+
+        client.show_on_stand(&world, None);
+        assert!(!client.fill_stand(&scene, &mut mesh));
+    }
+
     #[test]
     fn the_layer_cells_are_numbered_like_the_model_table() {
         let mut next = MOB_MODELS.len() as u16;
