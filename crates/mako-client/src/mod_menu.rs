@@ -7207,6 +7207,7 @@ mod tests {
                 .any(|target| matches!(target, search::Target::Row(..)))
         );
         menu.set_search_query("");
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(!menu.is_open());
     }
