@@ -8435,6 +8435,7 @@ impl Game {
                 .boss_bars
                 .iter()
                 .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
+            credits: self.end_roll.is_some(),
             place,
         };
         let modern = &self.options.modern;

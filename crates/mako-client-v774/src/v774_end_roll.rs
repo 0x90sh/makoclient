@@ -45,8 +45,9 @@ const CONTROL: f32 = 15.0;
 const PLAYER: &str = "PLAYERNAME";
 /// What stands in the poem for a word that cannot be read.
 const SCRAMBLED: &str = "\u{a7}f\u{a7}k\u{a7}a\u{a7}b";
-/// How many letters these words have, one after the other.
-const SCRAMBLED_LETTERS: [usize; 1] = [6];
+/// How many letters these words have, one after the other; the same in every roll. The game's own
+/// poem has eight of them, the recorded pack had twelve (run 52303348460).
+const SCRAMBLED_LETTERS: [usize; 12] = [6, 6, 5, 3, 5, 6, 3, 6, 6, 4, 5, 5];
 /// Empty rows after each of the two texts.
 const AFTER_TEXT: usize = 8;
 const STARS: u32 = 0x060f18;
@@ -163,7 +164,7 @@ fn push_credits(ui: &mut Ui, lines: &[Line], rows: &mut Vec<Row>) {
 
 impl EndRoll {
     pub fn open(files: &GameFiles, player: &str) -> Self {
-        let read = |name: &str| {
+        let read = |name: &str| -> Option<Vec<u8>> {
             files.packed(|jar| jar.read(&format!("assets/minecraft/{name}")).ok())
         };
         let text = |name: &str| {
