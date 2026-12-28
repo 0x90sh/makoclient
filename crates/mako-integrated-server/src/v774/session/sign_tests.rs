@@ -305,14 +305,14 @@ fn only_an_open_editor_writes_and_only_once() {
     assert!(answers(&scene.feed(&written)).is_empty(), "never opened");
 
     scene.session.sign = Some(AT);
-    let strange = text("a\u{a7}cb\n").encode().unwrap();
+    let strange = text("\u{a7}cred \u{a7}lbold\nb").encode().unwrap();
     let out = answers(&scene.feed(&strange));
     let (_, data) = block_data(&out["block_entity_data"]);
     let lines = data.get("front_text").and_then(|side| side.get("messages"));
     let Some(Nbt::List(lines)) = lines else {
         panic!("{data:?}");
     };
-    assert_eq!(lines[0], Nbt::String("acb".into()));
+    assert_eq!(lines[0], Nbt::String("red bold\nb".into()));
     assert!(answers(&scene.feed(&written)).is_empty(), "closed again");
 
     // The sign was replaced while its editor was open.

@@ -147,10 +147,19 @@ pub(super) fn is_sign(block: &str) -> bool {
     kind_of(block).is_some()
 }
 
-/// What a client never sends: the sign of a formatting code and control characters.
+/// Without formatting codes, as the real server stores a line (`1.21.11-sign-editor-text`, run
+/// 52195294739: `§cred §lbold` becomes `red bold`, a line break stays).
 fn clean(line: &str) -> Nbt {
-    let kept = line.chars().filter(|c| *c != '\u{a7}' && !c.is_control());
-    Nbt::String(kept.collect())
+    let mut kept = String::with_capacity(line.len());
+    let mut rest = line.chars().peekable();
+    while let Some(c) = rest.next() {
+        let is_code = |next: &char| matches!(next.to_ascii_lowercase(), '0'..='9' | 'a'..='f' | 'k'..='o' | 'r');
+        if c == '\u{a7}' && rest.next_if(is_code).is_some() {
+            continue;
+        }
+        kept.push(c);
+    }
+    Nbt::String(kept)
 }
 
 impl Session {
