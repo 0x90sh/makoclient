@@ -141,7 +141,7 @@ const GUI_LAMPS: [Vec3; 2] = [
 const GUI_FULL_LIGHT: f32 = 0.988;
 
 /// A face seen from behind (a wing, the inside of a sleeve) is lit as if it looked at the viewer.
-pub(super) fn gui_shade(normal: Vec3) -> f32 {
+pub fn gui_shade(normal: Vec3) -> f32 {
     let normal = normal.normalize_or_zero();
     let normal = if normal.z < 0.0 { -normal } else { normal };
     let lamps: f32 = GUI_LAMPS
