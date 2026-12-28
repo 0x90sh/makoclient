@@ -1347,14 +1347,8 @@ pub fn banner_quads_waving(
     let (turn_sin, turn_cos) = rotation_degrees(properties).to_radians().sin_cos();
     let flag = quads.len() - FLAG.len();
     for (quad, model) in quads[flag..].iter_mut().zip(FLAG.iter()) {
-        quad.corners = model.corners.map(|[x, y, z]| {
-            let (down, ahead) = (y - 44.0, z - 1.0);
-            let leaning = [
-                x,
-                44.0 + down * cos - ahead * sin,
-                1.0 + ahead * cos + down * sin,
-            ];
-            let placed = place_point(leaning, SIGN_SCALE, banner_offset(wall));
+        quad.corners = model.corners.map(|corner| {
+            let placed = place_point(lean(corner, sin, cos), SIGN_SCALE, banner_offset(wall));
             if wall {
                 turn_point(placed, turns)
             } else {
@@ -1363,6 +1357,29 @@ pub fn banner_quads_waving(
         });
     }
     quads
+}
+
+/// A banner as an item: a standing one whose flag leans as little as a block's does at time 0.
+pub fn banner_item_quads() -> Vec<ShapeQuad> {
+    let mut quads = model_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0);
+    quads.extend(model_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
+    let (sin, cos) = (banner_wave([0; 3], 0.0) * std::f32::consts::PI).sin_cos();
+    let flag = model_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0);
+    quads.extend(flag.into_iter().map(|quad| ShapeQuad {
+        corners: quad.corners.map(|corner| lean(corner, sin, cos)),
+        ..quad
+    }));
+    place(quads, SIGN_SCALE, banner_offset(false))
+}
+
+/// A corner of a flag that leans about its top edge.
+fn lean([x, y, z]: [f32; 3], sin: f32, cos: f32) -> [f32; 3] {
+    let (down, ahead) = (y - 44.0, z - 1.0);
+    [
+        x,
+        44.0 + down * cos - ahead * sin,
+        1.0 + ahead * cos + down * sin,
+    ]
 }
 
 fn banner_flag() -> Vec<ShapeQuad> {
