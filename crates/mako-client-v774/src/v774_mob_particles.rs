@@ -2,8 +2,8 @@
 //! packet. Kinds, numbers, places and speeds are read off the real client (`1.21.11-particles-mobs`,
 //! run 52193580171, 399 ticks of each). The other mobs recorded there make none.
 
-use mako_world_v774::World;
 use mako_world_v774::sizes::entity_size;
+use mako_world_v774::{Motions, World};
 
 use crate::v774_effects::Effects;
 
@@ -25,14 +25,20 @@ const WING_HEIGHT: f64 = 0.375;
 const WING_SWING: f64 = 0.5625;
 const WING_RATE: f64 = 0.13;
 
-/// One tick of every mob that has particles of its own.
-pub fn tick(world: &World, effects: &mut Effects, game_time: i64) {
+/// One tick of every mob that has particles of its own, where its body shows: a few ticks behind the
+/// server's last word.
+pub fn tick(world: &World, motions: &Motions, effects: &mut Effects, game_time: i64) {
     for entity in world.entities.iter() {
         let Some(name) = world.entity_kind_name(entity.kind) else {
             continue;
         };
         let name = name.trim_start_matches("minecraft:");
-        make(name, entity.position, entity.yaw, game_time, effects);
+        let (feet, yaw) = motions
+            .sample(entity.id)
+            .map_or((entity.position, entity.yaw), |pose| {
+                (pose.position, pose.body_yaw)
+            });
+        make(name, feet, yaw, game_time, effects);
     }
 }
 

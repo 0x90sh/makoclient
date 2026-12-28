@@ -8826,7 +8826,12 @@ impl Game {
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
         ambient.tick(world, registry, &mut self.effects, &sample);
-        crate::v774_mob_particles::tick(world, &mut self.effects, sample.game_time);
+        crate::v774_mob_particles::tick(
+            world,
+            &self.entities.motions,
+            &mut self.effects,
+            sample.game_time,
+        );
     }
 
     /// The potion swirl around every entity that has visible mob effects.
