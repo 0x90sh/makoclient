@@ -101,6 +101,10 @@ const KEYS: &[(KeyCode, i32, &str)] = &[
     (KeyCode::F13, 100, "F13"),
     (KeyCode::F14, 101, "F14"),
     (KeyCode::F15, 102, "F15"),
+    (KeyCode::F16, 103, "F16"),
+    (KeyCode::F17, 104, "F17"),
+    (KeyCode::F18, 105, "F18"),
+    (KeyCode::F19, 113, "F19"),
     (KeyCode::NumpadEqual, 141, "NUMPADEQUALS"),
     (KeyCode::NumpadEnter, 156, "NUMPADENTER"),
     (KeyCode::ControlRight, 157, "RCONTROL"),
@@ -197,6 +201,8 @@ pub fn write_key_label(out: &mut String, key: KeyCode) {
         KeyCode::ControlRight => "Right Ctrl",
         KeyCode::ShiftLeft => "Left Shift",
         KeyCode::ShiftRight => "Right Shift",
+        KeyCode::SuperLeft if cfg!(target_os = "macos") => "Left Cmd",
+        KeyCode::SuperRight if cfg!(target_os = "macos") => "Right Cmd",
         KeyCode::SuperLeft => "Left Super",
         KeyCode::SuperRight => "Right Super",
         KeyCode::CapsLock => "Caps Lock",
@@ -631,6 +637,13 @@ mod tests {
         assert_eq!(code_label(200), "Up");
         assert_eq!(code_label(75), "Numpad 4");
         assert_eq!(code_label(59), "F1");
+        assert_eq!(code_label(113), "F19");
+        let command = if cfg!(target_os = "macos") {
+            "Left Cmd"
+        } else {
+            "Left Super"
+        };
+        assert_eq!(code_label(219), command);
         assert_eq!(input_code(Some(KeyCode::KeyV), None), Some(47));
         assert_eq!(input_code(None, Some(MouseButton::Forward)), Some(-96));
         assert_eq!(input_code(Some(KeyCode::Fn), None), None);

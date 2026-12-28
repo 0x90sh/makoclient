@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
-use std::path::Path;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use minisign_verify::{PublicKey, Signature};
 use reqwest::blocking::Client;
-use reqwest::header::{ACCEPT, CONTENT_LENGTH};
+use reqwest::header::{ACCEPT, CONTENT_LENGTH, CONTENT_RANGE, RANGE};
 use reqwest::redirect::Policy;
 use semver::Version;
 use serde::Deserialize;
@@ -28,8 +28,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const IO_CHUNK: usize = 64 * 1024;
+/// How often one update download continues after the connection drops.
+const MAX_RESUMES: u32 = 3;
 const ELF_MAGIC: &[u8] = b"\x7fELF";
 const EXE_MAGIC: &[u8] = b"MZ";
+const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b, 0x08];
 
 #[derive(Debug, Error)]
 pub enum FeedError {
@@ -74,6 +77,11 @@ impl FeedError {
                 "The update did not pass the signature check and was discarded."
             }
             Self::Network | Self::ReleaseNotFound => "Could not reach the update server.",
+            Self::Io(error)
+                if cfg!(target_os = "macos") && error.kind() == io::ErrorKind::PermissionDenied =>
+            {
+                "macOS did not let Mako Client replace itself. Allow it in System Settings under Privacy & Security, App Management, and try again."
+            }
             Self::NoPlatform(_) | Self::UnsupportedTarget => {
                 "No update is published for this system."
             }
@@ -138,6 +146,7 @@ pub fn installer_name(kind: InstallKind) -> Option<&'static str> {
     match kind {
         InstallKind::Nsis => Some("nsis"),
         InstallKind::AppImage => Some("appimage"),
+        InstallKind::App => Some("app"),
         InstallKind::Other => None,
     }
 }
@@ -362,6 +371,10 @@ impl Feed {
                     continue;
                 }
             };
+            if response.status().is_server_error() {
+                last_error = Some(FeedError::Network);
+                continue;
+            }
             if !response.status().is_success() {
                 continue;
             }
@@ -436,13 +449,13 @@ impl Feed {
         release: &Release,
         progress: &mut dyn FnMut(usize, Option<u64>),
     ) -> Result<Vec<u8>, FeedError> {
-        let mut response = self
-            .http
-            .get(release.download_url.clone())
-            .header(ACCEPT, "application/octet-stream")
-            .timeout(DOWNLOAD_TIMEOUT)
-            .send()
-            .map_err(|_| FeedError::Network)?;
+        let request = || {
+            self.http
+                .get(release.download_url.clone())
+                .header(ACCEPT, "application/octet-stream")
+                .timeout(DOWNLOAD_TIMEOUT)
+        };
+        let mut response = request().send().map_err(|_| FeedError::Network)?;
         if !response.status().is_success() {
             return Err(FeedError::Network);
         }
@@ -454,10 +467,38 @@ impl Feed {
         if total.is_some_and(|total| total > self.max_download) {
             return Err(FeedError::TooLarge(self.max_download));
         }
+        // Sized once: growing a buffer of this size would hold the old and the new copy at the same time.
         let mut bytes = Vec::new();
+        if let Some(size) = total.and_then(|total| usize::try_from(total).ok()) {
+            bytes
+                .try_reserve_exact(size)
+                .map_err(|_| FeedError::TooLarge(self.max_download))?;
+        }
         let mut buf = vec![0u8; IO_CHUNK];
+        let mut resumes = 0;
         loop {
-            let read = response.read(&mut buf).map_err(|_| FeedError::Network)?;
+            let Ok(read) = response.read(&mut buf) else {
+                // A dropped connection: ask for the rest only. The signature still covers every byte.
+                if resumes == MAX_RESUMES || bytes.is_empty() {
+                    return Err(FeedError::Network);
+                }
+                resumes += 1;
+                let from = format!("bytes {}-", bytes.len());
+                response = request()
+                    .header(RANGE, format!("bytes={}-", bytes.len()))
+                    .send()
+                    .map_err(|_| FeedError::Network)?;
+                let continued = response.status().as_u16() == 206
+                    && response
+                        .headers()
+                        .get(CONTENT_RANGE)
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|value| value.starts_with(&from));
+                if !continued {
+                    return Err(FeedError::Network);
+                }
+                continue;
+            };
             if read == 0 {
                 break;
             }
@@ -482,6 +523,7 @@ pub fn check_payload(kind: InstallKind, bytes: &[u8]) -> Result<(), FeedError> {
     let magic = match kind {
         InstallKind::Nsis => EXE_MAGIC,
         InstallKind::AppImage => ELF_MAGIC,
+        InstallKind::App => GZIP_MAGIC,
         InstallKind::Other => return Err(FeedError::Unsupported),
     };
     if bytes.starts_with(magic) {
@@ -602,6 +644,7 @@ pub fn install(kind: InstallKind, version: &str, bytes: &[u8]) -> Result<(), Fee
     match kind {
         InstallKind::Nsis => install_nsis(version, bytes),
         InstallKind::AppImage => install_appimage(bytes),
+        InstallKind::App => install_app(version, bytes),
         InstallKind::Other => Err(FeedError::Unsupported),
     }
 }
@@ -630,15 +673,90 @@ fn install_appimage(_bytes: &[u8]) -> Result<(), FeedError> {
     Err(FeedError::Unsupported)
 }
 
+#[cfg(target_os = "macos")]
+fn install_app(version: &str, bytes: &[u8]) -> Result<(), FeedError> {
+    use crate::app_bundle::{AppBundle, AppError, verify_signature};
+
+    let app = AppBundle::current().ok_or(FeedError::Unsupported)?;
+    app.install(version, bytes, verify_signature)
+        .map_err(|error| {
+            eprintln!("Could not replace {}: {error}", app.root().display());
+            match error {
+                AppError::Invalid(_) => FeedError::Format,
+                AppError::Signature(_) => FeedError::Signature,
+                AppError::Io(error) => FeedError::Io(error),
+            }
+        })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_app(_version: &str, _bytes: &[u8]) -> Result<(), FeedError> {
+    Err(FeedError::Unsupported)
+}
+
+/// A download that waits for the game to close. It waits in a file without a name, not in memory; the system
+/// removes that file with the process.
+enum Waiting {
+    File(fs::File),
+    Memory(Vec<u8>),
+}
+
+impl Waiting {
+    fn new(dir: Option<PathBuf>, bytes: Vec<u8>) -> Self {
+        let file = dir.and_then(|dir| {
+            let mut file = tempfile::tempfile_in(dir).ok()?;
+            file.write_all(&bytes).ok()?;
+            Some(file)
+        });
+        match file {
+            Some(file) => Self::File(file),
+            None => Self::Memory(bytes),
+        }
+    }
+
+    /// `/tmp` is memory on many Linux systems, so an AppImage waits in its own folder.
+    fn dir(kind: InstallKind) -> Option<PathBuf> {
+        if kind == InstallKind::AppImage {
+            let image = std::env::var_os("APPIMAGE")?;
+            Path::new(&image).parent().map(Path::to_path_buf)
+        } else {
+            Some(std::env::temp_dir())
+        }
+    }
+
+    fn read(self) -> io::Result<Vec<u8>> {
+        match self {
+            Self::File(mut file) => {
+                let mut bytes = Vec::new();
+                file.rewind()?;
+                file.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            }
+            Self::Memory(bytes) => Ok(bytes),
+        }
+    }
+}
+
 struct FullUpdate {
     kind: InstallKind,
     version: String,
-    bytes: Vec<u8>,
+    signature: String,
+    pubkey: String,
+    download: Waiting,
+}
+
+impl FullUpdate {
+    /// The bytes were verified once already, but they have been on disk since.
+    fn run(self) -> Result<(), FeedError> {
+        let bytes = self.download.read()?;
+        verify(&bytes, &self.signature, &self.pubkey, &self.version)?;
+        install(self.kind, &self.version, &bytes)
+    }
 }
 
 impl FullInstall for FullUpdate {
     fn install(self: Box<Self>) -> Result<(), String> {
-        install(self.kind, &self.version, &self.bytes).map_err(|error| {
+        self.run().map_err(|error| {
             eprintln!("Update install failed: {error}");
             error.friendly()
         })
@@ -677,6 +795,11 @@ fn check_and_download(
         }
         Err(error) if error.is_offline() => {
             updates.set_phase(Phase::Offline);
+            return Ok(());
+        }
+        // The macOS feed is a file of the newest release, and a release may have no signed app yet.
+        Err(FeedError::ReleaseNotFound) if feed.target().os() == "darwin" => {
+            updates.set_phase(Phase::UpToDate);
             return Ok(());
         }
         Err(error) => {
@@ -726,7 +849,9 @@ fn check_and_download(
         Box::new(FullUpdate {
             kind,
             version,
-            bytes,
+            signature: release.signature,
+            pubkey: settings.pubkey.clone(),
+            download: Waiting::new(Waiting::dir(kind), bytes),
         }),
     ));
     Ok(())
