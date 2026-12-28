@@ -173,10 +173,10 @@ fn model_data(value: &Nbt) -> CustomModelData {
     fn list<T>(value: &Nbt, key: &str, read: impl Fn(&Nbt) -> Option<T>) -> Vec<T> {
         match value.get(key) {
             Some(Nbt::List(entries)) => entries.iter().filter_map(read).collect(),
-            Some(Nbt::Ints(entries)) => {
+            Some(Nbt::IntArray(entries)) => {
                 entries.iter().filter_map(|v| read(&Nbt::Int(*v))).collect()
             }
-            Some(Nbt::Bytes(entries)) => entries
+            Some(Nbt::ByteArray(entries)) => entries
                 .iter()
                 .filter_map(|v| read(&Nbt::Byte(*v as i8)))
                 .collect(),
@@ -192,7 +192,7 @@ fn model_data(value: &Nbt) -> CustomModelData {
 }
 
 fn trim(value: &Nbt, lookups: &RegistryLookups) -> Option<DataComponent> {
-    let id = |key: &str, registry| registry_id(lookups, registry, value.str(key)?);
+    let id = |key: &str, registry| registry_id(lookups, registry, value.get(key)?.as_str()?);
     Some(DataComponent::Trim(Box::new(ArmorTrim {
         material: RegistryHolder::Registry(id("material", TRIM_MATERIAL_REGISTRY)?),
         pattern: RegistryHolder::Registry(id("pattern", TRIM_PATTERN_REGISTRY)?),
@@ -201,29 +201,30 @@ fn trim(value: &Nbt, lookups: &RegistryLookups) -> Option<DataComponent> {
 
 /// A head's profile: a name alone, or the id, name, properties and textures of its own.
 fn profile(value: &Nbt) -> ResolvableProfile {
-    let text = |key: &str| value.str(key).map(str::to_string);
+    let text = |key: &str| value.get(key).and_then(Nbt::as_str).map(str::to_string);
     let uuid = match value.get("id") {
-        Some(Nbt::Ints(words)) if words.len() == 4 => Some(
+        Some(Nbt::IntArray(words)) if words.len() == 4 => Some(
             words
                 .iter()
                 .fold(0, |id, word| id << 32 | u128::from(*word as u32)),
         ),
         _ => None,
     };
-    let properties = value
-        .get("properties")
-        .and_then(Nbt::as_list)
-        .into_iter()
-        .flatten()
-        .take(MAX_PROFILE_PROPERTIES)
-        .filter_map(|property| {
-            Some(ProfileProperty {
-                name: property.str("name")?.to_string(),
-                value: property.str("value")?.to_string(),
-                signature: property.str("signature").map(str::to_string),
-            })
+    let properties = match value.get("properties") {
+        Some(Nbt::List(list)) => list.as_slice(),
+        _ => &[],
+    }
+    .iter()
+    .take(MAX_PROFILE_PROPERTIES)
+    .filter_map(|property| {
+        let text = |key: &str| property.get(key).and_then(Nbt::as_str).map(str::to_string);
+        Some(ProfileProperty {
+            name: text("name")?,
+            value: text("value")?,
+            signature: text("signature"),
         })
-        .collect();
+    })
+    .collect();
     ResolvableProfile {
         profile: ProfileKind::Partial {
             name: value.as_str().map(str::to_string).or_else(|| text("name")),
@@ -234,7 +235,7 @@ fn profile(value: &Nbt) -> ResolvableProfile {
             body: text("texture"),
             cape: text("cape"),
             elytra: text("elytra"),
-            model: value.str("model").map(|model| i32::from(model == "slim")),
+            model: text("model").map(|model| i32::from(model == "slim")),
         },
     }
 }
@@ -2244,15 +2245,15 @@ mod tests {
                 "custom_model_data",
                 compound(vec![
                     ("floats", Nbt::List(vec![Nbt::Float(2.0)])),
-                    ("flags", Nbt::Bytes(vec![1])),
+                    ("flags", Nbt::ByteArray(vec![1])),
                     ("strings", Nbt::List(vec![text("a")])),
-                    ("colors", Nbt::Ints(vec![255])),
+                    ("colors", Nbt::IntArray(vec![255])),
                 ]),
             ),
             (
                 "profile",
                 compound(vec![
-                    ("id", Nbt::Ints(vec![0, 0, 0, 1])),
+                    ("id", Nbt::IntArray(vec![0, 0, 0, 1])),
                     ("texture", text("minecraft:entity/player/wide/alex")),
                 ]),
             ),
