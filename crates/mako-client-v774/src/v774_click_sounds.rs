@@ -237,9 +237,10 @@ pub fn on_block<'a>(
 }
 
 /// What a click `kind` on a mob sounds like: the event, its category, volume and pitch, and whether
-/// it comes from the player and not from the mob.
+/// it comes from the player and not from the mob. `screams` is a goat's own flag.
 pub fn on_entity(
     mob: &str,
+    screams: bool,
     kind: EntityUse,
     item: Option<&str>,
 ) -> Option<(&'static str, Category, Manner, bool)> {
@@ -254,7 +255,14 @@ pub fn on_entity(
     };
     Some(match (mob, item) {
         ("cow" | "mooshroom", Some("bucket")) => ("entity.cow.milk", Category::Player, PLAIN, true),
-        ("goat", Some("bucket")) => ("entity.goat.milk", Category::Player, PLAIN, true),
+        ("goat", Some("bucket")) => {
+            let event = if screams {
+                "entity.goat.screaming.milk"
+            } else {
+                "entity.goat.milk"
+            };
+            (event, Category::Player, PLAIN, true)
+        }
         ("sheep", Some(dye)) if dye.ends_with("_dye") => {
             ("item.dye.use", Category::Player, PLAIN, false)
         }
@@ -476,4 +484,25 @@ pub fn filled(item: &str, block: &str, waterlogged: bool, feet: [f64; 3]) -> Opt
         _ => return None,
     };
     Some(from_player(event.into(), category, 1.0, feet))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ten buckets each from two goats of Oracle run 52309597508.
+    #[test]
+    fn a_goat_that_screams_is_heard_when_it_is_milked() {
+        let milked = |mob, screams| {
+            on_entity(mob, screams, EntityUse::ConsumeSwing, Some("bucket"))
+                .map(|(event, _, _, by_player)| (event, by_player))
+        };
+        assert_eq!(
+            milked("goat", true),
+            Some(("entity.goat.screaming.milk", true))
+        );
+        assert_eq!(milked("goat", false), Some(("entity.goat.milk", true)));
+        assert_eq!(milked("cow", false), Some(("entity.cow.milk", true)));
+        assert_eq!(milked("pig", false), None);
+    }
 }

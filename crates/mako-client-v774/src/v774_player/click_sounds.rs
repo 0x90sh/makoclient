@@ -6,6 +6,7 @@ use super::*;
 use crate::v774_click_sounds::{self, ClickSound, ItemSounds, Place};
 
 const MIDDLE: f64 = 0.5;
+const GOAT_SCREAMS_INDEX: u8 = 17;
 
 fn middle(at: [i32; 3]) -> [f64; 3] {
     at.map(|v| f64::from(v) + MIDDLE)
@@ -130,7 +131,11 @@ impl LocalPlayer {
             return;
         };
         let item = self.heard_item(lookups, offhand).map(|(name, _)| name);
-        let sound = v774_click_sounds::on_entity(mob, kind, item);
+        let screams = matches!(
+            entity.metadata.get(&GOAT_SCREAMS_INDEX),
+            Some(EntityDataValue::Boolean(true))
+        );
+        let sound = v774_click_sounds::on_entity(mob, screams, kind, item);
         if let Some((event, category, manner, by_player)) = sound {
             let at = if by_player {
                 self.player.position
