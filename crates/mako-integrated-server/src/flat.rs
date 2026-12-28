@@ -167,11 +167,7 @@ impl FlatTerrain {
                 continue;
             }
             for y in start..start + count {
-                for lz in 0..16 {
-                    for lx in 0..16 {
-                        column.set(cx * 16 + lx, y as i32, cz * 16 + lz, state);
-                    }
-                }
+                column.fill_layer(y, state);
             }
         }
         column

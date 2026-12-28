@@ -265,7 +265,8 @@ impl Toasts {
 
     pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&Slot) -> SlotIcon) {
         let mut one = |icon: &mut Icon| {
-            if icon.icon.is_none() {
+            // Asked again while the atlas has no slot: the icon may still be building.
+            if icon.icon.is_none_or(|icon| icon.slot.is_none()) {
                 icon.icon = Some(resolve(&icon.item));
             }
         };

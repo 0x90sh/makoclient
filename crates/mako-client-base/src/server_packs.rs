@@ -83,7 +83,7 @@ struct Entry {
 
 /// The most packs one connection may have at once (waiting, downloading or on the stack).
 pub const MAX_PACKS: usize = 64;
-/// The most bytes of downloaded packs one connection keeps in memory.
+/// The most bytes of downloaded packs one connection keeps.
 pub const MAX_PACK_BYTES: u64 = 768 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy)]

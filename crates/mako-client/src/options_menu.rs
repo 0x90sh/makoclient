@@ -44,6 +44,7 @@ enum Id {
     LowLatency,
     PerfRecord,
     RenderScale,
+    AutoQuality,
     InactivityFps,
     Fullscreen,
     FullscreenMode,
@@ -90,6 +91,7 @@ enum VideoItem {
     LowLatency,
     PerfRecord,
     RenderScale,
+    AutoQuality,
     InactivityFps,
     Fullscreen,
     FullscreenMode,
@@ -105,7 +107,7 @@ enum VideoItem {
     Fixed(&'static str),
 }
 
-const VIDEO: [VideoItem; 23] = [
+const VIDEO: [VideoItem; 24] = [
     VideoItem::Graphics,
     VideoItem::Slider(Slider::RenderDistance),
     VideoItem::SmoothLighting,
@@ -129,6 +131,7 @@ const VIDEO: [VideoItem; 23] = [
     VideoItem::InactivityFps,
     VideoItem::PerfRecord,
     VideoItem::RenderScale,
+    VideoItem::AutoQuality,
 ];
 
 type Cell = (Id, &'static str);
@@ -441,12 +444,16 @@ impl OptionsMenu {
                         VideoItem::RenderScale => {
                             (Id::RenderScale, options.render_scale_label(), true)
                         }
+                        VideoItem::AutoQuality => {
+                            (Id::AutoQuality, options.auto_quality_label(), true)
+                        }
                         VideoItem::InactivityFps => {
                             (Id::InactivityFps, options.inactivity_fps_label(), true)
                         }
                         VideoItem::Fullscreen => (Id::Fullscreen, options.fullscreen_label(), true),
                         VideoItem::FullscreenMode => {
-                            (Id::FullscreenMode, options.fullscreen_mode_label(), true)
+                            let offered = mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN;
+                            (Id::FullscreenMode, options.fullscreen_mode_label(), offered)
                         }
                         VideoItem::Graphics => (Id::Graphics, options.graphics_label(), true),
                         VideoItem::SmoothLighting => {
@@ -789,6 +796,10 @@ impl OptionsMenu {
             }
             Id::RenderScale => {
                 options.cycle_render_scale();
+                outcome.video = true;
+            }
+            Id::AutoQuality => {
+                options.cycle_auto_quality();
                 outcome.video = true;
             }
             Id::InactivityFps => options.cycle_inactivity_fps(),
@@ -1299,6 +1310,30 @@ mod tests {
         );
         click(&mut menu, &mut options, Id::RenderScale);
         assert_eq!(options.render_scale, 60);
+    }
+
+    #[test]
+    fn auto_quality_cycles_next_to_the_render_scale() {
+        let mut menu = OptionsMenu::new();
+        let mut options = GameOptions::default();
+        menu.open(false, None);
+        click(&mut menu, &mut options, Id::Video);
+        menu.wheel(-20, SIZE);
+        assert_eq!(
+            label(&menu, &options, "Auto Quality: OFF").id,
+            Id::AutoQuality
+        );
+        assert!(click(&mut menu, &mut options, Id::AutoQuality).video);
+        assert_eq!(options.auto_quality_fps, 30);
+        assert_eq!(
+            label(&menu, &options, "Auto Quality: 30 FPS").id,
+            Id::AutoQuality
+        );
+        let (scale, auto) = (
+            find(&menu, &options, Id::RenderScale),
+            find(&menu, &options, Id::AutoQuality),
+        );
+        assert_eq!(scale.y, auto.y);
     }
 
     #[test]
