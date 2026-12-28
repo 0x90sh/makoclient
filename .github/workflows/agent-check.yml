@@ -83,7 +83,7 @@ jobs:
       - run: cargo fmt --all --check
       - name: Clippy
         if: inputs.clippy
-        run: cargo clippy $SCOPE --all-targets
+        run: cargo clippy $SCOPE --all-targets --features mako-client-v774/dev
       - uses: taiki-e/install-action@v2
         if: inputs.tests
         with:
@@ -109,3 +109,5 @@ jobs:
           else
             cargo nextest run $SCOPE --no-tests=pass --no-fail-fast
           fi
+      - name: What a farm costs
+        run: cargo test --release -p mako-difftest --test dropped_items_1211 -- --ignored --nocapture
