@@ -1786,7 +1786,10 @@ pub fn kicks_up_dust(
     entity: &mako_world_v774::Entity,
     blocks: &mako_physics_v774::WorldCollider<'_>,
 ) -> bool {
-    entity.is_sprinting() && !entity_in_water(blocks, entity.position)
+    let [x, y, z] = entity.position.map(|v| v.floor() as i32);
+    entity.is_sprinting()
+        && blocks.fluid_state(x, y, z).is_empty()
+        && blocks.lava_state(x, y, z).is_empty()
 }
 
 impl EntitiesV774Client {
@@ -4032,7 +4035,25 @@ mod tests {
             "minecraft:lava": {"properties": {"level": ["0"]},
                 "states": [{"id": 2, "default": true, "properties": {"level": "0"}}]}}"#;
         let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
-        let mut world = mako_world_v774::World::new(mako_world_v774::Dimension::OVERWORLD);
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = mako_world_v774::World::new(dimension);
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![
+                    mako_world_v774::Section::Uniform(mako_world_v774::AIR);
+                    dimension.sections()
+                ],
+                biomes: vec![mako_world_v774::BiomeSection::Uniform(0); dimension.sections()],
+                sky_light: vec![mako_world_v774::LightSection::Absent; dimension.light_sections()],
+                block_light: vec![
+                    mako_world_v774::LightSection::Absent;
+                    dimension.light_sections()
+                ],
+                block_entities: Default::default(),
+            },
+        );
         world.set_block(1, 4, 0, 1);
         world.set_block(2, 4, 0, 2);
         world.entities.spawn(&spawn(5, 1, 0, 0.5, 4.0, 0.5));
