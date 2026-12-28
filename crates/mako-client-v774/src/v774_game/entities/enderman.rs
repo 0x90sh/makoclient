@@ -19,8 +19,17 @@ pub fn is_angry(name: &str, entity: &Entity) -> bool {
         && entity.metadata.get(&META_ANGRY) == Some(&EntityDataValue::Boolean(true))
 }
 
-/// The sides of the glowing layer that `eye` sees from outside. Under the raised head of an angry one the inner
-/// side of its face shows, and there the eyes are plain white: only the body's own texture (`ea_near` and
+/// Whose glowing eyes are seen from outside only (`1.21.11-model-mobs/a7_eyes_from_behind`, oracle run
+/// 52332494252: invisible ones from behind). Those of a breeze show from behind, too; a phantom was hidden by its
+/// flames there, a creaking slept.
+pub const HIDDEN_FROM_BEHIND: [&str; 3] = [
+    "minecraft:spider",
+    "minecraft:cave_spider",
+    "minecraft:enderman",
+];
+
+/// The sides of the glowing layer that `eye` sees from outside. Under the raised head of an angry enderman the
+/// inner side of its face shows, and there the eyes are plain white: only the body's own texture (`ea_near` and
 /// `ea_look`).
 pub fn outer_sides(quads: &[MobQuad], eye: Vec3, out: &mut Vec<MobQuad>) {
     out.clear();

@@ -4386,7 +4386,7 @@ impl EntitiesV774Client {
                 mesh.set_light_tint(tint);
             } else if model.name != "minecraft:creaking" || awake() {
                 let mut quads = &self.quads;
-                if name == "minecraft:enderman" {
+                if enderman::HIDDEN_FROM_BEHIND.contains(&name) {
                     enderman::outer_sides(quads, camera.eye_offset(), &mut self.accessory_quads);
                     quads = &self.accessory_quads;
                 }
