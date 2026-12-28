@@ -24,6 +24,7 @@ use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
 use crate::keybinds::{Action, Bind, write_key_label};
+use crate::v774_devices;
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
@@ -865,20 +866,6 @@ fn number_with(
 }
 
 /// Writes the widget text of an option into `texts.out`.
-/// The device after `current` in the list, the system default (empty) before the first and
-/// after the last; a saved device that is gone goes back to the default.
-fn next_device(current: &str, devices: &[String]) -> String {
-    let next = if current.is_empty() {
-        devices.first()
-    } else {
-        devices
-            .iter()
-            .position(|name| name == current)
-            .and_then(|at| devices.get(at + 1))
-    };
-    next.cloned().unwrap_or_default()
-}
-
 fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) {
     let Texts { out, a, b } = texts;
     out.clear();
@@ -1908,7 +1895,7 @@ impl OptionsScreen {
             }
             Hit::Item(Item::Device, _) => {
                 options.sound_device =
-                    next_device(&options.sound_device, &mako_audio::output_devices());
+                    v774_devices::after(&options.sound_device, &v774_devices::listed());
                 Outcome::Changed
             }
             Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Narrator | Item::Difficulty, _) => {
@@ -3065,16 +3052,6 @@ pub fn load_translations(code: &str) -> Lang {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_device_button_goes_round_the_devices_and_the_default() {
-        let devices = ["a".to_string(), "b".to_string()];
-        assert_eq!(next_device("", &devices), "a");
-        assert_eq!(next_device("a", &devices), "b");
-        assert_eq!(next_device("b", &devices), "");
-        assert_eq!(next_device("gone", &devices), "");
-        assert_eq!(next_device("", &[]), "");
-    }
 
     const SIZE: (f32, f32) = (427.0, 240.0);
 

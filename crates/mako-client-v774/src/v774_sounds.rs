@@ -9,6 +9,7 @@ use mako_protocol::v774::play::clientbound::Explosion;
 use mako_world_v774::block_sounds::{self, BlockSound, Role};
 use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
+use crate::v774_devices::system_name;
 use crate::v774_game::VERSION_ID;
 
 const EXPLOSION_VOLUME: f32 = 4.0;
@@ -161,11 +162,7 @@ impl Sounds {
         match MinecraftDir::locate() {
             Ok(dir) => {
                 self.audio = Self::engine(&dir, packs, &self.volumes);
-                self.audio.set_device(
-                    Some(&self.device)
-                        .filter(|name| !name.is_empty())
-                        .map(String::as_str),
-                );
+                self.audio.set_device(system_name(&self.device));
             }
             Err(error) => log::warn!("1.21.11 sound stays as it was: {error:#}"),
         }
@@ -181,11 +178,7 @@ impl Sounds {
         }
         if self.device != options.sound_device {
             self.device.clone_from(&options.sound_device);
-            self.audio.set_device(
-                Some(&self.device)
-                    .filter(|name| !name.is_empty())
-                    .map(String::as_str),
-            );
+            self.audio.set_device(system_name(&self.device));
         }
         self.voice = options.modern.get(Setting::VolumeVoice);
         self.ui = options.modern.get(Setting::VolumeUi);

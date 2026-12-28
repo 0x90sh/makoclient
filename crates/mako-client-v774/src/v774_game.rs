@@ -87,6 +87,7 @@ use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
+use crate::v774_devices;
 use crate::v774_dialog::Dialogs;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
@@ -1338,8 +1339,11 @@ impl Game {
     ) -> Result<Self> {
         let first_start = FirstStart::probe(crate::wheel::options_path().as_deref());
         GameOptions::take_over_video(crate::wheel::options_path().as_deref());
-        #[allow(unused_mut)]
         let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+        if !options.sound_device.is_empty() {
+            options.sound_device =
+                v774_devices::saved(&options.sound_device, &v774_devices::listed());
+        }
         #[cfg(feature = "dev")]
         let shots = match crate::v774_shots::Shots::from_env() {
             Ok(Some(mut shots)) => {
