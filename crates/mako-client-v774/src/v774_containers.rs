@@ -1200,9 +1200,9 @@ fn slot_at(kind: MenuKind, frame: &Frame, point: (f32, f32)) -> Option<usize> {
 }
 
 /// Whether a menu click throws a stack out, which the client announces with a
-/// swing before the click.
+/// swing before the click. A stack that may not be taken stays, without a swing.
 pub fn swings(click: &ContainerClick) -> bool {
-    click.mode == MODE_THROW && click.slot >= 0
+    click.mode == MODE_THROW && click.slot >= 0 && !click.changed_slots.is_empty()
         || click.mode == MODE_PICKUP && click.slot == OUTSIDE && matches!(click.button, 0 | 1)
 }
 
@@ -3013,9 +3013,7 @@ impl ContainerScreen {
                     let (x, y) = stonecutter_cell(index);
                     let recipe = first + index;
                     if recipe < self.stonecutter_list.len() && inside(local, x, y, 16.0, 18.0) {
-                        if let Some(open) = &mut inventory.open_container {
-                            open.properties.insert(0, recipe as i16);
-                        }
+                        self.play_out(inventory, items, |menu| menu.choose_cut(recipe));
                         out.push(ContainerPacket::Button(ContainerButtonClick {
                             container_id,
                             button: recipe as i8,

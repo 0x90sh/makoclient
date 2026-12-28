@@ -327,10 +327,17 @@ impl InventoryState {
         let Some(open) = &mut self.open_container else {
             return;
         };
-        if MenuKind::from_id(open.kind).is_some_and(|kind| kind.cuts_stacks(index))
-            && let Some(stack) = open.slots.get_mut(index)
-        {
-            stack.count = stack.count.min(stack_limit(items, stack));
+        let Some(kind) = MenuKind::from_id(open.kind).filter(|kind| kind.cuts_stacks(index)) else {
+            return;
+        };
+        if let Some(stack) = open.slots.get_mut(index) {
+            // The beacon shows one of what pays for it (`1.21.11-menu-clicks`, `08_beacon`).
+            let most = if kind == MenuKind::Beacon {
+                1
+            } else {
+                stack_limit(items, stack)
+            };
+            stack.count = stack.count.min(most);
         }
     }
 

@@ -3416,10 +3416,9 @@ impl Game {
             )
         };
         if let Some(packet) = click {
-            let toggled = Vec::from_iter(self.containers.take_toggled());
-            self.container_packets(toggled);
-            self.send_click(&packet);
-            self.container_changed();
+            let mut packets = Vec::from_iter(self.containers.take_toggled());
+            packets.push(ContainerPacket::Click(packet));
+            self.container_packets(packets);
         }
     }
 
@@ -3471,15 +3470,20 @@ impl Game {
     }
 
     /// Sends what a container screen asked for; `Close` leaves the screen.
-    fn container_packets(&mut self, packets: Vec<ContainerPacket>) {
+    fn container_packets(&mut self, mut packets: Vec<ContainerPacket>) {
         let clicked = packets
             .iter()
-            .any(|packet| matches!(packet, ContainerPacket::Click(_)));
+            .rposition(|packet| matches!(packet, ContainerPacket::Click(_)));
+        // The name field takes over a new item as the click is played out, so its packet is first.
+        if let Some(click) = clicked
+            && let Some(rename) = self.follow_container()
+        {
+            packets.insert(click, rename);
+        }
         for packet in packets {
             if let ContainerPacket::Click(click) = &packet {
-                self.bundle_before_click(click);
-            }
-            if let ContainerPacket::Close(_) = packet {
+                self.send_click(click);
+            } else if let ContainerPacket::Close(_) = packet {
                 self.close_inventory();
                 self.set_grab(true);
             } else if let Some(net) = &self.net
@@ -3488,19 +3492,20 @@ impl Game {
                 log::warn!("cannot send a container packet: {error}");
             }
         }
-        if clicked {
-            self.container_changed();
-        }
     }
 
-    fn container_changed(&mut self) {
+    fn follow_container(&mut self) -> Option<ContainerPacket> {
         self.container_player();
-        if let Some(packet) = self.containers.sync(
+        self.containers.sync(
             &mut self.world.inventory,
             &self.world.registries,
             &self.assets.items,
             self.chat.lang(),
-        ) {
+        )
+    }
+
+    fn container_changed(&mut self) {
+        if let Some(packet) = self.follow_container() {
             self.container_packets(vec![packet]);
         }
     }

@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_containers::{
-    ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
+    ContainerPacket, ContainerScreen, ContainerTextures, PlayerView, swings,
 };
 use mako_client_v774::v774_edit::Mods;
 use mako_client_v774::v774_menu_keys::BoundInput;
@@ -115,7 +115,10 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
             components.insert("minecraft:max_damage".into(), most.clone());
         }
         if let Some(material) = wears.get("repairable") {
-            components.insert("minecraft:repairable".into(), material.clone());
+            components.insert(
+                "minecraft:repairable".into(),
+                serde_json::json!({ "items": material }),
+            );
         }
         ids.insert(name.clone(), index as i32);
         listing.push((
@@ -467,8 +470,11 @@ impl<'a> Replay<'a> {
                 Some(layout),
                 &op,
             );
-            out.push(Sent::Click(click));
             out.extend(self.sync());
+            if swings(&click) {
+                out.push(Sent::Swing);
+            }
+            out.push(Sent::Click(click));
         }
         if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
             out.push(Sent::Close(self.container_id()));
@@ -544,6 +550,7 @@ const WINDOW: (f32, f32) = (176.0, 166.0);
 
 #[derive(Debug)]
 enum Sent {
+    Swing,
     Select(i32),
     Click(ContainerClick),
     Close(i32),
@@ -566,9 +573,15 @@ fn sent(packet: ContainerPacket) -> Sent {
 
 fn recorded(tick: &Value) -> Result<Vec<Sent>> {
     let mut out = Vec::new();
+    let mut before = "";
     for p in tick["packets"].as_array().ok_or("packets")? {
-        match p["type"].as_str().ok_or("type")? {
+        let kind = p["type"].as_str().ok_or("type")?;
+        match kind {
             "click_window" => {
+                // Every other swing is of the hand in the world.
+                if before == "swing" {
+                    out.push(Sent::Swing);
+                }
                 let mut bytes = vec![u8::try_from(ContainerClick::ID)?];
                 bytes.extend(from_hex(p["wire"].as_str().ok_or("wire")?)?);
                 out.push(Sent::Click(ContainerClick::decode(&bytes)?));
@@ -594,6 +607,7 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
             },
             _ => {}
         }
+        before = kind;
     }
     Ok(out)
 }
@@ -682,6 +696,8 @@ fn replay(
     }
     let events = scenario["events"].as_array().ok_or("events")?;
     let mut replayed = true;
+    // Until a menu opens the slots can still hold what the scene before left.
+    let mut opened = false;
     for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
         let number = tick["tick"].as_i64().ok_or("tick")?;
         for p in tick["packets"].as_array().ok_or("packets")? {
@@ -721,7 +737,8 @@ fn replay(
             .open_container
             .as_ref()
             .map_or(0, |open| open.id);
-        if !shows || ui["window"].as_i64() != Some(i64::from(window)) {
+        opened |= window != 0;
+        if !shows || !opened || ui["window"].as_i64() != Some(i64::from(window)) {
             continue;
         }
         let (slots, cursor) = replay.shown();
