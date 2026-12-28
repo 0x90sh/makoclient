@@ -49,7 +49,7 @@ public final class NetSession {
 		return lastServer;
 	}
 
-	/** The scenario's "answers" in order: {"screen": part of the class name, "press": button text or number (none only looks), "key": a key code, "scroll": notches down, "drag": the points a held left button goes through, "after": ticks}. */
+	/** The scenario's "answers" in order: {"screen": part of the class name, "press": button text or number (none only looks), "key": a key code, "modifiers": 1 for Shift, "scroll": notches down, "drag": the points a held left button goes through, "after": ticks}. */
 	@SuppressWarnings("unchecked")
 	static void answer(Minecraft mc, Map<String, Object> scenario) throws Exception {
 		List<Map<String, Object>> answers = (List<Map<String, Object>>) scenario.getOrDefault("answers", List.of());
@@ -77,7 +77,8 @@ public final class NetSession {
 		nextAnswer++;
 		answered = null;
 		if (answer.get("key") instanceof Number key) {
-			screen.keyPressed(new KeyEvent(key.intValue(), 0, 0));
+			int modifiers = ((Number) answer.getOrDefault("modifiers", 0)).intValue();
+			screen.keyPressed(new KeyEvent(key.intValue(), 0, modifiers));
 			return;
 		}
 		if (answer.get("scroll") instanceof Number notches) {
