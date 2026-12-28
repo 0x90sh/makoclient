@@ -444,7 +444,6 @@ impl EntitiesV774Client {
     pub fn forget_passive_textures(&mut self) {
         self.passive.forget_textures();
         self.hanging.clear();
-        self.dropped.forget_models();
     }
 
     pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, Upload> {

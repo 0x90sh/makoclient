@@ -33,11 +33,6 @@ impl GameFiles {
         self.with(self.packs.to_vec(), work)
     }
 
-    /// The resource packs of the assets.
-    pub fn packs(&self) -> Arc<[ResourcePack]> {
-        Arc::clone(&self.packs)
-    }
-
     fn with<T>(
         &self,
         packs: Vec<ResourcePack>,

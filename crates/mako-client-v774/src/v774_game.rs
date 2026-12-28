@@ -1530,7 +1530,7 @@ impl Game {
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
-            item_baker: item_baker::ItemBaker::with_packs(assets.files.packs()),
+            item_baker: Default::default(),
             highlights_players: false,
             inventory_open: false,
             creative: None,
@@ -8530,7 +8530,6 @@ impl Game {
         self.forget_meshes();
         self.hand.forget_items();
         self.entities.forget_passive_textures();
-        self.item_baker = item_baker::ItemBaker::with_packs(self.assets.files.packs());
         self.lids.forget_pictures();
         self.block_things.forget_pictures();
         self.banners.clear();
