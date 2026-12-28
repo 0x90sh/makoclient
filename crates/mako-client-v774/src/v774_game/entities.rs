@@ -714,26 +714,58 @@ fn shadow_alpha(weight: f32, height: f32) -> f32 {
     ((weight - height / 2.0) * 0.5).clamp(0.0, 1.0)
 }
 
-/// Whether the block is a whole cube, the only kind a shadow lies on.
+/// The blocks shadows fall on and the light there.
+struct Ground<'a> {
+    blocks: Option<&'a mako_physics_v774::WorldCollider<'a>>,
+    /// The levels of light the sky has lost to the night and the weather.
+    lost: u8,
+}
+
+impl Ground<'_> {
+    /// How much of a shadow the light over the block at `pos` leaves.
+    fn light(&self, world: &World, [x, y, z]: [i32; 3]) -> f32 {
+        let sky = world.sky_light(x, y, z).unwrap_or(15);
+        let block = world.block_light(x, y, z).unwrap_or(0);
+        shadow_light(sky.saturating_sub(self.lost).max(block))
+    }
+}
+
+/// The part of a shadow that light of `level` leaves: the brightness curve of the Minecraft Wiki
+/// ("Light"), and nothing below level 4. Measured under 14 lamps' distances and at five times of the
+/// day, 0.03 off (`1.21.11-shots-shadow-light`, oracle run 52183757237).
+fn shadow_light(level: u8) -> f32 {
+    if level < 4 {
+        return 0.0;
+    }
+    let share = f32::from(level.min(15)) / 15.0;
+    share / (4.0 - 3.0 * share)
+}
+
+/// Whether the block is a whole cube that one can see, the only kind a shadow lies on: it falls through
+/// a barrier (`1.21.11-shots-shadow/shadow_blocks`, oracle run 52188320839).
 fn full_block(
     blocks: &mako_physics_v774::WorldCollider<'_>,
     [x, y, z]: [i32; 3],
     boxes: &mut Vec<mako_physics_v774::Aabb>,
 ) -> bool {
     use mako_physics_v774::CollisionWorld;
+    let state = blocks.world.block(x, y, z);
+    if state.and_then(|state| blocks.registry.short_name(state)) == Some("barrier") {
+        return false;
+    }
     boxes.clear();
     blocks.block_boxes(x, y, z, boxes);
     matches!(boxes[..], [b]
         if b.max_x - b.min_x > 0.999 && b.max_y - b.min_y > 0.999 && b.max_z - b.min_z > 0.999)
 }
 
-/// Draws `shadow` block by block: in every column under its disk, the part of the disk over the
-/// top of the first full block at or under the feet. With no blocks to look at, the ground is
-/// flat at the feet.
+/// Draws `shadow` block by block: in every column under its disk, the part of the disk over the top of
+/// every full block at or under the feet, so that one behind glass shows too, each in the light over that
+/// block. With no blocks to look at, the ground is flat at the feet.
 fn push_shadow(
     shadow: Shadow,
     camera: &Camera,
-    blocks: Option<&mako_physics_v774::WorldCollider<'_>>,
+    ground: &Ground<'_>,
     boxes: &mut Vec<mako_physics_v774::Aabb>,
     mesh: &mut EntityMeshV774,
 ) {
@@ -753,8 +785,8 @@ fn push_shadow(
     let origin = camera.render_origin().as_dvec3();
     let [x0, z0] = [feet.x - radius, feet.z - radius];
     let [x1, z1] = [feet.x + radius, feet.z + radius];
-    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64| {
-        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32);
+    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64, light: f32| {
+        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32) * light;
         if alpha <= 0.0 {
             return;
         }
@@ -784,23 +816,23 @@ fn push_shadow(
         };
         mesh.push_shadow(&[quad], shadow_slot(), [SHADOW_CELL; 2], alpha);
     };
-    let Some(blocks) = blocks else {
-        part([x0, x1], [z0, z1], feet.y);
+    let Some(blocks) = ground.blocks else {
+        part([x0, x1], [z0, z1], feet.y, 1.0);
         return;
     };
     let depth = ((2.0 * weight).ceil() as i32).min(MAX_SHADOW_DEPTH);
     let top = (feet.y + 1e-3).floor() as i32 - 1;
     for bx in x0.floor() as i32..x1.ceil() as i32 {
         for bz in z0.floor() as i32..z1.ceil() as i32 {
-            if let Some(under) = (top - depth..=top)
-                .rev()
-                .find(|&by| full_block(blocks, [bx, by, bz], boxes))
-            {
-                part(
-                    [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
-                    [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
-                    f64::from(under + 1),
-                );
+            for under in (top - depth..=top).rev() {
+                if full_block(blocks, [bx, under, bz], boxes) {
+                    part(
+                        [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
+                        [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
+                        f64::from(under + 1),
+                        ground.light(blocks.world, [bx, under + 1, bz]),
+                    );
+                }
             }
         }
     }
@@ -1572,6 +1604,7 @@ pub struct EntitiesV774Client {
     shadows_off: bool,
     draw_range: DrawRange,
     lighting: LightingState,
+    sky_lost: u8,
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
     shadow_boxes: Vec<mako_physics_v774::Aabb>,
@@ -1837,7 +1870,10 @@ impl EntitiesV774Client {
             push_shadow(
                 shadow,
                 camera,
-                scene.water.as_ref(),
+                &Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -2624,6 +2660,11 @@ impl EntitiesV774Client {
         self.draw_range.of(name, mean * scale)
     }
 
+    /// The levels of light the sky has lost to the night and the weather.
+    pub fn set_sky_lost(&mut self, levels: u8) {
+        self.sky_lost = levels;
+    }
+
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
     pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
         self.lighting.set(lighting);
@@ -2847,11 +2888,8 @@ impl EntitiesV774Client {
                 continue;
             }
             if let Role::Display(kind) = kind.role {
-                // Text displays are drawn with the labels (`v774_displays`).
-                if kind != display::Kind::Text {
-                    let view = (&frustum, max_distance, &billboards);
-                    self.draw_display(scene, entity, kind, view, mesh);
-                }
+                let view = (&frustum, max_distance, &billboards);
+                self.draw_display(scene, entity, kind, view, mesh);
                 continue;
             }
             if let Role::Crystal = kind.role {
@@ -3069,14 +3107,18 @@ impl EntitiesV774Client {
         push_shadow(
             shadow,
             camera,
-            scene.water.as_ref(),
+            &Ground {
+                blocks: scene.water.as_ref(),
+                lost: self.sky_lost,
+            },
             &mut self.shadow_boxes,
             mesh,
         );
     }
 
     /// Draws a block or item display: its model under the entity's position, billboard,
-    /// interpolated transformation and (items) display context.
+    /// interpolated transformation and (items) display context. Of a text display only the shadow is
+    /// drawn here, its text comes with the labels (`v774_displays`).
     fn draw_display(
         &mut self,
         scene: &EntityScene<'_>,
@@ -3115,7 +3157,10 @@ impl EntitiesV774Client {
         push_shadow(
             shadow,
             camera,
-            scene.water.as_ref(),
+            &Ground {
+                blocks: scene.water.as_ref(),
+                lost: self.sky_lost,
+            },
             &mut self.shadow_boxes,
             mesh,
         );
@@ -3340,7 +3385,10 @@ impl EntitiesV774Client {
                 push_shadow(
                     shadow,
                     camera,
-                    scene.water.as_ref(),
+                    &Ground {
+                        blocks: scene.water.as_ref(),
+                        lost: self.sky_lost,
+                    },
                     &mut self.shadow_boxes,
                     mesh,
                 );
@@ -3994,7 +4042,10 @@ impl EntitiesV774Client {
             push_shadow(
                 shadow,
                 camera,
-                scene.water.as_ref(),
+                &Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -4117,6 +4168,32 @@ mod tests {
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
     }
 
+    /// The share of a shadow left at the light levels of a room with one lamp, and in the open at noon
+    /// and at night (`1.21.11-shots-shadow-light`, oracle run 52183757237).
+    #[test]
+    fn a_shadow_fades_with_the_light() {
+        for (level, left) in [
+            (15, 0.985),
+            (14, 0.75),
+            (13, 0.604),
+            (12, 0.485),
+            (10, 0.31),
+            (8, 0.21),
+            (6, 0.13),
+            (4, 0.073),
+            (3, 0.0),
+            (0, 0.0),
+        ] {
+            let ours = shadow_light(level);
+            assert!((ours - left).abs() < 0.03, "{level}: {ours}");
+        }
+        // At night the sky is worth 4 levels, a lamp keeps its own.
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let ground = |lost| Ground { blocks: None, lost };
+        assert_eq!(ground(0).light(&world, [0, 64, 0]), 1.0);
+        assert_eq!(ground(11).light(&world, [0, 64, 0]), shadow_light(4));
+    }
+
     #[test]
     fn a_shadow_darkens_with_strength_and_fades_with_height_and_distance() {
         let alpha = |strength, height| shadow_alpha(shadow_weight(strength, 40.0), height);
@@ -4125,6 +4202,52 @@ mod tests {
         assert_eq!(alpha(5.0, 0.6), 1.0);
         assert_eq!(alpha(1.0, 2.0), 0.0);
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
+    }
+
+    /// Over a floor of stone: a barrier lets the shadow fall through, glass takes one and lets another
+    /// through (`1.21.11-shots-shadow/shadow_blocks`, oracle run 52188320839).
+    #[test]
+    fn a_shadow_falls_on_every_full_block_that_one_sees() {
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 2, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 3, "default": true}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(0); dimension.sections()],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        for (x, block) in [(1, 0), (3, 2), (5, 3)] {
+            world.set_block(x, 3, 5, 1);
+            world.set_block(x, 4, 5, block);
+        }
+        let blocks = mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table);
+        let camera = Camera::new(Vec3::new(3.0, 7.0, 2.0), 0.0, 0.0);
+        let parts = |x: f64| {
+            let mut mesh = EntityMeshV774::default();
+            let shadow = Shadow {
+                feet: DVec3::new(x + 0.5, 5.0, 5.5),
+                radius: 0.4,
+                strength: 1.0,
+            };
+            let ground = Ground {
+                blocks: Some(&blocks),
+                lost: 0,
+            };
+            push_shadow(shadow, &camera, &ground, &mut Vec::new(), &mut mesh);
+            mesh.quad_count()
+        };
+        assert_eq!([1.0, 3.0, 5.0].map(parts), [1, 1, 2]);
     }
 
     /// Not a test: prints how long the shadows of 200 mobs take.
@@ -4155,7 +4278,11 @@ mod tests {
                     radius: 0.5,
                     strength: 1.0,
                 };
-                push_shadow(shadow, &camera, Some(&blocks), &mut boxes, &mut mesh);
+                let ground = Ground {
+                    blocks: Some(&blocks),
+                    lost: 0,
+                };
+                push_shadow(shadow, &camera, &ground, &mut boxes, &mut mesh);
             }
         }
         println!("200 shadows: {:?} a frame", start.elapsed() / 1000);
