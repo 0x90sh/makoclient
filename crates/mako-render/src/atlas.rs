@@ -222,14 +222,14 @@ pub fn data_mip_chain(base: &Image, levels: u8) -> Vec<Image> {
         else {
             break;
         };
-        let next = average(last);
+        let next = data_half(last);
         chain.push(next);
     }
     chain
 }
 
 /// Half the size, every channel for itself.
-fn average(src: &Image) -> Image {
+fn data_half(src: &Image) -> Image {
     let (width, height) = ((src.width / 2).max(1), (src.height / 2).max(1));
     let texel = |x: u32, y: u32| {
         let (x, y) = (x.min(src.width - 1), y.min(src.height - 1));

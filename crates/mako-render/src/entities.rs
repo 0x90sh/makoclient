@@ -705,10 +705,6 @@ impl EntityMesh {
     }
 
     pub fn lamp_rgb(&self) -> [f32; 3] {
-        self.lamp
-    }
-
-    pub(crate) fn lamp_rgb(&self) -> [f32; 3] {
         self.lamp.rgb
     }
 

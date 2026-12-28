@@ -80,7 +80,6 @@ fn draw_quads(pass: &mut wgpu::RenderPass<'_>, run: Range<u32>) {
     }
 }
 
-#[derive(Default)]
 pub(crate) const TILE_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: VERTEX_SIZE,
     step_mode: wgpu::VertexStepMode::Vertex,
@@ -149,6 +148,7 @@ impl Normals {
     }
 }
 
+#[derive(Default)]
 struct Stream {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,

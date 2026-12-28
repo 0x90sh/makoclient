@@ -1828,7 +1828,7 @@ impl GlslPipeline {
         if culls && parts.world.cull_splits() {
             self.run(encoder, &mut dirty, parts, depth, &steps, false);
             steps.clear();
-            readback = parts.world.cull_late(encoder);
+            readback = parts.world.cull_late(encoder, None);
             parts.timer.mark_encoder(encoder, Section::Cull);
         }
         if late {

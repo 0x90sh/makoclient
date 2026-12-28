@@ -174,7 +174,7 @@ struct Last {
 
 fn fog_mode_of(shape: FogShape) -> FogMode {
     match shape {
-        FogShape::Distance | FogShape::Linear { .. } => FogMode::Linear,
+        FogShape::Distance | FogShape::Linear { .. } | FogShape::Modern { .. } => FogMode::Linear,
         FogShape::Exponential(_) => FogMode::Exp,
     }
 }
@@ -308,7 +308,7 @@ impl GlslFrame<'_> {
         let far = self.render_chunks.unwrap_or(UNLIMITED_FOG_CHUNKS) as f32 * 16.0;
         let (fog_start, fog_end, fog_density) = match env.shape {
             FogShape::Distance => (env.far * env.fog_start, env.far, 0.0),
-            FogShape::Linear { start, end } => (start, end, 0.0),
+            FogShape::Linear { start, end } | FogShape::Modern { start, end } => (start, end, 0.0),
             FogShape::Exponential(density) => (env.far * env.fog_start, env.far, density),
         };
         let medium = match self.medium {

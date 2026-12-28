@@ -1,3 +1,4 @@
+use mako_assets::Image;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -2326,6 +2327,14 @@ impl WorldRenderer {
             culling_now: _,
             translucent: _,
             pipelines_v774: _,
+            translucent_depth: _,
+            companion_source: _,
+            companions: _,
+            checked: _,
+            block_generation: _,
+            entity_table: _,
+            entity_scratch: _,
+            shadow: _,
             color_format: _,
             fade_seconds: _,
             fade_clock: _,
