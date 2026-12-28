@@ -4012,20 +4012,57 @@ mod tests {
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
     }
 
+    /// Ground of `block` up to y 3 under seven by seven chunks, dark inside when no light gets into it.
+    fn shadow_ground(block: u16, dark: bool) -> (World, mako_world_v774::BlockRegistry) {
+        use mako_world_v774::{Column, LightSection, Section};
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 2, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 3, "default": true}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = World::new(dimension);
+        let (surface, layer) = dimension.light_section_index(3).unwrap();
+        let mut bytes = [0xff; 2048];
+        bytes[..(layer + 1) * 128].fill(0);
+        let sky: Vec<LightSection> = (0..dimension.sections() + 2)
+            .map(|section| match section.cmp(&surface) {
+                std::cmp::Ordering::Less if dark => LightSection::Uniform(0),
+                std::cmp::Ordering::Equal if dark => LightSection::from_bytes(&bytes).unwrap(),
+                _ => LightSection::Uniform(15),
+            })
+            .collect();
+        for x in -3..=3 {
+            for z in -3..=3 {
+                world.insert_column(
+                    x,
+                    z,
+                    Column {
+                        sections: vec![Section::Uniform(0); dimension.sections()],
+                        biomes: Vec::new(),
+                        sky_light: sky.clone(),
+                        block_light: vec![LightSection::Uniform(0); dimension.sections() + 2],
+                        block_entities: Default::default(),
+                    },
+                );
+            }
+        }
+        for x in -48..64 {
+            for z in -48..64 {
+                for y in -16..=3 {
+                    world.set_block(x, y, z, block.into());
+                }
+            }
+        }
+        (world, registry)
+    }
+
     /// Not a test: prints how long the shadows of 200 mobs take.
     #[test]
     #[ignore = "a measurement, run with --release --ignored --nocapture"]
     fn time_the_shadows_of_200_mobs() {
-        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
-            "minecraft:stone": {"states": [{"id": 1, "default": true}]}}"#;
-        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let (world, registry) = shadow_ground(1, true);
         let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
-        let mut world = mako_world_v774::World::new(mako_world_v774::Dimension::OVERWORLD);
-        for x in 0..48 {
-            for z in 0..48 {
-                world.set_block(x, 3, z, 1);
-            }
-        }
         let blocks = mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table);
         let camera = Camera::new(Vec3::new(8.0, 6.0, 8.0), 0.0, 0.0);
         let mut boxes = Vec::new();
@@ -4044,6 +4081,18 @@ mod tests {
             }
         }
         println!("200 shadows: {:?} a frame", start.elapsed() / 1000);
+        assert!(mesh.quad_count() >= 200);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            mesh.clear();
+            let widest = Shadow {
+                feet: DVec3::new(8.5, 4.0, 8.5),
+                radius: 32.0,
+                strength: 100.0,
+            };
+            push_shadow(widest, &camera, Some(&blocks), &mut boxes, &mut mesh);
+        }
+        println!("the widest of a display: {:?}", start.elapsed() / 100);
     }
 
     #[test]
