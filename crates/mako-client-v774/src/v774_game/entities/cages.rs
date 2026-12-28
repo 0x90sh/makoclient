@@ -340,6 +340,7 @@ impl EntitiesV774Client {
         }
         self.cell_light = None;
         mesh.set_pose(None);
+        mesh.hide_shadows(self.shadows_off);
         mesh.set_light_tint(None);
         self.cages = cages;
     }
