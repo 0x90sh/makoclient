@@ -241,9 +241,7 @@ pub(crate) fn texture(
         .iter()
         .map(|&(pattern, dye)| Layer { pattern, dye })
         .collect();
-    Banners::default()
-        .compose(base, &layers, read)
-        .map(|image| picture::fitted(image, [TEXTURE; 2]))
+    Banners::default().compose(base, &layers, read)
 }
 
 /// Lays `pattern` in the colour `dye` over the whole of `image`, as shields do.
