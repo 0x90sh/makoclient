@@ -25,7 +25,7 @@
  ],
  "steps": [
   {
-   "ticks": 197,
+   "ticks": 287,
    "keys": ""
   }
  ],
@@ -802,7 +802,407 @@
    "command": "item replace entity @p container.9 with air"
   },
   {
+   "tick": 185,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[true]}]"
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
    "tick": 191,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 192,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 194,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[true,false,\"x\"]}]"
+  },
+  {
+   "tick": 197,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 198,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 199,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 201,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 203,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[2s,\"x\"]}]"
+  },
+  {
+   "tick": 206,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 207,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 208,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 209,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 210,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 212,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[3L,\"x\"]}]"
+  },
+  {
+   "tick": 215,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 216,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 217,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 218,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 219,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 221,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[1.5f,\"x\"]}]"
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 225,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 226,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 227,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 228,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 230,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[300,\"x\"]}]"
+  },
+  {
+   "tick": 233,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 235,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 237,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 239,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[1.0d,\"x\"]}]"
+  },
+  {
+   "tick": 242,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 243,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 244,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 245,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 246,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 248,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[1b,2b]}]"
+  },
+  {
+   "tick": 251,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 253,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 254,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 255,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 257,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[3L]}]"
+  },
+  {
+   "tick": 260,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 261,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 262,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 263,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 264,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 266,
+   "command": "item replace entity @p container.9 with stone[custom_name={translate:\"a\",with:[1.5f,2.5f]}]"
+  },
+  {
+   "tick": 269,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 270,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 271,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 272,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 273,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 281,
    "ui": {
     "close": "escape"
    }
