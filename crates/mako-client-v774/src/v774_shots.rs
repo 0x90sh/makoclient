@@ -5853,22 +5853,19 @@ impl Shots {
                 // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
                 // spot and all linked like the server's Set Passengers.
                 if let Some(at) = line.find("Passengers:[") {
-                    let list = line[at..].split("}]").next().unwrap_or("");
-                    let riders: Vec<(String, bool)> = list
-                        .split("id:\"")
-                        .skip(1)
-                        .map(|r| {
-                            (
-                                r.split('"').next().unwrap_or("").to_string(),
-                                r.contains("Fire:"),
-                            )
-                        })
-                        .collect();
                     let mut ids = Vec::new();
-                    for (rider, burning) in riders {
-                        let fire = if burning { "Fire:32000s," } else { "" };
+                    for rider in objects_in(&line[at..]) {
+                        let Some((_, rest)) = rider.split_once("id:\"") else {
+                            continue;
+                        };
+                        let (kind, _) = rest.split_once('"').unwrap_or((rest, ""));
+                        let turn = if rider.contains("Rotation:[") {
+                            ""
+                        } else {
+                            "Rotation:[0f,0f],"
+                        };
                         let rider_line = format!(
-                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            "summon {kind} {} {} {} {{{turn}{rider}}}",
                             word(2),
                             word(3),
                             word(4)
@@ -7440,9 +7437,44 @@ fn harness_statistic_entries(
     out
 }
 
+/// What stands between the braces of each compound in the first list of `nbt`.
+fn objects_in(nbt: &str) -> Vec<&str> {
+    let (mut out, mut depth, mut start) = (Vec::new(), 0, 0);
+    let list = nbt.find('[').map_or("", |at| &nbt[at + 1..]);
+    for (at, sign) in list.char_indices() {
+        match sign {
+            '{' => {
+                depth += 1;
+                if depth == 1 {
+                    start = at + 1;
+                }
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(&list[start..at]);
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn riders_keep_what_they_carry_to_themselves() {
+        let nbt = "Passengers:[{id:\"a\",equipment:{mainhand:{id:\"b\"}},Tags:[\"m\"]},{id:\"c\"}],Tags:[\"d\"]}";
+        let riders = objects_in(nbt);
+        assert_eq!(riders.len(), 2);
+        assert!(riders[0].contains("mainhand") && riders[1] == "id:\"c\"");
+        assert!(objects_in("Passengers:[]").is_empty() && objects_in("Passengers:").is_empty());
+        assert!(objects_in("Passengers:[}{id:1").is_empty());
+    }
 
     #[test]
     fn listed_entities_become_summons_and_levels_have_their_points() {

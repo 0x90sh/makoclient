@@ -15,13 +15,16 @@ const DAWN: [f32; 2] = [22_330.0, 24_133.0];
 const RAIN: f32 = 0.39;
 const THUNDER: f32 = 0.853;
 const CHUNK: f32 = 16.0;
+/// The end of the Cloud Distance slider.
+const CLOUD_CHUNKS: i32 = 128;
 
 /// The cloud layer at a time of day, in the weather (the thunder level times the rain level) and
-/// with the Cloud Distance option in chunks.
+/// with the Cloud Distance option in chunks, 16 blocks each: the clouds of the real client's
+/// frames are gone at 1024 blocks with 64 and at about 2048 with 128 (run 52304325572).
 pub fn layer(time: f64, weather: Weather, chunks: i32) -> CloudLayer {
     CloudLayer {
         color: color(time, weather),
-        reach: MODERN_LAYER.reach.min(chunks.max(0) as f32 * CHUNK),
+        reach: chunks.clamp(0, CLOUD_CHUNKS) as f32 * CHUNK,
         ..MODERN_LAYER
     }
 }
@@ -112,12 +115,12 @@ mod tests {
     }
 
     #[test]
-    fn the_distance_option_shortens_the_reach_only() {
+    fn the_reach_follows_the_distance_option() {
         let reach = |chunks| layer(6000.0, Weather::default(), chunks).reach;
         assert_eq!(
             [reach(128), reach(64), reach(16), reach(2)],
-            [1024.0, 1024.0, 256.0, 32.0]
+            [2048.0, 1024.0, 256.0, 32.0]
         );
-        assert_eq!(reach(-5), 0.0);
+        assert_eq!([reach(-5), reach(i32::MAX)], [0.0, 2048.0]);
     }
 }

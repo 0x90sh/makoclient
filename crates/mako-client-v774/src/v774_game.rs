@@ -70,6 +70,7 @@ use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inac
 use crate::net_types::{Target, parse_uuid};
 use crate::startup::mark;
 use crate::v774_ambient::{self, Ambient};
+use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -87,6 +88,7 @@ use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
+use crate::v774_demo;
 use crate::v774_dialog::Dialogs;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
@@ -95,7 +97,7 @@ use crate::v774_effects::{self, EffectMarks, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
-use crate::v774_hand::{self, Hand, HandItem, HandScene};
+use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
@@ -1152,6 +1154,8 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    /// The noises of this tick, on their way to the sound engine.
+    block_noises: Vec<v774_block_noises::Noise>,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1550,6 +1554,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            block_noises: Vec::new(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -3436,7 +3441,7 @@ impl Game {
         self.bundle_before_click(click);
         if swings(click) {
             self.send(&SwingArm { hand: 0 }, "a swing");
-            self.hand.swing(false);
+            swing_hand(&mut self.hand, &self.world, &self.local, false);
             self.entities.own_event(MotionEvent::Swing);
         }
         self.send(click, "a container click");
@@ -3651,7 +3656,7 @@ impl Game {
         for (slot, item) in writes {
             if slot == crate::v774_creative::DROP_SLOT {
                 self.send(&SwingArm { hand: 0 }, "a swing");
-                self.hand.swing(false);
+                swing_hand(&mut self.hand, &self.world, &self.local, false);
                 self.entities.own_event(MotionEvent::Swing);
             }
             self.send(&SetCreativeModeSlot { slot, item }, "a creative slot");
@@ -4414,6 +4419,29 @@ impl Game {
                 }
                 if let Some(sound) = v774_elder::curse_sound(&event, self.local.feet()) {
                     self.sounds.play(sound);
+                }
+                let (feet, eye) = (self.local.feet(), self.local.eye().to_array());
+                if let Some(sound) = crate::v774_game_events::sound(&event, feet, eye) {
+                    self.sounds.play(sound);
+                }
+                if let Some(line) = crate::v774_game_events::message(&event) {
+                    self.chat.system(&line, false, Instant::now());
+                }
+                if let Some(line) = v774_demo::hint(&event, self.chat.lang(), &self.options.keys) {
+                    self.chat.system(&Nbt::String(line), false, Instant::now());
+                }
+                if v774_demo::opens(&event) {
+                    let picture = self.assets.files.packed(|jar| {
+                        let path = "assets/minecraft/textures/gui/demo_background.png";
+                        mako_assets::decode_png(&jar.read(path).ok()?).ok()
+                    });
+                    let screen = v774_demo::DemoScreen::new(
+                        self.chat.lang(),
+                        &self.options.keys,
+                        picture.as_ref(),
+                    );
+                    self.server_screens.open_demo(screen);
+                    self.dialog_opened();
                 }
             }
             PlayEvent::SpawnEntity(spawn) => {
@@ -5824,15 +5852,19 @@ impl Game {
             }
             if let Outgoing::Interact(InteractionPacket::Swing(swing)) = &packet {
                 let off_hand = swing.hand == mako_physics_v774::OFF_HAND;
-                self.hand.swing(off_hand);
+                swing_hand(&mut self.hand, &self.world, &self.local, off_hand);
                 self.entities.own_event(if off_hand {
                     MotionEvent::SwingOffHand
                 } else {
                     MotionEvent::Swing
                 });
             }
+            if matches!(packet, Outgoing::TickEnd(_)) {
+                self.hand
+                    .tick(|off_hand| own_blow(&self.world, &self.local, off_hand));
+            }
             let Some(sender) = sender else {
-                break;
+                continue;
             };
             self.debug.frames.count_tx();
             if let Err(error) = packet.send(sender) {
@@ -6172,7 +6204,7 @@ impl Game {
         if std::mem::replace(&mut self.server_tick, number) != number {
             self.server_ticks.push(millis);
         }
-        self.hand.advance(tick_dt);
+        self.hand.set_partial(self.local.tick_fraction());
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
@@ -7181,6 +7213,14 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 worlds.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
+            if let Some(demo) = self.server_screens.demo() {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                demo.resolve_icons(&mut |key, image| {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
@@ -9067,6 +9107,10 @@ impl Game {
     /// else the tint of its pieces. Blocks without a model drop none.
     fn dust_texture(&self, state: BlockState) -> Option<Texture> {
         let texture = self.particle_texture(state)?;
+        let model = self.assets.models.model(state)?;
+        if matches!(model.tint_kind, TintKind::State(_)) {
+            return Some(texture);
+        }
         let name = self
             .assets
             .registry
@@ -9212,7 +9256,7 @@ impl Game {
         }
     }
 
-    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    /// The particles and noises blocks make by themselves (bubble columns, firefly bushes, fire).
     fn tick_ambient(&mut self) {
         if !self.in_world_view() {
             return;
@@ -9242,7 +9286,16 @@ impl Game {
             biome_name: &biome_name,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
-        ambient.tick(world, registry, &mut self.effects, &sample);
+        ambient.tick(
+            world,
+            registry,
+            &mut self.effects,
+            &sample,
+            &mut self.block_noises,
+        );
+        for noise in self.block_noises.drain(..) {
+            self.sounds.play_noise(&noise);
+        }
     }
 
     /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
@@ -12170,6 +12223,26 @@ impl ApplicationHandler for Game {
                 gfx.window.request_redraw();
             }
         }
+    }
+}
+
+/// Swings the own hand, or stabs with what is in it.
+fn swing_hand(hand: &mut Hand, world: &World, local: &LocalPlayer, off_hand: bool) {
+    hand.swing(off_hand, own_blow(world, local, off_hand));
+}
+
+/// How the own player strikes with one hand.
+fn own_blow(world: &World, local: &LocalPlayer, off_hand: bool) -> Blow {
+    let stack = if off_hand {
+        world.inventory.player_slots.get(OFF_HAND_MENU_INDEX)
+    } else {
+        Some(held_stack(&world.inventory, local))
+    };
+    let stab = stack
+        .and_then(|stack| crate::v774_item_use::stab_ticks(world.item_name(stack.item_id), stack));
+    Blow {
+        ticks: stab.unwrap_or_else(|| local.blow_ticks()),
+        stabs: stab.is_some(),
     }
 }
 

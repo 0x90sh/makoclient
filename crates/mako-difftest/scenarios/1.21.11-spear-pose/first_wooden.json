@@ -1,0 +1,55 @@
+{
+ "name": "first_wooden",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:wooden_spear"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "U"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "record_hand": true,
+ "record_model": false
+}

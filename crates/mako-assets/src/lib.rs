@@ -3,6 +3,7 @@
 mod animation;
 mod atlas;
 mod block_models;
+mod block_tints;
 mod font_glyphs;
 mod install;
 mod item_definitions;
@@ -49,6 +50,7 @@ pub use item_definitions::{
 };
 pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 
+pub use block_tints::state_tint;
 pub use items::{
     ContextDisplays, Displays, FINEST, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite,
     HeldTexture, ICON, ItemDisplay, ItemModel, ItemModels, Layer, MorePart, SpecialItem, TINT_NONE,
