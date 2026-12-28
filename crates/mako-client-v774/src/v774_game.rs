@@ -3032,6 +3032,7 @@ impl Game {
 
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
+        renderer.set_v774(true);
         renderer.set_low_latency(self.options.low_latency);
         renderer.set_modern_crumbs(true);
         renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
@@ -6779,8 +6780,6 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
-            self.entities
-                .load_paintings(&mut |path| files.packed(|jar| jar.read(path).ok()));
             mesh.set_fine_cells(self.entities.fine_cells());
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -10374,6 +10373,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
+                renderer.set_v774(false);
                 renderer.leave_game();
                 (window, renderer)
             },
