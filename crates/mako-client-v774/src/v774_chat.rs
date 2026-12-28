@@ -2513,11 +2513,7 @@ impl ChatOverlay {
                 Some(layout) if Arc::ptr_eq(&layout.events, &events) && layout.width == max
             );
             if stale {
-                let lines = hover
-                    .lines
-                    .iter()
-                    .flat_map(|line| wrap_spans(ui, line, max))
-                    .collect();
+                let lines = wrap_lines(ui, &hover.lines, max);
                 self.hover_layout = Some(HoverLayout {
                     events: events.clone(),
                     width: max,
@@ -2664,6 +2660,30 @@ pub fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
 /// Splits `spans` at newlines and wraps them at word boundaries.
 pub fn wrap_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<Vec<FlatSpan>> {
     wrap_spans_with(ui, spans, wrap_width, false)
+}
+
+/// Wraps the lines of one text. A space for which a full row has no room still makes an empty row
+/// when another line follows (`hover5-full_tail_newline` in oracle run 52343289559).
+fn wrap_lines(ui: &mut Ui, lines: &[Vec<FlatSpan>], wrap_width: f32) -> Vec<Vec<FlatSpan>> {
+    let mut rows = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if index + 1 == lines.len() {
+            rows.extend(wrap_spans(ui, line, wrap_width));
+            continue;
+        }
+        let mut line = line.clone();
+        line.push(FlatSpan {
+            text: "\n".to_string(),
+            color: BASE.color,
+            bold: BASE.bold,
+            marks: BASE.marks,
+            events: None,
+        });
+        rows.extend(wrap_spans(ui, &line, wrap_width));
+        // What follows the newline is the next line's.
+        rows.pop();
+    }
+    rows
 }
 
 /// Like `wrap_spans` with the chat's quirk: a row that goes on with the text of the one before it
@@ -3573,6 +3593,32 @@ mod tests {
         for line in &overlay.lines {
             assert!(spans_width(&mut ui, &line.pieces) <= WRAP_WIDTH + TEXT_SIZE);
         }
+    }
+
+    /// The tooltip `hover5-full_tail_newline` of oracle run 52343289559, where 35 letters fill a row.
+    #[test]
+    fn a_space_after_a_full_row_makes_an_empty_one_before_a_newline() {
+        let mut ui = Ui::new();
+        let full = "a".repeat(35);
+        let width = ui.text_width(&full, TEXT_SIZE, Weight::Regular) + 1.0;
+        let mut rows = |lines: &[&str]| -> Vec<String> {
+            let lines: Vec<Vec<FlatSpan>> = lines
+                .iter()
+                .map(|line| {
+                    let mut spans = Vec::new();
+                    push_piece(line, &BASE, &mut spans);
+                    spans
+                })
+                .collect();
+            wrap_lines(&mut ui, &lines, width)
+                .iter()
+                .map(|row| spans_plain(row))
+                .collect()
+        };
+        let spaced = format!("{full} ");
+        assert_eq!(rows(&[&spaced, "end"]), [full.as_str(), "", "end"]);
+        assert_eq!(rows(&[&spaced]), [full.as_str()]);
+        assert_eq!(rows(&["a", "", "b", ""]), ["a", "", "b", ""]);
     }
 
     /// The rows of the real client's chat, where 53 letters fill one (`1.21.11-shots-long-words`,
