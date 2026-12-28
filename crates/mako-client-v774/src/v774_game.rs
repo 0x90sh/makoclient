@@ -5533,12 +5533,12 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
-        // A step with `R` also walks or swims the local player on foot, which a scenario
-        // needs for the swimming pose (sprint with the head under water).
+        // `W` also walks the local player on foot (the legs of its own model swing by that), and
+        // with `R` it sprints, which a scenario needs for the swimming pose.
         #[cfg(feature = "dev")]
-        if self.shot_sprint && self.shot_forward {
-            input.forward = true;
-            input.sprint = true;
+        {
+            input.forward |= self.shot_forward;
+            input.sprint |= self.shot_sprint && self.shot_forward;
         }
         // Its sneak and jump keys too: the harness holds no mouse, so the controls are not read.
         #[cfg(feature = "dev")]
