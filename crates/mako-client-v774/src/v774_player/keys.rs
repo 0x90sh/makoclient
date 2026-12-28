@@ -125,7 +125,8 @@ impl LocalPlayer {
     }
 
     pub(super) fn aim(&self, world: &impl CollisionWorld) -> Aim {
-        let block = self.crosshair_hit(world);
+        let reached = self.block_in_reach(world);
+        let block = reached.filter(|hit| !self.far_entity_covers(world, hit));
         let Some(view) = world.dig_world() else {
             return Aim {
                 block,
@@ -141,9 +142,10 @@ impl LocalPlayer {
                 ..Aim::default()
             };
         };
-        let weapon = self.weapon_target(block.as_ref(), targets());
-        // Out of the weapon's reach a block counts before an entity the hands reach.
-        let entity = weapon.or_else(|| hands().filter(|_| block.is_none()));
+        let weapon = self.weapon_target(reached.as_ref(), targets());
+        // An entity that the hands reach and the weapon does not still covers the block behind it
+        // (`far_weapon_short`).
+        let entity = weapon.or_else(hands);
         let too_far = entity.is_some_and(|hit| {
             entity_reach_distance(self.eye_array(), &hit.bounds)
                 > self.player.attributes.entity_interaction_range

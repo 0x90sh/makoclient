@@ -3484,7 +3484,7 @@ impl LocalPlayer {
         {
             return false;
         }
-        let hit = self.crosshair_hit(world);
+        let hit = self.block_in_reach(world);
         self.weapon_target(hit.as_ref(), targets())
             .or_else(|| self.crosshair_entity(hit.as_ref(), targets()))
             .is_some_and(|entity| is_living(entity.id))
