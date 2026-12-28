@@ -1137,6 +1137,10 @@ fn seed_of(text: &str) -> i64 {
 }
 
 pub(crate) fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
+    draw_hover_text_at(ui, (cursor.0, widget.y + widget.h + 16.0), text);
+}
+
+pub(crate) fn draw_hover_text_at(ui: &mut Ui, at: (f32, f32), text: &str) {
     let span = FlatSpan {
         events: None,
         text: text.to_owned(),
@@ -1146,7 +1150,6 @@ pub(crate) fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, tex
     };
     // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
     let lines = wrap_spans(ui, &[span], 170.0);
-    let at = (cursor.0, widget.y + widget.h + 16.0);
     crate::v774_chat::draw_tooltip(ui, &lines, at);
 }
 

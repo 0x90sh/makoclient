@@ -4,6 +4,8 @@
 
 use mako_protocol::v774::login::ProfileProperty;
 use mako_render::{Ui, Weight, rgb};
+use mako_world_v774::PlayerList;
+use rustc_hash::FxHashMap;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -13,7 +15,7 @@ use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
 use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
 use crate::v774_server_hud::draw_spans;
-use crate::v774_worlds::draw_hover_text;
+use crate::v774_worlds::draw_hover_text_at;
 use crate::widgets::Rect;
 
 const WHITE: u32 = 0xffffff;
@@ -26,6 +28,12 @@ const STATUS_ALPHA: f32 = 140.0 / 255.0;
 const HINT: u32 = 0xa8a8a8;
 const TEXT_SIZE: f32 = 8.0;
 const MAX_SEARCH: usize = 16;
+/// With this many, those who left are forgotten.
+const MAX_PEOPLE: usize = 4096;
+/// Where "Manage with Microsoft account" leads (run 52355603888).
+const ACCOUNT_PAGE: &str = "https://aka.ms/javablocking";
+/// The shade over the face of somebody who left, which leaves 65 of 255 of it.
+const GONE_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 190.0 / 255.0];
 
 const TITLE_Y: f32 = 12.0;
 const LABEL_Y: f32 = 35.0;
@@ -74,12 +82,62 @@ pub struct Person {
     /// The player themselves, whose messages can't be hidden.
     pub own: bool,
     pub hidden: bool,
+    /// Whether they are here now. Who left stays in the list as "Offline".
+    pub here: bool,
+}
+
+/// Everybody who was in the player list since the player joined this server.
+#[derive(Debug, Default)]
+pub struct Acquaintances {
+    generation: u64,
+    people: FxHashMap<u128, Person>,
+}
+
+impl Acquaintances {
+    /// Follows the player list; true when it changed.
+    pub fn follow(&mut self, players: &PlayerList, own: Option<u128>) -> bool {
+        if self.generation == players.generation() {
+            return false;
+        }
+        self.generation = players.generation();
+        for person in self.people.values_mut() {
+            person.here = false;
+        }
+        for player in players.iter() {
+            let person = self.people.entry(player.uuid).or_insert_with(|| Person {
+                uuid: player.uuid,
+                name: player.name.clone(),
+                properties: player.properties.clone(),
+                own: own == Some(player.uuid),
+                hidden: false,
+                here: true,
+            });
+            person.here = true;
+            if person.name != player.name {
+                person.name.clone_from(&player.name);
+            }
+        }
+        if self.people.len() > MAX_PEOPLE {
+            self.people.retain(|_, person| person.here);
+        }
+        true
+    }
+
+    pub fn forget(&mut self) {
+        self.people.clear();
+    }
+
+    pub fn people(&self) -> impl Iterator<Item = &Person> {
+        self.people.values()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SocialAction {
     None,
     Close,
+    /// Asks whether to open this page.
+    Link(&'static str),
     /// The chat hides or shows this player's messages from now on.
     Hide(u128, String, bool),
 }
@@ -153,11 +211,12 @@ impl SocialScreen {
         self.from_pause
     }
 
-    /// Who is here now; `server` is what the line over the tabs calls this place.
+    /// Who was here since the player joined; `server` is what the line over the tabs calls this place.
     pub fn set_people(&mut self, mut people: Vec<Person>, server: &str, lang: &Lang) {
         people.sort_by_cached_key(|person| (!person.own, person.name.to_lowercase()));
-        let count = people.len().to_string();
-        let (key, english) = if people.len() == 1 {
+        let here = people.iter().filter(|person| person.here).count();
+        let count = here.to_string();
+        let (key, english) = if here == 1 {
             (
                 "gui.socialInteractions.server_label.single",
                 "%s - %s player",
@@ -315,8 +374,8 @@ impl SocialScreen {
                 return SocialAction::Hide(person.uuid, person.name.clone(), person.hidden);
             }
             Spot::Done => return SocialAction::Close,
-            // The real button opens a web page; which one is not measured.
-            Spot::Search | Spot::Account => {}
+            Spot::Account => return SocialAction::Link(ACCOUNT_PAGE),
+            Spot::Search => {}
         }
         SocialAction::None
     }
@@ -420,7 +479,12 @@ impl SocialScreen {
                 (hide, "gui.socialInteractions.tooltip.hide", "Hide messages")
             };
             let text = lang.get(key).map_or(english, String::as_str);
-            draw_hover_text(ui, cursor, rect, text);
+            // The text stands lower the lower the mouse is on the button: 19 below its top with the
+            // mouse 1 pixel down, 20 at 5, 22 at 10, 24 at 14 and 27 at 19 (runs 52352191974 and
+            // 52355603888). The curve is a fit to these five.
+            let down = cursor.1 - rect.y;
+            let top = rect.y + (19.0 + down / 5.0 + down * down / 80.0).floor();
+            draw_hover_text_at(ui, (cursor.0, top + 12.0), text);
             return;
         }
     }
@@ -442,15 +506,26 @@ impl SocialScreen {
             if row.y + row.h <= list.y || row.y >= list.y + list.h {
                 continue;
             }
-            let ground = if person.hidden { DARK_ROW } else { ROW };
+            let status = match (person.hidden, person.here) {
+                (false, true) => None,
+                (true, true) => Some(("gui.socialInteractions.status_hidden", "Hidden")),
+                (false, false) => Some(("gui.socialInteractions.status_offline", "Offline")),
+                (true, false) => Some((
+                    "gui.socialInteractions.status_hidden_offline",
+                    "Hidden - Offline",
+                )),
+            };
+            let ground = if status.is_some() { DARK_ROW } else { ROW };
             ui.rect(row.x, row.y, row.w, row.h, rgb(ground), 0.0);
-            face(ui, person, Rect::new(row.x + 4.0, row.y + 4.0, FACE, FACE));
+            let at = Rect::new(row.x + 4.0, row.y + 4.0, FACE, FACE);
+            face(ui, person, at);
+            if !person.here {
+                ui.rect(at.x, at.y, at.w, at.h, GONE_SHADE, 0.0);
+            }
             let x = row.x + 32.0;
-            if person.hidden {
+            if let Some((key, english)) = status {
                 shadowed(ui, x, row.y + 7.0, &person.name, WHITE);
-                let status = lang
-                    .get("gui.socialInteractions.status_hidden")
-                    .map_or("Hidden", String::as_str);
+                let status = lang.get(key).map_or(english, String::as_str);
                 let status = italic(status, WHITE);
                 draw_spans(ui, (x, row.y + 19.0), &[status], STATUS_ALPHA, true);
             } else {
@@ -567,6 +642,10 @@ impl SocialScreen {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::entities::clientbound::{
+        ACTION_ADD_PLAYER, PlayerInfoEntry, PlayerInfoRemove, PlayerInfoUpdate,
+    };
+
     use super::*;
 
     /// The window of the recording, in GUI pixels.
@@ -580,6 +659,7 @@ mod tests {
             properties: Vec::new(),
             own: uuid == 1,
             hidden: false,
+            here: true,
         }
     }
 
@@ -608,6 +688,35 @@ mod tests {
         assert_eq!(names(&screen), ["MakoOracle", "Alex", "Steve"]);
         assert_eq!(screen.label, "A server - 3 players");
         assert_eq!(self::screen(&["MakoOracle"]).label, "A server - 1 player");
+    }
+
+    /// Run 52355603888: somebody who left stays in the list, whether they said something or not,
+    /// and the line over the tabs counts only who is here.
+    #[test]
+    fn who_left_stays_in_the_list_but_is_not_counted() {
+        let mut players = PlayerList::new();
+        let mut known = Acquaintances::default();
+        let joined = |(uuid, name): (u128, &str)| PlayerInfoEntry {
+            uuid,
+            name: Some(name.into()),
+            ..PlayerInfoEntry::default()
+        };
+        players.apply_update(&PlayerInfoUpdate {
+            actions: ACTION_ADD_PLAYER,
+            entries: [(1, "Me"), (2, "Zuri"), (3, "Bruno")].map(joined).into(),
+        });
+        assert!(known.follow(&players, Some(1)));
+        assert!(!known.follow(&players, Some(1)), "nothing changed");
+        players.apply_remove(&PlayerInfoRemove { players: vec![3] });
+        assert!(known.follow(&players, Some(1)));
+        let mut screen = screen(&["Me"]);
+        screen.set_people(known.people().cloned().collect(), "A server", &Lang::new());
+        assert_eq!(names(&screen), ["Me", "Bruno", "Zuri"]);
+        assert_eq!(screen.label, "A server - 2 players");
+        let here = screen.people.iter().map(|person| person.here);
+        assert_eq!(here.collect::<Vec<_>>(), [true, false, true]);
+        known.forget();
+        assert_eq!(known.people().count(), 0);
     }
 
     #[test]

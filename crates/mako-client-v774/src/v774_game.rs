@@ -136,7 +136,7 @@ use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_shots::GameInput;
 use crate::v774_sight::medium_at;
 use crate::v774_sign_text::{SignScene, SignTexts};
-use crate::v774_social::{Person, SocialAction, SocialScreen};
+use crate::v774_social::{Acquaintances, Person, SocialAction, SocialScreen};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
@@ -1143,8 +1143,7 @@ pub struct Game {
     server_screens: crate::v774_server_screens::ServerScreens,
     advancements: crate::v774_advancements::Advancements,
     social: Option<SocialScreen>,
-    /// The player list the Social Interactions screen shows.
-    social_players: u64,
+    acquaintances: Acquaintances,
     sounds: Sounds,
     saved_hotbars: SavedHotbars,
     chime: Chime,
@@ -1546,7 +1545,7 @@ impl Game {
             server_screens: crate::v774_server_screens::ServerScreens::new(),
             advancements: crate::v774_advancements::Advancements::default(),
             social: None,
-            social_players: 0,
+            acquaintances: Acquaintances::default(),
             sounds: Sounds::start_with(v774_packs::current_stack()),
             saved_hotbars: SavedHotbars::load(),
             chime: Chime::default(),
@@ -6309,7 +6308,8 @@ impl Game {
         let bundle_hover = self.bundle_hovered();
         let in_harness = self.in_harness();
         let sky_lost = self.sky_lost();
-        if self.social.is_some() && self.social_players != self.world.players.generation() {
+        let own_id = self.net.as_ref().map(|net| net.uuid);
+        if self.acquaintances.follow(&self.world.players, own_id) {
             self.fill_social();
         }
         if let Some(gfx) = &mut self.gfx {
@@ -8254,7 +8254,9 @@ impl Game {
                 .draw(ui, self.local.hardcore(), cursor, self.chat.lang());
             self.advancements
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
-            if let Some(social) = &self.social {
+            if let Some(social) = &self.social
+                && !self.server_screens.is_open()
+            {
                 let heads = &self.server_hud.heads;
                 let entities = &mut self.entities;
                 social.draw(
@@ -8711,6 +8713,7 @@ impl Game {
         self.death.take_window();
         self.pack_screen = None;
         self.world.leave_server();
+        self.acquaintances.forget();
         self.reset_world(self.world.dimension);
         self.particles.clear();
         self.effects.clear();
@@ -10506,6 +10509,7 @@ impl Game {
         self.waiting = None;
         self.server_packs = PlayPacks::new();
         self.advancements = Default::default();
+        self.acquaintances.forget();
         self.death = Death::default();
         self.local = LocalPlayer::new();
         self.outgoing.clear();
@@ -10833,7 +10837,8 @@ impl Game {
             self.pause.open();
         }
         // A dialog the chat opened leads back to it (`1.21.11-chat-clicks`).
-        if out.closed && !self.chat.is_open() && !self.pause.come_back() {
+        let beneath = self.chat.is_open() || self.social.is_some();
+        if out.closed && !beneath && !self.pause.come_back() {
             self.set_grab(true);
         }
     }
@@ -10844,19 +10849,14 @@ impl Game {
         self.fill_social();
     }
 
-    /// Who is on the server, for the Social Interactions screen.
+    /// Who is and was on the server, for the Social Interactions screen.
     fn fill_social(&mut self) {
         let Some(social) = &mut self.social else {
             return;
         };
-        self.social_players = self.world.players.generation();
-        let own = self.net.as_ref().map(|net| net.uuid);
-        let people = self.world.players.iter().map(|player| Person {
-            uuid: player.uuid,
-            name: player.name.clone(),
-            properties: player.properties.clone(),
-            own: own == Some(player.uuid),
-            hidden: self.chat.hides(player.uuid),
+        let people = self.acquaintances.people().map(|person| Person {
+            hidden: self.chat.hides(person.uuid),
+            ..person.clone()
         });
         let here = match &self.hosted {
             Some(world) => world.motd(&self.player.name),
@@ -10876,7 +10876,15 @@ impl Game {
         }
     }
 
+    /// The link prompt of the Social Interactions screen lies over it.
+    fn social_in_front(&self) -> bool {
+        self.social.is_some() && !self.server_screens.is_open()
+    }
+
     fn social_click(&mut self, button: MouseButton, pressed: bool) -> bool {
+        if !self.social_in_front() {
+            return false;
+        }
         let (size, cursor) = self.gui_geometry();
         let Some(social) = &mut self.social else {
             return false;
@@ -10892,6 +10900,9 @@ impl Game {
 
     /// A key that went down; false without the screen.
     fn social_key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        if !self.social_in_front() {
+            return false;
+        }
         let bound = self.options.modern.bind(ModernBind::SocialInteractions);
         let (size, _) = self.gui_geometry();
         let Some(social) = &mut self.social else {
@@ -10909,6 +10920,9 @@ impl Game {
     fn social_action(&mut self, action: SocialAction) {
         match action {
             SocialAction::None => {}
+            SocialAction::Link(page) => {
+                self.server_screens.open_link_prompt(page);
+            }
             SocialAction::Hide(uuid, name, hidden) => {
                 self.chat.hide_player(uuid, &name, hidden, Instant::now());
             }
@@ -12156,7 +12170,7 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
-                if self.social.is_some() {
+                if self.social_in_front() {
                     if pressed {
                         let mods = Mods {
                             shift: self.shift,
