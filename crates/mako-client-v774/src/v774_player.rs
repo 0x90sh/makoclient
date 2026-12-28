@@ -43,8 +43,9 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
-    AttributeInstance, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool,
-    World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups, ReportNames,
+    Team, Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
+    sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -1068,6 +1069,8 @@ struct Mount<'a> {
     motions: u32,
     pitch: f32,
     head_yaw: f32,
+    /// How the client shows it.
+    shown: Option<RawMotion>,
     /// A camel's last change of posture: negative while it sits.
     pose: Option<i64>,
     /// The server's standing flag on a horse.
@@ -1196,6 +1199,7 @@ impl LocalPlayer {
             motions: entity.motions,
             pitch: entity.pitch,
             head_yaw: entity.head_yaw,
+            shown: self.others.of(entity).map(|motion| motion.raw()),
             pose: camel_pose(entity),
             standing: horse_standing(entity),
             places: entity.places,
@@ -1527,12 +1531,15 @@ impl LocalPlayer {
                 answer_teleport: false,
             });
         }
-        // Getting on turns the rider the way a boat or a horse faces.
+        // Getting on turns the rider the way the client shows a boat, or a horse one tick before
+        // (`1.21.11-mount-turning`): a mount that is still turning is not where the server says.
         if boat && boarding {
-            self.player.yaw = mount.yaw;
+            self.player.yaw = mount.shown.map_or(mount.yaw, |shown| shown.yaw);
         } else if (boarding || seated_again) && is_horse_family(mount.name) {
-            self.player.yaw = mount.head_yaw;
-            self.player.pitch = mount.pitch;
+            let shown = mount.shown;
+            self.player.yaw = shown.map_or(mount.head_yaw, |shown| shown.prev_head_yaw);
+            let pitch = shown.map_or(mount.pitch, |shown| shown.prev_pitch);
+            self.player.pitch = (pitch % 360.0).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
         }
     }
 
@@ -5239,6 +5246,7 @@ mod tests {
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
+            shown: None,
             pose: None,
             standing: false,
             places: 0,
@@ -5293,6 +5301,7 @@ mod tests {
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
+            shown: None,
             pose: None,
             standing: false,
             places: 0,
@@ -5374,6 +5383,7 @@ mod tests {
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
+            shown: None,
             pose: None,
             standing: false,
             places: 0,
@@ -5463,6 +5473,7 @@ mod tests {
                 motions: 0,
                 pitch: 0.0,
                 head_yaw: 0.0,
+                shown: None,
                 pose: None,
                 standing: false,
                 places: 0,
