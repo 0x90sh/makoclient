@@ -129,7 +129,7 @@ impl EntitiesV774Client {
         world: &World,
         registry: &BlockRegistry,
         near: &NearBlocks,
-        bake: &mut dyn FnMut(&str) -> Option<mako_assets::HeldSprite>,
+        bake: super::dropped::Baker<'_>,
     ) {
         each(world, registry, near, |_, name, _, _| {
             self.dropped.ensure(name, bake);
