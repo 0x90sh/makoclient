@@ -1,0 +1,279 @@
+{
+ "name": "r5_high",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 0 -14 14 40 14 minecraft:the_void",
+  "kill @e[type=!minecraft:player]",
+  "fill -16 3 -16 16 24 16 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 20
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -9,
+    10,
+    -10
+   ],
+   "to": [
+    -9,
+    10,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -9,
+    10,
+    3
+   ],
+   "to": [
+    -9,
+    10,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -7,
+    11,
+    -10
+   ],
+   "to": [
+    -7,
+    11,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -7,
+    11,
+    3
+   ],
+   "to": [
+    -7,
+    11,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -5,
+    12,
+    -10
+   ],
+   "to": [
+    -5,
+    12,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -5,
+    12,
+    3
+   ],
+   "to": [
+    -5,
+    12,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    13,
+    -10
+   ],
+   "to": [
+    -3,
+    13,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -3,
+    13,
+    3
+   ],
+   "to": [
+    -3,
+    13,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    14,
+    -10
+   ],
+   "to": [
+    -1,
+    14,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    14,
+    3
+   ],
+   "to": [
+    -1,
+    14,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    1,
+    15,
+    -10
+   ],
+   "to": [
+    1,
+    15,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    1,
+    15,
+    3
+   ],
+   "to": [
+    1,
+    15,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    16,
+    -10
+   ],
+   "to": [
+    3,
+    16,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    3,
+    16,
+    3
+   ],
+   "to": [
+    3,
+    16,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    5,
+    17,
+    -10
+   ],
+   "to": [
+    5,
+    17,
+    -3
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    5,
+    17,
+    3
+   ],
+   "to": [
+    5,
+    17,
+    10
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 40 14 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "end"
+  }
+ ],
+ "options": {
+  "particles": 0
+ },
+ "record_particles": true
+}
