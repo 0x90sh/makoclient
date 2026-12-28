@@ -32,16 +32,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-run-i
+          ref: tmp/ci-run-l
           path: hooks
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-i-before
-          path: before
+          ref: tmp/ci-l-pre
+          path: pre
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-i-after
-          path: after
+          ref: tmp/ci-l-post
+          path: post
+      - uses: actions/checkout@v7
+        with:
+          ref: tmp/ci-l-fix
+          path: fix
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
@@ -50,9 +54,9 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          for b in before after; do
+          for b in pre post fix; do
             find $b/crates $b/Cargo.toml -type f -exec touch {} +
-            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo test --profile release-fast -p mako-client-v774 --lib --no-run --message-format=json-render-diagnostics | jq -r 'select(.executable != null and .target.name == "mako_client_v774") | .executable' > $RUNNER_TEMP/exe.txt && cp "$(tail -n1 $RUNNER_TEMP/exe.txt)" $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
+            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
           done
       - name: Minecraft files (from Mojang, never committed)
         run: |
@@ -109,11 +113,8 @@ jobs:
           (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
           cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
       - name: Measure
-        env:
-          LEAVE: '150'
-          BUSY: '4'
         run: |
           set -euo pipefail
           nproc; grep -m1 'model name' /proc/cpuinfo
-          python3 hooks/tools/stall-time.py "${{ inputs.runs }}" | tee out.txt
+          xvfb-run -a -s "-screen 0 1280x720x24" python3 hooks/tools/load-time.py "${{ inputs.runs }}" | tee out.txt
           grep '^@@' out.txt | cut -c4- >> "$GITHUB_STEP_SUMMARY"
