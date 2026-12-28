@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use crate::v774_server_hud::uuid_string;
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::configuration::RegistryEntry;
 use mako_protocol::v774::entities::clientbound as entity_cb;
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::hud::{
@@ -1984,6 +1985,42 @@ impl Shots {
         })
     }
 
+    /// The painting registry a server sends: the game's own by name, those of the scenario folder's
+    /// `worldpack` with their data.
+    pub fn paintings(&self) -> Vec<RegistryEntry> {
+        let own = mako_world_v774::hanging::PAINTINGS.iter();
+        let mut entries: Vec<RegistryEntry> = own
+            .map(|(name, _)| RegistryEntry {
+                id: format!("minecraft:{name}"),
+                data: None,
+            })
+            .collect();
+        let folders = |path: PathBuf| std::fs::read_dir(path).into_iter().flatten().flatten();
+        let scenario = std::env::var_os("MAKO_SHOT_SCENARIO").map(PathBuf::from);
+        for pack in folders(scenario.unwrap_or_default().with_file_name("worldpack")) {
+            for space in folders(pack.path().join("data")) {
+                for file in folders(space.path().join("painting_variant")) {
+                    let path = file.path();
+                    let json = std::fs::read(&path).ok();
+                    let json = json.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+                    if let (Some(json), Some(name)) = (json, path.file_stem()) {
+                        entries.push(RegistryEntry {
+                            id: format!(
+                                "{}:{}",
+                                space.file_name().to_string_lossy(),
+                                name.to_string_lossy()
+                            ),
+                            data: Some(json_nbt(&json)),
+                        });
+                    }
+                }
+            }
+        }
+        // The real server numbers them by name, whatever the namespace.
+        entries.sort_by(|a, b| a.id.split(':').nth(1).cmp(&b.id.split(':').nth(1)));
+        entries
+    }
+
     /// `datapack enable "file/two"` and the like. Whether it was such a command.
     fn switch_pack(&mut self, command: &str) -> bool {
         let Some(rest) = command.strip_prefix("datapack ") else {
@@ -2448,22 +2485,6 @@ fn wrap(nbt: Nbt) -> Nbt {
         Nbt::String(s) => Nbt::Compound(vec![("text".to_string(), Nbt::String(s))]),
         other => other,
     }
-}
-
-/// The size in blocks of a painting variant, from the player's own jar; a
-/// single block when the jar or the variant is missing.
-fn painting_size(name: &str) -> (i32, i32) {
-    let read = || {
-        let dir = mako_assets::MinecraftDir::locate().ok()?;
-        let mut jar = dir.version(crate::v774_game::VERSION_ID).ok()?;
-        let bytes = jar
-            .read(&format!("data/minecraft/painting_variant/{name}.json"))
-            .ok()?;
-        let value: Value = serde_json::from_slice(&bytes).ok()?;
-        let number = |key: &str| value.get(key)?.as_i64().and_then(|n| i32::try_from(n).ok());
-        Some((number("width")?, number("height")?))
-    };
-    read().unwrap_or((1, 1))
 }
 
 /// What a server sends for its console's `say`.
@@ -4794,9 +4815,7 @@ impl Shots {
                     coord(3, false)? + f64::from(Y_SHIFT),
                     coord(4, true)?,
                 ];
-                // Item frames and paintings: `Facing` is a direction id, the position
-                // the real server sends is the centre of the thin box, one 32nd in
-                // front of the wall (the summon coordinates name the block).
+                // The server sends the block a frame or painting hangs in.
                 let hanging = matches!(
                     raw_type,
                     "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting"
@@ -4812,41 +4831,15 @@ impl Shots {
                             .ok()
                     })
                     .unwrap_or(3);
-                let painting_variant = line.find("variant:\"").map(|at| {
-                    line[at + 9..]
-                        .split('"')
-                        .next()
-                        .unwrap_or("")
-                        .trim_start_matches("minecraft:")
-                        .to_string()
-                });
-                let painting_size = painting_variant
-                    .as_deref()
-                    .filter(|_| raw_type == "minecraft:painting")
-                    .map_or((1, 1), painting_size);
+                // A painting counts its ways from the south, clockwise
+                // (`1.21.11-shots-hanging/00_walls`).
+                let direction = if raw_type == "minecraft:painting" {
+                    [3, 4, 2, 5][direction as usize % 4]
+                } else {
+                    direction
+                };
                 if hanging {
-                    let (fx, fz) = match direction {
-                        2 => (0.0, -1.0),
-                        4 => (-1.0, 0.0),
-                        5 => (1.0, 0.0),
-                        0 | 1 => (0.0, 0.0),
-                        _ => (0.0, 1.0),
-                    };
-                    let block = position.map(f64::floor);
-                    // A painting with an even width or height is centred on the
-                    // block's far corner.
-                    let sideways = if painting_size.0 % 2 == 0 { 0.5 } else { 0.0 };
-                    let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
-                    position = [
-                        block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        // Facing up the frame lies on the floor of its cell, facing down it hangs
-                        // from the ceiling of it.
-                        block[1]
-                            + 0.5
-                            + lift
-                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
-                        block[2] + 0.5 - fz * 0.46875 - fx * sideways,
-                    ];
+                    position = position.map(f64::floor);
                 }
                 // Rotation:[yaw,pitch] in the NBT after the position.
                 let (mut yaw, mut pitch) = (0.0f32, 0.0f32);
@@ -5278,21 +5271,21 @@ impl Shots {
                         value: EntityDataValue::Int(value),
                     });
                 }
-                if let Some(name) = &painting_variant
-                    && raw_type == "minecraft:painting"
+                if raw_type == "minecraft:painting"
+                    && let Some(at) = line.find("variant:\"")
                 {
+                    let name = line[at + 9..].split('"').next().unwrap_or("");
+                    let name = if name.contains(':') {
+                        name.to_string()
+                    } else {
+                        format!("minecraft:{name}")
+                    };
+                    let id = self.paintings().iter().position(|entry| entry.id == name);
+                    let id = id.with_context(|| format!("no painting {name}"))? as i32;
                     meta.push(EntityDataEntry {
-                        index: 8,
+                        index: 9,
                         value: EntityDataValue::PaintingVariant(Box::new(
-                            mako_protocol::v774::slot::RegistryHolder::Direct(Box::new(
-                                mako_protocol::v774::slot::PaintingVariantData {
-                                    width: painting_size.0,
-                                    height: painting_size.1,
-                                    asset_id: format!("minecraft:{name}"),
-                                    title: None,
-                                    author: None,
-                                },
-                            )),
+                            RegistryHolder::Registry(id),
                         )),
                     });
                 }
@@ -5724,11 +5717,7 @@ impl Shots {
                     entity_id: knot,
                     uuid: 0x1ead_0000_0000_0000_0000_0000_0000_0000 + knot as u128,
                     kind,
-                    position: [
-                        f64::from(x) + 0.5,
-                        f64::from(y + Y_SHIFT) + 0.375,
-                        f64::from(z) + 0.5,
-                    ],
+                    position: [x, y + Y_SHIFT, z].map(f64::from),
                     velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
                     pitch: 0,
                     yaw: 0,

@@ -3717,6 +3717,7 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        self.world.registries.set_paintings(&shots.paintings());
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
@@ -5171,7 +5172,7 @@ impl Game {
         self.world
             .entities
             .get(entity_id)
-            .map(|entity| entity.position)
+            .map(|entity| self.world.place_of(entity))
     }
 
     fn before_correction(&self) -> ([f64; 3], Correction) {
@@ -6612,7 +6613,7 @@ impl Game {
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.entities.prepare_trims(
                 &self.world,
@@ -8528,6 +8529,7 @@ impl Game {
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
         self.hand.forget_items();
+        self.entities.forget_hanging_pictures();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
