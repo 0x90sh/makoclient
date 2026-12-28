@@ -11,6 +11,12 @@ use std::sync::Arc;
 use mako_protocol::v774::slot::{DataComponent, FireworkExplosion, Fireworks, Slot};
 use mako_world_v774::ItemRegistry;
 
+/// Whether there is a dye of this name.
+pub fn is_dye_colour(colour: &str) -> bool {
+    DYES.iter()
+        .any(|(dye, _)| dye.strip_suffix("_dye") == Some(colour))
+}
+
 /// Dye item and the color it adds to leather (Wiki: Dye).
 const DYES: [(&str, i32); 16] = [
     ("white_dye", 0xf9fffe),

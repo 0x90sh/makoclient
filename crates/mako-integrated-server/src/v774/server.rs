@@ -215,6 +215,8 @@ impl LocalServer {
                 )));
             }
         }
+        world.set_registry(target.blocks.clone());
+        world.load_block_data(target.dir());
         Self::spawn_inner(config, world, Some(target))
     }
 
@@ -225,6 +227,7 @@ impl LocalServer {
     ) -> Result<Self, ServerError> {
         if config.blocks.state_count() > 0 {
             world.set_light_opacity(super::world::light_opacity(&config.blocks));
+            world.set_registry(config.blocks.clone());
         }
         let (inbox, rx) = crossbeam_channel::unbounded();
         let thread = std::thread::Builder::new()
@@ -1038,6 +1041,9 @@ impl State {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .to_saved(&self.config.items);
         if let Err(error) = target.write_containers(&containers) {
+            first_error.get_or_insert(error);
+        }
+        if let Err(error) = self.world.save_block_data(target.dir()) {
             first_error.get_or_insert(error);
         }
         let maps = self

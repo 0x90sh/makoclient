@@ -91,6 +91,9 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
 mod held;
+#[cfg(test)]
+mod sign_tests;
+mod signs;
 
 /// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
 const INPUT_SNEAK: u8 = 0x20;
@@ -383,6 +386,8 @@ pub struct Session {
     inventory_signature: u64,
     chest: Option<(i32, Storage)>,
     last_chest_id: i32,
+    /// The sign whose editor the player has open.
+    sign: Option<BlockPos>,
     vitals: Vitals,
     sprinting: bool,
     xp_total: i32,
@@ -590,6 +595,7 @@ impl Session {
             inventory_signature: 0,
             chest: None,
             last_chest_id: 0,
+            sign: None,
             vitals: Vitals::new(),
             sprinting: false,
             xp_total: 0,
@@ -1742,7 +1748,11 @@ impl Session {
         if self.is_spectator()
             && matches!(
                 id,
-                PlayerAction::ID | ContainerClick::ID | play_sb::PlaceRecipe::ID | UseItemOn::ID
+                PlayerAction::ID
+                    | ContainerClick::ID
+                    | play_sb::PlaceRecipe::ID
+                    | play_sb::SignUpdate::ID
+                    | UseItemOn::ID
             )
         {
             return Ok(());
@@ -1882,6 +1892,10 @@ impl Session {
                     return Ok(());
                 }
                 self.place_block(&action, world, out)
+            }
+            play_sb::SignUpdate::ID => {
+                let update = play_sb::SignUpdate::decode(payload)?;
+                self.write_sign(&update, world, out)
             }
             PlayerCommand::ID => {
                 let command = PlayerCommand::decode(payload)?;
@@ -2629,6 +2643,20 @@ impl Session {
                 sequence: action.sequence,
             });
         }
+        let sign = clicked.filter(|&state| {
+            let name = self.config.blocks.short_name(state);
+            name.is_some_and(signs::is_sign)
+        });
+        if let Some(state) = sign
+            && action.hand == MAIN_HAND
+            && !(self.sneaking && self.held_ids() != [0, 0])
+            && self.within_reach(action.location)
+        {
+            self.use_sign(action.location, state, world, out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
         let bed = clicked
             .and_then(|state| self.config.blocks.short_name(state))
             .is_some_and(|name| name.ends_with("_bed"));
@@ -2696,6 +2724,14 @@ impl Session {
         {
             for &(at, state) in &plan.cells {
                 self.change_block(at, state, world, out)?;
+                if self
+                    .config
+                    .blocks
+                    .short_name(state)
+                    .is_some_and(signs::is_sign)
+                {
+                    self.placed_sign(at, state, world, out)?;
+                }
             }
             self.consume_held(out)?;
         } else {
@@ -2707,9 +2743,13 @@ impl Session {
     }
 
     /// Vanilla refuses a solid block whose cell overlaps the player's
-    /// 0.6 x 1.8 box; plants, torches and other see-through blocks may go there.
+    /// 0.6 x 1.8 box; plants, torches, signs and other see-through blocks may go there.
     fn would_enclose_player(&self, target: BlockPos, state: u32) -> bool {
         use mako_world_v774::BlockRenderClass;
+        let name = self.config.blocks.short_name(state);
+        if name.is_some_and(signs::is_sign) {
+            return false;
+        }
         if !matches!(
             self.config.blocks.render_class(state),
             BlockRenderClass::Opaque | BlockRenderClass::Translucent

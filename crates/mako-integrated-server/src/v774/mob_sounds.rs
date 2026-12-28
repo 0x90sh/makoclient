@@ -16,6 +16,10 @@ pub const SHEEP_SHEAR: i32 = 1380; // entity.sheep.shear
 pub const COW_MILK: i32 = 425; // entity.cow.milk
 pub const CHICKEN_EGG: i32 = 332; // entity.chicken.egg
 pub const DYE_USE: i32 = 540; // item.dye.use
+/// On signs, from the packets of `1.21.11-own-signs`.
+pub const GLOW_INK_USE: i32 = 694;
+pub const INK_USE: i32 = 848;
+pub const WAXED_SIGN: i32 = 1689;
 /// From the packets of `1.21.11-double-chests`.
 pub const CHEST_OPEN: i32 = 329;
 pub const CHEST_CLOSE: i32 = 327;
