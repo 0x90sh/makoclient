@@ -1,0 +1,99 @@
+{
+ "name": "far_sky_beyond_reach",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "settle": 20,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.9,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    7,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 -4.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:max_health\",base:1000}],Health:1000f,Tags:[\"t\"]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "attribute @p minecraft:entity_interaction_range base reset",
+  "attribute @p minecraft:block_interaction_range base reset",
+  "clear @p",
+  "kill @e[type=!minecraft:player]",
+  "fill -8 4 -8 8 12 40 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "L"
+  },
+  {
+   "ticks": 15,
+   "keys": "L",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 15,
+   "keys": "L",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "L"
+  },
+  {
+   "ticks": 6,
+   "keys": "L",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 0.0
+  }
+ ]
+}
