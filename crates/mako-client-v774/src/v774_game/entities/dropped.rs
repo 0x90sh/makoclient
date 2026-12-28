@@ -89,19 +89,12 @@ pub fn phase_of(uuid: u128) -> f32 {
     (x & 0xFFFF) as f32 / 65536.0 * std::f32::consts::TAU
 }
 
-/// How far the ground shadow under a dropped item reaches (dev: `MAKO_ITEM_SHADOW` and
-/// `MAKO_ITEM_SHADOW_COPY`, fitted against real frames).
-pub fn shadow_radius(count: i32) -> f32 {
-    let var = |name: &str, default: f32| {
-        #[cfg(feature = "dev")]
-        if let Some(v) = std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()) {
-            return v;
-        }
-        let _ = name;
-        default
-    };
-    var("MAKO_ITEM_SHADOW", 0.15) + var("MAKO_ITEM_SHADOW_COPY", 0.0) * (copies(count) - 1) as f32
-}
+/// The ground shadow under a dropped item, the same for a stick and a block and for every count, and
+/// under an experience orb of any size. Its strength is read off 22 shadows up to a block high and 13
+/// blocks away: 0.73 to 0.76, where every mob has 1 (`1.21.11-shots-item-shadow`, oracle runs
+/// 52339557176 and, `orb_shadow`, 52348839713).
+pub const SHADOW_RADIUS: f32 = 0.15;
+pub const SHADOW_STRENGTH: f32 = 0.75;
 
 /// Bigger stacks are drawn as several copies: 1, 2, 3, 4 or 5.
 pub fn copies(count: i32) -> usize {
