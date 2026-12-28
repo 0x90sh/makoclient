@@ -1955,20 +1955,25 @@ fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<Reports> {
     })
 }
 
+/// The atlas of the block textures and the ones in it that move.
+fn load_block_pictures(
+    mut jar: VersionJar,
+) -> Result<(BlockAtlas, Vec<mako_assets::TileAnimation>)> {
+    let atlas = jar
+        .block_atlas_with_entities()
+        .context("cannot build the block texture atlas")?;
+    mark("1.21.11 assets: block atlas packed");
+    let animations = jar.block_animations(&atlas);
+    Ok((atlas, animations))
+}
+
 fn load_blocks(dir: &MinecraftDir, jar: &VersionJar, report: &Path, split: bool) -> Result<Blocks> {
     let mut textures = jar.clone();
-    let (reports, atlas) = std::thread::scope(|scope| {
-        let reports = Part::start(scope, split, || load_reports(dir, report))?;
-        let atlas = textures
-            .block_atlas_with_entities()
-            .context("cannot build the block texture atlas");
-        mark("1.21.11 assets: block atlas packed");
+    let (reports, models, (atlas, animations)) = std::thread::scope(|scope| {
+        // The models do not wait for the atlas: beside other programs each of them takes long.
+        let pictures = Part::start(scope, split, || load_block_pictures(jar.clone()));
         // When both fail, the reports are the ones to name.
-        let reports = reports.finish()?;
-        anyhow::Ok((reports, atlas?))
-    })?;
-    let (animations, models) = std::thread::scope(|scope| {
-        let animations = Part::start(scope, split, || Ok(jar.clone().block_animations(&atlas)))?;
+        let reports = load_reports(dir, report)?;
         let models = if split {
             ModelSetV774::build_parallel(&reports.registry, || {
                 let mut jar = jar.clone();
@@ -1978,7 +1983,7 @@ fn load_blocks(dir: &MinecraftDir, jar: &VersionJar, report: &Path, split: bool)
             ModelSetV774::build(&reports.registry, &mut |path| textures.read(path).ok())
         };
         mark("1.21.11 assets: block models baked");
-        anyhow::Ok((animations.finish()?, models))
+        anyhow::Ok((reports, models, pictures?.finish()?))
     })?;
     mako_render::v774::biome_tint::install_from_jar(&mut textures);
     log::info!(
