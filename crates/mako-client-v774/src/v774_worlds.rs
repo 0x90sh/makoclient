@@ -16,7 +16,8 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
-use crate::v774_containers::{Background, ContainerTextures, Sprite};
+use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_frames::{self, Behind};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
@@ -656,16 +657,16 @@ impl WorldScreen {
         backdrop: bool,
     ) {
         let (w, h) = ui.size();
-        match textures
-            .sheet(Background::MenuBackground)
-            .filter(|_| backdrop)
-        {
-            Some(src) => ui.sprite(0.0, 0.0, w, h, src, rgb(WHITE)),
-            None => ui.gradient_rect(
+        if !backdrop {
+            ui.gradient_rect(
                 (0.0, 0.0, w, h),
                 (rgba(0x1a2433, 1.0), rgba(0x0b0f16, 1.0)),
                 0.0,
-            ),
+            );
+        } else if matches!(self.page, Page::Create(_)) {
+            v774_frames::menu_below(ui, Behind::Title, TABS_H);
+        } else {
+            v774_frames::menu(ui, Behind::Title);
         }
         match &self.page {
             Page::List => {
@@ -678,7 +679,7 @@ impl WorldScreen {
                 );
                 self.draw_list(ui, cursor, lang, textures);
             }
-            Page::Create(draft) => self.draw_create(ui, draft, lang, textures),
+            Page::Create(draft) => self.draw_create(ui, draft, lang, cursor),
             Page::Edit(name) => {
                 centred(
                     ui,
@@ -724,22 +725,17 @@ impl WorldScreen {
         self.draw_tooltip(ui, cursor, lang);
     }
 
-    fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, textures: &ContainerTextures) {
+    fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, cursor: (f32, f32)) {
         let (w, h) = ui.size();
         let centre = (w / 2.0).floor();
         let shift = create_shift(h);
-        crate::v774_options::draw_separators(ui, w, 24.0, h - 35.0);
+        let tabs = (tab_rect(w, 0).x, tab_rect(w, TABS.len()).x);
+        v774_frames::tab_bar(ui, Behind::Title, tabs, TABS_H);
+        v774_frames::footer_line(ui, Behind::Title, (0.0, h - 35.0, w));
         for (index, (tab, key, fallback)) in TABS.into_iter().enumerate() {
             let rect = tab_rect(w, index);
             let selected = tab == draft.tab;
-            let sprite = if selected {
-                Sprite::WidgetTabSelected
-            } else {
-                Sprite::WidgetTab
-            };
-            if let Some(src) = textures.sprite(sprite) {
-                draw_sliced(ui, src, rect);
-            }
+            v774_frames::tab(ui, rect, selected, rect.contains(cursor));
             let label = tr(lang, key, fallback);
             let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
             let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
@@ -841,22 +837,10 @@ impl WorldScreen {
             let hint = tr(lang, "gui.selectWorld.search", "Search...");
             draw_hint(ui, search_rect(w), hint);
         }
-        ui.rect(
-            0.0,
-            LIST_TOP,
-            w,
-            foot - LIST_TOP,
-            rgba(0, 112.0 / 255.0),
-            0.0,
-        );
-        for (y, color, alpha) in [
-            (LIST_TOP - 2.0, WHITE, 0.2),
-            (LIST_TOP - 1.0, 0, 0.75),
-            (foot, 0, 0.75),
-            (foot + 1.0, WHITE, 0.2),
-        ] {
-            ui.rect(0.0, y, w, 1.0, rgba(color, alpha), 0.0);
-        }
+        let list = Rect::new(0.0, LIST_TOP, w, foot - LIST_TOP);
+        v774_frames::list(ui, Behind::Title, list, self.scroll);
+        v774_frames::header_line(ui, Behind::Title, (0.0, LIST_TOP, w));
+        v774_frames::footer_line(ui, Behind::Title, (0.0, foot, w));
         ui.set_clip(Some((0.0, LIST_TOP, w, foot - LIST_TOP)));
         let in_list = cursor.1 >= LIST_TOP && cursor.1 < foot;
         for (row, (index, entry)) in self.shown().enumerate() {
@@ -910,9 +894,7 @@ impl WorldScreen {
                 .clamp(32.0, track - 8.0);
             let y = LIST_TOP + ((track - thumb) * self.scroll / max).floor();
             let x = (w / 2.0).floor() + ENTRY_W / 2.0 + 8.0;
-            ui.rect(x, LIST_TOP, 6.0, track, rgb(0), 0.0);
-            ui.rect(x, y, 6.0, thumb, rgb(0x808080), 0.0);
-            ui.rect(x, y, 5.0, thumb - 1.0, rgb(0xc0c0c0), 0.0);
+            v774_frames::scroll_bar(ui, Rect::new(x, LIST_TOP, 6.0, track), y, thumb);
         }
     }
 
@@ -1136,12 +1118,15 @@ fn edit_field((width, height): (f32, f32)) -> Rect {
     Rect::new((width / 2.0).floor() - 100.0, y, FULL_W, BUTTON_H)
 }
 
+/// How high the tab bar is.
+const TABS_H: f32 = 24.0;
+
 fn tab_rect(width: f32, index: usize) -> Rect {
     // Three 124 wide tabs, centred (measured at 427 and 854 wide); narrower windows share
     // the width, which the real client's window cannot show here.
     let tab = (width / 3.0).floor().min(124.0);
     let left = ((width - 3.0 * tab) / 2.0).ceil();
-    Rect::new(left + index as f32 * tab, 0.0, tab, 24.0)
+    Rect::new(left + index as f32 * tab, 0.0, tab, TABS_H)
 }
 
 /// How far a taller window moves the create screen's tab contents down: a sixth of the extra
@@ -1158,26 +1143,6 @@ fn name_field((width, height): (f32, f32)) -> Rect {
 fn seed_field((width, height): (f32, f32)) -> Rect {
     let y = 76.0 + create_shift(height);
     Rect::new((width / 2.0).floor() - 155.0, y, 308.0, BUTTON_H)
-}
-
-/// The tab sprites are 130 wide with a 2 px border: the middle stretches.
-fn draw_sliced(ui: &mut Ui, src: [f32; 4], rect: Rect) {
-    const BORDER: f32 = 2.0;
-    let [u, v, w, h] = src;
-    for (dx, dw, su, sw) in [
-        (0.0, BORDER, 0.0, BORDER),
-        (BORDER, rect.w - 2.0 * BORDER, BORDER, w - 2.0 * BORDER),
-        (rect.w - BORDER, BORDER, w - BORDER, BORDER),
-    ] {
-        ui.sprite(
-            rect.x + dx,
-            rect.y,
-            dw,
-            rect.h,
-            [u + su, v, sw, h],
-            rgb(WHITE),
-        );
-    }
 }
 
 fn tr<'a>(lang: &'a Lang, key: &str, fallback: &'a str) -> &'a str {
@@ -1253,16 +1218,7 @@ fn confirm_top(height: f32) -> f32 {
 }
 
 fn draw_field(ui: &mut Ui, rect: Rect, text: &str, caret: &str, focused: bool) {
-    let edge = if focused { WHITE } else { DISABLED };
-    ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(edge), 0.0);
-    ui.rect(
-        rect.x + 1.0,
-        rect.y + 1.0,
-        rect.w - 2.0,
-        rect.h - 2.0,
-        rgb(0),
-        0.0,
-    );
+    v774_frames::field(ui, rect, focused);
     let text = format!("{text}{caret}");
     shadowed(ui, rect.x + 4.0, rect.y + 6.0, &text, TEXT);
 }

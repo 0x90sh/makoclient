@@ -34,6 +34,7 @@ use winit::keyboard::KeyCode;
 
 use crate::v774_creative::SlotKey;
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames::Frames;
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 use crate::v774_menu_keys::BoundInput;
@@ -164,10 +165,18 @@ pub enum Background {
     MenuBackground,
     /// The panel of the game mode switcher.
     GameModeSwitcher,
+    MenuList,
+    WorldMenu,
+    WorldMenuList,
+    HeaderLine,
+    FooterLine,
+    WorldHeaderLine,
+    WorldFooterLine,
+    TabHeader,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 63] = [
+const BACKGROUNDS: [(&str, u32, u32); 71] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -231,6 +240,14 @@ const BACKGROUNDS: [(&str, u32, u32); 63] = [
     ("block/nether_portal", 16, 16),
     ("menu_background", 16, 16),
     ("container/gamemode_switcher", 128, 128),
+    ("menu_list_background", 16, 16),
+    ("inworld_menu_background", 16, 16),
+    ("inworld_menu_list_background", 16, 16),
+    ("header_separator", 32, 2),
+    ("footer_separator", 32, 2),
+    ("inworld_header_separator", 32, 2),
+    ("inworld_footer_separator", 32, 2),
+    ("tab_header_background", 16, 16),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -464,11 +481,19 @@ pub enum Sprite {
     BundleBarFull,
     WidgetTab,
     WidgetTabSelected,
+    WidgetTabHighlighted,
+    WidgetTabSelectedHighlighted,
+    ScrollTrack,
+    ScrollThumb,
+    TextField,
+    TextFieldHighlighted,
+    TooltipBackground,
+    TooltipFrame,
     GameModeSlot,
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 231] = [
+const SPRITES: [(&str, u32, u32); 239] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -734,6 +759,14 @@ const SPRITES: [(&str, u32, u32); 231] = [
     ("container/bundle/bundle_progressbar_full", 6, 6),
     ("widget/tab", 130, 24),
     ("widget/tab_selected", 130, 24),
+    ("widget/tab_highlighted", 130, 24),
+    ("widget/tab_selected_highlighted", 130, 24),
+    ("widget/scroller_background", 6, 32),
+    ("widget/scroller", 6, 32),
+    ("widget/text_field", 200, 20),
+    ("widget/text_field_highlighted", 200, 20),
+    ("tooltip/background", 100, 100),
+    ("tooltip/frame", 100, 100),
     ("gamemode_switcher/slot", 26, 26),
     ("gamemode_switcher/selection", 26, 26),
 ];
@@ -838,6 +871,7 @@ pub struct ContainerTextures {
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
+    frames: Option<Frames>,
     /// The map marker sprites by decoration type, for the cartography preview.
     pub map_markers: Vec<Option<Image>>,
 }
@@ -850,6 +884,7 @@ impl ContainerTextures {
             pictures: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
+            frames: None,
             map_markers: Vec::new(),
         }
     }
@@ -916,6 +951,11 @@ impl ContainerTextures {
         {
             log::warn!("cannot write the {background:?} region");
         }
+    }
+
+    /// What the menus stand on, for [`crate::v774_frames::set`].
+    pub fn frames(&self) -> Option<Frames> {
+        self.frames
     }
 
     /// The pictures from files; what the game draws itself comes with [`Self::write_dynamic`].

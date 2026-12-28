@@ -7271,6 +7271,7 @@ impl Game {
                     self.cursor.1 / scale.max(1.0),
                 );
                 crate::v774_options::set_button_sprites(button_sprites);
+                crate::v774_frames::set(self.assets.containers.frames());
                 crate::v774_options::begin_buttons();
                 // At the title the panorama turns behind the screen; over a world it is blurred.
                 let in_world = self.local.is_positioned();
@@ -7786,6 +7787,7 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             crate::v774_options::set_button_sprites(button_sprites);
+            crate::v774_frames::set(self.assets.containers.frames());
             crate::v774_options::begin_buttons();
             if self.local.sleeping() {
                 let label = self.chat.lang().get("multiplayer.stopSleeping");

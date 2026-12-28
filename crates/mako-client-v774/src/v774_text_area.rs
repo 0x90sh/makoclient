@@ -332,10 +332,8 @@ impl TextArea {
                 self.widths.insert(*c, width);
             }
         }
-        let frame = if focused { 0xffffff } else { 0xa0a0a0 };
-        ui.rect(x, y, self.width, self.height, rgb(frame), 0.0);
+        crate::v774_frames::field(ui, Rect::new(x, y, self.width, self.height), focused);
         let inside = Rect::new(x + 1.0, y + 1.0, self.width - 2.0, self.height - 2.0);
-        ui.rect(inside.x, inside.y, inside.w, inside.h, rgb(0), 0.0);
         let shown = clip.map_or(inside, |clip| {
             let top = inside.y.max(clip.y);
             let bottom = (inside.y + inside.h).min(clip.y + clip.h);
@@ -379,9 +377,8 @@ impl TextArea {
                 .clamp(MIN_THUMB, self.height.max(MIN_THUMB));
             let top = y + ((self.height - thumb) * self.scroll / room).floor();
             let left = x + self.width;
-            ui.rect(left, y, BAR_W, self.height, rgb(0), 0.0);
-            ui.rect(left, top, BAR_W, thumb, rgb(0x808080), 0.0);
-            ui.rect(left, top, BAR_W - 1.0, thumb - 1.0, rgb(0xc0c0c0), 0.0);
+            let track = Rect::new(left, y, BAR_W, self.height);
+            crate::v774_frames::scroll_bar(ui, track, top, thumb);
         }
         let count = format!("{}/{}", Self::units(&self.text), self.max_units);
         let width = ui.text_width(&count, SIZE, Weight::Regular);

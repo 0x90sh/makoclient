@@ -2509,18 +2509,10 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
     let max = links_max_scroll(d, size);
     if max > 0.0 {
         let bar_x = area.x + area.w - LINKS_BAR_W;
-        ui.rect(bar_x, area.y, LINKS_BAR_W, area.h, rgb(0x000000), 0.0);
         let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h);
         let y = area.y + (area.h - handle) * d.scroll / max;
-        ui.rect(bar_x, y, LINKS_BAR_W, handle, rgb(0x808080), 0.0);
-        ui.rect(
-            bar_x,
-            y,
-            LINKS_BAR_W - 1.0,
-            handle - 1.0,
-            rgb(0xc0c0c0),
-            0.0,
-        );
+        let track = Rect::new(bar_x, area.y, LINKS_BAR_W, area.h);
+        crate::v774_frames::scroll_bar(ui, track, y, handle);
     }
     if let Some(exit) = &d.exit {
         draw_button(
@@ -2606,17 +2598,7 @@ fn draw_dialog(
         match (input, state) {
             (_, InputState::Text { edit, rect, label }) => {
                 label_over(ui, *rect, label);
-                let frame = rgb(if focused { 0xffffff } else { 0xa0a0a0 });
-                ui.rect(rect.x, rect.y, rect.w, rect.h, frame, 0.0);
-                let (inner_w, inner_h) = (rect.w - 2.0, rect.h - 2.0);
-                ui.rect(
-                    rect.x + 1.0,
-                    rect.y + 1.0,
-                    inner_w,
-                    inner_h,
-                    rgb(0x000000),
-                    0.0,
-                );
+                crate::v774_frames::field(ui, *rect, focused);
                 let text = edit.text();
                 let field = Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h);
                 let field = area.map_or(field, |a| {
@@ -2730,16 +2712,7 @@ fn draw_dialog(
     if let Some(track) = bar_track(d)
         && let Some(thumb) = bar_thumb(d)
     {
-        ui.rect(track.x, track.y, track.w, track.h, rgb(0x000000), 0.0);
-        ui.rect(thumb.x, thumb.y, thumb.w, thumb.h, rgb(0x808080), 0.0);
-        ui.rect(
-            thumb.x,
-            thumb.y,
-            thumb.w - 1.0,
-            thumb.h - 1.0,
-            rgb(0xc0c0c0),
-            0.0,
-        );
+        crate::v774_frames::scroll_bar(ui, track, thumb.y, thumb.h);
     }
     if let Some(lines) = tip {
         draw_tooltip(ui, lines, cursor);

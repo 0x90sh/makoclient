@@ -12,6 +12,7 @@ use mako_render::{Ui, Weight, rgb, rgba};
 
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames::{self, Behind};
 use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
 use crate::v774_packs;
 use crate::v774_pause::Pause;
@@ -1023,16 +1024,7 @@ impl PackScreen {
         draw_text_at(ui, 4.0, self.words.get("resourcePack.title"), WHITE);
         draw_text_at(ui, 17.0, self.words.get("pack.dropInfo"), GRAY);
         let field = Self::search_box(size);
-        let border = if self.typing { WHITE } else { GRAY };
-        ui.rect(field.x, field.y, field.w, field.h, rgb(border), 0.0);
-        ui.rect(
-            field.x + 1.0,
-            field.y + 1.0,
-            field.w - 2.0,
-            field.h - 2.0,
-            rgb(0x000000),
-            0.0,
-        );
+        v774_frames::field(ui, field, self.typing);
         let inside = (field.x + 4.0, field.y + 3.0, field.w - 8.0, 11.0);
         if self.search.text().is_empty() && !self.typing {
             for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
@@ -1057,15 +1049,10 @@ impl PackScreen {
             let title = self.words.get(title);
             let x = Self::column_x(size, column);
             let panel_w = COLUMN_W + column as f32;
-            ui.rect(x, 49.0, panel_w, bottom - 49.0, rgba(0x000000, 0.5), 0.0);
-            for (y, color, alpha) in [
-                (47.0, WHITE, 0.2),
-                (48.0, 0x000000, 0.75),
-                (bottom, 0x000000, 0.75),
-                (bottom + 1.0, WHITE, 0.2),
-            ] {
-                ui.rect(x, y, panel_w, 1.0, rgba(color, alpha), 0.0);
-            }
+            let panel = Rect::new(x, 49.0, panel_w, bottom - 49.0);
+            v774_frames::list(ui, Behind::World, panel, self.scroll[column]);
+            v774_frames::header_line(ui, Behind::World, (x, 49.0, panel_w));
+            v774_frames::footer_line(ui, Behind::World, (x, bottom, panel_w));
             ui.set_clip(Some((x, 49.0, COLUMN_W, bottom - 49.0)));
             let top = 53.0 - self.scroll[column];
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
@@ -1099,9 +1086,8 @@ impl PackScreen {
             }
             ui.set_clip(None);
             if let Some((track, top, height)) = self.bar(size, column) {
-                ui.rect(track.x, track.y, BAR_W, track.h, rgb(0x000000), 0.0);
-                ui.rect(track.x, top, BAR_W, height, rgb(0x808080), 0.0);
-                ui.rect(track.x, top, BAR_W - 1.0, height - 1.0, rgb(0xc0c0c0), 0.0);
+                let bar = Rect::new(track.x, track.y, BAR_W, track.h);
+                v774_frames::scroll_bar(ui, bar, top, height);
             }
         }
         for (rect, label) in Self::footer(size)

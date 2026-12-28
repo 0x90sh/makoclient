@@ -2444,6 +2444,9 @@ fn tooltip_rect(
 /// The dark box with its corner pixels cut away and, one pixel inside it, the purple outline
 /// fading from 80,0,255 to 40,0,127 (31 % opaque).
 fn draw_tooltip_box(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32) {
+    if crate::v774_frames::tooltip(ui, (x, y, w, h)) {
+        return;
+    }
     let back = rgba(0x100010, 0.94);
     ui.rect(x + 1.0, y, w - 2.0, 1.0, back, 0.0);
     ui.rect(x, y + 1.0, w, h - 2.0, back, 0.0);
