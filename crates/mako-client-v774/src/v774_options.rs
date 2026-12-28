@@ -60,10 +60,12 @@ const KNOB_W: f32 = 8.0;
 /// The space a button keeps free left and right of its label.
 const LABEL_MARGIN: f32 = 2.0;
 
+/// Alpha of the black over the blurred world behind every menu, as in the game's own picture
+/// (`inworld_menu_background`). Eight real menus of oracle run 52215333049 have 0.245 to 0.254,
+/// against the same sky beside the tabs of the Statistics page, where nothing lies over it.
+pub const MENU_SHADE: f32 = 64.0 / 255.0;
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
-/// The Statistics list is shaded less (real frame: 0.73 of the sky above the tab bar).
-const STATS_SHADE: f32 = 64.0 / 255.0;
 const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
 const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
@@ -1529,10 +1531,10 @@ pub fn draw_separators(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     );
 }
 
-/// The shade behind the Statistics list, without separators.
-pub fn draw_list_shade(ui: &mut Ui, top: f32, bottom: f32) {
-    let w = ui.size().0;
-    ui.rect(0.0, top, w, bottom - top, rgba(0, STATS_SHADE), 0.0);
+/// The shade of the Statistics page: like behind the other menus, but only below the tabs.
+pub fn draw_shade_below(ui: &mut Ui, top: f32) {
+    let (w, h) = ui.size();
+    ui.rect(0.0, top, w, h - top, rgba(0, MENU_SHADE), 0.0);
 }
 
 /// The list pages' top and bottom for a window `height` high.

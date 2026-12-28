@@ -4679,6 +4679,9 @@ impl Game {
                     .and_then(|state| self.assets.registry.short_name(state));
                 if let Some(name) = name {
                     self.block_things.on_event(at, name, event.b0, event.b1);
+                    if name == "spawner" {
+                        self.entities.cages.on_event(at, event.b0);
+                    }
                 }
                 let note_block = self
                     .world
@@ -6904,6 +6907,8 @@ impl Game {
                 v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
             }
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
+            self.entities
+                .draw_cages(&scene, partial, gfx.renderer.entities_v774_mut());
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
             for age in self.effects.curse_ages(partial) {
@@ -9411,6 +9416,13 @@ impl Game {
             self.tick_end_flash();
             self.tick_lids();
             self.block_things.tick(&self.world, &self.assets.registry);
+            self.entities.cages.tick(
+                &self.world,
+                &self.assets.registry,
+                &self.near,
+                self.local.position(),
+                self.game_ticks as i64,
+            );
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
