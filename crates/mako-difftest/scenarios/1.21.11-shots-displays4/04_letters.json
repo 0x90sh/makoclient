@@ -1,0 +1,181 @@
+{
+ "name": "04_letters",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:text_display 6.0 4.5 8.0 {text:{text:\"ASCII 1\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 4.5 8.0 {text:{text:\"\\u00e4\\u00f6\\u00fc\\u00df \\u00c4\\u00d6\\u00dc\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 4.5 8.0 {text:{text:\"\\u00e9\\u00e8\\u00ea \\u00f1 \\u00e7\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 4.5 8.0 {text:{text:\"\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 6.7 8.0 {text:{text:\"\\u0395\\u03bb\\u03bb\\u03ac\\u03b4\\u03b1\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 6.7 8.0 {text:{text:\"\\u65e5\\u672c\\u8a9e\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 6.7 8.0 {text:{text:\"\\ud55c\\uad6d\\uc5b4\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 6.7 8.0 {text:{text:\"\\u2192\\u2605\\u2665\\u2714\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 8.9 8.0 {text:{text:\"\\u05e9\\u05dc\\u05d5\\u05dd\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 8.9 8.0 {text:{text:\"\\u0645\\u0631\\u062d\\u0628\\u0627\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 8.9 8.0 {text:{text:\"\\u00a1\\u00bf\\u2030\\u00d7\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 8.9 8.0 {text:{text:\"A\\u0301e\\u0323\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:text_display 6.0 4.5 8.0 {text:{text:\"ASCII 1\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 4.5 8.0 {text:{text:\"\\u00e4\\u00f6\\u00fc\\u00df \\u00c4\\u00d6\\u00dc\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 4.5 8.0 {text:{text:\"\\u00e9\\u00e8\\u00ea \\u00f1 \\u00e7\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 4.5 8.0 {text:{text:\"\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 6.7 8.0 {text:{text:\"\\u0395\\u03bb\\u03bb\\u03ac\\u03b4\\u03b1\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 6.7 8.0 {text:{text:\"\\u65e5\\u672c\\u8a9e\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 6.7 8.0 {text:{text:\"\\ud55c\\uad6d\\uc5b4\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 6.7 8.0 {text:{text:\"\\u2192\\u2605\\u2665\\u2714\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 8.9 8.0 {text:{text:\"\\u05e9\\u05dc\\u05d5\\u05dd\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 8.9 8.0 {text:{text:\"\\u0645\\u0631\\u062d\\u0628\\u0627\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 8.9 8.0 {text:{text:\"\\u00a1\\u00bf\\u2030\\u00d7\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 8.9 8.0 {text:{text:\"A\\u0301e\\u0323\",bold:true,italic:true,underlined:true},background:-1,shadow:1b,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 18000",
+    "summon minecraft:text_display 6.0 4.5 8.0 {text:{text:\"ASCII 1\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 4.5 8.0 {text:{text:\"\\u00e4\\u00f6\\u00fc\\u00df \\u00c4\\u00d6\\u00dc\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 4.5 8.0 {text:{text:\"\\u00e9\\u00e8\\u00ea \\u00f1 \\u00e7\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 4.5 8.0 {text:{text:\"\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 6.7 8.0 {text:{text:\"\\u0395\\u03bb\\u03bb\\u03ac\\u03b4\\u03b1\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 6.7 8.0 {text:{text:\"\\u65e5\\u672c\\u8a9e\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 6.7 8.0 {text:{text:\"\\ud55c\\uad6d\\uc5b4\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 6.7 8.0 {text:{text:\"\\u2192\\u2605\\u2665\\u2714\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 8.9 8.0 {text:{text:\"\\u05e9\\u05dc\\u05d5\\u05dd\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 8.9 8.0 {text:{text:\"\\u0645\\u0631\\u062d\\u0628\\u0627\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 8.9 8.0 {text:{text:\"\\u00a1\\u00bf\\u2030\\u00d7\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 8.9 8.0 {text:{text:\"A\\u0301e\\u0323\"},background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:text_display 6.0 4.5 8.0 {text:{text:\"ASCII 1\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 4.5 8.0 {text:{text:\"\\u00e4\\u00f6\\u00fc\\u00df \\u00c4\\u00d6\\u00dc\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 4.5 8.0 {text:{text:\"\\u00e9\\u00e8\\u00ea \\u00f1 \\u00e7\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 4.5 8.0 {text:{text:\"\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 6.7 8.0 {text:{text:\"\\u0395\\u03bb\\u03bb\\u03ac\\u03b4\\u03b1\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 6.7 8.0 {text:{text:\"\\u65e5\\u672c\\u8a9e\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 6.7 8.0 {text:{text:\"\\ud55c\\uad6d\\uc5b4\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 6.7 8.0 {text:{text:\"\\u2192\\u2605\\u2665\\u2714\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 6.0 8.9 8.0 {text:{text:\"\\u05e9\\u05dc\\u05d5\\u05dd\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display 2.0 8.9 8.0 {text:{text:\"\\u0645\\u0631\\u062d\\u0628\\u0627\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -2.0 8.9 8.0 {text:{text:\"\\u00a1\\u00bf\\u2030\\u00d7\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}",
+    "summon minecraft:text_display -6.0 8.9 8.0 {text:{text:\"A\\u0301e\\u0323\",color:\"red\"},brightness:{block:7,sky:0},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}"
+   ]
+  },
+  {
+   "tick": 186,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "plain"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "bold"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "night"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "seven"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

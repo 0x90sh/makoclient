@@ -1,0 +1,134 @@
+{
+ "name": "01_blocks_a",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:block_display 8.4 4.6 8.0 {block_state:{Name:\"minecraft:decorated_pot\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 4.6 8.0 {block_state:{Name:\"minecraft:decorated_pot\",Properties:{facing:\"east\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 4.6 8.0 {block_state:{Name:\"minecraft:conduit\"},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 4.6 8.0 {block_state:{Name:\"minecraft:white_banner\",Properties:{rotation:\"0\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 4.6 8.0 {block_state:{Name:\"minecraft:white_banner\",Properties:{rotation:\"4\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 4.6 8.0 {block_state:{Name:\"minecraft:red_wall_banner\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 4.6 8.0 {block_state:{Name:\"minecraft:red_wall_banner\",Properties:{facing:\"east\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 8.4 7.5 8.0 {block_state:{Name:\"minecraft:copper_golem_statue\",Properties:{copper_golem_pose:\"standing\",facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 7.5 8.0 {block_state:{Name:\"minecraft:copper_golem_statue\",Properties:{copper_golem_pose:\"sitting\",facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 7.5 8.0 {block_state:{Name:\"minecraft:exposed_copper_golem_statue\",Properties:{copper_golem_pose:\"running\",facing:\"east\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 7.5 8.0 {block_state:{Name:\"minecraft:oxidized_copper_golem_statue\",Properties:{copper_golem_pose:\"star\",facing:\"south\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 7.5 8.0 {block_state:{Name:\"minecraft:bell\",Properties:{attachment:\"floor\",facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 7.5 8.0 {block_state:{Name:\"minecraft:enchanting_table\"},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 7.5 8.0 {block_state:{Name:\"minecraft:lectern\",Properties:{facing:\"north\",has_book:\"true\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 8.4 4.6 8.0 {block_state:{Name:\"minecraft:decorated_pot\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 4.6 8.0 {block_state:{Name:\"minecraft:decorated_pot\",Properties:{facing:\"east\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 4.6 8.0 {block_state:{Name:\"minecraft:conduit\"},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 4.6 8.0 {block_state:{Name:\"minecraft:white_banner\",Properties:{rotation:\"0\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 4.6 8.0 {block_state:{Name:\"minecraft:white_banner\",Properties:{rotation:\"4\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 4.6 8.0 {block_state:{Name:\"minecraft:red_wall_banner\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 4.6 8.0 {block_state:{Name:\"minecraft:red_wall_banner\",Properties:{facing:\"east\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 8.4 7.5 8.0 {block_state:{Name:\"minecraft:copper_golem_statue\",Properties:{copper_golem_pose:\"standing\",facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 7.5 8.0 {block_state:{Name:\"minecraft:copper_golem_statue\",Properties:{copper_golem_pose:\"sitting\",facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 7.5 8.0 {block_state:{Name:\"minecraft:exposed_copper_golem_statue\",Properties:{copper_golem_pose:\"running\",facing:\"east\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 7.5 8.0 {block_state:{Name:\"minecraft:oxidized_copper_golem_statue\",Properties:{copper_golem_pose:\"star\",facing:\"south\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 7.5 8.0 {block_state:{Name:\"minecraft:bell\",Properties:{attachment:\"floor\",facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 7.5 8.0 {block_state:{Name:\"minecraft:enchanting_table\"},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 7.5 8.0 {block_state:{Name:\"minecraft:lectern\",Properties:{facing:\"north\",has_book:\"true\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 39,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "front"
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
