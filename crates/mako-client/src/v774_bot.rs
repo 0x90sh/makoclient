@@ -359,6 +359,7 @@ impl Bot {
                 self.world.entities.teleport(&p);
                 self.log_vehicle(p.entity_id, &format!("teleport motion {:?}", p.motion));
             }
+            PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
             PlayEvent::Passengers(p) => {
                 log::info!(
                     "passengers of {}: {:?} (we are {}, kind name {:?})",

@@ -28,8 +28,8 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
-    BlockUpdate, Explosion, GameEvent, PlayerAbilities, SectionBlocksUpdate, SetHealth,
-    SetHeldSlot, SyncPosition,
+    BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, SectionBlocksUpdate,
+    SetHealth, SetHeldSlot, SyncPosition,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::Slot;
@@ -71,6 +71,7 @@ const SETS: &[&str] = &[
     "1.21.11-current-edge",
     "1.21.11-current-edge-more",
     "1.21.11-brush",
+    "1.21.11-look-at",
     "1.21.11-mount-look",
     "1.21.11-mount-turning",
     "1.21.11-mouse-look",
@@ -317,7 +318,9 @@ fn entity_types(ticks: &[Value]) -> Result<Vec<String>> {
             names.insert(int(&entity["id"])?, name.to_string());
         }
     }
-    let mut kinds = BTreeMap::new();
+    // The recorder names what is near. The pig of `unknown_target` is not, its number comes from
+    // `ride_pig` in `1.21.11-mount-look`.
+    let mut kinds = BTreeMap::from([(100, "minecraft:pig")]);
     for tick in ticks {
         for packet in tick["packets"].as_array().into_iter().flatten() {
             if packet["type"] == "recv_add_entity" {
@@ -589,6 +592,7 @@ impl Game {
             ("recv_player_rotation", _) => {
                 PlayEvent::PlayerRotation(body::<PlayerRotation>(packet)?)
             }
+            ("recv_player_look_at", _) => PlayEvent::PlayerLookAt(body::<PlayerLookAt>(packet)?),
             ("recv_player_abilities", _) => PlayEvent::Abilities(body::<PlayerAbilities>(packet)?),
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
             ("recv_set_health", _) => PlayEvent::Health(body::<SetHealth>(packet)?),
@@ -680,6 +684,7 @@ impl Game {
                 self.local
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
+            PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
             PlayEvent::Passengers(p) => {
                 self.local.passengers_changed(p.entity_id, &p.passengers);
                 entities.set_passengers(&p);
