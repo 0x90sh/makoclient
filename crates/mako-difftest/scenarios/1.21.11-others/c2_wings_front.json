@@ -1,0 +1,30 @@
+{
+ "name": "c2_wings_front",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "record_model": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "server_fake_player": {"name": "P0", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "P1", "listed": false}},
+  {"tick": 4, "commands": ["tp P0 5.5 4 6.5 180 0", "tp P1 3.5 4 6.5 180 0", "item replace entity P0 armor.chest with minecraft:elytra", "item replace entity P1 armor.chest with minecraft:elytra"]},
+  {"tick": 6, "commands": ["summon minecraft:mannequin 1.5 4 6.5 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],Tags:[\"m\"],pose:\"standing\",equipment:{chest:{id:\"minecraft:elytra\",count:1}}}", "summon minecraft:mannequin -0.5 4 6.5 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],Tags:[\"m\"],pose:\"standing\",equipment:{chest:{id:\"minecraft:elytra\",count:1}},profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\",cape:\"minecraft:entity/equipment/wings/elytra\"}}", "summon minecraft:mannequin -2.5 4 6.5 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],Tags:[\"m\"],pose:\"crouching\",equipment:{chest:{id:\"minecraft:elytra\",count:1}}}", "summon minecraft:mannequin -4.5 4 6.5 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],Tags:[\"m\"],pose:\"crouching\",equipment:{chest:{id:\"minecraft:elytra\",count:1}},profile:{texture:\"minecraft:entity/player/wide/steve\",model:\"wide\",cape:\"minecraft:entity/equipment/wings/elytra\"}}", "summon minecraft:mannequin -6.5 5 6.5 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],Tags:[\"m\"],pose:\"fall_flying\",equipment:{chest:{id:\"minecraft:elytra\",count:1}}}"]},
+  {"tick": 10, "server_fake_player": {"name": "P1", "update": true, "sneak": true}},
+  {"tick": 20, "ui": {"open": "hide_gui"}}
+ ],
+ "steps": [
+  {"ticks": 12, "keys": "", "screenshot": "t12"},
+  {"ticks": 6, "keys": "", "screenshot": "t18"},
+  {"ticks": 10, "keys": "", "screenshot": "t28"},
+  {"ticks": 20, "keys": "", "screenshot": "t48"},
+  {"ticks": 60, "keys": "", "screenshot": "t108"}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}

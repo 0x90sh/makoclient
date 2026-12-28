@@ -1,0 +1,25 @@
+{
+ "name": "a8_shield_inventory",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:shield", "count": 1}
+ ],
+ "offhand": {"slot": 0, "item": "minecraft:shield", "count": 1},
+ "harness_cursor": [213.5, 120],
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000"]},
+  {"tick": 10, "ui": {"open": "inventory"}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "open"}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}
