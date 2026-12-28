@@ -41,11 +41,46 @@ pub struct Particle {
     pub on_ground: bool,
     pub collides: bool,
     pub full_bright: bool,
+    pub growth: Growth,
+    /// It lights up over its life, from the light around it to full brightness.
+    pub kindles: bool,
     pub light: [u8; 2],
     pub light_cell: [i32; 3],
     /// How far the square is turned about the line of sight, radians, and a tick ago.
     pub roll: f32,
     pub prev_roll: f32,
+}
+
+/// What part of its size a 1.21.11 particle is drawn with, by the share `f` of its life. Fitted to
+/// frames of the real client next to its particle list (`1.21.11-shots-particle-size`,
+/// `1.21.11-shots-specks`). 1.8.9 has none of these: its particles are [`Growth::None`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Growth {
+    #[default]
+    None,
+    /// Full size after a 32nd of the life.
+    Appear,
+    /// From nothing to full size, slower towards the end (portals).
+    Swell,
+    /// Down to a third (reverse portals).
+    Shrink,
+    /// Down to a half, slowly first (flames).
+    Burn,
+    /// Down to nothing, slowly first (lava sparks).
+    Dwindle,
+}
+
+impl Growth {
+    pub fn at(self, f: f32) -> f32 {
+        match self {
+            Self::None => 1.0,
+            Self::Appear => (f * 32.0).min(1.0),
+            Self::Swell => 1.0 - (1.0 - f) * (1.0 - f),
+            Self::Shrink => 1.0 - f / 1.5,
+            Self::Burn => 1.0 - f * f * 0.5,
+            Self::Dwindle => 1.0 - f * f,
+        }
+    }
 }
 
 /// The request kind of the smoke a 1.21.11 lava spark leaves.
@@ -93,6 +128,8 @@ impl Particle {
             on_ground: false,
             collides: true,
             full_bright: false,
+            growth: Growth::None,
+            kindles: false,
             light: [15, 0],
             light_cell: [i32::MIN; 3],
             roll: 0.0,
@@ -381,11 +418,22 @@ impl ParticleSystem {
             let position: [f32; 3] = std::array::from_fn(|i| {
                 (p.prev[i] + (p.pos[i] - p.prev[i]) * t - origin[i]) as f32
             });
-            let mut light = if p.full_bright {
+            // The sparks of 1.21.11 rockets glow in the dark.
+            let spark = self.spark_cell.is_some() && matches!(p.behaviour, Behaviour::Burst { .. });
+            let mut light = if p.full_bright || spark {
                 ParticleInstance::FULL_BRIGHT
             } else {
                 ParticleInstance::lit(p.light[0], p.light[1])
             };
+            let mut half_size = 0.1 * p.scale;
+            if p.growth != Growth::None || p.kindles {
+                let share = (p.age as f32 + t as f32) / p.max_age.max(1) as f32;
+                let share = share.clamp(0.0, 1.0);
+                half_size *= p.growth.at(share);
+                if p.kindles {
+                    light[1] = light[1].saturating_add((share * 255.0) as u8);
+                }
+            }
             if let Behaviour::Signal { target, .. } = p.behaviour {
                 let way: [f32; 3] =
                     std::array::from_fn(|i| (target[i] - origin[i]) as f32 - position[i]);
@@ -421,7 +469,7 @@ impl ParticleSystem {
             }
             layer.push(ParticleInstance {
                 position,
-                half_size: 0.1 * p.scale,
+                half_size,
                 uv,
                 color: [
                     (p.colour[0].clamp(0.0, 1.0) * 255.0) as u8,
@@ -660,5 +708,82 @@ mod fill_tests {
         let aside = batch_of(&system);
         assert!((62..=65).contains(&aside.light[0]), "{:?}", aside.light);
         assert_ne!(ahead.uv, aside.uv);
+    }
+}
+
+#[cfg(test)]
+mod growth_tests {
+    use super::*;
+
+    /// The share of its size a particle of the real client was drawn with, by tenths or fifths of its
+    /// life (`1.21.11-shots-particle-size`, runs 52199692134 and 52201015313; portals
+    /// `1.21.11-shots-specks`, run 52197993384).
+    #[test]
+    fn particles_grow_and_shrink_like_in_the_real_client() {
+        let seen: [(Growth, &[(f32, f32)]); 5] = [
+            (
+                Growth::Burn,
+                &[
+                    (0.05, 1.0),
+                    (0.25, 0.97),
+                    (0.45, 0.9),
+                    (0.65, 0.8),
+                    (0.75, 0.72),
+                    (0.95, 0.54),
+                ],
+            ),
+            (
+                Growth::Swell,
+                &[
+                    (0.05, 0.18),
+                    (0.25, 0.46),
+                    (0.45, 0.72),
+                    (0.65, 0.88),
+                    (0.95, 0.99),
+                ],
+            ),
+            (
+                Growth::Shrink,
+                &[(0.1, 0.94), (0.5, 0.66), (0.7, 0.56), (0.9, 0.41)],
+            ),
+            (
+                Growth::Dwindle,
+                &[(0.03, 1.0), (0.64, 0.57), (0.75, 0.42), (0.94, 0.15)],
+            ),
+            // Picture and list are a part of a tick apart, which matters in the first ticks.
+            (
+                Growth::Appear,
+                &[(0.009, 0.3), (0.021, 0.73), (0.036, 1.03), (0.5, 1.0)],
+            ),
+        ];
+        for (growth, points) in seen {
+            for &(f, size) in points {
+                let ours = growth.at(f);
+                assert!(
+                    (ours - size).abs() < 0.09,
+                    "{growth:?} at {f}: {ours} {size}"
+                );
+            }
+        }
+        assert_eq!(Growth::None.at(0.3), 1.0);
+    }
+
+    #[test]
+    fn a_flame_lights_up_and_shrinks_and_an_old_particle_does_not() {
+        let mut system = ParticleSystem::new(1);
+        let mut flame = Particle::new([0.0; 3], [0.0; 3], Behaviour::Falling);
+        (flame.max_age, flame.age, flame.scale) = (10, 5, 1.0);
+        flame.light = [0, 2];
+        let old = flame;
+        flame.growth = Growth::Burn;
+        flame.kindles = true;
+        system.push(flame);
+        system.push(old);
+        let mut batch = ParticleBatch::default();
+        system.fill(&mut batch, 0.0);
+        let [flame, old] = [batch.sheet[0], batch.sheet[1]];
+        assert_eq!((old.half_size, old.light), (0.1, [0, 34, 0, 0]));
+        assert!((flame.half_size - 0.0875).abs() < 1e-6);
+        assert_eq!(flame.light, [0, 34 + 127, 0, 0]);
     }
 }

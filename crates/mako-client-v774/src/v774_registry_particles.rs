@@ -60,6 +60,7 @@ const GLINT: usize = 177;
 const SPLASH: usize = 19;
 const BUBBLE: usize = 32;
 pub const LAVA: usize = 380;
+const LAVA_ID: i32 = 54;
 pub const SONIC_BOOM: usize = 323;
 
 pub fn sheet_cells() -> Vec<(usize, String)> {
@@ -487,7 +488,7 @@ const SPECS: &[Spec] = &[
         life: Life::Over(16.0, 0),
         size: Size::Skew(0.28, 4.1, 1.3),
         vel: [[-0.11, 0.11], [0.05, 0.45], [-0.1, 0.1]],
-        ..still(54, LAVA, 1, Life::Over(16.0, 0), Size::Base(1.0))
+        ..still(LAVA_ID, LAVA, 1, Life::Over(16.0, 0), Size::Base(1.0))
     },
     // sonic boom
     Spec {
@@ -614,6 +615,20 @@ const SPECS: &[Spec] = &[
 /// The table row of a particle id.
 pub fn find(id: i32) -> Option<usize> {
     SPECS.iter().position(|s| s.id == id)
+}
+
+/// Whether the row's particle is fully lit in the dark: gusts, sculk souls and charges, lava sparks,
+/// obsidian tears, shrieks and the flames of trial spawners.
+pub fn is_bright(row: usize) -> bool {
+    matches!(
+        SPECS[row].id,
+        24 | 25 | 37 | 38 | 39 | LAVA_ID | 86 | 87 | 88 | 103 | 106 | 107
+    )
+}
+
+/// Whether the row's particle is a lava spark, which shrinks to nothing.
+pub fn dwindles(row: usize) -> bool {
+    SPECS[row].id == LAVA_ID
 }
 
 /// The particle ids this module handles.

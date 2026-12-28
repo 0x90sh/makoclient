@@ -9,8 +9,10 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use mako_particles::spawn::{BLOCK_DUST, HEART, WATER_SPLASH, make as make_old};
-use mako_particles::{Anim, Behaviour, Particle, Rng, Sprite};
+use mako_particles::{Anim, Behaviour, Growth, Particle, Rng, Sprite};
 use mako_protocol::v774::metadata::{ParticleData, PositionSource};
+
+use crate::v774_registry_particles as registry;
 
 pub const ID_ANGRY_VILLAGER: i32 = 0;
 pub const ID_DUST: i32 = 14;
@@ -391,6 +393,71 @@ pub fn make(
     item: Option<&ItemTexture>,
     rng: &mut Rng,
 ) -> Option<Particle> {
+    let mut p = born(kind, pos, vel, data, item, rng)?;
+    let (growth, shine) = course(kind);
+    p.growth = growth;
+    match shine {
+        Shine::Lit => {}
+        Shine::Kindles => p.kindles = true,
+        Shine::Full => p.full_bright = true,
+    }
+    Some(p)
+}
+
+/// How a particle is lit.
+enum Shine {
+    /// Like a block at its place.
+    Lit,
+    /// Like that at first, and brighter with its age.
+    Kindles,
+    /// Always fully.
+    Full,
+}
+
+/// How each kind changes over its life, measured on frames by day and by night
+/// (`1.21.11-shots-particle-size`, runs 52199692134 and 52201015313, `1.21.11-shots-specks`, run
+/// 52197993384). The kinds that are not listed keep their size and are lit like blocks.
+fn course(kind: More) -> (Growth, Shine) {
+    match kind {
+        More::SoulFireFlame | More::SmallFlame | More::CopperFire => (Growth::Burn, Shine::Kindles),
+        More::Glow | More::WaxOn | More::WaxOff | More::Scrape | More::ElectricSpark => {
+            (Growth::None, Shine::Kindles)
+        }
+        More::Portal => (Growth::Swell, Shine::Lit),
+        More::ReversePortal => (Growth::Shrink, Shine::Lit),
+        More::Ash | More::WhiteAsh | More::WhiteSmoke | More::Sneeze => {
+            (Growth::Appear, Shine::Lit)
+        }
+        More::EndRod
+        | More::Totem
+        | More::Firework
+        | More::GlowSquidInk
+        | More::VaultConnection
+        | More::OminousSpawning
+        | More::Trail
+        | More::Vibration => (Growth::None, Shine::Full),
+        More::Registry(row) => {
+            let row = usize::from(row);
+            let growth = if registry::dwindles(row) {
+                Growth::Dwindle
+            } else {
+                Growth::None
+            };
+            let full = registry::is_bright(row);
+            (growth, if full { Shine::Full } else { Shine::Lit })
+        }
+        _ => (Growth::None, Shine::Lit),
+    }
+}
+
+fn born(
+    kind: More,
+    pos: [f64; 3],
+    vel: [f64; 3],
+    data: &ParticleData,
+    item: Option<&ItemTexture>,
+    rng: &mut Rng,
+) -> Option<Particle> {
     let mut p = match kind {
         More::Dust | More::DustTransition => {
             let (scale, from, to) = match data {
@@ -500,7 +567,6 @@ pub fn make(
             );
             p.scale = base_scale(rng) * if soul { 1.0 } else { 0.5 };
             p.max_age = life(rng, 8.0) + 4;
-            p.full_bright = true;
             p
         }
         More::Soul => {
@@ -778,7 +844,6 @@ pub fn make(
             let mut p = std(pos, v, 0.96, 0.0, Anim::None, COPPER_FIRE_CELL);
             p.scale = base_scale(rng);
             p.max_age = life(rng, 8.0) + 4;
-            p.full_bright = true;
             p
         }
         More::Portal | More::ReversePortal => {
@@ -820,7 +885,6 @@ pub fn make(
             let k = (0.4 + 0.6 * rng.unit()) as f32;
             p.colour = [k * 0.9, k * 0.9, k];
             p.alpha = 0.0;
-            p.full_bright = true;
             p
         }
         More::OminousSpawning => {
@@ -832,7 +896,6 @@ pub fn make(
             p.scale = ((0.2 + 0.5 * rng.unit()) * (3.0 + 2.0 * rng.unit())) as f32;
             p.max_age = 25 + rng.below(5) as i32;
             p.colour = from;
-            p.full_bright = true;
             p
         }
         More::Trail => {
@@ -852,7 +915,6 @@ pub fn make(
             p.scale = 2.6;
             p.max_age = (*duration).clamp(1, MAX_GLIDE_TICKS);
             p.colour = rgb(*color).map(|c| (c * (0.875 + 0.25 * rng.unit() as f32)).min(1.0));
-            p.full_bright = true;
             p
         }
         More::Vibration => {
@@ -875,7 +937,6 @@ pub fn make(
             };
             p.scale = 3.0;
             p.max_age = (*ticks).clamp(1, MAX_GLIDE_TICKS);
-            p.full_bright = true;
             p
         }
         More::FallingDust => {

@@ -9,7 +9,9 @@ use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
     SMOKE_LARGE,
 };
-use mako_particles::{Anim, Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
+use mako_particles::{
+    Anim, Behaviour, Growth, Particle, ParticleSystem, Rng, Setting, Sprite, make,
+};
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::play::clientbound::{Explosion, LevelParticles};
 use mako_protocol::v774::slot::FireworkExplosion;
@@ -419,9 +421,9 @@ impl Effects {
                     );
                     particle.gravity = 0.0;
                     particle.collides = false;
-                    particle.full_bright = true;
                     particle.max_age = MARKER_LIFETIME;
-                    particle.scale = 1.0 + rng.unit() as f32;
+                    // As large as the block, and as dark as its place.
+                    particle.scale = 5.0;
                     particle.sprite = sprite;
                     Some(particle)
                 }
@@ -1319,6 +1321,15 @@ fn born_slowly(vel: [f64; 3], rng: &mut Rng) -> [f64; 3] {
 /// `1.21.11-particles/01_packet_types`, 100 particles of each type, see the checklist).
 fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Particle {
     // The lifetime of the smoke family: 8, 16 or 18 over 0.2 to 1.0.
+    particle.growth = match id {
+        SMOKE | SMOKE_LARGE | CLOUD => Growth::Appear,
+        FLAME => Growth::Burn,
+        _ => Growth::None,
+    };
+    if id == FLAME {
+        particle.full_bright = false;
+        particle.kindles = true;
+    }
     let life = |rng: &mut Rng, over: f64| (over / (rng.unit() * 0.8 + 0.2)) as i32;
     match id {
         CRIT | CRIT_MAGIC => {
