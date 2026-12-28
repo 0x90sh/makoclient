@@ -1,7 +1,7 @@
 //! What a click on every block with every item sounds like, against the answers of the real
 //! 1.21.11 client (`1.21.11-click-sounds`, oracle run 52212873990). `states` holds 30 items on
-//! every state of every block, `usual` every item on the state a block usually has. Sounds of placed
-//! blocks are left out: `sound_1211` has those.
+//! every state of every block, `usual` every item on the state a block usually has, silent clicks
+//! included. Sounds of placed blocks are left out: `sound_1211` has those.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
