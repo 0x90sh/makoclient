@@ -10,6 +10,17 @@ use mako_world_v774::{Entity, World};
 use crate::v774_effects::Effects;
 use crate::v774_game::entities::EntitiesV774Client;
 
+/// The mobs `make` has something for.
+const MAKERS: [&str; 7] = [
+    "enderman",
+    "endermite",
+    "blaze",
+    "glow_squid",
+    "wither",
+    "phantom",
+    "tnt",
+];
+
 const ID_GLOW: i32 = 98;
 const ID_LARGE_SMOKE: i32 = 53;
 const ID_MYCELIUM: i32 = 55;
@@ -45,7 +56,10 @@ struct Body {
 /// server's last word.
 pub fn tick(world: &World, entities: &EntitiesV774Client, effects: &mut Effects) {
     for entity in world.entities.iter() {
-        let Some(name) = world.entity_kind_name(entity.kind) else {
+        let Some(name) = world
+            .entity_kind_name(entity.kind)
+            .filter(|name| MAKERS.contains(&name.trim_start_matches("minecraft:")))
+        else {
             continue;
         };
         let pose = entities.motions.sample(entity.id);
@@ -199,6 +213,7 @@ mod tests {
         ] {
             let ours = seen(name, 1.0);
             assert_eq!(ours.0, count, "{name}");
+            assert!(MAKERS.contains(&name), "{name}");
             for axis in 0..3 {
                 assert!((ours.1[axis] - low[axis]).abs() < near, "{name} {ours:?}");
                 assert!((ours.2[axis] - high[axis]).abs() < near, "{name} {ours:?}");
