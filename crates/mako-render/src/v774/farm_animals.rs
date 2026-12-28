@@ -119,11 +119,10 @@ fn chicken_layers(look: &Look, out: &mut Layers) {
     out.push(Layer::base(path, [64, 32]).on(BASE | own, 0.0));
 }
 
-fn chicken(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
-    if !pose.on_ground {
-        let flap = (pose.age * 0.9).sin() + 1.0;
-        rig.with("right_wing", |j| j.angles.z = flap);
-        rig.with("left_wing", |j| j.angles.z = -flap);
+fn chicken(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
+    if look.flap > 0.0 {
+        rig.with("right_wing", |j| j.angles.z = look.flap);
+        rig.with("left_wing", |j| j.angles.z = -look.flap);
     }
 }
 
