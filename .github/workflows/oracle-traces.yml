@@ -183,7 +183,7 @@ jobs:
             printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
-          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' timeout 3600 sh -c 'setxkbmap de; for d in 3 4 5 6 7 8 9; do setxkbmap -device $d de 2>/dev/null; done; xmodmap -pke | grep -E "keycode +(29|47|52) "; (while sleep 4; do setxkbmap de; for d in 3 4 5 6 7 8 9; do setxkbmap -device $d de 2>/dev/null; done; done) & (sleep 60; xmodmap -pke | grep -E "keycode +(29|47|52) "; sleep 60; xmodmap -pke | grep -E "keycode +(29|47|52) ") & exec ./gradlew "$@"' layout --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
