@@ -392,6 +392,12 @@ fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
 }
 
+/// Calm and angry ones side by side.
+#[test]
+fn angry_bees_and_wolves_stand_like_the_real_ones() -> Result {
+    check("13_angry_bees_wolves.json")
+}
+
 #[test]
 fn allays_golems_and_witches_stand_and_hold_like_the_real_ones() -> Result {
     check_kinds("1.21.11-mob-items/turned.json", |kind| {
