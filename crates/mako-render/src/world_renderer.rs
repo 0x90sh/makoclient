@@ -1715,7 +1715,6 @@ impl WorldRenderer {
         companions.clone()
     }
 
-    #[cfg(test)]
     pub fn boss_darken(&self) -> f32 {
         self.boss_darken
     }
@@ -2131,8 +2130,7 @@ impl WorldRenderer {
         self.sun_brightness = brightness.clamp(0.0, 1.0);
     }
 
-    /// The 1.21.11 boss bar world darkening, 0 to 1; terrain light is multiplied by the measured
-    /// factor for it (the wither's `darken` flag).
+    /// The 1.21.11 boss bar world darkening, 0 to 1 (the wither's `darken` flag).
     pub fn set_boss_darken(&mut self, amount: f32) {
         self.boss_darken = amount.clamp(0.0, 1.0);
     }
@@ -2146,6 +2144,7 @@ impl WorldRenderer {
             sun: self.sun_brightness,
             gamma: self.gamma,
             dimming: [self.dimming(), self.darkness[1]],
+            boss: self.boss_darken,
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
@@ -2933,7 +2932,7 @@ impl WorldRenderer {
             view_proj: relative.view_proj.to_cols_array_2d(),
             light: self.light_params(),
             extra: self.light_extra(),
-            // The fourth lane carries the boss darkening as float bits; the terrain shader reads it.
+            // The fourth lane carries the boss darkening as float bits; the light map reads it.
             origin: relative
                 .origin
                 .extend(self.boss_darken.to_bits() as i32)
