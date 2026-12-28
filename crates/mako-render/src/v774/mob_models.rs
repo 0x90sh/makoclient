@@ -4841,8 +4841,11 @@ mod tests {
         let mut mats = [Mat4::IDENTITY; MAX_PARTS];
         villager.quads_and_parts(&pose(), &mut quads, &mut mats);
         let mut layer = Vec::new();
-        villager_layer_quads(&mats, 0.02, &mut layer);
+        villager_layer_quads(&mats, 0.02, true, &mut layer);
         assert_eq!(layer.len(), 10 * 6);
+        // Without the head, its box, the hat and the brim are gone.
+        villager_layer_quads(&mats, 0.02, false, &mut layer);
+        assert_eq!(layer.len(), 7 * 6);
     }
 
     #[test]
