@@ -36,8 +36,8 @@ pub use collision::{
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, PickTarget, WeaponKind,
     attack_knocks_back, axe_disables_shield, baby_metadata, can_reach_entity, entity_hit_point,
-    entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity, pick_in_reach,
-    shield_blocks, spear_kinetic_bonus, target_bounds,
+    entity_reach_distance, evaluate_attack, grown_factor, mace_smash_bonus, pick_entity,
+    pick_in_reach, shield_blocks, spear_kinetic_bonus, target_bounds,
 };
 pub use command::sprint_change;
 pub use dig::{DigBlock, DigState, destroy_progress};

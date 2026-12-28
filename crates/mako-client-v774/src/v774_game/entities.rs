@@ -66,7 +66,7 @@ use kinds::{ById, Kind, Role};
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 pub use fishing::{Angler, rod_on_left};
 pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
-use mako_physics_v774::{CollisionWorld, baby_metadata};
+use mako_physics_v774::{CollisionWorld, baby_metadata, grown_factor};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 pub use shot_objects::{boosted_by, shot_object_cells};
 use visibility::{Body, Viewer};
@@ -811,13 +811,8 @@ fn push_shadow(
 /// recorded models and shadows of `1.21.11-model-sizes` (oracle run 52189019569).
 const SLIME_SCALE: f32 = 0.999;
 
-/// How big a phantom of the size in entity data 16 is. Its shadow stays the same.
-fn phantom_scale(size: i32) -> f32 {
-    // The server keeps the size between 0 and 64.
-    1.0 + 0.15 * size.clamp(0, 64) as f32
-}
-
-/// Whether the scale attribute makes a shadow wider too. It does for all but these.
+/// Whether the scale attribute makes a shadow wider too. It does for all but these. The size of a phantom
+/// leaves its shadow as it is.
 fn grows_shadow(name: &str) -> bool {
     !matches!(
         name,
@@ -1765,6 +1760,7 @@ impl Extent {
                 hanging::PAINTING
                     | "minecraft:slime"
                     | "minecraft:magma_cube"
+                    | "minecraft:phantom"
                     | "minecraft:pufferfish"
                     | "minecraft:armor_stand"
             );
@@ -1774,6 +1770,11 @@ impl Extent {
             low,
             high,
         }
+    }
+
+    /// Whether one that is `grown` times the usual size, with its feet at `at`, can be seen.
+    fn in_view(&self, at: Vec3, grown: f32, frustum: &Frustum) -> bool {
+        frustum.intersects_aabb(at + self.low * grown, at + self.high * grown)
     }
 }
 
@@ -2568,19 +2569,12 @@ impl EntitiesV774Client {
             (f64::from(width + height) + 1.0 / 16.0) / 3.0
         } else {
             let size = entity_size(name).map_or(0.0, |s| s.width * 2.0 + s.height);
-            let slime = match (name, entity.metadata.get(&16)) {
-                ("minecraft:slime" | "minecraft:magma_cube", Some(EntityDataValue::Int(slime))) => {
-                    (*slime).clamp(1, 127) as f32
-                }
-                ("minecraft:pufferfish", _) => match entity.metadata.get(&17) {
-                    Some(EntityDataValue::Int(2)) => 1.0,
-                    Some(EntityDataValue::Int(1)) => 0.7,
-                    _ => 0.5,
-                },
-                _ if baby_metadata(name, entity) => mako_world_v774::sizes::baby_hitbox_scale(name),
-                _ => 1.0,
+            let grown = if baby_metadata(name, entity) {
+                mako_world_v774::sizes::baby_hitbox_scale(name)
+            } else {
+                grown_factor(name, entity)
             };
-            f64::from(size * slime) / 3.0
+            f64::from(size * grown) / 3.0
         };
         self.draw_range.of(name, mean * scale)
     }
@@ -2613,8 +2607,8 @@ impl EntitiesV774Client {
         let factor = if baby_metadata(name, entity) {
             mako_world_v774::sizes::baby_hitbox_scale(name)
         } else {
-            1.0
-        };
+            grown_factor(name, entity)
+        } * self.attribute_scale(entity);
         let forward = Vec3::new(-camera.yaw.sin(), 0.0, -camera.yaw.cos());
         flame_quads(
             position,
@@ -2913,12 +2907,13 @@ impl EntitiesV774Client {
             {
                 self.draw_healing(scene, entity.id, absolute, pose.age, mesh);
             }
-            if !frustum.intersects_aabb(position + extent.low, position + extent.high) {
-                continue;
-            }
             let Some(name) = type_name() else {
                 continue;
             };
+            let grown = (grown_factor(name, entity) * self.attribute_scale(entity)).max(1.0);
+            if !extent.in_view(position, grown, &frustum) {
+                continue;
+            }
             // A spectator is not drawn for players of other game modes (spectators do not burn).
             let hidden_spectator = name == "minecraft:player"
                 && world
@@ -3209,7 +3204,7 @@ impl EntitiesV774Client {
         } else {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
-            let eye = 0.85 * kind.height(name, entity) as f32;
+            let eye = 0.85 * kind.height(name, entity) as f32 * self.attribute_scale(entity);
             let (brightness, tint) = if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
             } else {
@@ -3443,12 +3438,9 @@ impl EntitiesV774Client {
             } else {
                 (1.0, false, true, None)
             };
-        let scale = match entity.metadata.get(&16) {
-            Some(EntityDataValue::Int(size)) if model.name == "minecraft:phantom" => {
-                phantom_scale(*size)
-            }
-            _ if model.name == "minecraft:slime" => SLIME_SCALE * slime_size as f32,
-            _ if model.name == "minecraft:magma_cube" => slime_size as f32,
+        let scale = match model.name {
+            "minecraft:slime" => SLIME_SCALE * grown_factor(name, entity),
+            "minecraft:magma_cube" | "minecraft:phantom" => grown_factor(name, entity),
             _ => stand_scale,
         };
         // The `minecraft:scale` attribute grows or shrinks every living entity (the server's
@@ -4031,6 +4023,9 @@ mod tests {
     /// The recorded scales of phantoms of these sizes.
     #[test]
     fn a_phantom_grows_with_its_size() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&spawn(1, 10, 0, 0.0, 64.0, 0.0));
+        let entity = world.entities.get_mut(1).unwrap();
         for (size, scale) in [
             (0, 1.0),
             (1, 1.15),
@@ -4039,11 +4034,54 @@ mod tests {
             (16, 3.4),
             (40, 7.0),
         ] {
-            assert!((phantom_scale(size) - scale).abs() < 1e-4, "{size}");
+            entity.metadata.insert(16, EntityDataValue::Int(size));
+            let ours = grown_factor("minecraft:phantom", entity);
+            assert!((ours - scale).abs() < 1e-4, "{size}");
         }
-        assert_eq!(phantom_scale(-5), 1.0);
-        assert_eq!(phantom_scale(i32::MAX), phantom_scale(64));
         assert!(grows_shadow("minecraft:phantom") && !grows_shadow("minecraft:slime"));
+    }
+
+    /// Large ones reach into the view from beside it, and show from farther away than small ones.
+    #[test]
+    fn a_large_one_shows_at_the_edge_of_the_view_and_from_far_away() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&spawn(1, 10, 0, 0.0, 64.0, 0.0));
+        let client = EntitiesV774Client::default();
+        let range = DrawRange::new(12, 1.0);
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let sight = camera.relative_view_proj_reaching(1.0, Mat4::IDENTITY, 100.0);
+        let frustum = Frustum::from_view_proj(&sight);
+        // The feet are this far to the side of what is seen 10 blocks ahead.
+        let ahead = camera.forward() * 10.0;
+        let side = ahead.cross(Vec3::Y).normalize();
+        let edge = (0..400)
+            .map(|step| step as f32 * 0.1)
+            .find(|&out| {
+                let at = ahead + side * out;
+                !frustum.intersects_aabb(at, at)
+            })
+            .unwrap();
+        for (name, size, wide) in [
+            ("minecraft:phantom", 16, 3.4 * 1.35),
+            ("minecraft:slime", 12, 12.0 * 0.26),
+            ("minecraft:magma_cube", 12, 12.0 * 0.26),
+        ] {
+            let extent = Extent::of(name, range);
+            let at = ahead + side * (edge + wide);
+            let entity = world.entities.get_mut(1).unwrap();
+            entity.metadata.insert(16, EntityDataValue::Int(1));
+            let small = client.draw_reach(&world, world.entities.get(1).unwrap(), name);
+            assert!(!extent.in_view(at, 1.0, &frustum), "{name}");
+            let entity = world.entities.get_mut(1).unwrap();
+            entity.metadata.insert(16, EntityDataValue::Int(size));
+            let entity = world.entities.get(1).unwrap();
+            assert!(
+                extent.in_view(at, grown_factor(name, entity), &frustum),
+                "{name}"
+            );
+            assert!(client.draw_reach(&world, entity, name) > small, "{name}");
+            assert_eq!(extent.reach, None, "{name}");
+        }
     }
 
     #[test]

@@ -233,7 +233,7 @@ const LARGEST_REACH: f64 = 16.0;
 
 /// How much larger than its entry in the size table an entity says it is: slimes and magma cubes
 /// and phantoms by their size, a pufferfish by how far it is puffed up (`size_*` traces).
-fn grown_factor(name: &str, entity: &Entity) -> f32 {
+pub fn grown_factor(name: &str, entity: &Entity) -> f32 {
     let number = |index: u8, default: i32| match entity.metadata.get(&index) {
         Some(EntityDataValue::Int(value)) => *value,
         _ => default,
