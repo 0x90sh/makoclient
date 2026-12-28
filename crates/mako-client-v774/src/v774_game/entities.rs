@@ -1872,6 +1872,7 @@ impl Extent {
                     | "minecraft:slime"
                     | "minecraft:magma_cube"
                     | "minecraft:pufferfish"
+                    | "minecraft:salmon"
                     | "minecraft:armor_stand"
             );
         let (low, high) = cull_box(name);

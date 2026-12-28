@@ -243,7 +243,8 @@ pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
 const LARGEST_REACH: f64 = 16.0;
 
 /// How much larger than its entry in the size table an entity says it is: slimes and magma cubes
-/// and phantoms by their size, a pufferfish by how far it is puffed up (`size_*` traces).
+/// and phantoms by their size, a pufferfish by how far it is puffed up (`size_*` traces), a salmon by its
+/// kind (`1.21.11-shots-kinds2/salmon_sizes`, oracle run 52197354986).
 pub fn grown_factor(name: &str, entity: &Entity) -> f32 {
     let number = |index: u8, default: i32| match entity.metadata.get(&index) {
         Some(EntityDataValue::Int(value)) => *value,
@@ -256,6 +257,11 @@ pub fn grown_factor(name: &str, entity: &Entity) -> f32 {
             0 => 0.5,
             1 => 0.7,
             _ => 1.0,
+        },
+        "salmon" => match number(17, 1) {
+            ..=0 => 0.5,
+            1 => 1.0,
+            _ => 1.5,
         },
         _ => 1.0,
     }

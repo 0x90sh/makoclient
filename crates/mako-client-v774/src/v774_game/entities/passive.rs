@@ -564,7 +564,12 @@ impl EntitiesV774Client {
             on_ground: entity.on_ground,
             swim_in_water: swimming_water,
             baby,
-            scale: self.attribute_scale(entity),
+            scale: self.attribute_scale(entity)
+                * if name == "minecraft:salmon" {
+                    mako_physics_v774::grown_factor(name, entity)
+                } else {
+                    1.0
+                },
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
@@ -755,8 +760,9 @@ impl EntitiesV774Client {
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
+                // The size of a salmon leaves its shadow as it is.
                 radius: if super::grows_shadow(name) {
-                    radius * pose.scale
+                    radius * self.attribute_scale(entity)
                 } else {
                     radius
                 },

@@ -137,6 +137,7 @@ impl Kind {
                 | "minecraft:magma_cube"
                 | "minecraft:phantom"
                 | "minecraft:pufferfish"
+                | "minecraft:salmon"
         );
         let heights = (!varies).then(|| {
             let height = entity_size(name).map_or(1.8, |size| {
