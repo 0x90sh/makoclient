@@ -1,0 +1,2710 @@
+{
+ "name": "a8_anvil_name",
+ "wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:anvil"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 486,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "xp set @p 0 levels",
+  "clear @p",
+  "kill @e[type=item]"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "xp set @p 1000 levels"
+  },
+  {
+   "tick": 14,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 14,
+   "command": "clear @p"
+  },
+  {
+   "tick": 14,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with minecraft:dirt 64"
+  },
+  {
+   "tick": 17,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "text": "Mine"
+   }
+  },
+  {
+   "tick": 23,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 27,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 29,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 32,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 32,
+   "command": "clear @p"
+  },
+  {
+   "tick": 32,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 32,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 37,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 47,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 50,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 50,
+   "command": "clear @p"
+  },
+  {
+   "tick": 50,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 50,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:repair_cost=3] 1"
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 55,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 63,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 65,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 68,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 68,
+   "command": "clear @p"
+  },
+  {
+   "tick": 68,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 68,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:repair_cost=38] 1"
+  },
+  {
+   "tick": 71,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 77,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 78,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 83,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 86,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 86,
+   "command": "clear @p"
+  },
+  {
+   "tick": 86,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 86,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:repair_cost=39] 1"
+  },
+  {
+   "tick": 89,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 91,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 95,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 98,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 99,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 104,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 104,
+   "command": "clear @p"
+  },
+  {
+   "tick": 104,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 104,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:repair_cost=1000] 1"
+  },
+  {
+   "tick": 107,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 109,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 113,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 117,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 119,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 122,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 122,
+   "command": "clear @p"
+  },
+  {
+   "tick": 122,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 122,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:custom_name=\"Mine\"] 1"
+  },
+  {
+   "tick": 125,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 127,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 128,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 131,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 134,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 135,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 137,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 140,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 140,
+   "command": "clear @p"
+  },
+  {
+   "tick": 140,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 140,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:custom_name=\"Mine\"] 1"
+  },
+  {
+   "tick": 143,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 144,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 145,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 146,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 147,
+   "ui": {
+    "text": "Other"
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 154,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 155,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 156,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 157,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 160,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 160,
+   "command": "clear @p"
+  },
+  {
+   "tick": 160,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 160,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 163,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 165,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 166,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 169,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 172,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 173,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 174,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 175,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 178,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 178,
+   "command": "clear @p"
+  },
+  {
+   "tick": 178,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 178,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 181,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 182,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 183,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 184,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 185,
+   "ui": {
+    "text": "   "
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 192,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 193,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 194,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 195,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 198,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 198,
+   "command": "clear @p"
+  },
+  {
+   "tick": 198,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 198,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100] 1"
+  },
+  {
+   "tick": 198,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 9"
+  },
+  {
+   "tick": 201,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 202,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 203,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 205,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 206,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 209,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 212,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 213,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 215,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 218,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 218,
+   "command": "clear @p"
+  },
+  {
+   "tick": 218,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 218,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100,minecraft:repair_cost=1] 1"
+  },
+  {
+   "tick": 218,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 9"
+  },
+  {
+   "tick": 221,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 223,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 225,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 226,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 229,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 230,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 232,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 233,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 235,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 238,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 238,
+   "command": "clear @p"
+  },
+  {
+   "tick": 238,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 238,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100,minecraft:repair_cost=39] 1"
+  },
+  {
+   "tick": 238,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 9"
+  },
+  {
+   "tick": 241,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 242,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 243,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 245,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 246,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 253,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 254,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 255,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 258,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 258,
+   "command": "clear @p"
+  },
+  {
+   "tick": 258,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 258,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100,minecraft:repair_cost=38] 1"
+  },
+  {
+   "tick": 258,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 9"
+  },
+  {
+   "tick": 261,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 262,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 263,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 265,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 266,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 269,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 270,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 272,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 273,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 275,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 278,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 278,
+   "command": "clear @p"
+  },
+  {
+   "tick": 278,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 278,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 278,
+   "command": "item replace entity @p container.10 with minecraft:enchanted_book[minecraft:stored_enchantments={\"minecraft:sharpness\":1}] 1"
+  },
+  {
+   "tick": 281,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 282,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 283,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 285,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 286,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 289,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 290,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 292,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 293,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 294,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 295,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 298,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 298,
+   "command": "clear @p"
+  },
+  {
+   "tick": 298,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 298,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 298,
+   "command": "item replace entity @p container.10 with minecraft:enchanted_book[minecraft:stored_enchantments={\"minecraft:protection\":1}] 1"
+  },
+  {
+   "tick": 301,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 302,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 303,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 305,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 306,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 309,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 310,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 312,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 313,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 314,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 315,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 318,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 318,
+   "command": "clear @p"
+  },
+  {
+   "tick": 318,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 318,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 318,
+   "command": "item replace entity @p container.10 with minecraft:dirt 1"
+  },
+  {
+   "tick": 321,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 322,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 323,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 325,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 326,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 329,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 330,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 332,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 333,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 334,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 335,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 338,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 338,
+   "command": "clear @p"
+  },
+  {
+   "tick": 338,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 338,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:custom_name=\"Mine\"] 1"
+  },
+  {
+   "tick": 338,
+   "command": "item replace entity @p container.10 with minecraft:enchanted_book[minecraft:stored_enchantments={\"minecraft:sharpness\":1}] 1"
+  },
+  {
+   "tick": 341,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 342,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 343,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 344,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 345,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 346,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 349,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 350,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 352,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 353,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 354,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 355,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 358,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 358,
+   "command": "clear @p"
+  },
+  {
+   "tick": 358,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 358,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=20,minecraft:custom_name=\"Mine\"] 1"
+  },
+  {
+   "tick": 358,
+   "command": "item replace entity @p container.10 with minecraft:iron_sword[minecraft:custom_name=\"Theirs\"] 1"
+  },
+  {
+   "tick": 361,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 362,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 363,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 364,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 367,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 368,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 370,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 371,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 372,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 373,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 376,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 376,
+   "command": "clear @p"
+  },
+  {
+   "tick": 376,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 376,
+   "command": "item replace entity @p container.9 with minecraft:name_tag 5"
+  },
+  {
+   "tick": 379,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 380,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 381,
+   "ui": {
+    "text": "Tag"
+   }
+  },
+  {
+   "tick": 385,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 386,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 388,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 389,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 390,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 391,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 394,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 394,
+   "command": "clear @p"
+  },
+  {
+   "tick": 394,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 394,
+   "command": "item replace entity @p container.9 with minecraft:enchanted_book[minecraft:stored_enchantments={\"minecraft:sharpness\":3}] 1"
+  },
+  {
+   "tick": 397,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 398,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 399,
+   "ui": {
+    "text": "Tag"
+   }
+  },
+  {
+   "tick": 403,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 404,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 406,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 407,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 408,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 409,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 412,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 412,
+   "command": "xp set @p 1 levels"
+  },
+  {
+   "tick": 412,
+   "command": "clear @p"
+  },
+  {
+   "tick": 412,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 412,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 415,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 416,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 417,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 421,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 422,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 424,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 425,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 426,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 427,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 430,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 430,
+   "command": "xp set @p 0 levels"
+  },
+  {
+   "tick": 430,
+   "command": "clear @p"
+  },
+  {
+   "tick": 430,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 430,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 433,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 434,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 435,
+   "ui": {
+    "text": "X"
+   }
+  },
+  {
+   "tick": 439,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 440,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 442,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 443,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 444,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 445,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 448,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 448,
+   "command": "xp set @p 2 levels"
+  },
+  {
+   "tick": 448,
+   "command": "clear @p"
+  },
+  {
+   "tick": 448,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 448,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100] 1"
+  },
+  {
+   "tick": 448,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 9"
+  },
+  {
+   "tick": 451,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 452,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 453,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 454,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 457,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 458,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 460,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 461,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 462,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 463,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 466,
+   "command": "setblock 0 4 2 minecraft:anvil"
+  },
+  {
+   "tick": 466,
+   "command": "xp set @p 1 levels"
+  },
+  {
+   "tick": 466,
+   "command": "clear @p"
+  },
+  {
+   "tick": 466,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 466,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100] 1"
+  },
+  {
+   "tick": 466,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 9"
+  },
+  {
+   "tick": 469,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 470,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 471,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 472,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 475,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 476,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 478,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 479,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 480,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 481,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 490,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}
