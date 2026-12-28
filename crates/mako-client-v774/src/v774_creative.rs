@@ -884,9 +884,11 @@ impl Creative {
         }
         let held = !inventory.cursor.is_empty();
         let pressed_with_item = self.pointer.dragging();
-        let ops = self
+        let mut ops = self
             .pointer
             .release(inventory, Layout::Player, slot, button, shift);
+        // What is no slot of the player's is handled below; the bare panel does nothing here.
+        ops.retain(|op| op.slot != NO_SLOT);
         if !ops.is_empty() {
             return self.run_all(ops, inventory, items);
         }

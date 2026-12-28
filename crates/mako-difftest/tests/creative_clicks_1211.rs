@@ -44,6 +44,10 @@ const ALONE: &str = "110_right_outside_every_tab";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
 /// Stacks with a `max_stack_size` of their own.
 const BIG_SET: &str = "1.21.11-creative-big-stacks";
+
+/// Presses and releases on the bare panel between the slots and beside the window, with every mouse
+/// button, in the player's own inventory and in creative.
+const PANEL_SET: &str = "1.21.11-panel-clicks";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -456,10 +460,13 @@ impl Player<'_> {
             return Ok(out);
         }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
-        let point = (
-            left + ui["x"].as_f64().ok_or("x")? as f32,
-            top + ui["y"].as_f64().ok_or("y")? as f32,
-        );
+        let point = match ui["slot"].as_i64() {
+            Some(slot) => slot_point(slot).ok_or("no such slot")?,
+            None => (
+                left + ui["x"].as_f64().ok_or("x")? as f32,
+                top + ui["y"].as_f64().ok_or("y")? as f32,
+            ),
+        };
         let hover = inventory_slot_at(point, SIZE.0, SIZE.1).unwrap_or_else(|| {
             let inside = point.0 >= left && point.0 < left + 176.0 && point.1 >= top;
             if inside && point.1 < top + 166.0 {
@@ -535,6 +542,15 @@ impl Player<'_> {
     }
 }
 
+/// A point on a slot of the player's own menu.
+fn slot_point(slot: i64) -> Option<(f32, f32)> {
+    let (left, top) = inventory_origin(SIZE.0, SIZE.1);
+    let points = (0..166).flat_map(|y| (0..176).map(move |x| (left + x as f32, top + y as f32)));
+    points
+        .into_iter()
+        .find(|&point| inventory_slot_at(point, SIZE.0, SIZE.1).map(i64::from) == Some(slot))
+}
+
 #[test]
 fn creative_clicks_and_keys_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(SET)?;
@@ -553,6 +569,13 @@ fn bundle_selection_and_clicks_match_the_real_client() -> Result {
 fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(BIG_SET)?;
     assert!(scenarios == 10 && packets > 200, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
+fn clicks_on_bare_panel_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(PANEL_SET)?;
+    assert!(scenarios == 3 && packets > 50, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -647,7 +670,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             push(&mut ours, writes);
                         }
                     }
-                    "recv_container_set_content" if set == BIG_SET => {
+                    "recv_container_set_content" if set == BIG_SET || set == PANEL_SET => {
                         let packet =
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_content(&packet, player.items);

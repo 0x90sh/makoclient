@@ -222,7 +222,9 @@ impl MenuPointer {
                 mode: MODE_QUICK_CRAFT,
                 drag: Some(self.drag_slots.clone()),
             });
-        } else if !inventory.cursor.is_empty() && slot != NO_SLOT {
+        } else if !inventory.cursor.is_empty() {
+            // On the bare panel too, where the click names [`NO_SLOT`] and changes nothing
+            // (`1.21.11-panel-clicks`).
             let quick = slot != OUTSIDE && shift;
             if quick {
                 self.remember_quick_moved(inventory, layout, slot);

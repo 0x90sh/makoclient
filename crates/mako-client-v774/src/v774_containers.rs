@@ -1596,7 +1596,7 @@ impl ContainerScreen {
         input: BoundInput,
         button: i8,
     ) -> Option<ContainerClick> {
-        if self.extra_held.take() != Some(button) || hover == NO_SLOT {
+        if self.extra_held.take() != Some(button) {
             return None;
         }
         let op = ClickOp {
@@ -2872,7 +2872,7 @@ impl ContainerScreen {
         let slot = match slot_at(kind, &frame, local) {
             Some(menu) => menu as i16,
             None if outside => OUTSIDE,
-            None => return out,
+            None => NO_SLOT,
         };
         if kind == MenuKind::Crafter
             && (0..9).contains(&slot)
