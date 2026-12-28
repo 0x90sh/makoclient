@@ -1204,17 +1204,37 @@ pub fn dragon_head_quads(
     }
 }
 
+/// A box whose top and side strips meet the front at its edges in the texture. Measured on the icon
+/// and the worn head of the real client (oracle runs 52142511949 and 52153611156).
+fn head_box(min: [f32; 3], u: f32, w: f32) -> Vec<ShapeQuad> {
+    let mut quads = model_box(min, u, 0.0, w, 8.0, 8.0);
+    for quad in &mut quads {
+        let axis = match quad.direction {
+            UP => 1,
+            WEST | EAST => 0,
+            _ => continue,
+        };
+        let ends = quad.uvs.map(|uv| uv[axis]);
+        let sum = ends.iter().copied().fold(f32::MAX, f32::min)
+            + ends.iter().copied().fold(f32::MIN, f32::max);
+        for uv in &mut quad.uvs {
+            uv[axis] = sum - uv[axis];
+        }
+    }
+    quads
+}
+
 /// The faces of a skull's model in the head frame (y up, front at plus z, a block's 16 pixels),
 /// not turned: the box, the piglin's parts and the hat layer. A head worn in the head slot of a
 /// mob or armor stand is drawn from these (`player_head_quads` and the block pass turn them).
 pub fn worn_skull_quads(skull: Skull, hat: bool) -> Vec<ShapeQuad> {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
-    let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
+    let mut quads = head_box([x, 0.0, 4.0], 0.0, width);
     if skull.wide {
         quads.extend(piglin_parts());
     }
     if hat {
-        let mut layer = model_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
+        let mut layer = head_box([4.0, 0.0, 4.0], 32.0, 8.0);
         for quad in &mut layer {
             quad.corners = quad.corners.map(|c| {
                 [
@@ -2179,5 +2199,24 @@ mod tests {
         };
         assert!(width(hat) > width(head) && width(hat) < width(head) + 1.0);
         assert!(hat.iter().all(|q| q.uvs.iter().all(|uv| uv[0] >= 32.0)));
+    }
+
+    #[test]
+    fn a_heads_sides_and_top_meet_its_face_in_the_texture() {
+        let skull = skull_of("player_head").unwrap();
+        for quad in worn_skull_quads(skull, false) {
+            let beside = match quad.direction {
+                UP => [None, Some(8.0)],
+                WEST => [Some(8.0), None],
+                EAST => [Some(16.0), None],
+                _ => continue,
+            };
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                let front = corner[2] == 12.0;
+                for (at, edge) in uv.into_iter().zip(beside) {
+                    assert!(edge.is_none_or(|edge| (at == edge) == front), "{quad:?}");
+                }
+            }
+        }
     }
 }

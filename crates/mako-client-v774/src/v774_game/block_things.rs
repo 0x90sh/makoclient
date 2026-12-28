@@ -19,8 +19,8 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
-use super::lids;
 use super::near::{Kind, NearBlocks};
+use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
 /// The jar's pottery patterns, in the order of their tiles in the pot cell (tile 0 is the plain
@@ -118,7 +118,7 @@ const PYRAMID: [&str; 5] = [
 ];
 
 pub fn start() -> u16 {
-    lids::lid_end()
+    Area::BlockThings.start()
 }
 
 /// Where the players are whose nearness opens an enchanting table's book (a spectator does
@@ -143,14 +143,24 @@ pub fn is_drawn(short_name: &str) -> bool {
         )
 }
 
-/// The blocks a real client makes a block entity for without being told, which this module or
-/// its beam needs to find.
+/// The blocks a real client makes a block entity for without being told, which this module, its
+/// beam, the heads or the banners need to find.
 pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
-            registry
-                .short_name(state)
-                .is_some_and(|name| is_drawn(name) || matches!(name, "beacon" | "end_gateway"))
+            registry.short_name(state).is_some_and(|name| {
+                is_drawn(name)
+                    || name.ends_with("_banner")
+                    || matches!(
+                        name,
+                        "beacon"
+                            | "end_gateway"
+                            | "player_head"
+                            | "player_wall_head"
+                            | "dragon_head"
+                            | "dragon_wall_head"
+                    )
+            })
         })
         .collect()
 }
@@ -930,6 +940,33 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Our own server lists no block entities, and a real one tells them a packet later.
+    #[test]
+    fn heads_and_banners_are_known_when_they_are_placed() {
+        let names = [
+            "air",
+            "player_head",
+            "player_wall_head",
+            "dragon_head",
+            "dragon_wall_head",
+            "red_banner",
+            "white_wall_banner",
+            "zombie_head",
+        ];
+        let blocks: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                format!(r#""minecraft:{name}":{{"states":[{{"id":{id},"default":true}}]}}"#)
+            })
+            .collect();
+        let report = format!("{{{}}}", blocks.join(","));
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let mut tracked: Vec<_> = tracked_states(&registry).into_iter().collect();
+        tracked.sort_unstable();
+        assert_eq!(tracked, [1, 2, 3, 4, 5, 6]);
+    }
 
     #[test]
     fn waxed_statues_look_like_the_others() {

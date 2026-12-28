@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use mako_client::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_physics_v774::{
@@ -23,9 +24,15 @@ use mako_world_v774::{
 };
 use serde_json::{Value, json};
 
+mod game_blocks;
+use game_blocks::game;
+
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-digging";
+/// Many kinds of blocks from the first tick to the last, each with a tool, an effect, in water or in
+/// the air.
+const BLOCK_SET: &str = "1.21.11-dig-blocks";
 const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraft-1-21-11.md)";
 const TICK_SECONDS: f32 = 0.05;
 const ABILITY_INVULNERABLE: i8 = 1 << 0;
@@ -50,8 +57,8 @@ const EFFECT_CONDUIT_POWER: i32 = 2;
 const WIRE_DELAY: usize = 1;
 const ENCH_EFFICIENCY: i32 = 0;
 
-fn dir(kind: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+fn dir(kind: &str, set: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -140,9 +147,27 @@ fn item_registry() -> Result<ItemRegistry> {
         "minecraft:wooden_shovel".to_string(),
         tool_component("shovel", "incorrect_for_wooden_tool", 2.0),
     );
+    for (kind, name) in [("axe", "diamond_axe"), ("hoe", "diamond_hoe")] {
+        report.insert(
+            format!("minecraft:{name}"),
+            tool_component(kind, "incorrect_for_diamond_tool", 8.0),
+        );
+    }
+    // Speeds from the Minecraft Wiki, pages "Sword" and "Shears".
     report.insert(
         "minecraft:diamond_sword".to_string(),
-        json!({"components": {}}),
+        json!({"components": {"minecraft:tool": {"rules": [
+            {"blocks": "minecraft:cobweb", "correct_for_drops": true, "speed": 15.0},
+            {"blocks": "#minecraft:sword_efficient", "speed": 1.5},
+        ]}}}),
+    );
+    report.insert(
+        "minecraft:shears".to_string(),
+        json!({"components": {"minecraft:tool": {"rules": [
+            {"blocks": "minecraft:cobweb", "correct_for_drops": true, "speed": 15.0},
+            {"blocks": "#minecraft:leaves", "speed": 15.0},
+            {"blocks": "#minecraft:wool", "speed": 5.0},
+        ]}}}),
     );
     Ok(ItemRegistry::from_items_report(
         Value::Object(report).to_string().as_bytes(),
@@ -188,12 +213,15 @@ fn air_column(dimension: Dimension) -> Column {
 
 struct OracleWorld {
     world: World,
-    registry: BlockRegistry,
+    registry: Arc<BlockRegistry>,
 }
 
 impl OracleWorld {
-    fn from_scenario(scenario: &Value, items: &ItemRegistry) -> Result<Self> {
-        let registry = block_registry()?;
+    fn from_scenario(
+        scenario: &Value,
+        registry: Arc<BlockRegistry>,
+        items: &ItemRegistry,
+    ) -> Result<Self> {
         let mut world = World::new(Dimension::OVERWORLD);
         world.registries = item_lookups(items)?;
         for x in -8..=8 {
@@ -1076,10 +1104,10 @@ fn apply_server_breaks(out: &[Outgoing], immediate: Option<BlockPos>, world: &mu
     }
 }
 
-fn replay(path: &Path) -> Result<Vec<String>> {
+fn replay(set: &str, path: &Path, registry: &Arc<BlockRegistry>) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
-    let trace_path = dir("traces").join(format!("{name}.json"));
+    let trace_path = dir("traces", set).join(format!("{name}.json"));
     let trace: Value = serde_json::from_str(
         &fs::read_to_string(&trace_path)
             .map_err(|e| format!("missing trace {} ({e}); {TRACE_HINT}", trace_path.display()))?,
@@ -1087,7 +1115,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let items = item_registry()?;
-    let mut world = OracleWorld::from_scenario(&scenario, &items)?;
+    let mut world = OracleWorld::from_scenario(&scenario, registry.clone(), &items)?;
     fill_inventory(&mut world.world, &scenario, &items)?;
 
     let creative = scenario["creative"].as_bool().unwrap_or(false);
@@ -1112,6 +1140,16 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     for pos in scenario["probe"].as_array().into_iter().flatten() {
         let pos = pos.as_array().ok_or("probe position")?;
         probe_positions.push([int(&pos[0])?, int(&pos[1])?, int(&pos[2])?]);
+    }
+    // Blocks that can hold water take it from their neighbours in the real world.
+    if set == BLOCK_SET
+        && let Some(states) = recorded.first().and_then(|t| t["probe"].as_array())
+    {
+        for (&[x, y, z], state) in probe_positions.iter().zip(states) {
+            let state = state.as_str().ok_or("probe state")?;
+            let state = registry.state_by_name(state).ok_or(state)?;
+            world.world.set_block(x, y, z, state);
+        }
     }
     let sequence_base = sequence_base(&trace)?;
     let wire_server = scenario["received_wire"].as_bool().unwrap_or(false);
@@ -1163,7 +1201,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                 let collider = world.collider();
                 local.advance(TICK_SECONDS, step.input, &collider, &mut out);
             }
-            if wire_server {
+            if wire_server || set == BLOCK_SET {
                 local.commit_predicted_placements(&mut world.world);
             } else {
                 local.take_predicted_placement_count();
@@ -1194,8 +1232,8 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     Ok(Vec::new())
 }
 
-fn scenario_paths() -> Result<Vec<PathBuf>> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir("scenarios"))?
+fn scenario_paths(set: &str) -> Result<Vec<PathBuf>> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir("scenarios", set))?
         .map(|e| e.map(|e| e.path()))
         .collect::<std::io::Result<_>>()?;
     paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
@@ -1203,18 +1241,23 @@ fn scenario_paths() -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-#[test]
-fn digging_matches_vanilla_1_21_11_tick_for_tick() -> Result {
-    let paths = scenario_paths()?
+fn check(set: &str, registry: BlockRegistry) -> Result {
+    let registry = Arc::new(registry);
+    let paths = scenario_paths(set)?
         .into_iter()
         .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
         .collect::<Vec<_>>();
     if paths.is_empty() {
-        return Err(format!("{} has no behavior scenarios", dir("scenarios").display()).into());
+        return Err(format!(
+            "{} has no behavior scenarios",
+            dir("scenarios", set).display()
+        )
+        .into());
     }
     let mut failures = Vec::new();
     for path in paths {
-        failures.extend(replay(&path).map_err(|e| format!("{}: {e}", path.display()))?);
+        failures
+            .extend(replay(set, &path, &registry).map_err(|e| format!("{}: {e}", path.display()))?);
     }
     assert!(
         failures.is_empty(),
@@ -1222,4 +1265,14 @@ fn digging_matches_vanilla_1_21_11_tick_for_tick() -> Result {
         failures.join("\n")
     );
     Ok(())
+}
+
+#[test]
+fn digging_matches_vanilla_1_21_11_tick_for_tick() -> Result {
+    check(SET, block_registry()?)
+}
+
+#[test]
+fn many_kinds_of_blocks_break_like_in_vanilla_1_21_11() -> Result {
+    check(BLOCK_SET, game()?.registry)
 }

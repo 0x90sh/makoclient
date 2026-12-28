@@ -43,7 +43,8 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
     AttributeInstance, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool,
-    World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
+    registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -693,6 +694,8 @@ pub struct LocalPlayer {
     /// The hotbar slot the server last heard about. A tick starts by telling it a new one, so a
     /// number key, handled inside a tick, is told one tick later (`1.21.11-held-key`).
     sent_slot: i16,
+    /// The slot whose name is shown: the one selected when the tick began.
+    named_slot: i16,
     /// The ticks the HUD has not counted yet.
     hud_ticks: u32,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
@@ -1710,6 +1713,7 @@ impl LocalPlayer {
             held_use: HeldUse::default(),
             held_attack: HeldAttack::default(),
             sent_slot: 0,
+            named_slot: 0,
             hud_ticks: 0,
             held: Slot::empty(),
             dig_tool: Slot::empty(),
@@ -2630,7 +2634,7 @@ impl LocalPlayer {
     /// The slot whose item the name above the hotbar is of: a key's change reaches it one tick
     /// after the hotbar (`1.21.11-shots-held-name`).
     pub fn named_slot(&self) -> i16 {
-        self.sent_slot
+        self.named_slot
     }
 
     /// The ticks run since the last call.
@@ -4130,6 +4134,7 @@ impl LocalPlayer {
     pub fn settle_slot(&mut self, slot: i16) {
         self.select_slot(slot);
         self.sent_slot = self.selected_slot();
+        self.named_slot = self.sent_slot;
     }
 
     /// Puts the held-slot packet at `at` in `out` when the server does not know the selection:
@@ -4216,13 +4221,11 @@ impl LocalPlayer {
                 .dig_world()
                 .and_then(|view| {
                     let state = view.world.block(at[0], at[1], at[2])?;
-                    let info = view.registry.state(state)?;
-                    // A waterlogged block leaves its water behind.
-                    info.properties
-                        .iter()
-                        .any(|(name, value)| {
-                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
-                        })
+                    let name = &view.registry.block(state)?.short_name;
+                    let properties = &view.registry.state(state)?.properties;
+                    // Kelp, seagrass and waterlogged blocks leave their water behind
+                    // (`1.21.11-dig-wet`).
+                    holds_water(name, properties)
                         .then(|| view.registry.default_state("water"))
                         .flatten()
                 })
@@ -4284,6 +4287,7 @@ impl LocalPlayer {
         // A change made by the wheel, by a key in the last tick or by the server goes out here, at
         // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
         self.send_selected_before(out.len(), out);
+        self.named_slot = self.sent_slot;
         self.handle_keys(world, moving, out);
         self.stop_changed_use();
         let held_ticks = self.item_user.use_ticks();
@@ -6760,6 +6764,47 @@ mod tests {
             shown[92..=100],
             [230, 204, 179, 153, 128, 102, 76, 51, 0].map(|alpha| (alpha > 0).then_some(alpha))
         );
+    }
+
+    /// Oracle run 52162028973 (`1.21.11-shots-held-name-click`): a click in the tick of the slot key
+    /// tells the server the slot a tick sooner, but the name comes when it does without the click.
+    #[test]
+    fn a_click_does_not_bring_the_held_name_sooner() {
+        for (key, click, told, named) in [
+            (true, None, 1, 1),
+            (true, Some(Key::Use), 0, 1),
+            (false, None, 0, 0),
+            (false, Some(Key::Use), 0, 0),
+        ] {
+            let (mut local, _) = joined();
+            local.player.pitch = 90.0;
+            let mut out = Vec::new();
+            local.advance(0.05, Input::default(), &world(), &mut out);
+            if key {
+                local.press(Key::Hotbar(3));
+            } else {
+                local.select_slot(3);
+            }
+            let clicked = click.is_some();
+            if let Some(click) = click {
+                local.press(click);
+            }
+            let (mut told_at, mut named_at) = (None, None);
+            for tick in 0..4 {
+                out.clear();
+                local.advance(0.05, Input::default(), &world(), &mut out);
+                let tells = out.iter().any(|packet| {
+                    matches!(packet, Outgoing::Interact(InteractionPacket::HeldSlot(_)))
+                });
+                told_at = told_at.or(tells.then_some(tick));
+                named_at = named_at.or((local.named_slot() == 3).then_some(tick));
+            }
+            assert_eq!(
+                (told_at, named_at),
+                (Some(told), Some(named)),
+                "{key} {clicked}"
+            );
+        }
     }
 
     /// `1.21.11-wheel`: a wheel turn is told at the start of the next tick, before what the tick

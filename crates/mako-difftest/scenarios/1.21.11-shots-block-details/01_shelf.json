@@ -1,0 +1,200 @@
+{
+ "name": "bd_shelf",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    8
+   ],
+   "to": [
+    10,
+    9,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "setblock -6 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:apple\"},{Slot:1b,id:\"minecraft:diamond_pickaxe\"},{Slot:2b,id:\"minecraft:stone\"}]}",
+    "setblock -3 5 7 minecraft:crimson_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:diamond_sword\"},{Slot:1b,id:\"minecraft:chest\"},{Slot:2b,id:\"minecraft:shield\"}]}",
+    "setblock 0 5 7 minecraft:bamboo_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:oak_sapling\"},{Slot:1b,id:\"minecraft:oak_stairs\"},{Slot:2b,id:\"minecraft:player_head\"}]}",
+    "setblock 4 5 7 minecraft:oak_shelf[facing=west]{Items:[{Slot:0b,id:\"minecraft:apple\"},{Slot:2b,id:\"minecraft:stone\"}]}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -5.5 4 5.0 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -4.0 4 5.4 42.0 2.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -2.5 4 5.0 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p -1.0 4 5.4 42.0 2.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p 0.5 4 5.0 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p 2.0 4 5.4 42.0 2.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 2.2 4 7.5 -90.0 2.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf0",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf0_side",
+   "yaw": 42.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf1",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf1_side",
+   "yaw": 42.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf2",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf2_side",
+   "yaw": 42.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "shelf_west",
+   "yaw": -90.0,
+   "pitch": 2.0
+  }
+ ]
+}
