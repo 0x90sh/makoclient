@@ -3,6 +3,7 @@
 //! ominous item spawner. What flies does so between server updates
 //! ([`mako_physics_v774::Shot`]).
 
+use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 
 use glam::{DVec3, Mat4, Vec3};
@@ -16,7 +17,8 @@ use mako_world_v774::{Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
 use super::dropped::stack_of;
-use super::{EntitiesV774Client, EntityScene};
+use super::{EntitiesV774Client, EntityScene, item_look};
+use crate::v774_game::sheet::Area;
 use crate::v774_shot_trails::Trail;
 
 const MAX_CATCH_UP_TICKS: u32 = 10;
@@ -57,15 +59,15 @@ const SPIT: Place = place(0, [64, 96], models::SMALL_TEX_SIZE);
 const FANGS: Place = place(1, [0, 0], models::SMALL_TEX_SIZE);
 const DRAGON_FIREBALL: Place = place(1, [64, 0], models::DRAGON_FIREBALL_TEX_SIZE);
 const BOBBER: Place = place(1, [80, 0], fishing::BOBBER_TEX_SIZE);
-const CELLS: u16 = 2;
+pub const CELLS: u16 = 2;
 
 const fn place(cell: u16, at: [u32; 2], size: [u32; 2]) -> Place {
     Place { cell, at, size }
 }
 
-/// The cells of these textures, right below the dragon's.
-fn first_cell() -> u16 {
-    super::dragon_slot() - CELLS
+/// The first cell of these textures.
+pub fn first_cell() -> u16 {
+    Area::ShotObjects.start()
 }
 
 /// The cells with every texture of these objects, as (cell, size, texels). `load` reads one of a
@@ -135,7 +137,7 @@ pub struct ShotObjects {
 }
 
 /// The item an object of type `kind` is drawn as: the one the server names or the default one.
-pub fn item<'a>(world: &'a World, entity: &Entity, kind: &str) -> Option<&'a str> {
+pub fn item<'a>(world: &'a World, entity: &Entity, kind: &str) -> Option<Cow<'a, str>> {
     let default = match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "fireball" | "small_fireball" => "minecraft:fire_charge",
         "eye_of_ender" => "minecraft:ender_eye",
@@ -144,10 +146,10 @@ pub fn item<'a>(world: &'a World, entity: &Entity, kind: &str) -> Option<&'a str
         _ => return None,
     };
     if let Some(stack) = stack_of(entity).filter(|stack| !stack.is_empty()) {
-        return world.item_name(stack.item_id);
+        return item_look(world, stack);
     }
     let id = world.registries.item_id(default)?;
-    world.item_name(i32::try_from(id).ok()?)
+    world.item_name(i32::try_from(id).ok()?).map(Cow::Borrowed)
 }
 
 /// What a shot leaves in the tick it just ran. `start` is its place and speed before it.
@@ -485,7 +487,7 @@ impl EntitiesV774Client {
     ) {
         if let Some(item) = item(world, entity, name) {
             self.dropped
-                .draw_display_item(item, GROUND, pose, brightness, mesh);
+                .draw_display_item(&item, GROUND, pose, brightness, mesh);
             if stack_of(entity).is_some_and(|s| crate::v774_hud::glints(s, &world.registries)) {
                 self.dropped.draw_glint(mesh);
             }

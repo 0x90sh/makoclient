@@ -10,20 +10,21 @@ use mako_world_v774::entities::Entity;
 use mako_world_v774::sizes::entity_size;
 
 use super::{DRAGON, END_CRYSTAL, EntitiesV774Client, EntityScene};
+use crate::v774_game::sheet::Area;
 
 /// Entity data index of the block the beam goes to.
 const BEAM_TARGET: u8 = 8;
 /// Entity data index of whether the base plate is drawn; it is when the server says nothing.
 const SHOW_BOTTOM: u8 = 9;
 
-/// The texture cell of the crystal, the first after the armour trims.
+/// The texture cell of the crystal.
 pub fn crystal_slot() -> u16 {
-    super::trims::trim_start() + super::trims::TRIM_SLOTS as u16
+    Area::Crystal.start()
 }
 
 /// The texture cell of the beam.
 pub fn beam_slot() -> u16 {
-    crystal_slot() + 1
+    Area::Beam.start()
 }
 
 /// The crystal's textures as the sheet takes them: (cell, jar path, size).

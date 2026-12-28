@@ -112,8 +112,10 @@ impl HeadKind {
 }
 
 /// Whether an item in the head slot is drawn as a flat or block item: not a skull and not a
-/// helmet (those wear armour textures).
-pub fn is_item_head(name: &str) -> bool {
+/// helmet (those wear armour textures). `look` is the item's name with or without what
+/// [`crate::v774_hand::coloured`] puts behind it.
+pub fn is_item_head(look: &str) -> bool {
+    let name = look.split('|').next().unwrap_or(look);
     HeadKind::of_item(name).is_none() && !name.ends_with("_helmet")
 }
 
@@ -263,6 +265,22 @@ mod tests {
         heads.draw(kind, Mat4::IDENTITY, 0, [64, 64], 1.0, false, &mut mesh);
         assert_eq!(mesh.quad_count(), heads.quads.len());
         heads.quads
+    }
+
+    /// Helmets are drawn as armour, whatever the look name says about them; they must not take a cell
+    /// from the held items.
+    #[test]
+    fn a_trimmed_or_dyed_helmet_is_no_item_on_the_head() {
+        for name in [
+            "minecraft:iron_helmet",
+            "minecraft:iron_helmet|trim:minecraft:quartz",
+            "minecraft:leather_helmet|tint:0000ff",
+            "minecraft:leather_helmet|trim:minecraft:quartz|tint:0000ff",
+            "minecraft:player_head",
+        ] {
+            assert!(!is_item_head(name), "{name}");
+        }
+        assert!(is_item_head("minecraft:carved_pumpkin"));
     }
 
     #[test]

@@ -8,8 +8,7 @@
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::v774::ArmourPiece;
 
-use super::dropped::ITEM_RING_SLOTS;
-use super::dropped::item_ring_start;
+use crate::v774_game::sheet::Area;
 
 /// Materials with a `humanoid` texture, in texture-cell order.
 const MATERIALS: [&str; 8] = [
@@ -34,7 +33,7 @@ const LEGGINGS_CELLS: u16 = MATERIALS.len() as u16 - 1;
 pub const ARMOUR_CELLS: u16 = OUTER_CELLS + LEGGINGS_CELLS + 2;
 
 pub fn armour_start() -> u16 {
-    item_ring_start() + ITEM_RING_SLOTS as u16
+    Area::Armour.start()
 }
 
 /// The jar paths of every armour texture and their cells, for the texture plan.

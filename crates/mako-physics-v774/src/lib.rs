@@ -7,6 +7,7 @@ pub mod collision;
 pub mod combat;
 pub mod command;
 pub mod dig;
+mod dig_table;
 pub mod entity_use;
 pub mod falling;
 pub mod hurt;

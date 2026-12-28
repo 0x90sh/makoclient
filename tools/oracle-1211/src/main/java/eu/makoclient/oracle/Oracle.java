@@ -370,6 +370,13 @@ public final class Oracle {
 			int[] size = scenario != null && scenario.window != null ? scenario.window : new int[] {854, 480};
 			if (mc.getWindow().getScreenWidth() != size[0] || mc.getWindow().getScreenHeight() != size[1]) {
 				mc.getWindow().setWindowed(size[0], size[1]);
+			} else if (scenario != null && scenario.options.containsKey("guiScale")) {
+				// The option takes only what the window holds, so a larger window has to be there first.
+				int wanted = (int) Math.round(scenario.options.get("guiScale"));
+				if (mc.options.guiScale().get() != wanted) {
+					mc.options.guiScale().set(wanted);
+					log("option guiScale = " + wanted + " in a " + size[0] + "x" + size[1] + " window (now " + mc.options.guiScale().get() + ")");
+				}
 			}
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
@@ -671,6 +678,25 @@ public final class Oracle {
 	}
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
+	/** Puts these lines into options.txt and lets the client read the file and lay its window out again. */
+	private void loadOptions(Minecraft mc, List<String> lines) {
+		mc.options.save();
+		java.nio.file.Path file = mc.gameDirectory.toPath().resolve("options.txt");
+		try {
+			List<String> kept = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
+			for (String line : lines) {
+				String key = line.substring(0, line.indexOf(':') + 1);
+				kept.removeIf(old -> old.startsWith(key));
+				kept.add(line);
+			}
+			Files.write(file, kept, StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write options.txt", e);
+		}
+		mc.options.load();
+		mc.resizeDisplay();
+	}
+
 	private void applyOptions(Minecraft mc, Scenario target) {
 		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
 				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
@@ -1028,6 +1054,9 @@ public final class Oracle {
 		if (scenario.optionsFile) {
 			mc.options.save();
 			state.put("options", optionLines(mc));
+			state.put("gui_scale", (double) mc.getWindow().getGuiScale());
+			state.put("gui_size", new int[] {mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()});
+			state.put("gui_auto", mc.getWindow().calculateScale(0, mc.isEnforceUnicode()));
 		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
@@ -1799,6 +1828,9 @@ public final class Oracle {
 				Scenario.Cooldown cooldown = event.cooldown;
 				server.execute(() -> serverPlayer(mc).getCooldowns()
 						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
+			}
+			if (!event.loadOptions.isEmpty()) {
+				loadOptions(mc, event.loadOptions);
 			}
 			if (event.command != null) {
 				String command = event.command;
