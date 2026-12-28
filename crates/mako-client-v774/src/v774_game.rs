@@ -38,6 +38,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
+use mako_render::v774::border::{self, BorderView};
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
@@ -48,8 +49,8 @@ use mako_render::{
 use mako_world::SectionPos;
 use mako_world_v774::registry::REGISTRY_DIALOG;
 use mako_world_v774::{
-    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
-    Motions, RegistryLookups, World,
+    BlockRegistry, BlockState, BorderMove, Dimension, InventoryState, ItemRegistry, MenuKind,
+    MotionEvent, Motions, RegistryLookups, World, WorldBorder,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -365,6 +366,8 @@ pub struct Assets {
     /// The pictures of the End's starfield: its stars and its ground.
     starfield: Option<(mako_assets::Image, mako_assets::Image)>,
     end_flash: Option<mako_assets::Image>,
+    /// The wall of the world border (`textures/misc/forcefield.png`).
+    border: Option<mako_assets::Image>,
     /// The frames of the portal texture, which moves behind the loading screen.
     portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
@@ -1045,6 +1048,8 @@ pub struct Game {
     /// Mouse motion the view has not turned by yet.
     look: MouseLook,
     last_frame: Instant,
+    /// The clock the wall of the world border moves with.
+    opened: Instant,
     frame_ms: f32,
     corrections: Corrections,
     gfx: Option<Gfx>,
@@ -1433,6 +1438,7 @@ impl Game {
             cursor_look: false,
             look: MouseLook::default(),
             last_frame: Instant::now(),
+            opened: Instant::now(),
             frame_ms: 0.0,
             corrections: Corrections::default(),
             gfx: None,
@@ -1612,6 +1618,25 @@ fn vignette_next(current: f32, eye_light: u8, dt: f32) -> f32 {
     let target = 1.0 - mako_render::daylight::light_brightness(eye_light, 0.0);
     let follow = 1.0 - 0.99f32.powf(dt * 20.0);
     current + (target - current) * follow
+}
+
+/// The world border as it is drawn `partial` of a tick after the last one.
+fn border_view(
+    border: &WorldBorder,
+    partial: f32,
+    render_distance: u32,
+    seconds: f64,
+) -> BorderView {
+    BorderView {
+        edges: border.edges(partial),
+        color: match border.moves() {
+            BorderMove::Stands => border::STANDS,
+            BorderMove::Shrinks => border::SHRINKS,
+            BorderMove::Grows => border::GROWS,
+        },
+        reach: f64::from(render_distance) * 16.0,
+        seconds,
+    }
 }
 
 /// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
@@ -2140,6 +2165,11 @@ fn load_pictures(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let border = jar
+        .read("assets/minecraft/textures/misc/forcefield.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the world border's wall: {error}"))
+        .ok();
     let cloud_mask = jar
         .read("assets/minecraft/textures/environment/clouds.png")
         .and_then(|bytes| decode_png(&bytes))
@@ -2244,6 +2274,7 @@ fn load_pictures(
         panorama,
         starfield,
         end_flash,
+        border,
         portal_frames,
         vignette,
         cloud_mask,
@@ -2964,6 +2995,11 @@ impl Game {
             && !renderer.set_end_flash_texture(picture)
         {
             log::warn!("the picture of the End's flashes was rejected");
+        }
+        if let Some(picture) = &self.assets.border
+            && !renderer.set_border_texture(picture)
+        {
+            log::warn!("the picture of the world border was rejected");
         }
         if let Some(underwater) = &self.assets.underwater
             && !renderer.set_water_overlay_texture(underwater)
@@ -8054,6 +8090,13 @@ impl Game {
                 .set_end_sky(self.dimension_air.has_end_sky(blind));
             gfx.renderer.set_starfield_ticks(world_age);
             gfx.renderer.set_end_flash(flash);
+            let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
+            gfx.renderer.set_border(Some(border_view(
+                &self.world.ui.border,
+                partial,
+                self.render_distance,
+                self.opened.elapsed().as_secs_f64(),
+            )));
             // The panorama blurs itself; the scene blur would draw the world over it.
             let screen_look =
                 mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));
@@ -12175,6 +12218,7 @@ mod second_game_tests {
             spyglass: None,
             starfield: None,
             end_flash: None,
+            border: None,
             portal_strip: None,
             nausea: None,
             files: GameFiles::new(jar, Vec::new()),

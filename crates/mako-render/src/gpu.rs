@@ -36,6 +36,7 @@ use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
 use crate::render_scale::{self, ScaledScene, UpscalePipeline};
+use crate::v774::border::{BorderRenderer, BorderView};
 use crate::v774::end_flash::{EndFlash, FlashRenderer};
 
 mod handover;
@@ -231,6 +232,9 @@ pub struct Renderer {
     end_sky: bool,
     /// The glow of the End's flashes, and the flash of this frame with its strength.
     end_flash: Option<FlashRenderer>,
+    /// The wall of the 1.21.11 world border, once its picture is there.
+    border: Option<BorderRenderer>,
+    border_now: Option<BorderView>,
     flash_now: Option<(EndFlash, f32)>,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
@@ -1255,6 +1259,8 @@ impl Renderer {
             starfield_backdrop: false,
             end_sky: false,
             end_flash: None,
+            border: None,
+            border_now: None,
             flash_now: None,
             cracks,
             crack_list: Vec::new(),
@@ -1827,6 +1833,23 @@ impl Renderer {
             picture,
         );
         self.end_flash.is_some()
+    }
+
+    /// The picture of the world border's wall, `forcefield.png`.
+    pub fn set_border_texture(&mut self, picture: &Image) -> bool {
+        self.border = BorderRenderer::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+            picture,
+        );
+        self.border.is_some()
+    }
+
+    /// The world border of this frame.
+    pub fn set_border(&mut self, border: Option<BorderView>) {
+        self.border_now = border;
     }
 
     /// The End's flash of this frame and how far it has come up.
@@ -2525,6 +2548,9 @@ impl Renderer {
             let seen = self.end_sky && !environment.bodies_hidden;
             flash.prepare(&look, self.flash_now.filter(|_| seen));
         }
+        if let Some(border) = &mut self.border {
+            border.prepare(&view_proj, camera.eye(), origin, self.border_now.as_ref());
+        }
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
@@ -2776,6 +2802,9 @@ impl Renderer {
             self.particles.draw(&mut pass);
             if !beams_first {
                 self.tiles.draw_beams(&mut pass);
+            }
+            if let Some(border) = &self.border {
+                border.draw(&mut pass);
             }
             timer.mark(&mut pass, Section::Particles);
             if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
