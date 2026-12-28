@@ -396,7 +396,7 @@ impl Mount {
         MoveVehicle {
             position: self.glide.reported(self.position),
             yaw: self.glide.reported_yaw(self.yaw),
-            pitch: self.pitch,
+            pitch: self.glide.reported_pitch(self.pitch),
             on_ground: self.on_ground,
         }
     }

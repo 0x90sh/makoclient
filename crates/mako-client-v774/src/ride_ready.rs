@@ -40,7 +40,9 @@ impl Waiting {
                 [0.0; 3]
             },
             glide: if entity.places > 0 {
-                Glide::new(entity.position, WALK_STEPS).turning(entity.yaw)
+                Glide::new(entity.position, WALK_STEPS)
+                    .turning(entity.yaw)
+                    .nodding(entity.pitch)
             } else {
                 Glide::NONE
             },
@@ -82,7 +84,9 @@ impl Waiting {
         if entity.moves != self.moves || (entity.places != self.places && !aboard) {
             self.moves = entity.moves;
             self.places = entity.places;
-            self.glide = Glide::new(entity.position, WALK_STEPS).turning(entity.yaw);
+            self.glide = Glide::new(entity.position, WALK_STEPS)
+                .turning(entity.yaw)
+                .nodding(entity.pitch);
         }
         if entity.motions != self.motions {
             self.motions = entity.motions;
