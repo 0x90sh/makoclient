@@ -1,0 +1,42 @@
+{
+ "name": "ground",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"},
+  {"from": [-9, 3, 14], "to": [10, 12, 14], "state": "minecraft:light_gray_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 4, "commands": ["summon minecraft:item 5.50 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:no_texture\"}}}", "summon minecraft:item 4.25 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone\",count:1}}", "summon minecraft:item 3.00 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:missing\"}}}", "summon minecraft:item 1.75 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:slim\"}}}", "summon minecraft:item 0.50 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:slim_up\"}}}", "summon minecraft:item -0.75 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:slim_turned\"}}}", "summon minecraft:item -2.00 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown\"}}}", "summon minecraft:item -3.25 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stick\",count:1,components:{\"minecraft:item_model\":\"mako:shown_flat\"}}}", "summon minecraft:item -4.50 5.5 6.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:stone_slab\",count:1}}"]},
+  {"tick": 2, "ui": {"open": "hide_gui"}}
+ ],
+ "steps": [
+  {"ticks": 40, "keys": "", "screenshot": "g00"},
+  {"ticks": 4, "keys": "", "screenshot": "g01"},
+  {"ticks": 4, "keys": "", "screenshot": "g02"},
+  {"ticks": 4, "keys": "", "screenshot": "g03"},
+  {"ticks": 4, "keys": "", "screenshot": "g04"},
+  {"ticks": 4, "keys": "", "screenshot": "g05"},
+  {"ticks": 4, "keys": "", "screenshot": "g06"},
+  {"ticks": 4, "keys": "", "screenshot": "g07"},
+  {"ticks": 4, "keys": "", "screenshot": "g08"},
+  {"ticks": 4, "keys": "", "screenshot": "g09"},
+  {"ticks": 4, "keys": "", "screenshot": "g10"},
+  {"ticks": 4, "keys": "", "screenshot": "g11"},
+  {"ticks": 4, "keys": "", "screenshot": "g12"},
+  {"ticks": 4, "keys": "", "screenshot": "g13"},
+  {"ticks": 4, "keys": "", "screenshot": "g14"},
+  {"ticks": 4, "keys": "", "screenshot": "g15"},
+  {"ticks": 4, "keys": "", "screenshot": "g16"}
+ ],
+ "window": [
+  1280,
+  960
+ ]
+}
