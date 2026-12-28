@@ -406,6 +406,7 @@ impl<'a> Replay<'a> {
             | "recv_move_entity"
             | "recv_entity_position_sync"
             | "recv_set_passengers"
+            | "recv_set_equipment"
             | "recv_set_entity_motion"
             | "recv_remove_entities"
             | "recv_recipe_book_add"
