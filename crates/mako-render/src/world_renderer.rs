@@ -1,6 +1,6 @@
 use mako_assets::Image;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -620,6 +620,9 @@ pub struct WorldRenderer {
     fade_clock: f64,
     /// The sections that are coming out of the fog, and since when.
     fading: HashMap<SectionPos, f64, CoordBuild>,
+    /// Sections that are here without a face. Their first block shows at once (oracle run
+    /// 52338154374). Only kept while sections fade.
+    empty: HashSet<SectionPos, CoordBuild>,
     fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region, CoordBuild>,
     /// Where each slot is in the list of its region.
@@ -1381,6 +1384,7 @@ impl WorldRenderer {
             fade_seconds: 0.0,
             fade_clock: 0.0,
             fading: HashMap::default(),
+            empty: HashSet::default(),
             fade_eye: Vec3::ZERO,
             regions: HashMap::default(),
             places: Vec::new(),
@@ -1852,6 +1856,11 @@ impl WorldRenderer {
             Some(section) => mesh.digest != 0 && section.digest == mesh.digest,
             None => mesh.is_empty(),
         };
+        let was_empty = if mesh.is_empty() {
+            self.fade_seconds > 0.0 && !self.empty.insert(pos)
+        } else {
+            self.empty.remove(&pos)
+        };
         if same && !opened {
             return None;
         }
@@ -1884,7 +1893,8 @@ impl WorldRenderer {
                 };
                 self.lookup.insert(pos, slot);
                 let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
-                if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
+                let far = center.distance(self.fade_eye) > FADE_NEAR;
+                if self.fade_seconds > 0.0 && far && !was_empty {
                     self.fading.insert(pos, self.fade_clock);
                 }
                 slot
@@ -2047,6 +2057,7 @@ impl WorldRenderer {
     pub fn reset_fades(&mut self) {
         self.fade_seconds = 0.0;
         self.fading.clear();
+        self.empty.clear();
     }
 
     /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
@@ -2339,6 +2350,7 @@ impl WorldRenderer {
             fade_seconds: _,
             fade_clock: _,
             fading: _,
+            empty: _,
             fade_eye: _,
             see_through: _,
             atlas_sampler: _,
@@ -2414,6 +2426,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks += 1;
         self.occlusion.clear();
+        self.empty.clear();
         let resident: Vec<SectionPos> = self.resident_positions().collect();
         for pos in resident {
             self.remove_section(pos);
@@ -2436,6 +2449,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks_changed_at(pos);
         self.occlusion.forget(pos);
+        self.empty.remove(&pos);
         self.drop_resident(pos);
     }
 
@@ -3462,6 +3476,25 @@ mod tests {
         assert_eq!(r.fading.len(), 1);
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
         assert_eq!(r.fading.len(), 0);
+    }
+
+    /// Blocks placed over 50 blocks away into sections without any, and into one that was emptied before,
+    /// stand there in full from their first picture on (`s0_first_block`, oracle run 52338154374).
+    #[test]
+    fn the_first_block_of_an_empty_section_shows_at_once() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.remove_section(far);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1, "it was unloaded in between");
     }
 
     #[test]
