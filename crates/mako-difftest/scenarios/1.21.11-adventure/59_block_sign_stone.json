@@ -1,0 +1,27 @@
+{
+ "name": "block_sign_stone",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 6.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-3, 4, 3], "to": [3, 6, 3], "state": "minecraft:dirt"},
+  {"from": [0, 4, 2], "to": [0, 4, 2], "state": "minecraft:dirt"},
+  {"from": [0, 5, 2], "to": [0, 5, 2], "state": "minecraft:oak_sign"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["gamemode adventure @p"]},
+  {"tick": 0, "commands": ["item replace entity @p weapon.mainhand with minecraft:stone 8"]}
+ ],
+ "cleanup": ["gamemode survival @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "clear @p"],
+ "steps": [
+  {"ticks": 8, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 18, "keys": ""}
+ ]
+}

@@ -44,8 +44,10 @@ mod swim_stroke;
 mod tinter;
 pub mod use_arms;
 pub mod vehicles;
+mod walks;
 mod young;
 
+pub use animal_poses::panda_paws;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
@@ -57,7 +59,7 @@ pub use end_crystal::{
 };
 pub(crate) use entities::glow::GlowOutline;
 pub use entities::{
-    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
+    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, FineCopy, GLINT_TEX_SIZE, GlintClock,
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
@@ -72,7 +74,7 @@ pub use mob_models::{
     VILLAGER_TEX_SIZE, build_quads, mob_model, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
-pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};
+pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, PandaLook, passive_model};
 pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,
