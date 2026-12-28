@@ -1,0 +1,108 @@
+{
+ "name": "freeze_dig",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "loose": true,
+ "frame_times": true,
+ "projectiles": true,
+ "items": true,
+ "entity_state": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    0,
+    5,
+    4
+   ],
+   "to": [
+    0,
+    5,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 80,
+   "keys": "L"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   0,
+   5,
+   4
+  ]
+ ]
+}

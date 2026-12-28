@@ -1,0 +1,68 @@
+{
+ "name": "freeze_effect",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "loose": true,
+ "frame_times": true,
+ "projectiles": true,
+ "items": true,
+ "entity_state": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "effect give @a speed 2 3"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "W"
+  }
+ ]
+}

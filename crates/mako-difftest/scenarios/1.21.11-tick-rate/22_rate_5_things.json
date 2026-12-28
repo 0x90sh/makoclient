@@ -1,0 +1,75 @@
+{
+ "name": "rate_5_things",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "loose": true,
+ "frame_times": true,
+ "projectiles": true,
+ "items": true,
+ "entity_state": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tick rate 5"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:item -3 9 4 {Item:{id:'minecraft:diamond'},Motion:[0.15,0.3,0.0],PickupDelay:200}",
+    "summon minecraft:arrow 4 8 4 {Motion:[-0.3,0.4,0.2]}",
+    "summon minecraft:falling_block 3 12 6 {BlockState:{Name:'minecraft:sand'},Time:1}",
+    "summon minecraft:tnt 5 8 8 {fuse:200}",
+    "summon minecraft:pig 0 8 8",
+    "summon minecraft:experience_orb -4 9 6 {Value:5}",
+    "summon minecraft:minecart -6 9 8",
+    "summon minecraft:zombie -2 4 12 {IsBaby:0b}"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tick rate 20"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ]
+}
