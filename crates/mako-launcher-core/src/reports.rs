@@ -96,7 +96,50 @@ fn candidates() -> Vec<PathBuf> {
         mac_java_home().as_deref(),
         std::env::var_os("HOME").map(PathBuf::from).as_deref(),
     ));
-    list.push(PathBuf::from(exe));
+    list.push(PathBuf::from(&exe));
+    #[cfg(not(target_os = "macos"))]
+    for runtime in minecraft_runtimes() {
+        list.extend(minecraft_java(&runtime, &exe));
+    }
+    list
+}
+
+/// Where the Minecraft launcher keeps the Java versions it downloads: in the game folder, or in its own data when it
+/// comes from the Microsoft Store.
+#[cfg(not(target_os = "macos"))]
+fn minecraft_runtimes() -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    if let Some(root) = mako_assets::MinecraftDir::default_root() {
+        list.push(root.join("runtime"));
+    }
+    #[cfg(windows)]
+    if let Some(data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        list.push(
+            PathBuf::from(data)
+                .join("Packages/Microsoft.4297127D64EC6_8wekyb3d8bbwe/LocalCache/Local/runtime"),
+        );
+    }
+    list
+}
+
+/// Every Java in such a folder: `<name>/<system>/<name>/bin/java`, for example `java-runtime-delta/windows-x64/..`.
+#[cfg(any(not(target_os = "macos"), test))]
+fn minecraft_java(runtime: &Path, exe: &str) -> Vec<PathBuf> {
+    let folders = |dir: &Path| {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+    };
+    let mut list: Vec<PathBuf> = folders(runtime)
+        .flat_map(|named| {
+            let name = named.file_name().unwrap_or_default().to_owned();
+            folders(&named).map(move |system| system.join(&name).join("bin").join(exe))
+        })
+        .filter(|java| java.is_file())
+        .collect();
+    list.sort();
     list
 }
 
@@ -268,6 +311,30 @@ mod tests {
         );
         assert_eq!(parse_java_major("not java"), None);
         assert_eq!(parse_java_major("version \"\""), None);
+    }
+
+    #[test]
+    fn finds_the_java_versions_of_the_minecraft_launcher() {
+        let root = tempfile::tempdir().unwrap();
+        let place = |name: &str, system: &str| {
+            root.path()
+                .join(name)
+                .join(system)
+                .join(name)
+                .join("bin")
+                .join("java.exe")
+        };
+        let delta = place("java-runtime-delta", "windows-x64");
+        let legacy = place("jre-legacy", "windows-x64");
+        for java in [&delta, &legacy] {
+            fs::create_dir_all(java.parent().unwrap()).unwrap();
+            fs::write(java, b"").unwrap();
+        }
+        // The launcher's own notes beside them, and a version that was not unpacked.
+        fs::write(root.path().join("java-runtime-delta/note.txt"), b"").unwrap();
+        fs::create_dir_all(root.path().join("java-runtime-gamma/windows-x64")).unwrap();
+        assert_eq!(minecraft_java(root.path(), "java.exe"), [delta, legacy]);
+        assert!(minecraft_java(&root.path().join("none"), "java.exe").is_empty());
     }
 
     #[test]
