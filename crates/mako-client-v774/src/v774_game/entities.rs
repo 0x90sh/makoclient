@@ -3,9 +3,11 @@
 //! cell management and skin loading the way the 1.8.9 path loads skins.
 
 pub(super) mod armour;
+mod cages;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
+mod enderman;
 pub(crate) mod falling;
 pub mod fine_cells;
 mod fishing;
@@ -911,9 +913,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         return radius;
     }
     let base = match short {
-        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
-        "armor_stand" | "item" | "item_frame" => 0.0,
+        "item" | "item_frame" => 0.0,
         _ => 0.5,
     };
     if baby { base * 0.5 } else { base }
@@ -1665,6 +1666,7 @@ pub struct EntitiesV774Client {
     custom_armour: custom_armour::CustomArmour,
     /// The swing of the own cape in step with the walk, in degrees.
     own_cape_step: f32,
+    tremble: enderman::Tremble,
     fine: fine_cells::FineCells,
     passive: passive::Passive,
     pub motions: Motions,
@@ -1680,6 +1682,8 @@ pub struct EntitiesV774Client {
     shot_objects: shot_objects::ShotObjects,
     bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
+    pub cages: cages::Cages,
+    in_cage: Option<cages::InCage>,
     loose: loose::Loose,
     pickups: pickups::Pickups,
     /// The own player, wherever it is.
@@ -2032,6 +2036,7 @@ impl EntitiesV774Client {
         self.shot_objects.clear();
         self.bobbers.clear();
         self.falling.clear();
+        self.cages.clear();
         self.loose.clear();
         self.pickups.clear();
         self.own_place = None;
@@ -2244,8 +2249,14 @@ impl EntitiesV774Client {
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
         let falling = &self.falling;
-        self.dropped
-            .prepare(world, center, range, &|id| falling.variant(id), bake);
+        self.dropped.prepare(
+            world,
+            &self.cages.mobs,
+            center,
+            range,
+            &|id| falling.variant(id),
+            bake,
+        );
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -2319,7 +2330,8 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         self.trims.next_frame();
-        let near = world.entities.iter().filter(|entity| {
+        let all = world.entities.iter().chain(self.cages.mobs.iter());
+        let near = all.filter(|entity| {
             if entity.equipment.is_empty() {
                 return false;
             }
@@ -3790,6 +3802,7 @@ impl EntitiesV774Client {
     ) {
         let world = scene.world;
         let camera = scene.camera;
+        let viewer = self.eye(scene);
         let burning = self.flames
             && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
@@ -3800,7 +3813,10 @@ impl EntitiesV774Client {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
             let eye = 0.85 * kind.height(name, entity) as f32 * self.attribute_scale(entity);
-            let (brightness, tint) = if name == "minecraft:glow_squid" {
+            let (brightness, tint) = if let Some(cage) = &self.in_cage {
+                let [sky, block] = cage.light;
+                self.light_levels(sky, block)
+            } else if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
             } else {
                 self.light_at(world, absolute.as_vec3(), eye)
@@ -4099,8 +4115,10 @@ impl EntitiesV774Client {
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let carried_block = carried_block(name, entity);
+        let raises_head = enderman::is_angry(name, entity);
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
+            raises_head,
             lying,
             // Its arm only goes up with a use that was seen to begin.
             spyglass: spyglass.map(|eye| eye && pose.using.is_some()),
@@ -4125,6 +4143,8 @@ impl EntitiesV774Client {
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
+            } else if raises_head {
+                position + self.tremble.next()
             } else {
                 position
             },
@@ -4185,7 +4205,7 @@ impl EntitiesV774Client {
                 GuardianPose {
                     tail: mood.tail,
                     spikes: mood.spikes,
-                    eye: guardian_pupil(camera.eye_offset() - eye, pose.body_yaw + pose.head_yaw),
+                    eye: guardian_pupil(viewer - eye, pose.body_yaw + pose.head_yaw),
                 }
             } else {
                 GuardianPose::default()
@@ -4248,7 +4268,7 @@ impl EntitiesV774Client {
             // shades that face as if it looked at the camera (dark under a crouching wing,
             // `1.21.11-shots-shadows/rest_side`).
             if accessories & 2 != 0 {
-                let eye = (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
+                let eye = viewer;
                 for quad in &mut self.accessory_quads {
                     if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
                         quad.normal = -quad.normal;
@@ -4285,10 +4305,7 @@ impl EntitiesV774Client {
             }
         }
         if model.name == "minecraft:creaking" {
-            mako_render::v774::passive_models::PModel::face_eye(
-                &mut self.quads,
-                camera.eye_offset(),
-            );
+            mako_render::v774::passive_models::PModel::face_eye(&mut self.quads, viewer);
         }
         if only_head && body == Body::SeeThrough {
             self.quads.retain(|quad| quad.part == "head");
@@ -4376,7 +4393,12 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, eyes, tex_size, 1.0, false);
                 mesh.set_light_tint(tint);
             } else if model.name != "minecraft:creaking" || awake() {
-                mesh.push_emissive(&self.quads, eyes, tex_size);
+                let mut quads = &self.quads;
+                if enderman::HIDDEN_FROM_BEHIND.contains(&name) {
+                    enderman::outer_sides(quads, camera.eye_offset(), &mut self.accessory_quads);
+                    quads = &self.accessory_quads;
+                }
+                mesh.push_emissive(quads, eyes, tex_size);
             }
         }
         mesh.toggle_worn();
@@ -4529,7 +4551,7 @@ impl EntitiesV774Client {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         if humanoid {
-            self.draw_stuck(entity, model, camera.eye_offset(), brightness, mesh);
+            self.draw_stuck(entity, model, viewer, brightness, mesh);
         }
         if !entity.is_invisible() {
             let shadow = Shadow {
