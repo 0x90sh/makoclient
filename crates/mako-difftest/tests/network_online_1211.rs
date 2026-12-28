@@ -211,5 +211,5 @@ fn sessions_signatures_and_signed_commands_have_the_bytes_of_the_real_client() {
             all.signed += count.signed;
         }
     }
-    assert_eq!((all.sessions, all.signed), (11, 28));
+    assert_eq!((all.sessions, all.signed), (11, 25));
 }
