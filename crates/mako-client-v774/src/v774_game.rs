@@ -1126,8 +1126,6 @@ pub struct Game {
     /// Mouse motion the view has not turned by yet.
     look: MouseLook,
     last_frame: Instant,
-    /// The clock the wall of the world border moves with.
-    opened: Instant,
     frame_ms: f32,
     corrections: Corrections,
     gfx: Option<Gfx>,
@@ -1525,7 +1523,6 @@ impl Game {
             cursor_look: false,
             look: MouseLook::default(),
             last_frame: Instant::now(),
-            opened: Instant::now(),
             frame_ms: 0.0,
             corrections: Corrections::default(),
             gfx: None,
