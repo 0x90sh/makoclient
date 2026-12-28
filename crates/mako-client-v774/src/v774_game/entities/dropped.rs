@@ -89,19 +89,12 @@ pub fn phase_of(uuid: u128) -> f32 {
     (x & 0xFFFF) as f32 / 65536.0 * std::f32::consts::TAU
 }
 
-/// How far the ground shadow under a dropped item reaches (dev: `MAKO_ITEM_SHADOW` and
-/// `MAKO_ITEM_SHADOW_COPY`, fitted against real frames).
-pub fn shadow_radius(count: i32) -> f32 {
-    let var = |name: &str, default: f32| {
-        #[cfg(feature = "dev")]
-        if let Some(v) = std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()) {
-            return v;
-        }
-        let _ = name;
-        default
-    };
-    var("MAKO_ITEM_SHADOW", 0.15) + var("MAKO_ITEM_SHADOW_COPY", 0.0) * (copies(count) - 1) as f32
-}
+/// The ground shadow under a dropped item, the same for a stick and a block and for every count, and
+/// under an experience orb of any size. Its strength is read off 22 shadows up to a block high and 13
+/// blocks away: 0.73 to 0.76, where every mob has 1 (`1.21.11-shots-item-shadow`, oracle runs
+/// 52339557176 and, `orb_shadow`, 52348839713).
+pub const SHADOW_RADIUS: f32 = 0.15;
+pub const SHADOW_STRENGTH: f32 = 0.75;
 
 /// Bigger stacks are drawn as several copies: 1, 2, 3, 4 or 5.
 pub fn copies(count: i32) -> usize {
@@ -1358,6 +1351,16 @@ fn push_quads(
     }
 }
 
+/// Where the front of a side looks. The normal of a crossed plane is only the one it is lit by.
+fn front_of(quad: &HeldQuad) -> Vec3 {
+    let [a, b, c, _] = quad.corners.map(Vec3::from);
+    let (across, lit) = ((c - a).cross(b - a), Vec3::from(quad.normal));
+    if across.length_squared() < 1e-12 {
+        return lit;
+    }
+    across * across.dot(lit).signum()
+}
+
 /// [`held_quads`] of the sides that `eye` is not further behind than `sway`, or in front of with a
 /// `facing` of -1.
 fn push_seen_quads(
@@ -1371,7 +1374,8 @@ fn push_seen_quads(
     for quad in &model.quads {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
-        if normal.dot(eye - corner) * facing < -sway {
+        let front = (normals * front_of(quad)).normalize_or_zero();
+        if front.dot(eye - corner) * facing < -sway {
             continue;
         }
         out.push(MobQuad {
@@ -2282,6 +2286,36 @@ mod tests {
             let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
             let seen = normals(mirrored, outside);
             assert_eq!(seen, [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]);
+        }
+    }
+
+    /// A plane of a poppy looks between two sides of the block, but is lit from one along z.
+    #[test]
+    fn a_crossed_plane_shows_the_side_the_camera_is_on() {
+        let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+        let view = crate::v774_displays::wide_view(&camera, 1.0).unwrap();
+        let mut plant = boxed([1.0; 3], 0);
+        let mut side = plant.model.quads[0];
+        side.corners = [[0.0, 1.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [0.0; 3]];
+        side.normal = [0.0, 0.0, -1.0];
+        let mut back = side;
+        back.corners.reverse();
+        back.normal = [0.0, 0.0, 1.0];
+        plant.model.quads = vec![side, back];
+        let baked = Baked::new("minecraft:poppy", Some(plant));
+        for (eye, lit) in [
+            (Vec3::new(5.0, 0.5, 1.0), Vec3::NEG_Z),
+            (Vec3::new(1.0, 0.5, 5.0), Vec3::Z),
+            (Vec3::new(-1.0, 0.5, -5.0), Vec3::NEG_Z),
+            (Vec3::new(-5.0, 0.5, -1.0), Vec3::Z),
+        ] {
+            let mut quads = Vec::new();
+            let viewer = Some(Onlooker { eye, view });
+            let item = baked.item.as_ref().unwrap();
+            let sides = Sides::Front;
+            push_quads(&baked, item, Mat4::IDENTITY, sides, viewer, &mut quads);
+            let seen: Vec<_> = quads.iter().map(|quad| quad.normal).collect();
+            assert_eq!(seen, [lit], "{eye}");
         }
     }
 

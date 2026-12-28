@@ -1,0 +1,110 @@
+{
+ "name": "sl_mannequins",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:mannequin 5.10 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"}}",
+    "summon minecraft:mannequin 3.95 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"cape\"]}",
+    "summon minecraft:mannequin 2.80 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"jacket\"]}",
+    "summon minecraft:mannequin 1.65 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"left_sleeve\"]}",
+    "summon minecraft:mannequin 0.50 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"right_sleeve\"]}",
+    "summon minecraft:mannequin -0.65 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"left_pants_leg\"]}",
+    "summon minecraft:mannequin -1.80 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"right_pants_leg\"]}",
+    "summon minecraft:mannequin -2.95 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"hat\"]}",
+    "summon minecraft:mannequin -4.10 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},hidden_layers:[\"cape\",\"jacket\",\"left_sleeve\",\"right_sleeve\",\"left_pants_leg\",\"right_pants_leg\",\"hat\"]}"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "summon minecraft:mannequin 5.10 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 3.95 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"cape\"]}",
+    "summon minecraft:mannequin 2.80 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"jacket\"]}",
+    "summon minecraft:mannequin 1.65 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"left_sleeve\"]}",
+    "summon minecraft:mannequin 0.50 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"right_sleeve\"]}",
+    "summon minecraft:mannequin -0.65 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"left_pants_leg\"]}",
+    "summon minecraft:mannequin -1.80 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"right_pants_leg\"]}",
+    "summon minecraft:mannequin -2.95 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"hat\"]}",
+    "summon minecraft:mannequin -4.10 4 5.5 {hide_description:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},hidden_layers:[\"cape\",\"jacket\",\"left_sleeve\",\"right_sleeve\",\"left_pants_leg\",\"right_pants_leg\",\"hat\"]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "front"
+  },
+  {
+   "ticks": 42,
+   "keys": "",
+   "screenshot": "back"
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ]
+}
