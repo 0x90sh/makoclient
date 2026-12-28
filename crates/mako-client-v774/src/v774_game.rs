@@ -12235,6 +12235,9 @@ fn block_entity_sprite(
     let property = |key: &str, value: &str| (Box::<str>::from(key), Box::<str>::from(value));
     let shape = if block_entities::is_chest(short_name) {
         shape_of(short_name, &[property("facing", "south")])
+    } else if short_name.ends_with("shulker_box") {
+        // It stands, whichever way the state opens (`1.21.11-shots-displays4/02_blocks_b`).
+        shape_of(short_name, &[property("facing", "up")])
     } else if short_name.ends_with("_bed") {
         let mut head = shape_of(short_name, &[property("part", "head")])?;
         let foot = shape_of(short_name, &[property("part", "foot")])?;

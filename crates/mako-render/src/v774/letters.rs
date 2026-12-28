@@ -55,16 +55,21 @@ impl EntityMesh {
         let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
         let (x0, y0) = (left + letter.at[0], y + letter.at[1]);
         let (x1, y1) = (x0 + letter.size[0], y0 + letter.size[1]);
-        let lean = if letter.italic { 1.0 } else { 0.0 };
+        // The same slant as the letters of the sheet: one unit to the right at the top of a line and
+        // one to the left eight units below; an umlaut's dots reach higher than that.
+        let lean = |y: f32| {
+            if letter.italic { 1.0 - y / 4.0 } else { 0.0 }
+        };
+        let (top, bottom) = (lean(letter.at[1]), lean(letter.at[1] + letter.size[1]));
         let origin = letter_origin(letter.cell);
         let [w, h] = letter.texels;
         self.quad(
             layer,
             [
-                at(x0 + lean, y0),
-                at(x1 + lean, y0),
-                at(x1 - lean, y1),
-                at(x0 - lean, y1),
+                at(x0 + top, y0),
+                at(x1 + top, y0),
+                at(x1 + bottom, y1),
+                at(x0 + bottom, y1),
             ],
             [
                 sheet_uv(origin, 0.0, 0.0),

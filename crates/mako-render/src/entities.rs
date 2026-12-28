@@ -2366,6 +2366,17 @@ impl EntityMesh {
                 )
             });
             self.text(layer, &below, left + 1.0, dark, 1.0);
+            let dark = lines.clone().map(|line| {
+                let [r, g, b, a] = line.color;
+                let color = [
+                    r * LABEL_SHADOW_FACTOR,
+                    g * LABEL_SHADOW_FACTOR,
+                    b * LABEL_SHADOW_FACTOR,
+                    a,
+                ];
+                LabelLine { color, ..line }
+            });
+            self.lines(layer, &below, left + 1.0, dark, 1.0);
         }
         self.text(layer, &rect, left, glyphs, 1.0);
         self.lines(layer, &rect, left, lines, 1.0);

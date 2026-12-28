@@ -434,6 +434,15 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_piston_head_is_no_head() {
+        assert_eq!(displayed_look("piston_head"), None);
+        let zombie = displayed_look("zombie_wall_head");
+        assert_eq!(zombie.as_deref(), Some("zombie_head"));
+        let red = displayed_look("red_wall_banner");
+        assert_eq!(red.as_deref(), Some("red_banner"));
+    }
+
     /// The kinds of special models with a definition of each, as short as the game's own.
     fn definitions() -> Vec<(&'static str, String)> {
         let plain = |kind: &str, rest: &str| {
