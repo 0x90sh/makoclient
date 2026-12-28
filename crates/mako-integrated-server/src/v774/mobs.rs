@@ -2343,6 +2343,7 @@ impl Mobs {
                         intent.hold = true;
                         mob.chase_ticks = 0;
                         if mob.kind == MobKind::Zombie
+                            && mob.jockey.steed.is_none()
                             && self.ticks - began >= CHASE_AGAIN
                             && mob.attack_cooldown <= MELEE_COOLDOWN - QUICKEST_BLOW
                         {
