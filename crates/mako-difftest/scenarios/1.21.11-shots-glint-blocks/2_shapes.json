@@ -1,0 +1,102 @@
+{
+ "name": "2_shapes",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "glint_speed": 0.0,
+ "window": [
+  1280,
+  960
+ ],
+ "options": {
+  "guiScale": 4,
+  "glintSpeed": 0.0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    9,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:oak_stairs",
+    "item replace entity @p hotbar.1 with minecraft:oak_slab",
+    "item replace entity @p hotbar.2 with minecraft:oak_fence",
+    "item replace entity @p hotbar.3 with minecraft:white_carpet",
+    "item replace entity @p hotbar.4 with minecraft:anvil",
+    "item replace entity @p hotbar.5 with minecraft:hopper",
+    "item replace entity @p hotbar.6 with minecraft:cactus",
+    "item replace entity @p hotbar.7 with minecraft:oak_leaves",
+    "item replace entity @p hotbar.8 with minecraft:observer"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:oak_stairs[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.1 with minecraft:oak_slab[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.2 with minecraft:oak_fence[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.3 with minecraft:white_carpet[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.4 with minecraft:anvil[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.5 with minecraft:hopper[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.6 with minecraft:cactus[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.7 with minecraft:oak_leaves[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.8 with minecraft:observer[enchantment_glint_override=true]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "plain"
+  },
+  {
+   "ticks": 45,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "shine"
+  }
+ ]
+}

@@ -1,0 +1,172 @@
+{
+ "name": "5_lava",
+ "loose": true,
+ "record_particles": true,
+ "harness_gamma": 0.5,
+ "creative": true,
+ "options": {
+  "particles": 0
+ },
+ "start": {
+  "x": 1.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    2,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    -9
+   ],
+   "to": [
+    -9,
+    3,
+    9
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -9
+   ],
+   "to": [
+    -6,
+    3,
+    9
+   ],
+   "state": "minecraft:magma_block"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -9
+   ],
+   "to": [
+    -3,
+    4,
+    9
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -9
+   ],
+   "to": [
+    3,
+    4,
+    9
+   ],
+   "state": "minecraft:cauldron"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -9
+   ],
+   "to": [
+    5,
+    4,
+    9
+   ],
+   "state": "minecraft:lava_cauldron"
+  },
+  {
+   "from": [
+    7,
+    4,
+    -9
+   ],
+   "to": [
+    7,
+    4,
+    9
+   ],
+   "state": "minecraft:water_cauldron[level=3]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    -9
+   ],
+   "to": [
+    9,
+    4,
+    9
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -9
+   ],
+   "to": [
+    0,
+    3,
+    9
+   ],
+   "state": "minecraft:glowstone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 31 14 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "fill -14 4 -14 14 6 14 minecraft:air",
+  "fill -14 2 -14 14 3 14 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 240,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "end"
+  }
+ ]
+}
