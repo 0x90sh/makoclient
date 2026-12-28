@@ -16,10 +16,13 @@ use rustc_hash::FxHashMap;
 
 use crate::v774_sounds::Sounds;
 
-const UNDER_WATER_FADE: i32 = 40;
+/// Ticks a loop needs from silence to full volume, and how many of them leaving takes back at once.
+const FADE: i32 = 40;
+pub const WATER_FALL: i32 = 2;
+pub const PLACE_FALL: i32 = 1;
 /// Loops of earlier dives that are still fading out.
 const MAX_DIVES: usize = 4;
-const PLACE_FADE: i32 = 40;
+const MAX_ADDITIONS: usize = 8;
 const MAX_PLACES: usize = 6;
 /// Minecarts that are heard rolling at once, and how far away one is still followed. It is silent
 /// from 16 blocks on.
@@ -38,7 +41,7 @@ fn state(volume: f32, pitch: f32, at: [f64; 3]) -> LiveState {
 
 /// The wind around a glider: its volume and pitch in tick `ticks` of the flight at `speed` blocks a
 /// tick.
-fn wind(ticks: u32, speed: f64) -> (f32, f32) {
+pub fn wind(ticks: u32, speed: f64) -> (f32, f32) {
     let loud = (speed * speed / 4.0).min(1.0) as f32;
     let volume = if ticks < GLIDE_SILENT {
         0.0
@@ -51,7 +54,7 @@ fn wind(ticks: u32, speed: f64) -> (f32, f32) {
 }
 
 /// How loud a cart rolls that goes `speed` blocks a tick, heard from outside and from inside.
-fn rolling(speed: f64) -> [f32; 2] {
+pub fn rolling(speed: f64) -> [f32; 2] {
     if speed < CART_STILL {
         return [0.0; 2];
     }
@@ -77,6 +80,19 @@ pub fn column_at(world: &impl CollisionWorld, feet: [f64; 3], height: f64) -> Op
         }
     }
     None
+}
+
+/// The odd noise a tick under water starts by chance: 114, 15 and 2 of 13,706 ticks did.
+fn addition(roll: f32) -> Option<&'static str> {
+    if roll < 0.0001 {
+        Some("ambient.underwater.loop.additions.ultra_rare")
+    } else if roll < 0.001 {
+        Some("ambient.underwater.loop.additions.rare")
+    } else if roll < 0.01 {
+        Some("ambient.underwater.loop.additions")
+    } else {
+        None
+    }
 }
 
 /// The darkness around the player adds up to a sound.
@@ -107,14 +123,38 @@ fn mood_place(eye: [f64; 3], block: [i32; 3], offset: f64) -> [f64; 3] {
     std::array::from_fn(|i| eye[i] + away[i] / distance.max(1e-6) * (distance + offset))
 }
 
-struct Fading {
-    sound: LiveSound,
+/// The volume of a loop that comes and goes, in ticks.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Fade {
     ticks: i32,
+}
+
+impl Fade {
+    /// One tick towards full (`wanted`) or `fall` steps towards silence: the volume, `None` once the
+    /// loop has ended.
+    pub fn step(&mut self, wanted: bool, fall: i32) -> Option<f32> {
+        self.ticks = (self.ticks + if wanted { 1 } else { -fall }).min(FADE);
+        (self.ticks >= 0).then(|| self.ticks as f32 / FADE as f32)
+    }
+}
+
+struct Loop {
+    sound: LiveSound,
+    fade: Fade,
+}
+
+impl Loop {
+    /// Whether it still plays after this tick.
+    fn tick(&mut self, wanted: bool, fall: i32, at: [f64; 3]) -> bool {
+        let volume = self.fade.step(wanted, fall);
+        self.sound.set(state(volume.unwrap_or(0.0), 1.0, at));
+        volume.is_some()
+    }
 }
 
 struct PlaceLoop {
     event: Box<str>,
-    fading: Fading,
+    playing: Loop,
 }
 
 struct Ride {
@@ -140,7 +180,9 @@ pub struct Around<'a> {
 
 #[derive(Default)]
 pub struct LoopSounds {
-    dives: Vec<Fading>,
+    dives: Vec<Loop>,
+    /// The odd noises of the deep: they stop when the eyes leave the water.
+    additions: Vec<LiveSound>,
     was_under: bool,
     in_column: bool,
     glide: Option<(LiveSound, u32)>,
@@ -168,57 +210,38 @@ impl LoopSounds {
 
     fn dive(&mut self, around: &Around<'_>, sounds: &mut Sounds) {
         let under = around.under_water;
-        let everywhere = |sounds: &Sounds, event| {
-            sounds.play_event(event, None, 1.0, 1.0, Category::Ambient);
-        };
+        let start = |volume| state(volume, 1.0, around.feet);
         let was_under = std::mem::replace(&mut self.was_under, under);
-        if under && !was_under {
-            sounds.play_event(
-                "ambient.underwater.enter",
-                Some(around.feet),
-                1.0,
-                1.0,
-                Category::Ambient,
-            );
-            if self.dives.len() < MAX_DIVES {
-                self.dives.push(Fading {
-                    sound: sounds.follow(
-                        "ambient.underwater.loop",
-                        Category::Ambient,
-                        None,
-                        state(0.0, 1.0, around.feet),
-                    ),
-                    ticks: 0,
-                });
-            }
-        } else if !under && was_under {
-            sounds.play_event(
-                "ambient.underwater.exit",
-                Some(around.feet),
-                1.0,
-                1.0,
-                Category::Ambient,
-            );
+        if under != was_under {
+            let event = if under {
+                "ambient.underwater.enter"
+            } else {
+                "ambient.underwater.exit"
+            };
+            sounds.play_event(event, Some(around.feet), 1.0, 1.0, Category::Ambient);
         }
-        if under {
-            // 114, 15 and 2 of 13,706 ticks under water.
-            match sounds.roll() {
-                roll if roll < 0.0001 => {
-                    everywhere(sounds, "ambient.underwater.loop.additions.ultra_rare");
-                }
-                roll if roll < 0.001 => {
-                    everywhere(sounds, "ambient.underwater.loop.additions.rare");
-                }
-                roll if roll < 0.01 => everywhere(sounds, "ambient.underwater.loop.additions"),
-                _ => {}
-            }
+        if under && !was_under && self.dives.len() < MAX_DIVES {
+            self.dives.push(Loop {
+                sound: sounds.follow(
+                    "ambient.underwater.loop",
+                    Category::Ambient,
+                    None,
+                    true,
+                    start(0.0),
+                ),
+                fade: Fade::default(),
+            });
         }
-        self.dives.retain_mut(|dive| {
-            dive.ticks = (dive.ticks + if under { 1 } else { -2 }).min(UNDER_WATER_FADE);
-            let volume = dive.ticks as f32 / UNDER_WATER_FADE as f32;
-            dive.sound.set(state(volume.max(0.0), 1.0, around.feet));
-            dive.ticks >= 0
-        });
+        self.dives
+            .retain_mut(|dive| dive.tick(under, WATER_FALL, around.feet));
+        self.additions.retain(|sound| under && !sound.ended());
+        if !under || self.additions.len() >= MAX_ADDITIONS {
+            return;
+        }
+        if let Some(event) = addition(sounds.roll()) {
+            self.additions
+                .push(sounds.follow(event, Category::Ambient, None, false, start(1.0)));
+        }
     }
 
     fn bubble(&mut self, around: &Around<'_>, sounds: &Sounds) {
@@ -243,7 +266,7 @@ impl LoopSounds {
             let start = state(0.0, 1.0, around.feet);
             let place = Some(around.feet);
             (
-                sounds.follow("item.elytra.flying", Category::Player, place, start),
+                sounds.follow("item.elytra.flying", Category::Player, place, true, start),
                 0,
             )
         });
@@ -306,6 +329,7 @@ impl LoopSounds {
                         "entity.minecart.riding",
                         Category::Neutral,
                         Some(now.at),
+                        true,
                         now,
                     ),
                 )),
@@ -316,8 +340,15 @@ impl LoopSounds {
     /// The player sits in the cart: a hollow noise, another one with the eyes under water.
     fn sit(&mut self, cart: i32, volume: f32, around: &Around<'_>, sounds: &Sounds) {
         if self.ride.as_ref().is_none_or(|ride| ride.cart != cart) {
-            let follow =
-                |event| sounds.follow(event, Category::Neutral, None, state(0.0, 1.0, around.feet));
+            let follow = |event| {
+                sounds.follow(
+                    event,
+                    Category::Neutral,
+                    None,
+                    true,
+                    state(0.0, 1.0, around.feet),
+                )
+            };
             self.ride = Some(Ride {
                 cart,
                 dry: follow("entity.minecart.inside"),
@@ -343,24 +374,21 @@ impl LoopSounds {
         {
             self.places.push(PlaceLoop {
                 event: event.into(),
-                fading: Fading {
+                playing: Loop {
                     sound: sounds.follow(
                         event,
                         Category::Ambient,
                         None,
+                        true,
                         state(0.0, 1.0, around.eye),
                     ),
-                    ticks: 0,
+                    fade: Fade::default(),
                 },
             });
         }
         self.places.retain_mut(|place| {
             let here = looped == Some(&*place.event);
-            let fading = &mut place.fading;
-            fading.ticks = (fading.ticks + if here { 1 } else { -1 }).min(PLACE_FADE);
-            let volume = fading.ticks as f32 / PLACE_FADE as f32;
-            fading.sound.set(state(volume.max(0.0), 1.0, around.eye));
-            fading.ticks >= 0
+            place.playing.tick(here, PLACE_FALL, around.eye)
         });
         let Some(ambience) = around.ambience else {
             return;

@@ -430,12 +430,14 @@ impl Sounds {
         );
     }
 
-    /// A loop that its owner steers until it lets go of it; `at` of `None` plays it everywhere.
+    /// A sound that its owner steers and that stops when it lets go; `at` of `None` plays it
+    /// everywhere.
     pub fn follow(
         &self,
         event: &str,
         category: Category,
         at: Option<[f64; 3]>,
+        looping: bool,
         start: LiveState,
     ) -> LiveSound {
         self.hear(&PlayRequest {
@@ -451,7 +453,7 @@ impl Sounds {
             event: event.to_string(),
             category,
             placed: at.is_some(),
-            looping: true,
+            looping,
         };
         self.audio.play_live(request, start)
     }
