@@ -3478,7 +3478,7 @@ mod tests {
         assert_eq!(r.fading.len(), 0);
     }
 
-    /// Blocks placed 58 blocks away into sections without any, and into one that was emptied before,
+    /// Blocks placed over 50 blocks away into sections without any, and into one that was emptied before,
     /// stand there in full from their first picture on (`s0_first_block`, oracle run 52338154374).
     #[test]
     fn the_first_block_of_an_empty_section_shows_at_once() {
