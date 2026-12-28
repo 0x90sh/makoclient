@@ -233,6 +233,8 @@ pub struct BlockParticles {
     boxes: Vec<Aabb>,
     cursor: usize,
     rng: Rng,
+    /// How many of them there were when the world stopped.
+    shown: Option<usize>,
 }
 
 impl BlockParticles {
@@ -242,7 +244,14 @@ impl BlockParticles {
             boxes: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
+            shown: None,
         }
+    }
+
+    /// While the server's world stands still, new ones wait unseen for its next tick (`dig_seen` in
+    /// `1.21.11-tick-late`, oracle run 52306916348).
+    pub fn stand_still(&mut self, still: bool) {
+        self.shown = still.then(|| self.shown.unwrap_or(self.items.len()));
     }
 
     pub fn clear(&mut self) {
@@ -331,7 +340,7 @@ impl BlockParticles {
         let t = partial.clamp(0.0, 1.0);
         // Relative to the batch's origin in f64, like every other particle.
         let origin = batch.origin.as_dvec3().to_array();
-        for particle in &self.items {
+        for particle in self.items.iter().take(self.shown.unwrap_or(usize::MAX)) {
             let position = [0, 1, 2].map(|axis| {
                 let at = particle.prev[axis] + (particle.pos[axis] - particle.prev[axis]) * t;
                 (at - origin[axis]) as f32
@@ -667,5 +676,22 @@ mod tests {
         }
         assert_eq!(particles.items.len(), CAP);
         assert_eq!(particles.cursor, (70 * 64 - CAP) % CAP);
+    }
+
+    #[test]
+    fn pieces_made_in_a_still_world_wait_for_its_next_tick() {
+        let mut particles = BlockParticles::new(1);
+        let shown = |particles: &BlockParticles| {
+            let mut batch = ParticleBatch::default();
+            particles.fill(&mut batch, 1.0);
+            batch.blocks.len()
+        };
+        particles.hit([0, 5, 0], 1, CUBE, STONE);
+        particles.stand_still(true);
+        particles.destroy([0, 5, 0], STONE);
+        particles.stand_still(true);
+        assert_eq!(shown(&particles), 1);
+        particles.stand_still(false);
+        assert_eq!(shown(&particles), 65);
     }
 }

@@ -6023,7 +6023,8 @@ impl Game {
         let own_dt = ticking.own(dt);
         let world_dt = ticking.world(own_dt);
         let own_elapsed = ticking.own(raw_dt);
-        self.entities.set_frozen(world_dt == 0.0 && own_dt > 0.0);
+        let still = world_dt == 0.0 && own_dt > 0.0;
+        self.entities.set_frozen(still);
         // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
         #[cfg(feature = "dev")]
         let tick_dt = if self.shots.is_some()
@@ -6115,7 +6116,13 @@ impl Game {
         });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
-        self.tick_particles(world_dt, hit);
+        self.tick_particles(own_dt, still, hit);
+        // The real client draws a world that stands still as it was after its last tick.
+        let world_partial = if still {
+            1.0
+        } else {
+            (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+        };
         self.tick_music(own_dt);
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
@@ -6163,9 +6170,9 @@ impl Game {
         let in_end = self.world_on_screen() && skybox == Skybox::End;
         let in_nether = self.world_on_screen() && skybox == Skybox::None;
         let sight = self.sight(eye.to_array());
-        let world_age = self.shot_world_time.unwrap_or_else(|| {
-            self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-        });
+        let world_age = self
+            .shot_world_time
+            .unwrap_or_else(|| self.game_ticks + f64::from(world_partial));
         let flash = self
             .sees_end_flashes()
             .then(|| EndFlash::at(world_age))
@@ -6259,9 +6266,8 @@ impl Game {
             let batch = gfx.renderer.particle_batch_mut();
             batch.clear();
             batch.origin = self.view_cam.render_origin();
-            let partial = f64::from(self.particle_clock / PARTICLE_TICK);
-            self.effects.fill(batch, partial);
-            self.particles.fill(batch, partial);
+            self.effects.fill(batch, f64::from(world_partial));
+            self.particles.fill(batch, f64::from(world_partial));
             let (outlined, shape) = &self.outline;
             gfx.renderer.set_outline_shape(
                 *outlined,
@@ -6731,10 +6737,9 @@ impl Game {
                 let shown = own.into_iter().chain(others);
                 v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
             }
-            let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
-            for age in self.effects.curse_ages(partial) {
+            for age in self.effects.curse_ages(world_partial) {
                 self.elder.draw(
                     age,
                     self.view_cam.eye(),
@@ -6742,9 +6747,9 @@ impl Game {
                     gfx.renderer.entities_v774_mut(),
                 );
             }
-            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
-                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-            });
+            let game_ticks = self
+                .shot_game_time
+                .unwrap_or_else(|| self.game_ticks + f64::from(world_partial));
             // Clouds move with the world's age, which a shot takes from the real client's run.
             gfx.renderer
                 .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
@@ -6808,7 +6813,7 @@ impl Game {
                 &self.local,
                 &conduits::View {
                     camera: self.view_cam.sideways(),
-                    partial: (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                    partial: world_partial,
                     game_ticks: self.shot_world_time.unwrap_or(game_ticks),
                 },
                 Instant::now(),
@@ -6818,7 +6823,7 @@ impl Game {
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
-                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                world_partial,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| files.read(path),
             );
@@ -9180,9 +9185,14 @@ impl Game {
         }
     }
 
-    fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
+    /// `still`: the server's world has no ticks now, only the player has.
+    fn tick_particles(&mut self, dt: f32, still: bool, hit: Option<BlockHit>) {
+        self.particles.stand_still(still);
+        self.effects.stand_still(still);
         self.particle_clock += dt;
-        self.fire_clock += dt / PARTICLE_TICK;
+        if !still {
+            self.fire_clock += dt / PARTICLE_TICK;
+        }
         let mut ticks = 0;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
             // The shot harness runs one particle tick per scenario tick, whatever the frames take.
@@ -9199,8 +9209,9 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
-        self.game_ticks += f64::from(ticks);
-        for _ in 0..ticks {
+        let world_ticks = if still { 0 } else { ticks };
+        self.game_ticks += f64::from(world_ticks);
+        for _ in 0..world_ticks {
             self.tick_rain();
             let eye = self.view_cam.eye().to_array();
             self.weather.tick_haze(&self.world, eye);
@@ -9224,14 +9235,16 @@ impl Game {
             self.hit_ticks = 0;
         }
         for _ in 0..ticks {
-            self.particles.tick(&collider, light);
-            let (own, entities) = (&self.local, &self.world.entities);
-            self.effects
-                .aim_signals(|entity| own.feet_of(entity, entities));
-            self.effects.tick_in(light, |x, y, z| {
-                CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
-            });
-            self.level_events.tick(&self.sounds);
+            if !still {
+                self.particles.tick(&collider, light);
+                let (own, entities) = (&self.local, &self.world.entities);
+                self.effects
+                    .aim_signals(|entity| own.feet_of(entity, entities));
+                self.effects.tick_in(light, |x, y, z| {
+                    CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
+                });
+                self.level_events.tick(&self.sounds);
+            }
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
                     let [x, y, z] = hit.pos;
