@@ -118,6 +118,7 @@ fn stacks_get_the_hashes_of_the_real_client() -> Result {
         "h4_more_components",
         "h5_filtered",
         "h6_predicate_texts",
+        "h7_predicate_kinds",
     ];
     for scene in scenes {
         let trace = read(&format!("traces/1.21.11-item-hashes/{scene}.json"))?;
@@ -177,6 +178,6 @@ fn stacks_get_the_hashes_of_the_real_client() -> Result {
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!((stacks, components), (300, 312));
+    assert_eq!((stacks, components), (315, 327));
     Ok(())
 }
