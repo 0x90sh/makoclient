@@ -925,7 +925,8 @@ mod tests {
     fn game_files(extra_forced: bool) -> Vec<(&'static str, Vec<u8>)> {
         let hex = "0041:00000000000000000000000000000000\n\
                    0078:FFFF0000FFFF0000FFFF0000FFFF0000FFFF0000FFFF0000FFFF0000FFFF0000\n\
-                   0079:0010001000100010001000100010001000100010001000100010001000100010\n";
+                   0079:0010001000100010001000100010001000100010001000100010001000100010\n\
+                   01F384:0000000001000380010007C013900FE027C81FF04FE43FF81FF0210801000000\n";
         let mut list = vec![
             ("assets/test/font/default.json", DEFAULT.as_bytes().to_vec()),
             (
@@ -1085,6 +1086,11 @@ mod tests {
         assert_eq!(font.measure('x'), Some((3.0, 0.5)));
         assert_eq!(font.measure('a'), Some((3.0, 1.0)));
         assert_eq!(font.measure('\u{4e2d}'), None);
+        assert!(font.measure('\u{1f384}').is_some());
+        assert!(
+            font.glyph('\u{1f384}')
+                .is_some_and(|glyph| glyph.ink.is_some())
+        );
         // An empty hex glyph keeps its whole width.
         assert!(font.glyph('A').unwrap().advance > 1.0);
         assert_eq!(font.glyph('a').unwrap().advance, 3.0);

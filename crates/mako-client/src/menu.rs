@@ -22,7 +22,7 @@ use crate::chat_view::{draw_tooltip, draw_tooltip_above};
 use crate::coin_toast;
 use crate::coins;
 use crate::favicon;
-use crate::font::{BitmapFont, LINE};
+use crate::font::{BitmapFont, LINE, SPRITE_SIZE, sprite_index};
 use crate::hud::icon;
 use crate::lan::{self, Discovery};
 use crate::menu_theme::Palette;
@@ -30,6 +30,7 @@ use crate::mod_menu::{Glyph, glyph_icon};
 use crate::net::Target;
 use crate::profile_chip::{self, Profile};
 use crate::scoreboard_ui::ping_icon;
+use crate::server_sprites::{self, Sprite};
 use crate::text::{draw_spans, spans_width, wrap_spans};
 use crate::version_chip::{self, Choice};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
@@ -221,6 +222,7 @@ pub enum Ping {
         version: Option<String>,
         protocol: Option<i32>,
         favicon: Option<String>,
+        sprites: Vec<Sprite>,
     },
     #[allow(dead_code)] // the reason is kept with the result; the list only shows the vanilla line
     Failed(String),
@@ -420,6 +422,21 @@ struct Icons {
 }
 
 impl Icons {
+    fn add_sprite(&mut self, path: &str, image: &Image) {
+        let hash = self.hasher.hash_one(("sprite", path));
+        if self.full() || self.slots.contains_key(&hash) {
+            return;
+        }
+        self.pending.push((self.next, image.clone()));
+        self.slots.insert(hash, Some(self.next));
+        self.next += 1;
+    }
+
+    fn sprite(&self, path: &str) -> Option<u16> {
+        let hash = self.hasher.hash_one(("sprite", path));
+        self.slots.get(&hash).copied().flatten()
+    }
+
     fn begin_pass(&mut self, budget: usize) {
         // A pass that continues the last one keeps the slots it already filled.
         if !std::mem::take(&mut self.waiting) && self.full() {
@@ -647,7 +664,9 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
     };
     match answer {
         Ok(status) => {
-            let json = serde_json::to_string(&status.description).unwrap_or_default();
+            let mut description = status.description;
+            let sprites = server_sprites::load(server_sprites::take(&mut description));
+            let json = serde_json::to_string(&description).unwrap_or_default();
             Ping::Online {
                 motd: chat::parse_with_base(&json, lang, rgb(DARK_GRAY)),
                 online: status.players.as_ref().map(|p| p.online),
@@ -656,6 +675,7 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
                 version: status.version.as_ref().map(|v| v.name.clone()),
                 protocol: status.version.as_ref().map(|v| v.protocol),
                 favicon: status.favicon.filter(|url| favicon::decode(url).is_some()),
+                sprites,
             }
         }
         Err(error) => Ping::Failed(error.to_string()),
@@ -1122,6 +1142,11 @@ impl Menu {
                     new_icons = true;
                 }
             }
+            if let Ping::Online { sprites, .. } = &ping
+                && !sprites.is_empty()
+            {
+                self.icons_dirty = true;
+            }
             self.pings[index].ping = ping;
         }
         if new_icons {
@@ -1199,6 +1224,15 @@ impl Menu {
                 .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON));
         }
         self.default_icon = self.icons.resolve(DEFAULT_ICON);
+        for slot in &self.pings {
+            if let Ping::Online { sprites, .. } = &slot.ping {
+                for sprite in sprites {
+                    if let Some(image) = &sprite.image {
+                        self.icons.add_sprite(&sprite.path, image);
+                    }
+                }
+            }
+        }
         self.icons_dirty = self.icons.waiting;
     }
 
@@ -3061,16 +3095,12 @@ impl Menu {
                 version,
                 protocol,
                 favicon: _,
+                sprites,
             }) => {
                 for (number, line) in motd_lines(font, motd, motd_width(row)).iter().enumerate() {
-                    draw_spans(
-                        font,
-                        ui,
-                        (x, y + MOTD_Y + number as f32 * LINE),
-                        line,
-                        1.0,
-                        false,
-                    );
+                    let at = (x, y + MOTD_Y + number as f32 * LINE);
+                    draw_spans(font, ui, at, line, 1.0, false);
+                    self.draw_sprites(ui, font, at, line, sprites);
                 }
                 let mismatch = protocol.is_some_and(|p| p != self.version.number());
                 if mismatch {
@@ -3113,6 +3143,30 @@ impl Menu {
             }
             _ => {
                 font.draw_flat(ui, x, y + MOTD_Y, "Pinging...", rgb(GRAY));
+            }
+        }
+    }
+
+    fn draw_sprites(
+        &self,
+        ui: &mut Ui,
+        font: &BitmapFont,
+        (x, y): (f32, f32),
+        line: &[Span],
+        sprites: &[Sprite],
+    ) {
+        if sprites.is_empty() {
+            return;
+        }
+        let mut pen = x;
+        for span in line {
+            for c in span.text.chars() {
+                if let Some(sprite) = sprite_index(c).and_then(|index| sprites.get(index))
+                    && let Some(slot) = self.icons.sprite(&sprite.path)
+                {
+                    ui.icon(pen, y, SPRITE_SIZE, SPRITE_SIZE, slot, span.color);
+                }
+                pen += font.char_advance_styled(c, span.format.bold);
             }
         }
     }
@@ -4663,6 +4717,7 @@ mod tests {
             version: Some("x".into()),
             protocol: Some(protocol),
             favicon: None,
+            sprites: Vec::new(),
         };
         let ours = mako_protocol::PROTOCOL_VERSION;
         assert_eq!(ping_hover(&online(ours + 1), ours), "Client out of date!");
@@ -4690,6 +4745,7 @@ mod tests {
                     version: Some("1.8.9".into()),
                     protocol: Some(mako_protocol::PROTOCOL_VERSION),
                     favicon: Some(url.clone()),
+                    sprites: Vec::new(),
                 },
             ))
             .unwrap();

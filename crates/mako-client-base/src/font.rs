@@ -19,6 +19,15 @@ const PAGE_HEIGHT: f32 = 7.99;
 const CELL_INSET: f32 = 0.02;
 const NO_SHEET_GLYPH: u8 = 255;
 pub const LINE: f32 = 9.0;
+/// The first of the characters that stand for a sprite in a server description, one for each sprite.
+pub const SPRITE_FIRST: u32 = 0x10_0000;
+pub const SPRITE_SIZE: f32 = 8.0;
+const SPRITE_COUNT: u32 = 256;
+
+pub fn sprite_index(c: char) -> Option<usize> {
+    let index = u32::from(c).checked_sub(SPRITE_FIRST)?;
+    (index < SPRITE_COUNT).then_some(index as usize)
+}
 const CAPS_MIDDLE: f32 = 3.5;
 const FALLBACK_SIZE: f32 = 7.5;
 
@@ -178,6 +187,9 @@ impl BitmapFont {
     /// The font, advance and bold offset of `c` when the wide font draws it.
     fn wide_choice(&self, c: char) -> Option<(&Arc<McFont>, f32, f32)> {
         let wide = self.wide.as_ref()?;
+        if sprite_index(c).is_some() {
+            return Some((wide, SPRITE_SIZE, 1.0));
+        }
         if self.loaded && matches!(c, ' '..='~') {
             return None;
         }
@@ -339,7 +351,12 @@ impl BitmapFont {
         let mut pen = x;
         for c in text.chars() {
             if let Some((wide, advance, offset)) = self.wide_choice(c) {
-                let passes = if format.bold { 2 } else { 1 };
+                // A sprite only takes its room here; whoever has its picture draws it.
+                let passes = match (sprite_index(c), format.bold) {
+                    (Some(_), _) => 0,
+                    (None, true) => 2,
+                    (None, false) => 1,
+                };
                 for pass in 0..passes {
                     let at = pen + pass as f32 * offset * scale;
                     ui.wide_glyph(wide, c, (at, y), scale, format.italic, color);
@@ -623,7 +640,7 @@ mod tests {
 
     #[test]
     fn the_wide_font_draws_what_is_not_plain_ascii() {
-        let json = r#"{"providers":[{"type":"space","advances":{"i":9,"Á":9,"😀":9}}]}"#;
+        let json = r#"{"providers":[{"type":"space","advances":{"i":9,"Á":9,"🎄":9}}]}"#;
         let mut read = |_: &str| Some(json.as_bytes().to_vec());
         let wide = Arc::new(McFont::load(&mut read).unwrap());
         let classic = BitmapFont::from_atlas(&atlas_with_glyph(b'i', 1))
@@ -631,10 +648,12 @@ mod tests {
         let font = classic.clone().with_wide(Arc::clone(&wide));
         assert_eq!(font.char_advance('i'), classic.char_advance('i'));
         assert_eq!(font.char_advance('Á'), 9.0);
-        assert_eq!(font.char_advance('😀'), 9.0);
-        assert_eq!(font.char_advance_styled('😀', true), 10.0);
+        assert_eq!(font.char_advance('🎄'), 9.0);
+        assert_eq!(font.char_advance_styled('🎄', true), 10.0);
+        let sprite = char::from_u32(SPRITE_FIRST).unwrap();
+        assert_eq!(font.char_advance(sprite), SPRITE_SIZE);
         assert_eq!(font.char_advance('Ж'), classic.char_advance('Ж'));
-        assert_eq!(classic.char_advance('😀'), 0.0);
+        assert_eq!(classic.char_advance('🎄'), 0.0);
         let without_sheet = BitmapFont::from_atlas(&[]).with_wide(wide);
         assert_eq!(without_sheet.char_advance('i'), 9.0);
     }
