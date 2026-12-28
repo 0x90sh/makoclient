@@ -57,7 +57,7 @@ static BOXES: LazyLock<bool> =
     LazyLock::new(|| std::env::var_os("MAKO_V774_BOXES").is_none_or(|value| value != "0"));
 
 /// Where a texture lies on the sheet, in texels.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Cell {
     pub(super) origin: [f32; 2],
     pub(super) size: [f32; 2],

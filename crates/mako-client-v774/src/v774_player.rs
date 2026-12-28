@@ -30,11 +30,11 @@ use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::hud::serverbound::{
     DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
 };
-use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::metadata::{EntityDataValue, Particle};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{
-    SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
+    LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle,
@@ -45,10 +45,11 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::hanging::Hanging;
+use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
-    AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames,
-    Team, Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
-    registry::holds_water, sizes,
+    AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups,
+    ReportNames, Team, Tool, World, motion_rules_for, placed_block_name,
+    player_inventory_slot_to_menu_index, registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -56,6 +57,7 @@ use serde_json::Value;
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
+use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
@@ -109,6 +111,7 @@ const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
 const SHARED_FLAG_SPRINTING: u8 = 0x08;
 const SHARED_FLAG_SWIMMING: u8 = 0x10;
+const SHARED_FLAG_INVISIBLE: u8 = 0x20;
 const SHARED_FLAG_GLOWING: u8 = 0x40;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
@@ -136,7 +139,7 @@ const EFFECT_INFINITE: i32 = -1;
 
 /// A brush throws crumbs in the fifth tick of its use and every ten ticks from then on
 /// (`1.21.11-particles-brush`, oracle run 52174212061). `used` does not count the running tick.
-fn brush_stroke_due(used: u32) -> bool {
+pub fn brush_stroke_due(used: u32) -> bool {
     used % 10 == 4
 }
 
@@ -778,6 +781,9 @@ pub struct LocalPlayer {
     absorption: f32,
     /// The arrows and the bee stings in the body.
     stuck: [i32; 2],
+    /// The particles of the own effects, whether all are ambient, and whether the player is
+    /// invisible, as the server says.
+    effect_marks: (Vec<Particle>, bool, bool),
     air: i32,
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
@@ -1115,6 +1121,8 @@ struct Mount<'a> {
     motions: u32,
     pitch: f32,
     head_yaw: f32,
+    /// How the client shows it.
+    shown: Option<RawMotion>,
     /// A camel's last change of posture: negative while it sits.
     pose: Option<i64>,
     /// The server's standing flag on a horse.
@@ -1250,6 +1258,7 @@ impl LocalPlayer {
             motions: entity.motions,
             pitch: entity.pitch,
             head_yaw: entity.head_yaw,
+            shown: self.others.of(entity).map(|motion| motion.raw()),
             pose: camel_pose(entity),
             standing: horse_standing(entity),
             places: entity.places,
@@ -1576,12 +1585,15 @@ impl LocalPlayer {
                 answer_teleport: false,
             });
         }
-        // Getting on turns the rider the way a boat or a horse faces.
+        // Getting on turns the rider the way the client shows a boat, or a horse one tick before
+        // (`1.21.11-mount-turning`): a mount that is still turning is not where the server says.
         if boat && boarding {
-            self.player.yaw = mount.yaw;
+            self.player.yaw = mount.shown.map_or(mount.yaw, |shown| shown.yaw);
         } else if (boarding || seated_again) && is_horse_family(mount.name) {
-            self.player.yaw = mount.head_yaw;
-            self.player.pitch = mount.pitch;
+            let shown = mount.shown;
+            self.player.yaw = shown.map_or(mount.head_yaw, |shown| shown.prev_head_yaw);
+            let pitch = shown.map_or(mount.pitch, |shown| shown.prev_pitch);
+            self.player.pitch = (pitch % 360.0).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
         }
     }
 
@@ -1785,6 +1797,7 @@ impl LocalPlayer {
             max_health: DEFAULT_MAX_HEALTH,
             absorption: 0.0,
             stuck: [0; 2],
+            effect_marks: Default::default(),
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
@@ -1900,6 +1913,7 @@ impl LocalPlayer {
                 self.player.ticks_frozen,
                 self.on_fire,
                 self.stuck,
+                std::mem::take(&mut self.effect_marks),
                 self.glowing,
                 self.player.fall_flying,
             )
@@ -1927,8 +1941,17 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((health, absorption, air, frozen_ticks, on_fire, stuck, glowing, fall_flying)) =
-            data
+        if let Some((
+            health,
+            absorption,
+            air,
+            frozen_ticks,
+            on_fire,
+            stuck,
+            effect_marks,
+            glowing,
+            fall_flying,
+        )) = data
         {
             self.vitals.health = health;
             self.absorption = absorption;
@@ -1936,6 +1959,7 @@ impl LocalPlayer {
             self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
             self.stuck = stuck;
+            self.effect_marks = effect_marks;
             self.glowing = glowing;
             self.player.fall_flying = fall_flying;
         }
@@ -2242,6 +2266,48 @@ impl LocalPlayer {
         };
     }
 
+    /// The server turns the view to a place or an entity (`/rotate ... facing`, `/tp ... facing`).
+    ///
+    /// The look goes from the own feet or eyes, as the packet says, to the place. An entity the
+    /// client knows is where the client shows it, not where the packet says (`moving_target` in
+    /// `1.21.11-look-at`). The arc tangent is the game's approximation: 89.99999 degrees up.
+    pub fn look_at(&mut self, look: &PlayerLookAt, world: &World) {
+        // 180 by pi, both in single precision: in double precision the last bits differ.
+        const DEGREES: f64 = (180.0 / std::f32::consts::PI) as f64;
+        let eyes = |anchor, height: f64| {
+            if anchor == LookAtAnchor::Eyes {
+                height
+            } else {
+                0.0
+            }
+        };
+        let own_eyes = f64::from(self.player.eye_height());
+        let target = look.entity.and_then(|to| {
+            if to.entity_id == self.entity_id {
+                let [x, y, z] = self.player.position;
+                return Some([x, y + eyes(to.anchor, own_eyes), z]);
+            }
+            let entity = world.entities.get(to.entity_id)?;
+            let name = world.registries.entity_type_name(entity.kind)?;
+            let [x, y, z] = self.place_of(entity);
+            let height = crate::v774_spectator_view::eye_height(name, entity);
+            Some([x, y + eyes(to.anchor, height), z])
+        });
+        let to = target.unwrap_or(look.position);
+        let [x, y, z] = self.player.position;
+        let from = [x, y + eyes(look.anchor, own_eyes), z];
+        let [dx, dy, dz] = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        let level = (dx * dx + dz * dz).sqrt();
+        // A level look has the pitch 0 and not -0.
+        let pitch = 0.0 - (mako_physics::atan2(dy, level) * DEGREES) as f32;
+        let yaw = (mako_physics::atan2(dz, dx) * DEGREES) as f32 - 90.0;
+        let (yaw, pitch) = (wrap_degrees(yaw), wrap_degrees(pitch));
+        if yaw.is_finite() && pitch.is_finite() {
+            self.player.yaw = yaw;
+            self.player.pitch = pitch.clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        }
+    }
+
     pub fn apply_abilities(&mut self, flags: i8, flying_speed: f32, walking_speed: f32) {
         let abilities = &mut self.player.abilities;
         abilities.invulnerable = flags & ABILITY_INVULNERABLE != 0;
@@ -2452,6 +2518,15 @@ impl LocalPlayer {
     /// The hand an item is in use in (`true`: the off hand), for the player's own model.
     pub fn use_hand(&self) -> Option<bool> {
         self.item_user.is_using().then_some(self.using_offhand)
+    }
+
+    pub fn effect_marks(&self) -> EffectMarks<'_> {
+        let (particles, ambient, invisible) = &self.effect_marks;
+        EffectMarks {
+            particles,
+            ambient: *ambient,
+            invisible: *invisible,
+        }
     }
 
     /// The arrows and the bee stings in the player's body.
@@ -2842,6 +2917,7 @@ impl LocalPlayer {
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                     self.glowing = (*flags as u8) & SHARED_FLAG_GLOWING != 0;
+                    self.effect_marks.2 = (*flags as u8) & SHARED_FLAG_INVISIBLE != 0;
                 }
                 // Sleeping and dying have their own handling.
                 (METADATA_POSE, EntityDataValue::Pose(id)) => {
@@ -2860,6 +2936,12 @@ impl LocalPlayer {
                 }
                 (METADATA_ADDITIONAL_HEARTS, EntityDataValue::Float(hearts)) => {
                     self.absorption = *hearts;
+                }
+                (METADATA_EFFECT_PARTICLES, EntityDataValue::Particles(particles)) => {
+                    self.effect_marks.0.clone_from(particles);
+                }
+                (METADATA_EFFECTS_AMBIENT, EntityDataValue::Boolean(ambient)) => {
+                    self.effect_marks.1 = *ambient;
                 }
                 (METADATA_ARROWS, EntityDataValue::Int(arrows)) => self.stuck[0] = *arrows,
                 (METADATA_STINGS, EntityDataValue::Int(stings)) => self.stuck[1] = *stings,
@@ -4827,6 +4909,11 @@ impl LocalPlayer {
         self.block_predictions.acknowledge(world, sequence)
     }
 
+    /// What a right click does with `slot`, for the hands of others.
+    pub fn use_of(&self, slot: &Slot, lookups: &RegistryLookups) -> HeldUse {
+        self.dig_data.held_use(slot, lookups)
+    }
+
     pub fn drain_brush_strokes(&mut self) -> std::vec::Drain<'_, BrushStroke> {
         self.brush_strokes.drain(..)
     }
@@ -5464,6 +5551,7 @@ mod tests {
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
+            shown: None,
             pose: None,
             standing: false,
             places: 0,
@@ -5518,6 +5606,7 @@ mod tests {
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
+            shown: None,
             pose: None,
             standing: false,
             places: 0,
@@ -5599,6 +5688,7 @@ mod tests {
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
+            shown: None,
             pose: None,
             standing: false,
             places: 0,
@@ -5688,6 +5778,7 @@ mod tests {
                 motions: 0,
                 pitch: 0.0,
                 head_yaw: 0.0,
+                shown: None,
                 pose: None,
                 standing: false,
                 places: 0,

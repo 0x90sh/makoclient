@@ -376,9 +376,11 @@ impl<'a> Reference<'a> {
             vertices,
             counts,
             face_counts,
+            blocks: Vec::new(),
             connectivity,
             tints,
             sorted: false,
+            digest: 0,
         }
     }
 }
