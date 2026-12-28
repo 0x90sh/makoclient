@@ -1,0 +1,112 @@
+{
+ "name": "own_nether_biomes",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -8
+   ],
+   "to": [
+    4,
+    3,
+    110
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80
+  },
+  {
+   "ticks": 420,
+   "keys": "W"
+  },
+  {
+   "ticks": 350
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -8 12 20 7 minecraft:nether_wastes",
+    "fillbiome -12 0 8 12 20 23 minecraft:crimson_forest",
+    "fillbiome -12 0 24 12 20 39 minecraft:warped_forest",
+    "fillbiome -12 0 40 12 20 55 minecraft:soul_sand_valley",
+    "fillbiome -12 0 56 12 20 71 minecraft:basalt_deltas",
+    "fillbiome -12 0 72 12 20 87 minecraft:plains"
+   ]
+  },
+  {
+   "tick": 520,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 600,
+   "commands": [
+    "tp @p 0.5 4 48.5"
+   ]
+  },
+  {
+   "tick": 615,
+   "commands": [
+    "tp @p 0.5 4 16.5"
+   ]
+  },
+  {
+   "tick": 620,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  },
+  {
+   "tick": 660,
+   "commands": [
+    "tp @p 0.5 4 80.5"
+   ]
+  },
+  {
+   "tick": 680,
+   "commands": [
+    "tp @p 0.5 4 64.5"
+   ]
+  },
+  {
+   "tick": 690,
+   "commands": [
+    "tp @p 0.5 4 80.5"
+   ]
+  },
+  {
+   "tick": 695,
+   "commands": [
+    "tp @p 0.5 4 64.5"
+   ]
+  },
+  {
+   "tick": 760,
+   "commands": [
+    "tp @p 0.5 4 80.5"
+   ]
+  }
+ ],
+ "settle": 60,
+ "sound_state": true,
+ "cleanup": [
+  "fillbiome -12 0 -8 12 20 87 minecraft:plains"
+ ],
+ "dump_biomes": true,
+ "loose": true
+}

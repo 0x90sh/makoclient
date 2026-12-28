@@ -1,0 +1,71 @@
+{
+ "name": "own_nether_long",
+ "start": {
+  "x": 0.5,
+  "y": 14,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    15,
+    -12
+   ],
+   "to": [
+    12,
+    28,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    14,
+    -2
+   ],
+   "to": [
+    2,
+    17,
+    2
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 7000
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 28 12 minecraft:soul_sand_valley"
+   ]
+  }
+ ],
+ "settle": 60,
+ "sound_state": true,
+ "cleanup": [
+  "fillbiome -12 0 -12 12 28 12 minecraft:plains"
+ ],
+ "loose": true
+}
