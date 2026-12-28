@@ -4307,6 +4307,7 @@ impl Game {
                 self.world.entities.attach(&p);
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
+            PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
             PlayEvent::Attributes(p) => {
                 self.world.entities.update_attributes(&p);
             }

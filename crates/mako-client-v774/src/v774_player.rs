@@ -31,7 +31,7 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{
-    SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
+    LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle,
@@ -41,6 +41,7 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
+use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
     AttributeInstance, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool,
     World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
@@ -2185,6 +2186,48 @@ impl LocalPlayer {
         } else {
             rotation.pitch
         };
+    }
+
+    /// The server turns the view to a place or an entity (`/rotate ... facing`, `/tp ... facing`).
+    ///
+    /// The look goes from the own feet or eyes, as the packet says, to the place. An entity the
+    /// client knows is where the client shows it, not where the packet says (`moving_target` in
+    /// `1.21.11-look-at`). The arc tangent is the game's approximation: 89.99999 degrees up.
+    pub fn look_at(&mut self, look: &PlayerLookAt, world: &World) {
+        // 180 by pi, both in single precision: in double precision the last bits differ.
+        const DEGREES: f64 = (180.0 / std::f32::consts::PI) as f64;
+        let eyes = |anchor, height: f64| {
+            if anchor == LookAtAnchor::Eyes {
+                height
+            } else {
+                0.0
+            }
+        };
+        let own_eyes = f64::from(self.player.eye_height());
+        let target = look.entity.and_then(|to| {
+            if to.entity_id == self.entity_id {
+                let [x, y, z] = self.player.position;
+                return Some([x, y + eyes(to.anchor, own_eyes), z]);
+            }
+            let entity = world.entities.get(to.entity_id)?;
+            let name = world.registries.entity_type_name(entity.kind)?;
+            let [x, y, z] = self.place_of(entity);
+            let height = crate::v774_spectator_view::eye_height(name, entity);
+            Some([x, y + eyes(to.anchor, height), z])
+        });
+        let to = target.unwrap_or(look.position);
+        let [x, y, z] = self.player.position;
+        let from = [x, y + eyes(look.anchor, own_eyes), z];
+        let [dx, dy, dz] = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        let level = (dx * dx + dz * dz).sqrt();
+        // A level look has the pitch 0 and not -0.
+        let pitch = 0.0 - (mako_physics::atan2(dy, level) * DEGREES) as f32;
+        let yaw = (mako_physics::atan2(dz, dx) * DEGREES) as f32 - 90.0;
+        let (yaw, pitch) = (wrap_degrees(yaw), wrap_degrees(pitch));
+        if yaw.is_finite() && pitch.is_finite() {
+            self.player.yaw = yaw;
+            self.player.pitch = pitch.clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        }
     }
 
     pub fn apply_abilities(&mut self, flags: i8, flying_speed: f32, walking_speed: f32) {
