@@ -1039,6 +1039,7 @@ pub struct SpecialItem {
     pub ground: ItemDisplay,
     pub fixed: ItemDisplay,
     pub gui: ItemDisplay,
+    pub on_shelf: ItemDisplay,
 }
 
 fn without_namespace(name: &str) -> &str {
@@ -1276,6 +1277,7 @@ fn bake_held_trident(
             ground: display("ground"),
             fixed: display("fixed"),
             gui: display("gui"),
+            on_shelf: display("on_shelf"),
         }),
         atlas: Image {
             width: HELD_ATLAS,
@@ -1351,6 +1353,7 @@ fn bake_special_head(
             ground: display(&["ground"]),
             fixed: display(&["fixed"]),
             gui: display(&["gui"]),
+            on_shelf: display(&["on_shelf"]),
         }),
         atlas: Image {
             width: HELD_ATLAS,

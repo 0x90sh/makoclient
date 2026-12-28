@@ -196,6 +196,16 @@ impl WornHeads {
         self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
     }
 
+    /// The lowest and the highest point of the skull `kind` in its block model, in blocks.
+    pub fn reach(&self, kind: HeadKind) -> [f32; 2] {
+        self.models[kind as usize]
+            .iter()
+            .flat_map(|quad| quad.corners)
+            .fold([f32::MAX, f32::MIN], |[low, high], corner| {
+                [low.min(corner[1] / 16.0), high.max(corner[1] / 16.0)]
+            })
+    }
+
     /// The faces of the skull `kind` mapped by `to` (a point of the block model to the world of
     /// the mesh), each facing away from `centre`.
     #[allow(clippy::too_many_arguments)]

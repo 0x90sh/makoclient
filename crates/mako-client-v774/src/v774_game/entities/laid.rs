@@ -11,6 +11,16 @@ use mako_world_v774::{BlockRegistry, World};
 use super::EntitiesV774Client;
 use crate::v774_game::near::{Kind, NearBlocks};
 
+/// How an item lies in its block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lies {
+    OnFire,
+    /// On a shelf, in the middle of its slot or on the slot's floor.
+    OnShelf {
+        bottom: bool,
+    },
+}
+
 const NO_CONTEXT: u8 = 0;
 const ON_SHELF: u8 = 9;
 
@@ -24,6 +34,8 @@ const SHELF_SIZE: f32 = 0.25;
 /// From one item of a shelf to the next, and from the block's middle to its back.
 const SHELF_STEP: f32 = 0.3125;
 const SHELF_DEPTH: f32 = 0.25;
+/// The slot's floor below its middle, in item models.
+const SHELF_FLOOR: f32 = -1.0;
 
 /// The quarter turns from north to `facing`, over the east.
 fn quarters(facing: &str) -> u8 {
@@ -57,6 +69,16 @@ fn shelved(slot: u8, facing: &str) -> Mat4 {
         * Mat4::from_scale(Vec3::splat(SHELF_SIZE))
 }
 
+/// How far to lift an item that reaches over `low` to `high` (`1.21.11-shots-shelf-heights`, run
+/// 52198569246): a carpet, a slab and a shield have their middle in the middle of the slot.
+fn lift([low, high]: [f32; 2], bottom: bool) -> f32 {
+    if bottom {
+        SHELF_FLOOR - low
+    } else {
+        -(low + high) / 2.0
+    }
+}
+
 /// The filled slots of a block entity: slot and item.
 fn items(data: Option<&Nbt>) -> impl Iterator<Item = (u8, &str)> {
     let list = match data.and_then(|data| data.get("Items")) {
@@ -73,12 +95,12 @@ fn items(data: Option<&Nbt>) -> impl Iterator<Item = (u8, &str)> {
 }
 
 /// Calls `visit` with every item that lies in a block of `near`: the block, the item, where it
-/// lies in the block's cell and its display context.
+/// lies in the block's cell and how.
 fn each(
     world: &World,
     registry: &BlockRegistry,
     near: &NearBlocks,
-    mut visit: impl FnMut(IVec3, &str, Mat4, u8),
+    mut visit: impl FnMut(IVec3, &str, Mat4, Lies),
 ) {
     for (at, state) in near.of(Kind::Laid) {
         let facing = registry.property(state, "facing").unwrap_or("north");
@@ -86,11 +108,14 @@ fn each(
             .short_name(state)
             .is_some_and(|name| name.ends_with("_shelf"));
         let entry = world.block_entity(at[0], at[1], at[2]);
-        for (slot, name) in items(entry.and_then(|entry| entry.data.as_ref())) {
+        let data = entry.and_then(|entry| entry.data.as_ref());
+        let bottom = data.and_then(|data| data.get("align_items_to_bottom"));
+        let bottom = matches!(bottom, Some(Nbt::Byte(on)) if *on != 0);
+        for (slot, name) in items(data) {
             let at = IVec3::from_array(at);
             match (shelf, slot) {
-                (true, 0..3) => visit(at, name, shelved(slot, facing), ON_SHELF),
-                (false, 0..4) => visit(at, name, food(slot, facing), NO_CONTEXT),
+                (true, 0..3) => visit(at, name, shelved(slot, facing), Lies::OnShelf { bottom }),
+                (false, 0..4) => visit(at, name, food(slot, facing), Lies::OnFire),
                 _ => {}
             }
         }
@@ -120,11 +145,27 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         let origin = mesh.origin();
-        each(world, registry, near, |at, name, placed, context| {
+        each(world, registry, near, |at, name, placed, lies| {
             let light = self.brightness(world, at.as_vec3() + Vec3::splat(0.5));
-            let pose = Mat4::from_translation((at - origin).as_vec3()) * placed;
-            self.dropped
-                .draw_display_item(name, context, pose, light, mesh);
+            let mut pose = Mat4::from_translation((at - origin).as_vec3()) * placed;
+            let skull = self.dropped.skull(name);
+            let context = match lies {
+                Lies::OnFire => NO_CONTEXT,
+                Lies::OnShelf { bottom } => {
+                    let skull = skull.map_or([0.0; 2], |kind| self.worn_heads.reach(kind));
+                    let up = lift(self.dropped.shelf_reach(name, skull), bottom);
+                    pose *= Mat4::from_translation(Vec3::new(0.0, up, 0.0));
+                    ON_SHELF
+                }
+            };
+            if let Some(kind) = skull {
+                if let Some(placed) = self.dropped.skull_displayed(name, context, pose) {
+                    self.draw_skull_item(kind, placed, 0, None, light, false, mesh);
+                }
+            } else {
+                self.dropped
+                    .draw_display_item(name, context, pose, light, mesh);
+            }
         });
     }
 }
@@ -174,6 +215,21 @@ mod tests {
         }
         let west = shelved(0, "west").transform_point3(Vec3::ZERO);
         assert!(close(west, [0.75, 0.5, 0.1875]), "{west}");
+    }
+
+    /// Read off the frames, in sixteenths of the block: a slab from 7 to 9 and, on the floor, from 4
+    /// to 6; a carpet around 8 and from 4 on.
+    #[test]
+    fn low_items_hang_in_the_middle_or_lie_on_the_floor() {
+        let at = |reach: [f32; 2], bottom: bool| {
+            let up = lift(reach, bottom);
+            reach.map(|y| 8.0 + (y + up) * SHELF_SIZE * 16.0)
+        };
+        assert_eq!(at([-0.5, 0.0], false), [7.0, 9.0]);
+        assert_eq!(at([-0.5, 0.0], true), [4.0, 6.0]);
+        assert_eq!(at([-0.5, -0.4375], false), [7.875, 8.125]);
+        assert_eq!(at([-0.5, 0.5], false), [6.0, 10.0]);
+        assert_eq!(at([-0.5, 0.5], true), [4.0, 8.0]);
     }
 
     #[test]

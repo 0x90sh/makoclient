@@ -1,0 +1,412 @@
+{
+ "name": "sh",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -16,
+    3,
+    -2
+   ],
+   "to": [
+    17,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -16,
+    3,
+    8
+   ],
+   "to": [
+    17,
+    11,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "setblock -14 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:oak_slab\",count:1},{Slot:1b,id:\"minecraft:white_carpet\",count:1},{Slot:2b,id:\"minecraft:lantern\",count:1}],align_items_to_bottom:0b}",
+    "setblock -10 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:oak_fence\",count:1},{Slot:1b,id:\"minecraft:anvil\",count:1},{Slot:2b,id:\"minecraft:white_bed\",count:1}],align_items_to_bottom:0b}",
+    "setblock -6 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:white_banner\",count:1},{Slot:1b,id:\"minecraft:dragon_head\",count:1},{Slot:2b,id:\"minecraft:decorated_pot\",count:1}],align_items_to_bottom:0b}",
+    "setblock -2 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:shield\",count:1},{Slot:1b,id:\"minecraft:stone_button\",count:1},{Slot:2b,id:\"minecraft:oak_trapdoor\",count:1}],align_items_to_bottom:0b}",
+    "setblock 2 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:torch\",count:1},{Slot:1b,id:\"minecraft:end_rod\",count:1},{Slot:2b,id:\"minecraft:flower_pot\",count:1}],align_items_to_bottom:0b}",
+    "setblock 6 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:player_head\",count:1},{Slot:1b,id:\"minecraft:chest\",count:1},{Slot:2b,id:\"minecraft:oak_sign\",count:1}],align_items_to_bottom:0b}",
+    "setblock 10 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:trident\",count:1},{Slot:1b,id:\"minecraft:cactus\",count:1},{Slot:2b,id:\"minecraft:copper_golem_statue\",count:1}],align_items_to_bottom:0b}",
+    "setblock 14 5 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:conduit\",count:1},{Slot:1b,id:\"minecraft:candle\",count:1},{Slot:2b,id:\"minecraft:sea_pickle\",count:1}],align_items_to_bottom:0b}",
+    "setblock -14 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:oak_slab\",count:1},{Slot:1b,id:\"minecraft:white_carpet\",count:1},{Slot:2b,id:\"minecraft:lantern\",count:1}],align_items_to_bottom:1b}",
+    "setblock -10 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:oak_fence\",count:1},{Slot:1b,id:\"minecraft:anvil\",count:1},{Slot:2b,id:\"minecraft:white_bed\",count:1}],align_items_to_bottom:1b}",
+    "setblock -6 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:white_banner\",count:1},{Slot:1b,id:\"minecraft:dragon_head\",count:1},{Slot:2b,id:\"minecraft:decorated_pot\",count:1}],align_items_to_bottom:1b}",
+    "setblock -2 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:shield\",count:1},{Slot:1b,id:\"minecraft:stone_button\",count:1},{Slot:2b,id:\"minecraft:oak_trapdoor\",count:1}],align_items_to_bottom:1b}",
+    "setblock 2 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:torch\",count:1},{Slot:1b,id:\"minecraft:end_rod\",count:1},{Slot:2b,id:\"minecraft:flower_pot\",count:1}],align_items_to_bottom:1b}",
+    "setblock 6 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:player_head\",count:1},{Slot:1b,id:\"minecraft:chest\",count:1},{Slot:2b,id:\"minecraft:oak_sign\",count:1}],align_items_to_bottom:1b}",
+    "setblock 10 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:trident\",count:1},{Slot:1b,id:\"minecraft:cactus\",count:1},{Slot:2b,id:\"minecraft:copper_golem_statue\",count:1}],align_items_to_bottom:1b}",
+    "setblock 14 8 7 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:conduit\",count:1},{Slot:1b,id:\"minecraft:candle\",count:1},{Slot:2b,id:\"minecraft:sea_pickle\",count:1}],align_items_to_bottom:1b}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "time set 6000",
+    "tp @p -13.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "time set 6000",
+    "tp @p -9.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "time set 6000",
+    "tp @p -5.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "time set 6000",
+    "tp @p -1.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "time set 6000",
+    "tp @p 2.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "time set 6000",
+    "tp @p 6.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "time set 6000",
+    "tp @p 10.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 149,
+   "commands": [
+    "time set 6000",
+    "tp @p 14.5 4 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "fill -15 6 4 -13 6 5 minecraft:barrier",
+    "tp @p -13.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 163,
+   "commands": [
+    "fill -11 6 4 -9 6 5 minecraft:barrier",
+    "tp @p -9.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "fill -7 6 4 -5 6 5 minecraft:barrier",
+    "tp @p -5.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 177,
+   "commands": [
+    "fill -3 6 4 -1 6 5 minecraft:barrier",
+    "tp @p -1.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 184,
+   "commands": [
+    "fill 1 6 4 3 6 5 minecraft:barrier",
+    "tp @p 2.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 191,
+   "commands": [
+    "fill 5 6 4 7 6 5 minecraft:barrier",
+    "tp @p 6.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 198,
+   "commands": [
+    "fill 9 6 4 11 6 5 minecraft:barrier",
+    "tp @p 10.5 7 5.2 0 2"
+   ]
+  },
+  {
+   "tick": 205,
+   "commands": [
+    "fill 13 6 4 15 6 5 minecraft:barrier",
+    "tp @p 14.5 7 5.2 0 2"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid0",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid1",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid2",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid3",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid4",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid5",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid6",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "mid7",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low0",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low1",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low2",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low3",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low4",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low5",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low6",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low7",
+   "yaw": 0.0,
+   "pitch": 2.0
+  }
+ ]
+}
