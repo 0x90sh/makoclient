@@ -248,6 +248,8 @@ pub struct Player {
     pub flight_toggled: bool,
     /// Touching the ground ended a flight this tick: send the abilities packet.
     pub flight_landed: bool,
+    /// The side of a honey block slowed this tick's fall.
+    pub honey_slide: bool,
     /// Ticks left in which a second jump press toggles the flight, and whether jump was
     /// down at the last tick.
     fly_timer: u8,
@@ -350,6 +352,7 @@ impl Player {
             descending: false,
             flight_toggled: false,
             flight_landed: false,
+            honey_slide: false,
             spectator: false,
             fly_timer: 0,
             fly_jump_down: false,
@@ -693,6 +696,7 @@ impl Player {
         self.ease_camera_eye();
         let input_packet = self.input_packet(input);
         let watching = self.watched_eye.is_some();
+        self.honey_slide = false;
         self.descending = input.shift;
         if !self.spectator {
             self.update_flight_toggle(input);
@@ -1783,6 +1787,7 @@ impl Player {
                     let scale = (self.velocity[1] < -0.13).then(|| -0.05 / self.velocity[1]);
                     self.velocity[1] = -0.05;
                     self.fall_distance = 0.0;
+                    self.honey_slide = true;
                     return scale;
                 }
             }

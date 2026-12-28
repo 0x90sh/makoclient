@@ -1,6 +1,7 @@
 //! Tells the loops of `v774_loop_sounds` what goes on around the player.
 
 use super::*;
+use crate::v774_event_sounds::of_event;
 use crate::v774_loop_sounds::{Around, column_at};
 
 impl Game {
@@ -42,5 +43,26 @@ impl Game {
             ambience,
         };
         self.loops.tick(&around, &mut self.sounds);
+        let burst = self
+            .air_bar
+            .tick(self.local.air_supply(), self.local.eyes_in_water());
+        if let Some((volume, pitch)) = burst {
+            self.sounds
+                .play_player("ui.hud.bubble_pop", feet, volume, pitch);
+        }
+    }
+
+    pub(super) fn sound_of_event(&mut self, entity: i32, status: i8) {
+        let Some(at) = self.sound_position(entity) else {
+            return;
+        };
+        let kind = self.world.entities.get(entity).map(|entity| entity.kind);
+        let name = kind
+            .and_then(|kind| self.world.registries.entity_type_name(kind))
+            .map(|name| name.trim_start_matches("minecraft:"));
+        let roll = self.sounds.roll();
+        if let Some(noise) = of_event(name, status, at, roll) {
+            self.sounds.play_noise(&noise);
+        }
     }
 }

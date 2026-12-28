@@ -95,6 +95,7 @@ use crate::v774_effects::{self, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
+use crate::v774_event_sounds::AirBar;
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
@@ -1169,6 +1170,7 @@ pub struct Game {
     /// The noises of this tick, on their way to the sound engine.
     block_noises: Vec<v774_block_noises::Noise>,
     loops: LoopSounds,
+    air_bar: AirBar,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1569,6 +1571,7 @@ impl Game {
             effects: Effects::new(particle_seed()),
             block_noises: Vec::new(),
             loops: LoopSounds::default(),
+            air_bar: AirBar::default(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -4513,10 +4516,12 @@ impl Game {
                 self.server_reduces_debug = p.status == ENTITY_EVENT_REDUCE_DEBUG;
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
+                self.sound_of_event(p.entity_id, p.status);
                 self.totem_effect(p.entity_id);
             }
             PlayEvent::EntityEvent(p) => {
                 self.entities.status(&self.world, p.entity_id, p.status);
+                self.sound_of_event(p.entity_id, p.status);
                 self.entity_event(p.entity_id, p.status);
             }
             PlayEvent::HurtAnimation(p) => {
@@ -9232,6 +9237,9 @@ impl Game {
             self.effects.tick_in(light, |x, y, z| {
                 CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
             });
+            for drip in self.effects.drain_landed() {
+                self.sounds.play_noise(&drip);
+            }
             self.level_events.tick(&self.sounds);
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
