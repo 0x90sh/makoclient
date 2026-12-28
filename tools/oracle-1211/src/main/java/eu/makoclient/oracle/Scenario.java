@@ -488,7 +488,8 @@ final class Scenario {
 		@SerializedName("list_order")
 		Integer listOrder;
 		Boolean sneak;
-		/** With `update`: use the item in this hand (`main` or `off`), as a right click would; `stop` lets go of it. */
+		/** With `update`: use the item in this hand (`main` or `off`), as a right click would; `stop`
+		 * lets go of it, `then_main` and `then_off` let go and use at once. */
 		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;

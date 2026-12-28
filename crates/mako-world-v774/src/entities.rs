@@ -421,11 +421,13 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        let before = is_flagged(e);
+        let used = self.used.get(&p.entity_id).copied();
+        let going = used.is_some() && used == flagged_item(e);
         for entry in &p.entries {
             e.metadata.insert(entry.index, entry.value.clone());
         }
-        if before != is_flagged(e) {
+        let flags_came = p.entries.iter().any(|entry| entry.index == LIVING_FLAGS);
+        if flags_came && !(going && is_flagged(e)) {
             match flagged_item(e) {
                 Some(item) => self.used.insert(p.entity_id, item),
                 None => self.used.remove(&p.entity_id),
@@ -449,10 +451,12 @@ impl EntityStore {
 
     /// The item an entity is seen to use. The real client looks into the hand when the flag comes,
     /// not later: somebody who already used an item when they came into view had nothing in the hand
-    /// yet, and is not seen to use it until they begin anew. Another item in the hand ends the use
-    /// (`1.21.11-seen-use`, oracle run 52200222255).
+    /// yet, and is not seen to use it until they begin anew. Another item in the hand ends the use,
+    /// also when the flags go over to the other hand, until they come again (`1.21.11-seen-use`,
+    /// oracle runs 52200222255, 52212396493 and 52215062590).
     pub fn item_in_use(&self, id: i32) -> Option<i32> {
-        self.used.get(&id).copied()
+        let used = self.used.get(&id).copied()?;
+        (flagged_item(self.entities.get(&id)?) == Some(used)).then_some(used)
     }
 
     pub fn get_mut(&mut self, id: i32) -> Option<&mut Entity> {
@@ -637,6 +641,7 @@ mod tests {
     fn an_item_is_in_use_if_the_hand_held_it_when_the_flag_came() {
         const SHIELD: i32 = 9;
         const SWORD: i32 = 4;
+        const BOW: i32 = 5;
         let mut store = EntityStore::new();
         store.spawn(&SpawnEntity {
             entity_id: 7,
@@ -684,6 +689,23 @@ mod tests {
         flags(&mut store, 0);
         assert_eq!(flags(&mut store, 1), Some(SWORD));
         assert_eq!(hold(&mut store, 0, 0), None);
+        // From the bow to the shield in the other hand without a pause: neither is used, until the
+        // flags come again (`a14_hand_switch`).
+        flags(&mut store, 0);
+        hold(&mut store, 0, BOW);
+        hold(&mut store, 1, SHIELD);
+        assert_eq!(flags(&mut store, 1), Some(BOW));
+        assert_eq!(flags(&mut store, 3), None);
+        assert_eq!(flags(&mut store, 1), Some(BOW));
+        assert_eq!(flags(&mut store, 3), None);
+        assert_eq!(flags(&mut store, 3), Some(SHIELD));
+        // The same item in the other hand goes on.
+        hold(&mut store, 0, SHIELD);
+        assert_eq!(flags(&mut store, 1), Some(SHIELD));
+        // Flags and another item within one tick (`a16_item_and_use`).
+        assert_eq!(flags(&mut store, 1), Some(SHIELD));
+        assert_eq!(hold(&mut store, 0, BOW), None);
+        assert_eq!(flags(&mut store, 1), Some(BOW));
     }
 
     #[test]

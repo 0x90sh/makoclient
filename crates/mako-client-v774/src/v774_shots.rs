@@ -5787,7 +5787,7 @@ impl Shots {
             if let Some(hand) = json["use"].as_str() {
                 fake.living = match hand {
                     "stop" => 0,
-                    "off" => 3,
+                    "off" | "then_off" => 3,
                     _ => 1,
                 };
                 out.extend(fake.entity.map(|id| living_flags(id, fake.living)));
