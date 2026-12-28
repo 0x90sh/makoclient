@@ -1,0 +1,357 @@
+{
+ "name": "r4_tops",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 0 -14 14 31 14 minecraft:the_void",
+  "kill @e[type=!minecraft:player]",
+  "fill -16 3 -16 16 24 16 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 20
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    2,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -10
+   ],
+   "to": [
+    -10,
+    4,
+    10
+   ],
+   "state": "minecraft:smooth_stone_slab[type=bottom]"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    -10
+   ],
+   "to": [
+    -9,
+    3,
+    10
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -10
+   ],
+   "to": [
+    -8,
+    3,
+    10
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    -10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -10
+   ],
+   "to": [
+    -6,
+    4,
+    10
+   ],
+   "state": "minecraft:magma_block"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -10
+   ],
+   "to": [
+    -5,
+    4,
+    10
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -10
+   ],
+   "to": [
+    -4,
+    4,
+    10
+   ],
+   "state": "minecraft:campfire[lit=false]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -10
+   ],
+   "to": [
+    -2,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -10
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -10
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:white_carpet"
+  },
+  {
+   "from": [
+    1,
+    4,
+    -10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_stairs"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -10
+   ],
+   "to": [
+    2,
+    4,
+    10
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -10
+   ],
+   "to": [
+    3,
+    4,
+    10
+   ],
+   "state": "minecraft:chest"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -10
+   ],
+   "to": [
+    4,
+    4,
+    10
+   ],
+   "state": "minecraft:light"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:iron_bars"
+  },
+  {
+   "from": [
+    6,
+    3,
+    -10
+   ],
+   "to": [
+    6,
+    3,
+    10
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -10
+   ],
+   "to": [
+    6,
+    4,
+    10
+   ],
+   "state": "minecraft:lily_pad"
+  },
+  {
+   "from": [
+    7,
+    4,
+    -10
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:smooth_stone_slab[type=top]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -10
+   ],
+   "to": [
+    8,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_trapdoor"
+  },
+  {
+   "from": [
+    9,
+    4,
+    -10
+   ],
+   "to": [
+    9,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_trapdoor[open=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    5,
+    1
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 31 14 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "end"
+  }
+ ],
+ "options": {
+  "particles": 0
+ },
+ "record_particles": true
+}
