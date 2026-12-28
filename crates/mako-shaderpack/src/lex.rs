@@ -98,6 +98,9 @@ pub(crate) fn lex_limited(
     bytes: usize,
 ) -> Option<Vec<Token>> {
     let mut tokens = Vec::new();
+    // Most tokens of GLSL are one character long. Each of those is made once: an allocation for every
+    // token takes seconds for a large pack with the allocator of Windows.
+    let mut single: [Option<Rc<str>>; 128] = [const { None }; 128];
     let mut rest = source;
     let mut line = first_line;
     let (mut first, mut space) = (true, false);
@@ -141,9 +144,16 @@ pub(crate) fn lex_limited(
         if tokens.len() >= count || text.len() > bytes {
             return None;
         }
+        let shared = match text.as_bytes() {
+            [byte] => single.get_mut(usize::from(*byte)),
+            _ => None,
+        };
         tokens.push(Token {
             kind,
-            text: text.into(),
+            text: match shared {
+                Some(slot) => Rc::clone(slot.get_or_insert_with(|| text.into())),
+                None => text.into(),
+            },
             file,
             line,
             first,
