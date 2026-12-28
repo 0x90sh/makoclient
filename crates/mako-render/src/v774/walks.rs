@@ -287,11 +287,17 @@ const CAMEL_IDLE: [Turn; 5] = [
     ),
 ];
 
-/// A camel's dash: a quarter of a second, over and over until it ends. The keys go through the recorded
-/// frames of `1.21.11-model-dash` (oracle run 52334807539).
-const DASH: f32 = 0.25;
-const fn there_and_back(rest: f32, middle: f32) -> [Key; 3] {
-    [smooth(0.0, rest), smooth(0.125, middle), smooth(DASH, rest)]
+/// A camel's dash: there and back twice in half a second, over and over until it ends. The keys go through
+/// the recorded frames of `1.21.11-model-dash` (oracle run 52334807539).
+const DASH: f32 = 0.5;
+const fn there_and_back(rest: f32, middle: f32) -> [Key; 5] {
+    [
+        smooth(0.0, rest),
+        smooth(0.125, middle),
+        smooth(0.25, rest),
+        smooth(0.375, middle),
+        smooth(DASH, rest),
+    ]
 }
 const CAMEL_DASH: [Turn; 13] = [
     ("body", PITCH, &[line(0.0, 5.0)]),
