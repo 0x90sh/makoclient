@@ -772,6 +772,8 @@ pub struct Shots {
     summoned: Vec<(i32, u128, String, Vec<String>)>,
     /// Where each summoned entity stood when it was made, for `ride`.
     summoned_at: HashMap<i32, [f64; 3]>,
+    /// Where `tp` moved them to.
+    moved_to: HashMap<i32, [f64; 3]>,
     /// The knots on fences, by block.
     knots: HashMap<[i32; 3], i32>,
     /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
@@ -1913,6 +1915,7 @@ impl Shots {
             team_text: HashMap::new(),
             summoned: Vec::new(),
             summoned_at: HashMap::new(),
+            moved_to: HashMap::new(),
             knots: HashMap::new(),
             with_uuid: Vec::new(),
             game_mode: 0,
@@ -5740,9 +5743,32 @@ impl Shots {
                     .iter()
                     .find(|(.., tags)| tags.iter().any(|t| t == tag));
                 if let Some(&(entity_id, ..)) = moved {
+                    let to = [number(2), number(3) + f64::from(Y_SHIFT), number(4)];
+                    let from = self.moved_to.insert(entity_id, to);
+                    let from = from.or_else(|| self.summoned_at.get(&entity_id).copied());
+                    let steps = from.map(|from| {
+                        let fine = |v: f64| (v * 4096.0).round() as i64;
+                        std::array::from_fn(|i| fine(to[i]) - fine(from[i]))
+                    });
+                    // Within eight blocks the server sends a step, which lets the mob walk.
+                    if let Some([Ok(dx), Ok(dy), Ok(dz)]) =
+                        steps.map(|steps: [i64; 3]| steps.map(i16::try_from))
+                    {
+                        let turn = |i: usize| (number(i) * 256.0 / 360.0).floor() as i64 as i8;
+                        out.push(PlayEvent::MoveEntityPosRot(entity_cb::MoveEntityPosRot {
+                            entity_id,
+                            dx,
+                            dy,
+                            dz,
+                            yaw: turn(5),
+                            pitch: turn(6),
+                            on_ground: false,
+                        }));
+                        return Ok(out);
+                    }
                     out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
                         entity_id,
-                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        position: to,
                         motion: [0.0; 3],
                         yaw: number(5) as f32,
                         pitch: number(6) as f32,

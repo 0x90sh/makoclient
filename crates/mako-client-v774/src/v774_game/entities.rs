@@ -894,16 +894,19 @@ pub fn default_skin_path(index: usize) -> String {
     default_skin_path_static(index).to_string()
 }
 
-/// The cape's extra swing back and to the side (radians) while its wearer is `lag` blocks ahead
-/// of the point it trails toward: 30 degrees a block forward and 8 a block downward (fitted on
-/// real frames, `1.21.11-shots-cape`).
-fn cape_swing(lag: [f32; 3], body_yaw: f32) -> [f32; 2] {
+/// The cape's turn back and to the side beyond its rest (radians) while its wearer is `lag` blocks
+/// ahead of the point it trails toward; `step` is the swing of the own walk in degrees. In the real
+/// client a block ahead is 100 degrees, a block up or down 10 (fitted: 99.6, to the side 99.9, and
+/// 9.99), and the cape takes half of the first two, exact to 0.03 degrees in 864 recorded capes
+/// (`1.21.11-model-cape`, oracle run 52167150875).
+fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
     let (sin, cos) = body_yaw.to_radians().sin_cos();
     let forward = -sin * lag[0] + cos * lag[2];
     let right = -cos * lag[0] - sin * lag[2];
-    let lift = (forward * 30.0).clamp(0.0, 90.0) + (-lag[1] * 8.0).clamp(-6.0, 32.0);
-    let side = (right * 16.0).clamp(-20.0, 20.0);
-    [lift.to_radians(), side.to_radians()]
+    let lean = (forward * 100.0).clamp(0.0, 150.0) / 2.0;
+    let lift = (-lag[1] * 10.0).clamp(-6.0, 32.0);
+    let side = (right * 100.0).clamp(-20.0, 20.0) / 2.0;
+    [(lean + lift + step).to_radians(), side.to_radians()]
 }
 
 /// Size of a cape or elytra texture.
@@ -1545,6 +1548,8 @@ pub struct OwnView<'a> {
     pub stuck: [i32; 2],
     /// The spin of a riptide launch.
     pub spinning: bool,
+    /// The swing of the cape in step with the walk, in degrees.
+    pub cape_step: f32,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1614,6 +1619,8 @@ pub struct EntitiesV774Client {
     extents: ById<Extent>,
     own: OwnPlayer,
     custom_armour: custom_armour::CustomArmour,
+    /// The swing of the own cape in step with the walk, in degrees.
+    own_cape_step: f32,
     passive: passive::Passive,
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
@@ -2031,6 +2038,7 @@ impl EntitiesV774Client {
     /// leaves the head finds a swimmer level and a walker in the middle of a step.
     pub fn set_own(&mut self, view: OwnView<'_>) {
         self.own.shown = view.shown;
+        self.own_cape_step = view.cape_step;
         if view.shown {
             self.own_profile.set(view.uuid, fetch_own_profile);
         }
@@ -3888,7 +3896,11 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
-            cape: cape_swing(pose.cape_lag, pose.body_yaw),
+            cape: cape_swing(
+                pose.cape_lag,
+                pose.body_yaw,
+                if own { self.own_cape_step } else { 0.0 },
+            ),
             gliding,
             glide_lean: pose
                 .gliding
@@ -4372,13 +4384,93 @@ mod tests {
 
     #[test]
     fn a_cape_swings_back_when_walking_and_stays_down_when_rising() {
-        let degrees = |lag, yaw| cape_swing(lag, yaw).map(f32::to_degrees);
+        let degrees = |lag, yaw| cape_swing(lag, yaw, 0.0).map(f32::to_degrees);
         // South is yaw 0: ahead of the point along +Z swings it back.
-        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 30.0).abs() < 1e-3);
-        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 30.0).abs() < 1e-3);
+        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 50.0).abs() < 1e-3);
+        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 50.0).abs() < 1e-3);
         assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
         assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
-        assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
+        assert!((degrees([0.0, -1.0, 0.0], 0.0)[0] - 10.0).abs() < 1e-3);
+        // Fast enough it lies at 75 degrees, and it never goes further aside than 10.
+        assert!((degrees([0.0, 0.0, 9.0], 0.0)[0] - 75.0).abs() < 1e-3);
+        assert!((degrees([-3.0, 0.0, 0.0], 0.0)[1] - 10.0).abs() < 1e-3);
+    }
+
+    /// Nine mannequins moved in all directions for 20 ticks (`1.21.11-model-cape/02_cape`, oracle run
+    /// 52167150875): our motion gets their recorded places, and the cape must turn like theirs.
+    #[test]
+    fn capes_trail_like_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-cape/moves.json"
+        ))
+        .unwrap();
+        let mut wearers = std::collections::BTreeMap::<i64, Vec<[f64; 8]>>::new();
+        let ticks = trace["ticks"].as_array().unwrap().iter();
+        for frame in ticks.flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let state = &frame["state"];
+            if state["capeLean"].is_f64() {
+                let keys = [
+                    "ageInTicks",
+                    "x",
+                    "y",
+                    "z",
+                    "bodyRot",
+                    "capeLean",
+                    "capeLean2",
+                    "capeFlap",
+                ];
+                let values = keys.map(|key| state[key].as_f64().unwrap());
+                wearers
+                    .entry(frame["id"].as_i64().unwrap())
+                    .or_default()
+                    .push(values);
+            }
+        }
+        assert_eq!(wearers.len(), 9);
+        for frames in wearers.values() {
+            let mut at = [frames[0][1], frames[0][2], frames[0][3]];
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0, at[0], at[1], at[2]));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| MotionRules {
+                exact: true,
+                ..motion_rules("minecraft:mannequin")
+            });
+            let mut compared = 0;
+            for start in 1..34 {
+                let start = f64::from(start);
+                let inside = |f: &&[f64; 8]| f[0] >= start && f[0] < start + 1.0;
+                // The place at the end of the tick, from the straight line its frames lie on. They
+                // move from tick 23 on.
+                if let Some(last) = frames.iter().rfind(inside) {
+                    let first = frames.iter().find(inside).unwrap();
+                    let whole = if last[0] - first[0] > 0.4 {
+                        [first[0], first[1], first[2], first[3]]
+                    } else {
+                        [start, at[0], at[1], at[2]]
+                    };
+                    let share = (start + 1.0 - whole[0]) / (last[0] - whole[0]).max(0.25);
+                    at = [1, 2, 3].map(|i| whole[i] + (last[i] - whole[i]) * share);
+                } else {
+                    assert!(start < 23.0, "no frame in tick {start}");
+                }
+                store.get_mut(7).unwrap().position = at;
+                motions.advance(0.05, &store);
+                for frame in frames.iter().filter(inside) {
+                    let pose = motions.get(7).unwrap().sample((frame[0] - start) as f32);
+                    let ours = cape_swing(pose.cape_lag, frame[4] as f32, 0.0).map(f32::to_degrees);
+                    let real = [frame[5] / 2.0 + frame[7], -frame[6] / 2.0];
+                    for (ours, real) in ours.into_iter().zip(real) {
+                        assert!(
+                            (f64::from(ours) - real).abs() < 0.6,
+                            "{frame:?}: {ours}, {real}"
+                        );
+                    }
+                    compared += 1;
+                }
+            }
+            assert!(compared > 30, "{compared}");
+        }
     }
 
     /// The share of a shadow left at the light levels of a room with one lamp, and in the open at noon
@@ -4692,6 +4784,7 @@ mod tests {
             glowing: false,
             left_handed: false,
             spinning: false,
+            cape_step: 0.0,
             using: None,
             stuck: [0; 2],
             skin_parts: 0x7e,
@@ -4728,6 +4821,7 @@ mod tests {
                     glowing: false,
                     left_handed: false,
                     spinning: false,
+                    cape_step: 0.0,
                     using: None,
                     skin_parts: 0x7e,
                     equipment: [&empty; 6],
