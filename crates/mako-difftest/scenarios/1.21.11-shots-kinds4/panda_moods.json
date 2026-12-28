@@ -1,0 +1,152 @@
+{
+ "name": "panda_moods",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:panda -7.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"eat\"],equipment:{mainhand:{id:\"minecraft:bamboo\",count:1}}}",
+    "summon minecraft:panda -5.0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"eatbaby\"],Age:-24000,equipment:{mainhand:{id:\"minecraft:bamboo\",count:1}}}",
+    "summon minecraft:panda -2.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"sitstill\"],equipment:{mainhand:{id:\"minecraft:bamboo\",count:1}}}",
+    "summon minecraft:panda 0.0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"sad\"]}",
+    "summon minecraft:panda 2.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"sadsit\"]}",
+    "summon minecraft:panda 5.0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"worried\"],MainGene:\"worried\",HiddenGene:\"worried\"}",
+    "summon minecraft:panda 7.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"stand\"],equipment:{mainhand:{id:\"minecraft:bamboo\",count:1}}}",
+    "summon minecraft:panda -5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"rollbaby\"],Age:-24000}",
+    "summon minecraft:panda 0 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"sneezebaby\"],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "eat",
+     "index": 22,
+     "value": "8"
+    },
+    {
+     "tag": "eat",
+     "index": 19,
+     "value": "1"
+    },
+    {
+     "tag": "eatbaby",
+     "index": 22,
+     "value": "8"
+    },
+    {
+     "tag": "eatbaby",
+     "index": 19,
+     "value": "1"
+    },
+    {
+     "tag": "sitstill",
+     "index": 22,
+     "value": "8"
+    },
+    {
+     "tag": "sad",
+     "index": 17,
+     "value": "32"
+    },
+    {
+     "tag": "sadsit",
+     "index": 22,
+     "value": "8"
+    },
+    {
+     "tag": "sadsit",
+     "index": 17,
+     "value": "32"
+    },
+    {
+     "tag": "rollbaby",
+     "index": 22,
+     "value": "4"
+    },
+    {
+     "tag": "sneezebaby",
+     "index": 22,
+     "value": "2"
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "weather thunder"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true
+}

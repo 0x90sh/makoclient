@@ -5,11 +5,11 @@
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
-use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
+use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of};
 use mako_render::v774::block_things::{
     BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
     pot_wall_quad,
@@ -19,8 +19,9 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
-use super::lids;
 use super::near::{Kind, NearBlocks};
+use super::picture;
+use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
 /// The jar's pottery patterns, in the order of their tiles in the pot cell (tile 0 is the plain
@@ -52,6 +53,8 @@ const PATTERNS: [&str; 23] = [
 ];
 const CELL: u32 = 128;
 const POT_COLUMNS: usize = 6;
+const POT_BASE: [u32; 2] = [32, 32];
+const POT_SIDE: [u32; 2] = [16, 16];
 const BOOK_SIZE: [u32; 2] = [64, 32];
 /// The book on a lectern: its height over the block's floor, its tilt and its shift down the
 /// slope, in blocks and degrees.
@@ -118,7 +121,7 @@ const PYRAMID: [&str; 5] = [
 ];
 
 pub fn start() -> u16 {
-    lids::lid_end()
+    Area::BlockThings.start()
 }
 
 /// Where the players are whose nearness opens an enchanting table's book (a spectator does
@@ -143,14 +146,24 @@ pub fn is_drawn(short_name: &str) -> bool {
         )
 }
 
-/// The blocks a real client makes a block entity for without being told, which this module or
-/// its beam needs to find.
+/// The blocks a real client makes a block entity for without being told, which this module, its
+/// beam, the heads or the banners need to find.
 pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
-            registry
-                .short_name(state)
-                .is_some_and(|name| is_drawn(name) || matches!(name, "beacon" | "end_gateway"))
+            registry.short_name(state).is_some_and(|name| {
+                is_drawn(name)
+                    || banner_of(name).is_some()
+                    || matches!(
+                        name,
+                        "beacon"
+                            | "end_gateway"
+                            | "player_head"
+                            | "player_wall_head"
+                            | "dragon_head"
+                            | "dragon_wall_head"
+                    )
+            })
         })
         .collect()
 }
@@ -205,16 +218,20 @@ impl Gateway {
     }
 }
 
+/// The faces of what is drawn at a block, from the block's corner.
+type BlockFaces = ([i32; 3], Vec<[[f32; 3]; 4]>);
+
 #[derive(Default)]
 pub struct BlockThings {
     books: TableBooks,
     ringing: FxHashMap<[i32; 3], Ring>,
     gateways: FxHashMap<[i32; 3], Gateway>,
     loaded: [bool; CELLS as usize],
-    uploads: Vec<(u16, Image)>,
+    uploads: Vec<picture::Upload>,
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
+    book_faces: Vec<BlockFaces>,
 }
 
 impl BlockThings {
@@ -222,7 +239,14 @@ impl BlockThings {
         *self = Self::default();
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    /// The resource packs have changed: all pictures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.loaded = Default::default();
+        self.uploads.clear();
+        self.conduits.forget_pictures();
+    }
+
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, picture::Upload> {
         self.uploads.drain(..)
     }
 
@@ -293,6 +317,8 @@ impl BlockThings {
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
             let light = [sky, block_light];
+            // A copy of a finer picture goes to what is near first.
+            mesh.set_near(corner.length_squared() as u32);
             if let Some(age) = statue {
                 if let Some(slot) = self.statue_cell(read) {
                     let pose = property("copper_golem_pose").unwrap_or("standing");
@@ -313,7 +339,7 @@ impl BlockThings {
                     let tiles = sherd_tiles(entry.and_then(|entry| entry.data.as_ref()));
                     self.quads.clear();
                     self.quads.extend(
-                        pot_base_quads()
+                        pot_base_quads(facing)
                             .iter()
                             .map(|q| mob_quad(q, corner, [0.0, 0.0], CELL as f32)),
                     );
@@ -382,7 +408,8 @@ impl BlockThings {
                 }
                 "enchanting_table" => self.tables.push(pos),
                 "end_portal" => {
-                    for corners in portal_faces(false, corner) {
+                    let eye = (view.eye - origin.as_dvec3()).as_vec3();
+                    for corners in portal_faces(false, corner).filter(|face| faces(face, eye)) {
                         mesh.push_starfield(corners, false);
                     }
                 }
@@ -405,6 +432,7 @@ impl BlockThings {
         self.beams(world, registry, near, view.game_ticks, mesh, read);
         self.gateways(world, registry, near, view.game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
+        self.book_faces.clear();
         let readers = if tables.is_empty() {
             Vec::new()
         } else {
@@ -428,8 +456,23 @@ impl BlockThings {
             let light = [sky, block_light];
             let base = table_book_base(corner, yaw, pose.time);
             self.book(base, &pose, light, mesh, read);
+            // A crack lies on the floating book too (`1.21.11-shots-crack-others`); its faces
+            // are wound for the outside, from the block's corner.
+            let faces = book_quads(base, &pose).map(|face| {
+                let [a, b, c, d] = face.corners;
+                [a, d, c, b].map(|point| (point - corner).to_array())
+            });
+            self.book_faces.push((pos, faces.collect()));
         }
         self.tables = tables;
+    }
+
+    /// The faces of the book over the table at `pos` as last drawn, none for any other block.
+    pub fn book_faces(&self, pos: [i32; 3]) -> &[[[f32; 3]; 4]] {
+        self.book_faces
+            .iter()
+            .find(|(table, _)| *table == pos)
+            .map_or(&[], |(_, faces)| faces)
     }
 
     /// The beams of the beacons of `near` that stand on a pyramid and see the sky.
@@ -558,17 +601,14 @@ impl BlockThings {
             for (age, name) in STATUE_AGES.iter().enumerate() {
                 let path =
                     format!("assets/minecraft/textures/entity/copper_golem/{name}copper_golem.png");
-                let image = decode_png(&read(&path)?).ok()?;
-                if [image.width, image.height] != [golem_statue::TEXTURE; 2] {
-                    return None;
-                }
+                let image = picture::load(&path, [golem_statue::TEXTURE; 2], read)?;
                 let [x, y] = golem_statue::texture_at(age);
                 for (row, line) in image.rgba.chunks_exact(side).enumerate() {
                     let to = (((y as usize + row) * CELL as usize) + x as usize) * 4;
                     sheet.rgba[to..to + side].copy_from_slice(line);
                 }
             }
-            self.uploads.push((slot, sheet));
+            self.uploads.push((slot, sheet, None));
             self.loaded[usize::from(STATUE_CELL)] = true;
         }
         Some(slot)
@@ -587,16 +627,13 @@ impl BlockThings {
         let slot = start() + cell;
         if !self.loaded[usize::from(cell)] {
             let path = format!("assets/minecraft/textures/entity/{name}.png");
-            let tile = decode_png(&read(&path)?).ok()?;
-            if tile.width != 16 || tile.height != 16 {
-                return None;
-            }
+            let tile = picture::load(&path, [16; 2], read)?;
             let image = Image {
                 width: 16,
                 height: 16 * BEAM_STACK,
                 rgba: tile.rgba.repeat(BEAM_STACK as usize),
             };
-            self.uploads.push((slot, image));
+            self.uploads.push((slot, image, None));
             self.loaded[usize::from(cell)] = true;
         }
         Some(slot)
@@ -645,11 +682,8 @@ impl BlockThings {
     ) -> Option<u16> {
         let slot = start() + cell;
         if !self.loaded[usize::from(cell)] {
-            let image = decode_png(&read(path)?).ok()?;
-            if [image.width, image.height] != size {
-                return None;
-            }
-            self.uploads.push((slot, image));
+            let (image, fine) = picture::load_fine(path, size, read)?;
+            self.uploads.push((slot, image, fine));
             self.loaded[usize::from(cell)] = true;
         }
         Some(slot)
@@ -665,17 +699,22 @@ impl BlockThings {
                 rgba: vec![0; (CELL * CELL * 4) as usize],
             };
             let folder = "assets/minecraft/textures/entity/decorated_pot";
-            let base = decode_png(&read(&format!("{folder}/decorated_pot_base.png"))?).ok()?;
-            copy(&mut image, &base, [0, 0]);
-            let side = decode_png(&read(&format!("{folder}/decorated_pot_side.png"))?).ok()?;
+            let base = format!("{folder}/decorated_pot_base.png");
+            copy(&mut image, &picture::load(&base, POT_BASE, read)?, [0, 0]);
+            let side = format!("{folder}/decorated_pot_side.png");
+            let side = picture::load(&side, POT_SIDE, read)?;
             copy(&mut image, &side, tile_origin(0).map(|v| v as u32));
             for (i, name) in PATTERNS.iter().enumerate() {
                 let path = format!("{folder}/{name}_pottery_pattern.png");
-                if let Some(pattern) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
+                if let Some(pattern) = picture::load(&path, POT_SIDE, read) {
                     copy(&mut image, &pattern, tile_origin(i + 1).map(|v| v as u32));
                 }
             }
-            self.uploads.push((slot, image));
+            // The real client draws a pot without holes, also where a pack's pattern is clear.
+            for texel in image.rgba.as_chunks_mut::<4>().0 {
+                texel[3] = 255;
+            }
+            self.uploads.push((slot, image, None));
             self.loaded[usize::from(POT_CELL)] = true;
         }
         Some(slot)
@@ -851,6 +890,12 @@ fn portal_faces(gateway: bool, corner: Vec3) -> impl Iterator<Item = [Vec3; 4]> 
         .map(move |face| face.map(|at| corner + Vec3::from_array(at)))
 }
 
+/// Whether `eye` sees the outer side of a face from `portal_faces`. The real client shows nothing of the
+/// others: the lower side of an end portal's sheet is not there from above (run 52210774408, `kpr-portal`).
+fn faces([a, b, _, d]: &[Vec3; 4], eye: Vec3) -> bool {
+    (*d - *a).cross(*b - *a).dot(eye - *a) > 0.0
+}
+
 /// Where tile `index` of the pot cell starts, in texels.
 fn tile_origin(index: usize) -> [f32; 2] {
     [
@@ -931,6 +976,33 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 mod tests {
     use super::*;
 
+    /// Our own server lists no block entities, and a real one tells them a packet later.
+    #[test]
+    fn heads_and_banners_are_known_when_they_are_placed() {
+        let names = [
+            "air",
+            "player_head",
+            "player_wall_head",
+            "dragon_head",
+            "dragon_wall_head",
+            "red_banner",
+            "white_wall_banner",
+            "zombie_head",
+        ];
+        let blocks: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                format!(r#""minecraft:{name}":{{"states":[{{"id":{id},"default":true}}]}}"#)
+            })
+            .collect();
+        let report = format!("{{{}}}", blocks.join(","));
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let mut tracked: Vec<_> = tracked_states(&registry).into_iter().collect();
+        tracked.sort_unstable();
+        assert_eq!(tracked, [1, 2, 3, 4, 5, 6]);
+    }
+
     #[test]
     fn waxed_statues_look_like_the_others() {
         assert_eq!(statue_age("copper_golem_statue"), Some(0));
@@ -938,6 +1010,22 @@ mod tests {
         assert_eq!(statue_age("waxed_oxidized_copper_golem_statue"), Some(3));
         assert_eq!(statue_age("copper_block"), None);
         assert_eq!(statue_age("old_copper_golem_statue"), None);
+    }
+
+    #[test]
+    fn a_portal_shows_the_sides_that_look_at_the_eye() {
+        let at = Vec3::new(4.0, 64.0, -7.0);
+        let seen = |gateway: bool, eye: [f32; 3]| {
+            portal_faces(gateway, at)
+                .map(|face| faces(&face, at + Vec3::from(eye)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seen(false, [3.0, 2.0, 0.5]), [true, false]);
+        assert_eq!(seen(false, [0.5, 0.2, 0.5]), [false, true]);
+        assert_eq!(seen(false, [3.0, 0.5, 0.5]), [false, false]);
+        let corner = seen(true, [2.0, 2.0, 2.0]);
+        assert_eq!(corner, [true, false, true, false, true, false]);
+        assert_eq!(seen(true, [0.5; 3]), [false; 6]);
     }
 
     #[test]

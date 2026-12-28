@@ -1,0 +1,27 @@
+{
+ "name": "00_items",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains"],
+ "start": {"x": 0.0, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -3], "to": [6, 3, 9], "state": "minecraft:white_concrete"},
+  {"from": [-6, 4, 8], "to": [6, 10, 8], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 110, "commands": ["particle minecraft:item{item:\"minecraft:apple\"} 2.2 6.2 5.0 0.12 0.12 0 0 60 force", "particle minecraft:item{item:\"minecraft:diamond\"} 0.8 6.2 5.0 0.12 0.12 0 0 60 force", "particle minecraft:item{item:\"minecraft:oak_planks\"} -0.6 6.2 5.0 0.12 0.12 0 0 60 force", "particle minecraft:item{item:\"minecraft:bread\"} -2.0 6.2 5.0 0.12 0.12 0 0 60 force"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 10, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "none"},
+  {"ticks": 2, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "t2"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "t6"},
+  {"ticks": 40, "keys": "", "yaw": 0.0, "pitch": 0.0}
+ ]
+}
