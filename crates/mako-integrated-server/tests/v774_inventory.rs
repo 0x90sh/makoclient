@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
-    FlatBlocks, HostConfig, LocalServer, SavesV774, ServerConfig, TcpHost, WorldTypeV774,
+    FlatBlocks, HostConfig, ItemPatch, LocalServer, PlayerDataV774, SavedItemV774, SavedSlotV774,
+    SavesV774, ServerConfig, TcpHost, WorldTypeV774, write_player,
 };
 use mako_integrated_server::{GameMode, now_ms};
 use mako_physics_v774::{
@@ -217,6 +218,19 @@ fn straight_down_hit(client: &Client) -> mako_physics_v774::BlockHit {
 fn the_survival_inventory_loop_works_over_a_real_tcp_session() {
     let temp = tempfile::tempdir().unwrap();
     let (saves, folder) = open_saved_server(temp.path());
+    let mut data = PlayerDataV774::new();
+    data.inventory = (0..)
+        .zip(["dirt", "grass_block", "stone"])
+        .map(|(slot, name)| SavedSlotV774 {
+            slot,
+            stack: SavedItemV774 {
+                item: format!("minecraft:{name}"),
+                count: 64,
+                patch: ItemPatch::default(),
+            },
+        })
+        .collect();
+    write_player(&saves.dir(&folder).unwrap(), 23, &data).unwrap();
     let host = serve(&saves, &folder);
     let options = ConnectOptions::default();
     let (mut client, mut play) = Client::join(&host, "Packer", 23, &options);
@@ -229,7 +243,7 @@ fn the_survival_inventory_loop_works_over_a_real_tcp_session() {
             .map(|s| (s.item_id, s.count))
             .collect::<Vec<_>>(),
         vec![(0, 64), (1, 64), (2, 64)],
-        "the client sees the starting loadout: dirt, grass blocks and stone"
+        "the client sees the saved dirt, grass blocks and stone"
     );
 
     let hit = straight_down_hit(&client);
