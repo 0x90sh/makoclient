@@ -1,0 +1,29 @@
+{
+ "name": "00_all",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 0.5, "y": 9.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-26, 3, -6], "to": [26, 3, 21], "state": "minecraft:white_concrete"},
+  {"from": [-26, 4, 21], "to": [26, 15, 21], "state": "minecraft:white_concrete"},
+  {"from": [0, 8, 0], "to": [0, 8, 0], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["summon minecraft:painting 20 5 20 {facing:2b,variant:\"minecraft:burning_skull\"}", "summon minecraft:painting 16 5 20 {facing:2b,variant:\"minecraft:orb\"}", "summon minecraft:painting 12 5 20 {facing:2b,variant:\"minecraft:pigscene\"}", "summon minecraft:painting 8 5 20 {facing:2b,variant:\"minecraft:pointer\"}", "summon minecraft:painting 4 5 20 {facing:2b,variant:\"minecraft:unpacked\"}", "summon minecraft:painting 0 5 20 {facing:2b,variant:\"minecraft:backyard\"}", "summon minecraft:painting -3 5 20 {facing:2b,variant:\"minecraft:pond\"}", "summon minecraft:painting -6 5 20 {facing:2b,variant:\"minecraft:donkey_kong\"}", "summon minecraft:painting -10 5 20 {facing:2b,variant:\"minecraft:skeleton\"}", "summon minecraft:painting -14 5 20 {facing:2b,variant:\"minecraft:bouquet\"}", "summon minecraft:painting -17 5 20 {facing:2b,variant:\"minecraft:cavebird\"}", "summon minecraft:painting -20 5 20 {facing:2b,variant:\"minecraft:cotan\"}", "summon minecraft:painting 20 9 20 {facing:2b,variant:\"minecraft:dennis\"}", "summon minecraft:painting 17 9 20 {facing:2b,variant:\"minecraft:endboss\"}", "summon minecraft:painting 14 9 20 {facing:2b,variant:\"minecraft:fern\"}", "summon minecraft:painting 11 9 20 {facing:2b,variant:\"minecraft:owlemons\"}", "summon minecraft:painting 8 9 20 {facing:2b,variant:\"minecraft:sunflowers\"}", "summon minecraft:painting 5 9 20 {facing:2b,variant:\"minecraft:tides\"}", "summon minecraft:painting 2 8 20 {facing:2b,variant:\"minecraft:changing\"}", "summon minecraft:painting -2 8 20 {facing:2b,variant:\"minecraft:fighters\"}", "summon minecraft:painting -6 8 20 {facing:2b,variant:\"minecraft:finding\"}", "summon minecraft:painting -10 8 20 {facing:2b,variant:\"minecraft:lowmist\"}", "summon minecraft:painting -14 8 20 {facing:2b,variant:\"minecraft:passage\"}", "summon minecraft:painting -17 8 20 {facing:2b,variant:\"minecraft:baroque\"}", "summon minecraft:painting -19 8 20 {facing:2b,variant:\"minecraft:bust\"}", "summon minecraft:painting -21 8 20 {facing:2b,variant:\"minecraft:earth\"}", "summon minecraft:painting 21 11 20 {facing:2b,variant:\"minecraft:fire\"}", "summon minecraft:painting 19 11 20 {facing:2b,variant:\"minecraft:humble\"}", "summon minecraft:painting 17 11 20 {facing:2b,variant:\"minecraft:match\"}", "summon minecraft:painting 15 11 20 {facing:2b,variant:\"minecraft:skull_and_roses\"}", "summon minecraft:painting 13 11 20 {facing:2b,variant:\"minecraft:stage\"}", "summon minecraft:painting 11 11 20 {facing:2b,variant:\"minecraft:void\"}", "summon minecraft:painting 9 11 20 {facing:2b,variant:\"minecraft:water\"}", "summon minecraft:painting 7 11 20 {facing:2b,variant:\"minecraft:wind\"}", "summon minecraft:painting 5 11 20 {facing:2b,variant:\"minecraft:wither\"}", "summon minecraft:painting 3 11 20 {facing:2b,variant:\"minecraft:graham\"}", "summon minecraft:painting 2 11 20 {facing:2b,variant:\"minecraft:prairie_ride\"}", "summon minecraft:painting 1 11 20 {facing:2b,variant:\"minecraft:wanderer\"}", "summon minecraft:painting 0 11 20 {facing:2b,variant:\"minecraft:courbet\"}", "summon minecraft:painting -2 11 20 {facing:2b,variant:\"minecraft:creebet\"}", "summon minecraft:painting -4 11 20 {facing:2b,variant:\"minecraft:pool\"}", "summon minecraft:painting -6 11 20 {facing:2b,variant:\"minecraft:sea\"}", "summon minecraft:painting -8 11 20 {facing:2b,variant:\"minecraft:sunset\"}", "summon minecraft:painting -10 11 20 {facing:2b,variant:\"minecraft:alban\"}", "summon minecraft:painting -11 11 20 {facing:2b,variant:\"minecraft:aztec\"}", "summon minecraft:painting -12 11 20 {facing:2b,variant:\"minecraft:aztec2\"}", "summon minecraft:painting -13 11 20 {facing:2b,variant:\"minecraft:bomb\"}", "summon minecraft:painting -14 11 20 {facing:2b,variant:\"minecraft:kebab\"}", "summon minecraft:painting -15 11 20 {facing:2b,variant:\"minecraft:meditative\"}", "summon minecraft:painting -16 11 20 {facing:2b,variant:\"minecraft:plant\"}", "summon minecraft:painting -17 11 20 {facing:2b,variant:\"minecraft:wasteland\"}"]},
+  {"tick": 148, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 40, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "all"},
+  {"ticks": 4, "keys": "", "yaw": -30.0, "pitch": 0.0, "screenshot": "left"},
+  {"ticks": 4, "keys": "", "yaw": 30.0, "pitch": 0.0, "screenshot": "right"},
+  {"ticks": 4, "keys": "", "yaw": 30.0, "pitch": 0.0}
+ ]
+}
