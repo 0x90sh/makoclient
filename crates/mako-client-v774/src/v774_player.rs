@@ -859,8 +859,18 @@ pub struct LocalPlayer {
 const EQUIPMENT_BODY: u8 = 6;
 /// Entity data index: a happy ghast told to stay.
 const GHAST_STAYS_STILL: u8 = 18;
+/// Entity data index and bit: a pet that has an owner.
+const PET_FLAGS: u8 = 17;
+const PET_TAMED: u8 = 0x04;
 /// A teleported vehicle walks to its new place in this many ticks.
 const TELEPORT_STEPS: u32 = 3;
+
+fn is_tame_pet(entity: &Entity) -> bool {
+    matches!(
+        entity.metadata.get(&PET_FLAGS),
+        Some(EntityDataValue::Byte(flags)) if flags & PET_TAMED != 0
+    )
+}
 
 /// Whether getting on turns the rider the way the mount's head faces.
 fn is_horse_family(name: &str) -> bool {
@@ -910,7 +920,8 @@ struct Riding {
 enum RideKind {
     /// The rider steers the boat here and reports where it went.
     Boat(Box<Boat>),
-    /// The rider steers a saddled horse, camel, pig or strider here and reports where it went.
+    /// The rider steers a saddled horse, camel, pig, strider or nautilus here and reports where it
+    /// went.
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive(Box<PassiveRide>),
@@ -1219,7 +1230,7 @@ impl LocalPlayer {
                 continue;
             };
             let boat = vehicle::is_boat(name);
-            let ridden_along = ["nautilus", "llama", "minecart"]
+            let ridden_along = ["llama", "minecart"]
                 .iter()
                 .any(|kind| name.ends_with(kind));
             if !boat && !ridden_along && MountKind::of(name).is_none() {
@@ -1477,6 +1488,11 @@ impl LocalPlayer {
         if kind == MountKind::HappyGhast
             && entity.metadata.get(&GHAST_STAYS_STILL) == Some(&EntityDataValue::Boolean(true))
         {
+            return None;
+        }
+        // The real client leaves a saddled nautilus nobody tamed to the server (`nautilus_swim` of
+        // `1.21.11-ride-finish`), and steers a tamed one (`1.21.11-ride-nautilus`).
+        if kind == MountKind::Nautilus && !is_tame_pet(entity) {
             return None;
         }
         if let Some(item) = kind.steering_item() {

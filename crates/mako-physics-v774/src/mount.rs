@@ -1,6 +1,7 @@
 //! Mobs the local player rides and steers in 1.21.11: saddled horses, donkeys, mules and
 //! camels (keys and a charged jump), pigs with a carrot on a stick and striders with a warped
-//! fungus on a stick (always forward, the rider's look turns them, the item boosts them).
+//! fungus on a stick (always forward, the rider's look turns them, the item boosts them), and
+//! nautiluses (keys that follow the look up and down, and a charged dash).
 //!
 //! The mount moves on the client like a boat does: it ticks before its rider, reads the rider's
 //! keys from the tick before, and its new place goes to the server in Move Vehicle. Every
@@ -35,6 +36,18 @@ const DASH_HORIZONTAL: f32 = 22.2222;
 const DASH_VERTICAL: f32 = 1.4285;
 /// Ticks until a camel can dash again.
 pub const DASH_COOLDOWN_TICKS: u32 = 55;
+/// A nautilus (`1.21.11-ride-nautilus`): what a key adds to its speed in a tick in water, what is
+/// left of the speed after each, and the same key on land.
+const NAUTILUS_SWIM: f32 = 0.0325;
+const NAUTILUS_WATER_DRAG: f64 = 0.9;
+const NAUTILUS_LAND: f32 = 0.02;
+/// Its dash along the rider's look with a full charge, in water and out of it.
+const NAUTILUS_DASH: f32 = 1.2;
+const NAUTILUS_LAND_DASH: f32 = 0.5;
+/// Ticks until it can dash again (Minecraft Wiki, "Nautilus": 2 seconds).
+pub const NAUTILUS_DASH_TICKS: u32 = 40;
+/// The share of the way to the rider's yaw that it turns in a tick.
+const NAUTILUS_TURN: f32 = 0.5;
 const PIG_SPEED_FACTOR: f64 = 0.225;
 const STRIDER_SPEED_FACTOR: f64 = 0.55;
 const STRIDER_COLD_SPEED_FACTOR: f64 = 0.35;
@@ -64,6 +77,8 @@ pub enum MountKind {
     Strider,
     /// Flies where the rider looks, with a harness instead of a saddle.
     HappyGhast,
+    /// Swims where the rider looks once it is tamed, and dashes.
+    Nautilus,
 }
 
 impl MountKind {
@@ -75,6 +90,7 @@ impl MountKind {
             "horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse" => Self::Horse,
             "camel" | "camel_husk" => Self::Camel,
             "happy_ghast" => Self::HappyGhast,
+            "nautilus" | "zombie_nautilus" => Self::Nautilus,
             "pig" => Self::Pig,
             "strider" => Self::Strider,
             _ => return None,
@@ -92,7 +108,7 @@ impl MountKind {
 
     /// Whether the rider charges a jump (and the jump bar replaces the experience bar).
     pub fn jumps(self) -> bool {
-        matches!(self, Self::Horse | Self::Camel)
+        matches!(self, Self::Horse | Self::Camel | Self::Nautilus)
     }
 
     /// Where the rider's feet sit above the mob's feet, from the real client (the player's
@@ -112,6 +128,7 @@ impl MountKind {
             (Self::Camel, _) => (2.0, 0.5),
             (Self::Pig, _) => (0.86875, 0.0),
             (Self::Strider, _) => (1.7, 0.0),
+            (Self::Nautilus, _) => (1.1375, 0.0),
         };
         (f64::from(up), forward)
     }
@@ -125,9 +142,6 @@ pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f64, f
         .unwrap_or(entity_type);
     match name {
         "llama" | "trader_llama" => return Some((1.37, -0.3, 0.0)),
-        // Sat on, but not steered: the real client sent no Move Vehicle for a saddled one
-        // (`nautilus_swim`, `nautilus_land`).
-        "nautilus" | "zombie_nautilus" => return Some((f64::from(1.1375f32), 0.0, 0.0)),
         _ => {}
     }
     let kind = MountKind::of(name)?;
@@ -264,6 +278,8 @@ pub fn default_stats(entity_type: &str) -> Option<(MountStats, f32)> {
         "happy_ghast" => (0.05, float, 0.6, 20.0),
         "pig" => (0.25, float, 0.6, 10.0),
         "strider" => (f64::from(0.175f32), float, 0.6, 20.0),
+        "nautilus" => (1.0, float, 0.6, 15.0),
+        "zombie_nautilus" => (f64::from(1.1f32), float, 0.6, 15.0),
         _ => return None,
     };
     Some((
@@ -320,7 +336,7 @@ pub struct Mount {
     pending_jump: f32,
     jumping: bool,
     pub rear: Rear,
-    /// Ticks until the camel can dash again.
+    /// Ticks until the camel or nautilus can dash again.
     pub dash_cooldown: u32,
     /// The rider sprints: a camel runs.
     pub sprinting: bool,
@@ -423,6 +439,7 @@ impl Mount {
             MountKind::Camel => {
                 self.dash_cooldown == 0 && !self.posture.is_some_and(Posture::holds_still)
             }
+            MountKind::Nautilus => self.dash_cooldown == 0,
             MountKind::Horse => true,
             _ => false,
         }
@@ -451,6 +468,7 @@ impl Mount {
             MountKind::Pig => PIG_SPEED_FACTOR,
             MountKind::Strider if self.cold => STRIDER_COLD_SPEED_FACTOR,
             MountKind::Strider => STRIDER_SPEED_FACTOR,
+            MountKind::Nautilus => return f64::from(NAUTILUS_LAND * speed as f32),
         };
         match self.boost_factor() {
             // Without a boost the speed is a single precision product; with one it is
@@ -476,12 +494,12 @@ impl Mount {
                 (self.keys.strafe * 0.5, forward)
             }
             MountKind::Pig | MountKind::Strider => (0.0, 1.0),
-            MountKind::HappyGhast => (self.keys.strafe, self.keys.forward),
+            MountKind::HappyGhast | MountKind::Nautilus => (self.keys.strafe, self.keys.forward),
         }
     }
 
-    /// One tick. `yaw` and `pitch` are the rider's look; the mount turns to it at once and
-    /// holds half the pitch.
+    /// One tick. `yaw` and `pitch` are the rider's look; most mounts turn to it at once, and all
+    /// hold half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let from = self.position;
         self.rear.tick();
@@ -523,6 +541,9 @@ impl Mount {
         if self.kind == MountKind::HappyGhast {
             self.yaw += wrap_degrees_f32(yaw - self.yaw) * 0.08f32;
             self.pitch = pitch * 0.5;
+        } else if self.kind == MountKind::Nautilus {
+            self.yaw += wrap_degrees_f32(yaw - self.yaw) * NAUTILUS_TURN;
+            self.pitch = pitch * 0.5;
         } else if !still {
             self.yaw = yaw;
             self.pitch = pitch * 0.5;
@@ -540,7 +561,8 @@ impl Mount {
         }
         match self.kind {
             MountKind::HappyGhast => self.fly(world, pitch),
-            _ => self.travel(world, strafe, forward),
+            MountKind::Nautilus => self.swim(world, yaw, pitch),
+            _ => self.travel(world, [strafe, 0.0, forward]),
         }
         self.walk.step(from, self.position);
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
@@ -585,7 +607,35 @@ impl Mount {
         let scale = f64::from(3.9f32 * flying);
         let input = [strafe, up, forward].map(|part| f64::from(part) * scale);
         self.move_looking(f64::from(flying * 5.0 / 3.0), input);
-        self.glide_through(world, f64::from(0.91f32));
+        self.glide_through(world, self.step_height().max(1.0), f64::from(0.91f32));
+    }
+
+    /// A nautilus: it dashes, then the keys push it along the rider's look. In water it does not
+    /// sink; out of it, it falls and walks like any other mob.
+    fn swim(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
+        let wet = water_depth(world, &self.aabb()) > 0.0;
+        let speed = self.stats.speed as f32;
+        if self.pending_jump > 0.0 && self.dash_cooldown == 0 {
+            let full = if wet {
+                NAUTILUS_DASH
+            } else {
+                NAUTILUS_LAND_DASH
+            };
+            let push = f64::from(full * self.pending_jump * speed);
+            let look = crate::math::view_vector(yaw, pitch);
+            for (v, l) in self.velocity.iter_mut().zip(look) {
+                *v += l * push;
+            }
+            self.dash_cooldown = NAUTILUS_DASH_TICKS;
+        }
+        self.pending_jump = 0.0;
+        let input = self.look_input(pitch);
+        if wet {
+            self.move_looking(f64::from(NAUTILUS_SWIM * speed), input.map(f64::from));
+            self.glide_through(world, self.step_height(), NAUTILUS_WATER_DRAG);
+        } else {
+            self.travel(world, input);
+        }
     }
 
     fn move_looking(&mut self, speed: f64, input: [f64; 3]) {
@@ -602,18 +652,10 @@ impl Mount {
         self.velocity[2] += z * c + x * s;
     }
 
-    fn glide_through(&mut self, world: &impl CollisionWorld, drag: f64) {
+    fn glide_through(&mut self, world: &impl CollisionWorld, step: f64, drag: f64) {
         let [dx, dy, dz] = self.velocity;
         let start = self.aabb();
-        let res = collide_swept(
-            &start,
-            dx,
-            dy,
-            dz,
-            self.step_height().max(1.0),
-            self.on_ground,
-            world,
-        );
+        let res = collide_swept(&start, dx, dy, dz, step, self.on_ground, world);
         self.position[0] += res.dx;
         self.position[1] += res.dy;
         self.position[2] += res.dz;
@@ -778,7 +820,9 @@ impl Mount {
         }
     }
 
-    fn travel(&mut self, world: &impl CollisionWorld, strafe: f32, forward: f32) {
+    /// `input` is to the side, up and forward.
+    fn travel(&mut self, world: &impl CollisionWorld, input: [f32; 3]) {
+        let [strafe, _, forward] = input;
         let depth = water_depth(world, &self.aabb());
         if depth > 0.0 {
             self.travel_in_water(world, depth, strafe, forward);
@@ -810,7 +854,11 @@ impl Mount {
         } else {
             scaled(FLYING_SPEED_FACTOR)
         };
-        self.move_relative(accel, strafe, forward);
+        if self.kind == MountKind::Nautilus {
+            self.move_looking(accel, input.map(f64::from));
+        } else {
+            self.move_relative(accel, strafe, forward);
+        }
 
         let [dx, dy, dz] = self.velocity;
         let start = self.aabb();

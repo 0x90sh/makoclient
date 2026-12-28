@@ -31,6 +31,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-finish-last",
     "1.21.11-ride-grim",
     "1.21.11-ride-boat-floors",
+    "1.21.11-ride-nautilus",
 ];
 const TICK: f32 = 0.05;
 /// The relative motion bits of Player Position.
@@ -590,21 +591,15 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             ours.retain(|p| p.starts_with("look"));
             theirs.retain(|p| p.starts_with("look"));
         }
-        // A camel turning as the rider sits down hands them a head yaw the client has walked
-        // toward; ours takes the server's last one (`camel_snap`, a known difference).
-        if name == "camel_snap" {
-            ours.retain(|p| p.starts_with("position"));
-            theirs.retain(|p| p.starts_with("position"));
-        }
         if ours != theirs {
             return Ok(Some(format!(
                 "{set}/{name} tick {tick}: ours {ours:?} vs vanilla {theirs:?}"
             )));
         }
         // Not compared: a pig follows only a rider holding its item (`riding_mobs_1211` has
-        // that), the camel's turn is not modelled.
+        // that).
         // And `camel_sit`: the server's clock moved under the client mid stand-up.
-        if steering_item || name == "camel_snap" || name == "camel_sit" {
+        if steering_item || name == "camel_sit" {
             continue;
         }
         let position = local.position();

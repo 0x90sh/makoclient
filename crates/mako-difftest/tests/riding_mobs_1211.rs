@@ -28,6 +28,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-water",
     "1.21.11-ride-water-more",
     "1.21.11-ride-flow",
+    "1.21.11-ride-rest",
 ];
 
 fn dir(kind: &str, set: &str) -> PathBuf {
