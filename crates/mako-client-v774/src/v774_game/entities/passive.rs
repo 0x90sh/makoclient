@@ -306,6 +306,12 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 | u8::from(!matches!(meta(19), Some(V::Boolean(false)))) << 1;
         }
         "turtle" => look.flag = flag(17),
+        "dolphin" => {
+            let [x, _, z] = entity.velocity;
+            // The real one swims at a motion of 0.01 and rests at 0.001; up and down does not count
+            // (`1.21.11-model-dolphin/dolphin_motion`, oracle run 52185968192).
+            look.swims = x.hypot(z) > 0.003;
+        }
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -510,6 +516,7 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
@@ -527,7 +534,11 @@ impl EntitiesV774Client {
         let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
-            body_yaw: motion.body_yaw,
+            body_yaw: if matches!(name, "minecraft:squid" | "minecraft:glow_squid") {
+                mood.yaw
+            } else {
+                motion.body_yaw
+            },
             // The head turns the other way on an upside-down body.
             head_yaw: if upside_down {
                 -motion.head_yaw
@@ -552,7 +563,12 @@ impl EntitiesV774Client {
             on_ground: entity.on_ground,
             swim_in_water: swimming_water,
             baby,
-            scale: self.attribute_scale(entity),
+            scale: self.attribute_scale(entity)
+                * if name == "minecraft:salmon" {
+                    mako_physics_v774::grown_factor(name, entity)
+                } else {
+                    1.0
+                },
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
@@ -743,7 +759,12 @@ impl EntitiesV774Client {
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
-                radius: radius * pose.scale,
+                // The size of a salmon leaves its shadow as it is.
+                radius: if super::grows_shadow(name) {
+                    radius * self.attribute_scale(entity)
+                } else {
+                    radius
+                },
                 strength: 1.0,
             };
             super::push_shadow(

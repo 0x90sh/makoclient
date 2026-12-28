@@ -466,6 +466,45 @@ pub fn pufferfish(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     }
 }
 
+/// A squid turns about a point half a block above its feet. The recorded matrices of a grown one and a baby
+/// (`1.21.11-shots-kinds2/squid_still`, oracle run 52197354986).
+pub fn squid(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let size = if pose.baby { 0.5 } else { 1.0 };
+    rig.lean = Mat4::from_translation(Vec3::Y * 0.5 * size)
+        * Mat4::from_rotation_x(look.tilt.to_radians())
+        * Mat4::from_rotation_y(look.roll.to_radians())
+        * Mat4::from_translation(Vec3::Y * -1.2 * size);
+    for arm in [
+        "tentacle0",
+        "tentacle1",
+        "tentacle2",
+        "tentacle3",
+        "tentacle4",
+        "tentacle5",
+        "tentacle6",
+        "tentacle7",
+    ] {
+        rig.with(arm, |j| j.angles.x = look.arms);
+    }
+}
+
+/// A dolphin points where it looks and waves its body, tail and fluke up and down while it swims. Exact
+/// in 149 frames of a dolphin that a lead pulls (`1.21.11-shots-leads/m7_ghast0`, three oracle runs).
+pub fn dolphin(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let wave = (pose.age * 0.3).cos();
+    rig.with("body", |j| {
+        j.angles.x = pose.head_pitch.to_radians();
+        j.angles.y = pose.head_yaw.to_radians();
+        if look.swims {
+            j.angles.x -= 0.05 + 0.05 * wave;
+        }
+    });
+    if look.swims {
+        rig.with("tail", |j| j.angles.x = -0.1 * wave);
+        rig.with("tail_fin", |j| j.angles.x = -0.2 * wave);
+    }
+}
+
 pub fn tadpole(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.with("tail", |j| j.angles.y = tail_beat(pose, 0.3, 0.25));
 }

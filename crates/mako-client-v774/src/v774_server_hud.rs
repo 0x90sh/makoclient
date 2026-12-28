@@ -1521,7 +1521,7 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
             if baby {
                 height * f64::from(baby_hitbox_scale(kind))
             } else {
-                height
+                height * f64::from(mako_physics_v774::grown_factor(kind, entity))
             }
         }
     }
@@ -1774,16 +1774,12 @@ impl NameTags {
                 continue;
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);
-            let height = if person {
-                // The pose's box height times the scale attribute.
-                let scale = scene
-                    .scale_attribute
-                    .and_then(|id| entity.attributes.get(&id))
-                    .map_or(1.0, |attribute| attribute.value());
-                entity_height(kind, entity) * scale
-            } else {
-                entity_height(kind, entity)
-            };
+            // The height of its box, which grows with the scale attribute.
+            let scale = scene
+                .scale_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map_or(1.0, |attribute| attribute.value());
+            let height = entity_height(kind, entity) * scale;
             // A crouching player is drawn an eighth of a block lower, and its tag moves with it
             // (measured: the real tag sits 9 px, 0.125 blocks at 5 blocks, below ours without it).
             // A mannequin crouches by its pose alone, and its tag stays bright.
