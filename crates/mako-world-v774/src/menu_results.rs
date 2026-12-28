@@ -25,6 +25,8 @@ const BANNER_PATTERNS: i32 = 70;
 /// From this many levels on an anvil refuses, but for a creative player.
 const TOO_EXPENSIVE: i32 = 40;
 const MAX_BANNER_LAYERS: usize = 6;
+/// Of a stack with more, the rest is not looked at.
+const MOST_ENCHANTMENTS: usize = 256;
 
 const PATTERNS: &str = "minecraft:banner_pattern";
 /// In the order of their numbers in the protocol.
@@ -116,7 +118,7 @@ fn enchantments(stack: &Slot, book: bool) -> Vec<(i32, i32)> {
     };
     match component(stack, id) {
         Some(DataComponent::Enchantments(all) | DataComponent::StoredEnchantments(all)) => {
-            all.clone()
+            all[..all.len().min(MOST_ENCHANTMENTS)].to_vec()
         }
         _ => Vec::new(),
     }
@@ -153,6 +155,14 @@ impl Rules<'_> {
         self.max_damage(stack) > 0
             && !has_lost(stack, DAMAGE)
             && component(stack, UNBREAKABLE).is_none()
+    }
+
+    /// The damage of an item with `most` uses made of what is left of two, and `bonus` percent more.
+    fn mended(&self, first: &Slot, second: &Slot, most: i32, bonus: i64) -> i32 {
+        let left = |stack: &Slot| i64::from(self.max_damage(stack)) - i64::from(damage(stack));
+        let most = i64::from(most);
+        let sound = left(first) + left(second) + most * bonus / 100;
+        i32::try_from((most - sound).max(0)).unwrap_or(i32::MAX)
     }
 
     fn mends(&self, stack: &Slot, material: &Slot) -> bool {
@@ -193,17 +203,15 @@ impl Rules<'_> {
         if !second.is_empty() {
             let book = component(second, STORED_ENCHANTMENTS).is_some();
             if self.wears_out(first) && self.mends(first, second) {
-                let part = self.max_damage(first) / 4;
-                let mut left = damage(first);
-                let mut used = 0;
-                while left.min(part) > 0 && used < second.count {
-                    left -= left.min(part);
-                    used += 1;
-                }
-                if used == 0 {
+                let (part, worn) = (self.max_damage(first) / 4, damage(first));
+                if part == 0 || worn <= 0 {
                     return Repair::default();
                 }
-                set_damage(&mut result, left);
+                let used = ((worn - 1) / part + 1).min(second.count);
+                set_damage(
+                    &mut result,
+                    worn.saturating_sub(part.saturating_mul(used)).max(0),
+                );
                 work = work.saturating_add(used);
                 units = Some(used);
             } else {
@@ -211,11 +219,7 @@ impl Rules<'_> {
                     return Repair::default();
                 }
                 if !book {
-                    let most = self.max_damage(first);
-                    let sound = (most - damage(first))
-                        .saturating_add(self.max_damage(second) - damage(second))
-                        .saturating_add((i64::from(most) * 12 / 100) as i32);
-                    let left = (most - sound).max(0);
+                    let left = self.mended(first, second, self.max_damage(first), 12);
                     if left < damage(first) {
                         set_damage(&mut result, left);
                         work += 2;
@@ -346,10 +350,7 @@ impl Rules<'_> {
             let most = self.max_damage(first).max(self.max_damage(second));
             let mut one = first.clone();
             if self.wears_out(first) {
-                let sound = (self.max_damage(first) - damage(first))
-                    .saturating_add(self.max_damage(second) - damage(second))
-                    .saturating_add((i64::from(most) * 5 / 100) as i32);
-                set_damage(&mut one, (most - sound).max(0));
+                set_damage(&mut one, self.mended(first, second, most, 5));
             } else if !crate::inventory::same_kind(first, second) {
                 return Slot::empty();
             }
