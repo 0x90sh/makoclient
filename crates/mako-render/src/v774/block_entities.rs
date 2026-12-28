@@ -293,7 +293,9 @@ const Z: usize = 2;
 
 /// The six faces of a box laid out like a Minecraft model box: `u`, `v` is
 /// the texture offset and the box measures `w` (x) by `h` (y) by `d` (z).
-/// The front is the south side.
+/// The front is the south side. The four sides follow each other on the strip without a break. Read
+/// off real frames with a marked resource pack (`1.21.11-shots-block-pack`, run 52210774408) for
+/// signs, hanging signs, banners, heads and shulker boxes.
 pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let max = [min[0] + w, min[1] + h, min[2] + d];
     vec![
@@ -349,22 +351,11 @@ pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -
     ]
 }
 
-/// A model box as the game draws entity models (upside down): the strip's
-/// first square is the underside and the second the top, the reverse of
-/// [`model_box`].
-pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+/// [`model_box`] turned over its x axis: its front looks north and its pictures stand on their heads.
+/// Chests, bells and conduits lie like that (the latch's mark is right under the lid on real frames,
+/// `1.21.11-shots-double-chest`; `1.21.11-shots-block-pack`, run 52210774408).
+pub(super) fn turned_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, u, v, w, h, d);
-    let (top, bottom) = (quads[0].uvs, quads[1].uvs);
-    quads[0].uvs = bottom;
-    quads[1].uvs = top;
-    quads
-}
-
-/// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
-/// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
-/// `1.21.11-shots-double-chest`).
-fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
-    let mut quads = model_box(min, 0.0, v, w, h, d);
     for quad in &mut quads {
         quad.corners = quad
             .corners
@@ -397,8 +388,8 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
         ChestPart::Left => (0.0, 15.0, 0.0, 1.0),
         ChestPart::Right => (1.0, 15.0, 15.0, 1.0),
     };
-    let mut body = chest_box([x, 0.0, 1.0], w, 10.0, 14.0, 19.0);
-    let mut lid = chest_box([x, 9.0, 1.0], w, 5.0, 14.0, 0.0);
+    let mut body = turned_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
+    let mut lid = turned_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
     let joined = match part {
         ChestPart::Single => None,
         ChestPart::Left => Some(WEST),
@@ -407,7 +398,7 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
     for boxed in [&mut body, &mut lid] {
         boxed.retain(|quad| Some(quad.direction) != joined);
     }
-    lid.extend(chest_box([lock_x, 7.0, 15.0], lock_w, 4.0, 1.0, 0.0));
+    lid.extend(turned_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
     (body, lid, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
 }
 
@@ -810,8 +801,8 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
     };
     let (mut quads, boxes): (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) = match kind {
         SignKind::Standing => {
-            let mut quads = entity_box([-12.0, 14.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
-            quads.extend(entity_box([-1.0, 0.0, -1.0], 0.0, 14.0, 2.0, 14.0, 2.0));
+            let mut quads = model_box([-12.0, 14.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
+            quads.extend(model_box([-1.0, 0.0, -1.0], 0.0, 14.0, 2.0, 14.0, 2.0));
             let quads = place(quads, SIGN_SCALE, [8.0, 0.0, 8.0]);
             let quads = quads
                 .into_iter()
@@ -820,12 +811,12 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
             (quads, vec![[[4.0, 0.0, 4.0], [12.0, 16.0, 12.0]]])
         }
         SignKind::Wall => {
-            let quads = entity_box([-12.0, 0.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
+            let quads = model_box([-12.0, 0.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
             let quads = place(quads, SIGN_SCALE, [8.0, WALL_SIGN_BOARD_Y, 1.0]);
             (quads, vec![[[0.0, 4.5, 0.0], [16.0, 12.5, 2.0]]])
         }
         SignKind::Hanging => {
-            let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            let mut quads = model_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
             let attached = properties
                 .iter()
                 .any(|(k, v)| k.as_ref() == "attached" && v.as_ref() == "true");
@@ -838,8 +829,8 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
             (quads, vec![[[1.0, 0.0, 7.0], [15.0, 10.0, 9.0]]])
         }
         SignKind::WallHanging => {
-            let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
-            quads.extend(entity_box([-8.0, 14.0, -2.0], 0.0, 0.0, 16.0, 2.0, 4.0));
+            let mut quads = model_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            quads.extend(model_box([-8.0, 14.0, -2.0], 0.0, 0.0, 16.0, 2.0, 4.0));
             quads.extend(chains(10.0, 14.0, false));
             let quads = place(quads, 1.0, [8.0, 0.0, 8.0]);
             (
@@ -1359,7 +1350,7 @@ pub fn banner_quads_waving(
 }
 
 fn banner_flag() -> Vec<ShapeQuad> {
-    entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0)
+    model_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0)
 }
 
 const fn banner_offset(wall: bool) -> [f32; 3] {
@@ -1374,9 +1365,9 @@ const fn banner_offset(wall: bool) -> [f32; 3] {
 fn resting_banner(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
     if !wall {
-        quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
+        quads.extend(model_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
     }
-    quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
+    quads.extend(model_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
     quads.extend(banner_flag());
     let placed = place(quads, SIGN_SCALE, banner_offset(wall)).into_iter();
     if wall {
@@ -1722,6 +1713,29 @@ mod tests {
             let [x, z, far_x, far_z] = outline;
             assert_eq!(shape.boxes, vec![[[x, 0.0, z], [far_x, 14.0, far_z]]]);
         }
+    }
+
+    /// Neighbouring sides meet at the same column of the texture, and the top and the bottom meet the
+    /// front and their neighbours as on a net cut out of paper.
+    #[test]
+    fn a_box_folds_from_its_net() {
+        let (w, h, d) = (6.0, 5.0, 4.0);
+        let quads = model_box([0.0; 3], 0.0, 0.0, w, h, d);
+        let uv = |direction: u8, corner: [f32; 3]| {
+            let quad = quads.iter().find(|q| q.direction == direction).unwrap();
+            quad.uvs[quad.corners.iter().position(|c| *c == corner).unwrap()]
+        };
+        for y in [0.0, h] {
+            assert_eq!(uv(WEST, [0.0, y, d]), uv(SOUTH, [0.0, y, d]));
+            assert_eq!(uv(SOUTH, [w, y, d]), uv(EAST, [w, y, d]));
+            assert_eq!(uv(EAST, [w, y, 0.0]), uv(NORTH, [w, y, 0.0]));
+            assert_eq!(uv(NORTH, [0.0, y, 0.0])[0], 2.0 * (w + d));
+        }
+        for x in [0.0, w] {
+            assert_eq!(uv(UP, [x, h, d]), uv(SOUTH, [x, h, d]));
+        }
+        assert_eq!(uv(UP, [w, h, d]), uv(DOWN, [0.0, 0.0, d]));
+        assert_eq!(uv(UP, [w, h, 0.0]), uv(DOWN, [0.0, 0.0, 0.0]));
     }
 
     /// Around the box the strip runs on without a break, from the front over the east side to the
