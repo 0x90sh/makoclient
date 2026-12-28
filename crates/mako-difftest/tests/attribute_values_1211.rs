@@ -38,8 +38,11 @@ fn unhex(text: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-/// Every value of the recording next to ours: tick, attribute, theirs, ours.
-fn values(name: &str) -> Result<Vec<(usize, String, f64, f64)>> {
+/// Tick, attribute, the real value, ours and the number of modifiers.
+type Seen = (usize, String, f64, f64, usize);
+
+/// Every value of the recording next to ours.
+fn values(name: &str) -> Result<Vec<Seen>> {
     let registry = read(&traces("1.21.11-tooltips").join("static-registries.json"))?;
     let names = registry["minecraft:attribute"].as_array().ok_or("names")?;
     let trace = read(&traces("1.21.11-attribute-values").join(format!("{name}.json")))?;
@@ -73,20 +76,21 @@ fn values(name: &str) -> Result<Vec<(usize, String, f64, f64)>> {
         }
         for (name, theirs) in state["attribute_values"].as_object().into_iter().flatten() {
             let theirs = u64::from_str_radix(theirs.as_str().ok_or("value")?, 16)?;
-            if let Some(ours) = sent.get(name) {
-                let ours = attribute_value(name, ours);
-                list.push((tick, name.clone(), f64::from_bits(theirs), ours));
+            if let Some(instance) = sent.get(name) {
+                let ours = attribute_value(name, instance);
+                let modifiers = instance.modifiers.len();
+                list.push((tick, name.clone(), f64::from_bits(theirs), ours, modifiers));
             }
         }
     }
     Ok(list)
 }
 
-fn check(name: &str) -> Result<Vec<(usize, String, f64, f64)>> {
+fn check(name: &str) -> Result<Vec<Seen>> {
     let list = values(name)?;
     let wrong: Vec<_> = list
         .iter()
-        .filter(|(_, _, theirs, ours)| theirs.to_bits() != ours.to_bits())
+        .filter(|(_, _, theirs, ours, _)| theirs.to_bits() != ours.to_bits())
         .collect();
     assert!(!list.is_empty());
     assert!(
@@ -117,7 +121,7 @@ fn every_attribute_stays_in_the_range_of_the_real_client() -> Result {
     let list = check("limits")?;
     let reached: BTreeSet<_> = list
         .iter()
-        .map(|(_, name, value, _)| (name.trim_start_matches("minecraft:"), value.to_bits()))
+        .map(|(_, name, value, ..)| (name.trim_start_matches("minecraft:"), value.to_bits()))
         .collect();
     let mut unseen = Vec::new();
     for &(name, low, high) in RANGES {
@@ -136,20 +140,20 @@ fn modifiers_add_up_like_in_the_real_client() -> Result {
     Ok(())
 }
 
-/// The packet's order of the modifiers is the real one while an attribute has up to four. With more
-/// the real client adds some up in another order, which nothing in the packets shows: the last bits
-/// differ, the 32-bit number the client moves and digs with does not.
+/// With up to four modifiers the packet's order gives every bit. With more the real client adds some
+/// up in another order, which nothing in the packets shows: the last bits differ, the 32-bit number
+/// the client moves and digs with does not.
 #[test]
 fn many_modifiers_add_up_in_the_order_of_the_packet() -> Result {
     let list = values("order")?;
-    let exact =
-        |(_, _, theirs, ours): &&(usize, String, f64, f64)| theirs.to_bits() == ours.to_bits();
-    assert!(list.len() > 300, "{}", list.len());
-    for (tick, name, theirs, ours) in &list {
+    let few = list.iter().filter(|seen| seen.4 <= 4).count();
+    assert!(few > 100 && list.len() - few > 100, "{few}");
+    for (tick, name, theirs, ours, modifiers) in &list {
         assert_eq!(*theirs as f32, *ours as f32, "tick {tick}: {name}");
+        if *modifiers <= 4 {
+            assert_eq!(theirs.to_bits(), ours.to_bits(), "tick {tick}: {name}");
+        }
     }
-    let right = list.iter().filter(exact).count();
-    assert!(right * 5 > list.len() * 4, "{right} of {}", list.len());
     Ok(())
 }
 
@@ -160,20 +164,20 @@ fn the_sprint_bonus_stays_under_the_limit() -> Result {
     let list = values("sprint")?;
     let waiting = list
         .iter()
-        .filter(|(_, _, theirs, ours)| theirs.to_bits() != ours.to_bits());
+        .filter(|(_, _, theirs, ours, _)| theirs.to_bits() != ours.to_bits());
     let with_bonus = |speed: f64| {
         let sum = speed * (1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER);
         sum.min(1024.0).to_bits()
     };
-    for (tick, _, theirs, ours) in waiting {
+    for (tick, _, theirs, ours, _) in waiting {
         let started = theirs.to_bits() == with_bonus(*ours);
         let stopped = with_bonus(*theirs) == ours.to_bits();
         assert!(started || stopped, "tick {tick}: {theirs} {ours}");
     }
     assert!(
         list.iter()
-            .any(|(_, _, theirs, _)| *theirs == 910.000_008_344_650_3)
+            .any(|(_, _, theirs, _, _)| *theirs == 910.000_008_344_650_3)
     );
-    assert!(list.iter().any(|(_, _, theirs, _)| *theirs == 1024.0));
+    assert!(list.iter().any(|(_, _, theirs, _, _)| *theirs == 1024.0));
     Ok(())
 }

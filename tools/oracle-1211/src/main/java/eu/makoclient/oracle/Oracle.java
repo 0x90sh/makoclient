@@ -80,6 +80,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -1486,6 +1487,9 @@ public final class Oracle {
 			}
 			for (String hex : event.clientParticles) {
 				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
+			}
+			for (String hex : event.clientAttributes) {
+				ClientboundUpdateAttributesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
 			}
 			for (String hex : event.clientExperience) {
 				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());

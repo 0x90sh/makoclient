@@ -444,6 +444,9 @@ final class Scenario {
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
+		/** Update Attributes packet bodies (hex), for what no server command sends. {player} stands for the player's id. */
+		@SerializedName("client_attributes")
+		List<String> clientAttributes = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
