@@ -5710,7 +5710,7 @@ mod tests {
         };
         let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
         for (id, (_, x, z, yaw, _)) in real.iter().enumerate() {
-            let turn = (yaw / 360.0 * 256.0) as i8;
+            let turn = (yaw / 360.0 * 256.0) as i32 as i8;
             world.entities.spawn(&SpawnEntity {
                 yaw: turn,
                 head_yaw: turn,
