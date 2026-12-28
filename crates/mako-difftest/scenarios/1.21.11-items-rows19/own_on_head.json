@@ -1,0 +1,178 @@
+{
+ "creative": true,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "harness_gamma": 1.0,
+ "cleanup": [
+  "clear @p",
+  "setworldspawn 0 4 0",
+  "time set 6000"
+ ],
+ "name": "own_on_head",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 50.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "setworldspawn 100 4 0",
+    "time set 6000",
+    "gamerule advance_time false"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "item replace entity @p armor.head with minecraft:compass",
+    "item replace entity @p container.0 with minecraft:compass"
+   ]
+  },
+  {
+   "tick": 150,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 155,
+   "ui": {
+    "mouse": "move",
+    "x": 60,
+    "y": 200
+   }
+  },
+  {
+   "tick": 175,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "f0",
+   "f5": 2
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 0.0,
+   "screenshot": "f40"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 100.0,
+   "pitch": 0.0,
+   "screenshot": "f100"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0,
+   "screenshot": "f180"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "swing1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "swing2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "swing3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "swing4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "swing5"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "f-100"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "f5": 1
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0,
+   "screenshot": "doll"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 0.0
+  }
+ ]
+}

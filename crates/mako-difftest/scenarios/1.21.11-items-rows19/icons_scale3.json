@@ -1,0 +1,111 @@
+{
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ],
+ "name": "icons_scale3",
+ "window": [
+  1280,
+  960
+ ],
+ "options": {
+  "guiScale": 3
+ },
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "clear @p",
+    "time set 6000",
+    "item replace entity @p container.0 with minecraft:stone",
+    "item replace entity @p container.1 with minecraft:grass_block",
+    "item replace entity @p container.2 with minecraft:oak_stairs",
+    "item replace entity @p container.3 with minecraft:oak_slab",
+    "item replace entity @p container.4 with minecraft:oak_fence",
+    "item replace entity @p container.5 with minecraft:cobblestone_wall",
+    "item replace entity @p container.6 with minecraft:anvil",
+    "item replace entity @p container.7 with minecraft:crafting_table",
+    "item replace entity @p container.8 with minecraft:glass",
+    "item replace entity @p container.9 with minecraft:oak_trapdoor",
+    "item replace entity @p container.10 with minecraft:white_carpet",
+    "item replace entity @p container.11 with minecraft:cactus",
+    "item replace entity @p container.12 with minecraft:dirt",
+    "item replace entity @p container.13 with minecraft:oak_log",
+    "item replace entity @p container.14 with minecraft:furnace",
+    "item replace entity @p container.15 with minecraft:spruce_fence_gate",
+    "item replace entity @p container.16 with minecraft:slime_block",
+    "item replace entity @p container.17 with minecraft:honey_block",
+    "item replace entity @p container.18 with minecraft:tnt",
+    "item replace entity @p container.19 with minecraft:bookshelf",
+    "item replace entity @p container.20 with minecraft:jukebox",
+    "item replace entity @p container.21 with minecraft:composter",
+    "item replace entity @p container.22 with minecraft:cauldron",
+    "item replace entity @p container.23 with minecraft:hopper",
+    "item replace entity @p container.24 with minecraft:scaffolding",
+    "item replace entity @p container.25 with minecraft:lectern",
+    "item replace entity @p container.26 with minecraft:grindstone",
+    "item replace entity @p container.27 with minecraft:oak_leaves",
+    "item replace entity @p container.28 with minecraft:iron_bars",
+    "item replace entity @p container.29 with minecraft:lever",
+    "item replace entity @p container.30 with minecraft:pumpkin",
+    "item replace entity @p container.31 with minecraft:piston",
+    "item replace entity @p container.32 with minecraft:observer",
+    "item replace entity @p container.33 with minecraft:dragon_egg",
+    "item replace entity @p container.34 with minecraft:end_portal_frame",
+    "item replace entity @p container.35 with minecraft:enchanting_table"
+   ]
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "move",
+    "x": 2,
+    "y": 2
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 34,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
